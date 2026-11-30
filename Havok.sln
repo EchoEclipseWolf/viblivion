@@ -1,0 +1,66 @@
+Microsoft Visual Studio Solution File, Format Version 8.00
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkbase", "src\Havok\sdk\include\common\hkbase\hkbase.vcproj", "{4A031E0E-60C6-5248-BEE4-5C32541A6EB6}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkcollide", "src\Havok\sdk\include\physics\hkcollide\hkcollide.vcproj", "{58ED3FD7-D468-5993-9E92-101B80199204}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkconstraintsolver", "src\Havok\sdk\include\physics\hkconstraintsolver\hkconstraintsolver.vcproj", "{2EA37F25-6E40-5DBD-97E7-370BA6CC24AA}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkdynamics", "src\Havok\sdk\include\physics\hkdynamics\hkdynamics.vcproj", "{E737BB8E-A3C2-5276-961C-C263F7DE70C1}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkinternal", "src\Havok\sdk\include\physics\hkdynamics\hkinternal.vcproj", "{57897A21-A998-596C-AEEE-A6395A9E54C5}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkmath", "src\Havok\sdk\include\common\hkmath\hkmath.vcproj", "{F323B740-7329-5BD1-8C88-291BDF416EC0}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkserialize", "src\Havok\sdk\include\common\hkserialize\hkserialize.vcproj", "{FBA98D3A-F126-5050-A460-A9A153A8A610}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkutilities", "src\Havok\sdk\include\physics\hkutilities\hkutilities.vcproj", "{BF22E0BF-0333-5860-8666-72D6F3D88192}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "hkvisualize", "src\Havok\sdk\include\common\hkvisualize\hkvisualize.vcproj", "{9D64E2FD-91BF-5B6F-B89A-AFD1372DBFD5}"
+	ProjectSection(ProjectDependencies) = postProject
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfiguration) = preSolution
+		Release = Release
+	EndGlobalSection
+	GlobalSection(ProjectConfiguration) = postSolution
+		{4A031E0E-60C6-5248-BEE4-5C32541A6EB6}.Release.ActiveCfg = Release|Win32
+		{4A031E0E-60C6-5248-BEE4-5C32541A6EB6}.Release.Build.0 = Release|Win32
+		{58ED3FD7-D468-5993-9E92-101B80199204}.Release.ActiveCfg = Release|Win32
+		{58ED3FD7-D468-5993-9E92-101B80199204}.Release.Build.0 = Release|Win32
+		{2EA37F25-6E40-5DBD-97E7-370BA6CC24AA}.Release.ActiveCfg = Release|Win32
+		{2EA37F25-6E40-5DBD-97E7-370BA6CC24AA}.Release.Build.0 = Release|Win32
+		{E737BB8E-A3C2-5276-961C-C263F7DE70C1}.Release.ActiveCfg = Release|Win32
+		{E737BB8E-A3C2-5276-961C-C263F7DE70C1}.Release.Build.0 = Release|Win32
+		{57897A21-A998-596C-AEEE-A6395A9E54C5}.Release.ActiveCfg = Release|Win32
+		{57897A21-A998-596C-AEEE-A6395A9E54C5}.Release.Build.0 = Release|Win32
+		{F323B740-7329-5BD1-8C88-291BDF416EC0}.Release.ActiveCfg = Release|Win32
+		{F323B740-7329-5BD1-8C88-291BDF416EC0}.Release.Build.0 = Release|Win32
+		{FBA98D3A-F126-5050-A460-A9A153A8A610}.Release.ActiveCfg = Release|Win32
+		{FBA98D3A-F126-5050-A460-A9A153A8A610}.Release.Build.0 = Release|Win32
+		{BF22E0BF-0333-5860-8666-72D6F3D88192}.Release.ActiveCfg = Release|Win32
+		{BF22E0BF-0333-5860-8666-72D6F3D88192}.Release.Build.0 = Release|Win32
+		{9D64E2FD-91BF-5B6F-B89A-AFD1372DBFD5}.Release.ActiveCfg = Release|Win32
+		{9D64E2FD-91BF-5B6F-B89A-AFD1372DBFD5}.Release.Build.0 = Release|Win32
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+	EndGlobalSection
+	GlobalSection(ExtensibilityAddIns) = postSolution
+	EndGlobalSection
+EndGlobal

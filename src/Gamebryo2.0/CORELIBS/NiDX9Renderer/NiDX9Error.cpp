@@ -1,0 +1,71 @@
+// File src: Gamebryo 1.2.2.6 (CoreLibs/NiDX9Renderer/NiDX9Error.cpp).
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRendererPCH.h"
+
+// Name src: Gamebryo 1.2. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
+// FUNCTION PC1.2.1 0x007736F0 XB1.2.1 ? PC1.2 0x008B4910 PC1.1 0x006D8490 PC1.0 0x006D84E0 XB1.0 ?.
+const char* NiDX9ErrorString(unsigned int uiErrorCode)
+{
+    switch (uiErrorCode)
+    {
+    case D3DERR_CONFLICTINGRENDERSTATE:
+        return "D3DERR_CONFLICTINGRENDERSTATE";
+    case D3DERR_CONFLICTINGTEXTUREFILTER:
+        return "D3DERR_CONFLICTINGTEXTUREFILTER";
+    case D3DERR_CONFLICTINGTEXTUREPALETTE:
+        return "D3DERR_CONFLICTINGTEXTUREPALETTE";
+    case D3DERR_DEVICELOST:
+        return "D3DERR_DEVICELOST";
+    case D3DERR_DEVICENOTRESET:
+        return "D3DERR_DEVICENOTRESET";
+    case D3DERR_DRIVERINTERNALERROR:
+        return "D3DERR_DRIVERINTERNALERROR";
+    case D3DERR_INVALIDCALL:
+        return "D3DERR_INVALIDCALL";
+    case D3DERR_INVALIDDEVICE:
+        return "D3DERR_INVALIDDEVICE";
+    case D3DERR_MOREDATA:
+        return "D3DERR_MOREDATA";
+    case D3DERR_NOTAVAILABLE:
+        return "D3DERR_NOTAVAILABLE";
+    case D3DERR_NOTFOUND:
+        return "D3DERR_NOTFOUND";
+    case D3DERR_OUTOFVIDEOMEMORY:
+        return "D3DERR_OUTOFVIDEOMEMORY";
+    case D3DERR_TOOMANYOPERATIONS:
+        return "D3DERR_TOOMANYOPERATIONS";
+    case D3DERR_UNSUPPORTEDALPHAARG:
+        return "D3DERR_UNSUPPORTEDALPHAARG";
+    case D3DERR_UNSUPPORTEDALPHAOPERATION:
+        return "D3DERR_UNSUPPORTEDALPHAOPERATION";
+    case D3DERR_UNSUPPORTEDCOLORARG:
+        return "D3DERR_UNSUPPORTEDCOLORARG";
+    case D3DERR_UNSUPPORTEDCOLOROPERATION:
+        return "D3DERR_UNSUPPORTEDCOLOROPERATION";
+    case D3DERR_UNSUPPORTEDFACTORVALUE:
+        return "D3DERR_UNSUPPORTEDFACTORVALUE";
+    case D3DERR_UNSUPPORTEDTEXTUREFILTER:
+        return "D3DERR_UNSUPPORTEDTEXTUREFILTER";
+    case D3DERR_WRONGTEXTUREFORMAT:
+        return "D3DERR_WRONGTEXTUREFORMAT";
+    case E_FAIL:
+        return "E_FAIL";
+    case E_INVALIDARG:
+        return "E_INVALIDARG";
+    case E_OUTOFMEMORY:
+        return "E_OUTOFMEMORY";
+    }
+
+    return "UNKNOWN!";
+}
+
+// Name src: Gamebryo 1.2.
+// FUNCTION PC1.2.1 F0x0060D0A0 XB1.2.1 ? PC1.2 F0x009569D0 PC1.1 F0x005287E0 PC1.0 F0x00463110 XB1.0 ?.
+void NiDX9Warning(const char* format, ...)
+{
+}
+
+// Name src: Gamebryo 1.2.
+// FUNCTION PC1.2.1 F0x0060D0A0 XB1.2.1 ? PC1.2 F0x009569D0 PC1.1 F0x005287E0 PC1.0 F0x00463110 XB1.0 ?.
+void NiD3DRendererWarning(const char* format, ...)
+{
+}

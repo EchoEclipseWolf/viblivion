@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="278" viewBox="0 0 900 278" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<style>.t{fill:#24292f}.m{fill:#57606a}@media (prefers-color-scheme:dark){.t{fill:#e6edf3}.m{fill:#8d96a0}}</style>
+<text x="0" y="20" font-size="16" font-weight="600" class="t">Matching progress by build (functions)</text>
+<text x="0" y="40" font-size="11.5" class="m">Not counted: statically linked library code we link rather than build (MSVC CRT/C++ library, DirectX SDK, Xbox XDK</text>
+<text x="0" y="55" font-size="11.5" class="m">libraries) and compiler EH funclets, which count with their parent function.</text>
+<text x="0" y="89" font-size="13" font-weight="600" class="t">PC 1.2.0416</text>
+<rect x="120" y="76" width="520" height="18" rx="3" fill="#8b949e"/>
+<rect x="120.00" y="76" width="508.78" height="18" fill="#2ea043"><title>MATCH: 36,850</title></rect>
+<rect x="628.78" y="76" width="3.80" height="18" fill="#9be07a"><title>EQUIV: 275</title></rect>
+<rect x="632.57" y="76" width="7.37" height="18" fill="#e3b341"><title>DIFF: 534</title></rect>
+<text x="650" y="89" font-size="12" class="t">98.57%  (36,850 M + 275 E / 37,663)</text>
+<text x="0" y="123" font-size="13" font-weight="600" class="t">XBOX 1.2.0416</text>
+<rect x="120" y="110" width="520" height="18" rx="3" fill="#8b949e"/>
+<rect x="120.00" y="110" width="370.79" height="18" fill="#2ea043"><title>MATCH: 16,640</title></rect>
+<rect x="490.79" y="110" width="124.12" height="18" fill="#e3b341"><title>DIFF: 5,570</title></rect>
+<text x="650" y="123" font-size="12" class="t">71.31%  (16,640 M / 23,336)</text>
+<text x="0" y="157" font-size="13" font-weight="600" class="t">PC 1.2.0214</text>
+<rect x="120" y="144" width="520" height="18" rx="3" fill="#8b949e"/>
+<rect x="120.00" y="144" width="500.72" height="18" fill="#2ea043"><title>MATCH: 36,279</title></rect>
+<rect x="620.72" y="144" width="19.28" height="18" fill="#e3b341"><title>DIFF: 1,397</title></rect>
+<text x="650" y="157" font-size="12" class="t">96.29%  (36,279 M / 37,676)</text>
+<text x="0" y="191" font-size="13" font-weight="600" class="t">PC 1.1.511</text>
+<rect x="120" y="178" width="520" height="18" rx="3" fill="#8b949e"/>
+<rect x="120.00" y="178" width="496.97" height="18" fill="#2ea043"><title>MATCH: 28,116</title></rect>
+<rect x="616.97" y="178" width="23.03" height="18" fill="#e3b341"><title>DIFF: 1,303</title></rect>
+<text x="650" y="191" font-size="12" class="t">95.57%  (28,116 M / 29,419)</text>
+<text x="0" y="225" font-size="13" font-weight="600" class="t">PC 1.0</text>
+<rect x="120" y="212" width="520" height="18" rx="3" fill="#8b949e"/>
+<rect x="120.00" y="212" width="497.08" height="18" fill="#2ea043"><title>MATCH: 28,108</title></rect>
+<rect x="617.08" y="212" width="22.92" height="18" fill="#e3b341"><title>DIFF: 1,296</title></rect>
+<text x="650" y="225" font-size="12" class="t">95.59%  (28,108 M / 29,404)</text>
+<rect x="0" y="248" width="12" height="12" rx="2" fill="#2ea043"/>
+<text x="17" y="258" font-size="12" class="m">MATCH</text>
+<rect x="62.5" y="248" width="12" height="12" rx="2" fill="#9be07a"/>
+<text x="79.5" y="258" font-size="12" class="m">EQUIV (proven, PC 1.2.0416)</text>
+<rect x="268.0" y="248" width="12" height="12" rx="2" fill="#e3b341"/>
+<text x="285.0" y="258" font-size="12" class="m">DIFF</text>
+<rect x="324.0" y="248" width="12" height="12" rx="2" fill="#8b949e"/>
+<text x="341.0" y="258" font-size="12" class="m">MISSING</text>
+</svg>

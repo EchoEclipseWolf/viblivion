@@ -1,0 +1,11 @@
+LIBRARY binkw32.dll
+EXPORTS
+    BinkWait@4
+    BinkNextFrame@4
+    BinkOpenDirectSound@4
+    BinkSetSoundSystem@8
+    BinkClose@4
+    BinkOpen@8
+    BinkPause@8
+    BinkDoFrame@4
+    BinkCopyToBufferRect@44

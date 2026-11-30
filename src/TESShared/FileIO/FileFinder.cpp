@@ -1,0 +1,445 @@
+// File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/FileIO/FileFinder.cpp).
+#include "BSShared/BSArchive.h"
+#include "TESShared/FileIO/BSFileLoader.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiObject.h"
+#include <io.h>
+#include "SDK/BSMemory/MemoryHeap.h"
+#include <string.h>
+#include "TESShared/FileIO/FileFinder.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiAVObject.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiTArray.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiViewerStrings.h"
+#include "Gamebryo2.0/CORELIBS/NiSystem/NiFile.h"
+#include <mbstring.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include "TESShared/Havok/XBlendSettings.h"
+#include "TESShared/Settings/XINISetting.h"
+#include "TESShared/Settings/XRegSetting.h"
+#include "Types.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiTArrayImpl.h"
+#include <ctype.h>
+#include "Gamebryo2.0/CORELIBS/NiMain/NiTexture.h"
+#include <intrin.h>
+#include "Gamebryo2.0/CORELIBS/NiAnimation/NiBoneLODController.h"
+#include "Gamebryo2.0/CORELIBS/NiCollision/NiBoundingVolume.h"
+#include "Gamebryo2.0/CORELIBS/NiCollision/NiPick.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStage.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiVBBlock.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiVBChip.h"
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiVBDynamicSet.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiObjectGroup.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiTMapBase.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerMap.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiTStringMap.h"
+#include "Oblivion/Interface/Tile.h"
+#include "TESShared/MessageHandler.h"
+#include "SDK/zlib/zlib121/zlib.h"
+#include "TESShared/FileIO/Archive.h"
+#include "TESShared/RegionSystem/TESRegion.h"
+#include "TESShared/Settings/Setting.h"
+#include "TESShared/TESModel.h"
+#include "TESShared/TESObjectREFR.h"
+#include "TESShared/TESTexture.h"
+#include "TESShared/BSTexturePalette.h"
+
+// GLOBAL PC1.2.1 0x00B33A04 XB1.2.1 0x82AF1228 PC1.2 0x00B33A04 PC1.1 0x00AEBE0C PC1.0 0x00AD5E04 XB1.0 ?. Name src: OR PDB
+BSArchiveFileFinder* FileFinder::pFinder;
+
+// Name & args src: OR PDB.
+// FUNCTION PC1.2.1 0x00431C10 XB1.2.1 0x82148E10 PC1.2 0x004319C0 PC1.1 0x00432000 PC1.0 0x004320B0 XB1.0 ?.
+void FileFinder::GetViewerStrings(NiTArray<char*>* pStringsA)
+{
+    pStringsA->Add(NiGetViewerString("FileFinder Paths", NumPaths()));
+    for (UInt32 i = 0; i < NumPaths(); i++)
+    {
+        const char* path = Path(i);
+        char* pString = NiGetViewerString(" ", path);
+        UInt32 I = pStringsA->m_usSize;
+        if (I >= pStringsA->m_usMaxSize)
+            pStringsA->SetSize(I + pStringsA->m_usGrowBy);
+        if (I >= pStringsA->m_usSize)
+        {
+            pStringsA->m_usSize = static_cast<UInt16>(I + 1);
+            if (pString)
+                ++pStringsA->m_usESize;
+        }
+        else if (pString)
+        {
+            if (!pStringsA->m_pBase[I])
+                ++pStringsA->m_usESize;
+        }
+        else if (pStringsA->m_pBase[I])
+        {
+            --pStringsA->m_usESize;
+        }
+        pStringsA->m_pBase[I] = pString;
+    }
+}
+
+#if OBLIVION_VERSION >= OBLIVION_1_2_0214
+// Name src: OR PDB.
+// FUNCTION PC1.2.1 0x00431020 XB1.2.1 0x82148A28 PC1.2 0x00430D60 PC1.1 - PC1.0 - XB1.0 -.
+FileFinder::FILE_LOCATION FileFinder::Exist(const char* apName, char* apFilePath, UInt32 aiFlags, UInt32 aiArchiveType)
+{
+    if (aiArchiveType == 0xFFFFFFFF)
+        aiArchiveType = 0xFFFF;
+#else
+// Name & args & locals src: OR PDB.
+// FUNCTION PC1.2.1 - XB1.2.1 - PC1.2 - PC1.1 0x00431400 PC1.0 0x004314B0 XB1.0 ?.
+FileFinder::FILE_LOCATION FileFinder::Exist(const char* apName, char* apFilePath, UInt32 aiFlags)
+{
+#endif
+    char dataPath[0x104];
+    if (apName[1] == ':')
+        aiFlags |= SKIP_ARCHIVE | SKIP_PATHS;
+    else if (apName[0] == '.' && apName[1] == '\\')
+    {
+        aiFlags |= SKIP_PATHS;
+        apName += 2;
+    }
+    if (*apName == '\\')
+        strcpy(dataPath, apName + 1);
+    else
+        strcpy(dataPath, apName);
+#if OBLIVION_VERSION >= OBLIVION_1_2_0214
+    UInt32 eres = LookForFile(dataPath, aiFlags, aiArchiveType);
+#else
+    UInt32 eres = LookForFile(dataPath, aiFlags);
+#endif
+    if (!eres)
+    {
+        if (apFilePath)
+            *apFilePath = 0;
+    }
+    else if (apFilePath)
+        strcpy(apFilePath, dataPath);
+    return (FileFinder::FILE_LOCATION)eres;
+}
+
+// Name & args src: OR PDB.
+// FUNCTION PC1.2.1 0x00431110 XB1.2.1 0x82148C80 PC1.2 0x00430E50 PC1.1 0x004314E0 PC1.0 0x00431590 XB1.0 ?.
+FileFinder::FILE_LOCATION FileFinder::LookForFile(char* apFilePath, UInt32 aiFlags)
+{
+    return LookForFile(apFilePath, aiFlags, 0xFFFF);
+}
+
+// Name & args src: OR PDB.
+// FUNCTION PC1.2.1 0x00431800 XB1.2.1 0x82148C98 PC1.2 0x004315B0 PC1.1 0x00431930 PC1.0 0x004319E0 XB1.0 ?.
+FileFinder::FILE_LOCATION FileFinder::LookForFile(char* apFilePath, UInt32 aiFlags, UInt32 aiArchiveType)
+{
+    if (!(aiFlags & SKIP_ARCHIVE) && ArchiveManager::FindFile(apFilePath, (ARCHIVE_TYPE)aiArchiveType))
+        return ARCHIVE;
+    if (!(aiFlags & SKIP_CWD) && _access(apFilePath, 0) != -1)
+        return HARDDRIVE;
+    if (!(aiFlags & SKIP_PATHS))
+    {
+        UInt32 J = NumPaths();
+        for (UInt32 I = 0; I < J; I++)
+        {
+            const char* pSearchPath = Path(I);
+            if (_strnicmp(apFilePath, pSearchPath, strlen(pSearchPath)))
+            {
+                char pname[0x104];
+                strcpy(pname, Path(I));
+                strcat(pname, apFilePath);
+                if (_access(pname, 0) != -1)
+                {
+                    strcpy(apFilePath, pname);
+                    return HARDDRIVE;
+                }
+            }
+        }
+    }
+    return NOTFOUND;
+}
+
+// Name & args & locals src: OR PDB.
+// FUNCTION PC1.2.1 0x00431B60 XB1.2.1 0x821486D0 PC1.2 0x00431910 PC1.1 0x00431F50 PC1.0 0x00432000 XB1.0 ?.
+void FileFinder::_AddPath(const char* apPath)
+{
+    if (apPath)
+    {
+        UInt32 uilen = strlen(apPath);
+        bool bslash = apPath[uilen - 1] != 0x5C;
+        char* cp = (char*)FormHeap_Allocate(bslash + strlen(apPath) + 1);
+        strcpy(cp, apPath);
+        if (bslash)
+        {
+            cp[uilen] = 0x5C;
+            cp[uilen + 1] = 0;
+        }
+        PathA.Add(cp);
+    }
+}
+
+// Name & args src: OR PDB.
+// FUNCTION PC1.2.1 0x00431370 XB1.2.1 0x821487C0 PC1.2 0x00431120 PC1.1 0x00431200 PC1.0 0x004312B0 XB1.0 ?.
+bool FileFinder::AccessFile(const char* apName, NiFile::OpenMode aeMode)
+{
+    bool bResult;
+    if (!aeMode)
+        bResult = (FileFinder::pFinder ? FileFinder::pFinder->Exist(apName, 0, 0, -1) : 0) != 0;
+    else
+    {
+        NiFile tempFile(apName, aeMode, 0);
+        bResult = tempFile;
+    }
+    return bResult;
+}
+
+// Name & args src: OR PDB.
+// FUNCTION PC1.2.1 0x00431440 XB1.2.1 ? PC1.2 0x004311F0 PC1.1 0x00431910 PC1.0 0x004319C0 XB1.0 ?.
+NiFile* FileFinder::GetFile(const char* apName, NiFile::OpenMode aeMode, UInt32 aiSize)
+{
+    return FileFinder::GetFile(apName, aeMode, aiSize, 0xFFFF);
+}
+
+// Adds one file to a file list when it exists loose or in the archives.
+// Name src: OR PDB. Args src: FNV PDB.
+// FUNCTION PC1.2.1 0x00431460 XB1.2.1 0x82149140 PC1.2 0x00431210 PC1.1 0x00431AC0 PC1.0 0x00431B70 XB1.0 ?.
+BSSimpleList<const char*>* FileFinder::BuildSingleFileList(const char* apSearchName, const char* apBaseFilename, UInt32 aiArchiveType,
+    BSSimpleList<const char*>* apFileList)
+{
+    BSSimpleList<const char*>* pList = apFileList;
+    if (!apFileList)
+        pList = new BSSimpleList<const char*>;
+    bool bFound = false;
+    if (ArchiveManager::bInvalidateOlderFiles.uValue.b)
+    {
+        WIN32_FIND_DATAA kData;
+        HANDLE hFind = FindFirstFileA(apSearchName, &kData);
+        if (hFind != INVALID_HANDLE_VALUE)
+        {
+            FindClose(hFind);
+            bFound = true;
+        }
+    }
+    if (bFound || ArchiveManager::FindFile(apSearchName, (ARCHIVE_TYPE)aiArchiveType))
+    {
+        UInt32 uiLength = strlen(apBaseFilename);
+        const char* pOutputName = strrchr(apBaseFilename, '\\');
+        const char* pName = strrchr(apSearchName, '\\');
+        if (pOutputName && pName)
+        {
+            uiLength -= strlen(pOutputName + 1);
+            char* pFile = (char*)FormHeap_Allocate(strlen(pName + 1) + uiLength + 1);
+            memcpy(pFile, apBaseFilename, uiLength);
+            pFile[uiLength] = 0;
+            strcat(pFile, pName + 1);
+            pList->AddHead(pFile);
+        }
+    }
+    if (pList->IsEmpty())
+    {
+        delete pList;
+        pList = 0;
+    }
+    return pList;
+}
+
+// FUNCTION PC1.2.1 0x004316E0 XB1.2.1 ? PC1.2 0x00431490 PC1.1 0x00431C90 PC1.0 0x00431D40 XB1.0 ?.
+FileFinder::FileFinder()
+{
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+    pFileLoader = 0;
+#endif
+    if (!FileFinder::pFinder)
+        FileFinder::pFinder = this;
+    NiFile::SetFileCreateFunc(GetFile);
+    NiFile::SetFileAccessFunc(AccessFile);
+}
+
+// FUNCTION PC1.2.1 0x00431770 XB1.2.1 0x821485D0 PC1.2 0x00431520 PC1.1 0x00431840 PC1.0 0x004318F0 XB1.0 ?.
+FileFinder::~FileFinder()
+{
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+    delete pFileLoader;
+#endif
+    for (UInt32 i = PathA.GetEffectiveSize(); i; )
+    {
+        --i;
+        _RemovePath(i);
+    }
+    if (FileFinder::pFinder == this)
+        FileFinder::pFinder = 0;
+}
+
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+// Name & args src: inferred.
+// FUNCTION PC1.2.1 - XB1.2.1 - PC1.2 - PC1.1 0x00404810 PC1.0 0x004046B0 XB1.0 ?.
+BSFileLoader* FileFinder::GetFinderFileLoader()
+{
+    return FileFinder::pFinder ? FileFinder::pFinder->pFileLoader : 0;
+}
+#endif
+
+// Name & args & locals src: OR PDB.
+// FUNCTION PC1.2.1 0x00430EF0 XB1.2.1 0x821488A8 PC1.2 0x00430C30 PC1.1 0x004312B0 PC1.0 0x00431360 XB1.0 ?.
+NiFile* FileFinder::GetFile(const char* apName, NiFile::OpenMode aeMode,
+    UInt32 aiSize, UInt32 aiArchiveType)
+{
+    NiFile* pfile = 0;
+    if (FileFinder::pFinder)
+    {
+        if (aeMode == 1)
+            pfile = new BSFile(apName, static_cast<NiFile::OpenMode>(aeMode), aiSize);
+        else
+        {
+            char pfileName[780];
+            UInt32 ewhere = FileFinder::pFinder->Exist(apName, pfileName, 0, 0xFFFFFFFF);
+            if (ewhere)
+            {
+                if (ewhere == 2)
+                {
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+                    if (FileFinder::pFinder && FileFinder::pFinder->pFileLoader)
+                        pfile = FileFinder::GetFinderFileLoader()->OpenArchiveFile(pfileName, aiArchiveType, true);
+                    if (!pfile)
+#endif
+                    pfile = ArchiveManager::GetFile(pfileName, aiSize, (ARCHIVE_TYPE)aiArchiveType);
+                }
+                else
+                    pfile = new BSFile(pfileName, static_cast<NiFile::OpenMode>(aeMode), aiSize);
+            }
+        }
+    }
+    return pfile;
+}
+
+// Builds the list of files matching a path, loose and in the archives.
+// Name & args & locals src: OR PDB.
+// FUNCTION PC1.2.1 0x00431970 XB1.2.1 0x82148EE8 PC1.2 0x00431720 PC1.1 0x00431D10 PC1.0 0x00431DC0 XB1.0 ?.
+BSSimpleList<const char*>* FileFinder::BuildFileList(const char* apSearchName, const char* apBaseFilename, UInt32 aiArchiveType,
+    BSSimpleList<const char*>* apFileList)
+{
+    if (!apSearchName || !apBaseFilename)
+        return 0;
+    if (!strstr(apSearchName, "*") && !strstr(apSearchName, "?"))
+        return FileFinder::BuildSingleFileList(apSearchName, apBaseFilename, aiArchiveType, apFileList);
+    BSSimpleList<const char*>* plist = apFileList;
+    if (!apFileList)
+        plist = new BSSimpleList<const char*>;
+    if (ArchiveManager::bInvalidateOlderFiles.uValue.b)
+    {
+        WIN32_FIND_DATAA fileData;
+        HANDLE hfile = FindFirstFileA(apSearchName, &fileData);
+        if (hfile != INVALID_HANDLE_VALUE)
+        {
+            UInt32 iPathSize = strlen(apBaseFilename);
+            const char* pbaseSlash = strrchr(apBaseFilename, '\\');
+            if (pbaseSlash)
+                iPathSize -= strlen(pbaseSlash + 1);
+            do
+            {
+                char* pfound = (char*)FormHeap_Allocate(iPathSize + strlen(fileData.cFileName) + 1);
+                memcpy(pfound, apBaseFilename, iPathSize);
+                pfound[iPathSize] = 0;
+                char* paddSlash = strrchr(pfound, '\\');
+                if (paddSlash)
+                {
+                    strcpy(paddSlash + 1, fileData.cFileName);
+                    plist->AddHead(pfound);
+                }
+            }
+            while (FindNextFileA(hfile, &fileData));
+            FindClose(hfile);
+        }
+    }
+    ArchiveManager::AddToFileList(plist, apSearchName, apBaseFilename, (ARCHIVE_TYPE)aiArchiveType);
+    if (plist->IsEmpty())
+    {
+        delete plist;
+        plist = 0;
+    }
+    return plist;
+}
+
+// Loads a file and casts it to a BSFile.
+// Name & args & locals src: OR PDB.
+// FUNCTION PC1.2.1 0x00431130 XB1.2.1 0x821493F0 PC1.2 0x00430E70 PC1.1 0x004315A0 PC1.0 0x00431650 XB1.0 ?.
+BSFile* FileFinder::GetBSFile(const char* apName, NiFile::OpenMode aeMode,
+    UInt32 aiSize, UInt32 aiArchiveType)
+{
+    NiFile* pniFile = FileFinder::GetFile(apName, aeMode, aiSize, aiArchiveType);
+    BSFile* pbsFile = dynamic_cast<BSFile*>(pniFile);
+    if (!pbsFile)
+    {
+        delete pniFile;
+        return 0;
+    }
+    return pbsFile;
+}
+
+// Name & args & locals src: OR PDB.
+// FUNCTION PC1.2.1 0x00431690 XB1.2.1 0x821493F0 PC1.2 0x00431440 PC1.1 0x00431C40 PC1.0 0x00431CF0 XB1.0 ?.
+BSFile* FileFinder::GetBSFile(const char* apName, NiFile::OpenMode aeMode,
+    UInt32 aiSize)
+{
+    NiFile* pniFile = FileFinder::GetFile(apName, aeMode, aiSize,
+        0xFFFF);
+    BSFile* pbsFile = dynamic_cast<BSFile*>(pniFile);
+    if (!pbsFile)
+    {
+        delete pniFile;
+        return 0;
+    }
+    return pbsFile;
+}
+
+// Last write time of a file, or of the archive that holds it.
+// Name src: inferred.
+// FUNCTION PC1.2.1 0x004315F0 XB1.2.1 0x82149350 PC1.2 0x004313A0 PC1.1 0x00431500 PC1.0 0x004315B0 XB1.0 ?.
+bool BSArchiveFileFinder_GetFileTime(const char* path, FILETIME* fileTime,
+    UInt32 typeMask)
+{
+    WIN32_FIND_DATAA findData;
+    memset(fileTime, 0, sizeof(*fileTime));
+    Archive* archive = ArchiveManager::GetArchiveForFile(path, (ARCHIVE_TYPE)typeMask);
+    if (archive)
+        path = archive->pFileName;
+    HANDLE find = FindFirstFileA(path, &findData);
+    if (find != INVALID_HANDLE_VALUE)
+    {
+        fileTime->dwLowDateTime = findData.ftLastWriteTime.dwLowDateTime;
+        fileTime->dwHighDateTime = findData.ftLastWriteTime.dwHighDateTime;
+        FindClose(find);
+        return true;
+    }
+    return false;
+}
+
+// Name src: OR PDB.
+// FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+UInt32 FileFinder::NumPaths()
+{
+    return PathA.GetEffectiveSize();
+}
+
+// Name src: OR PDB.
+// FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+const char* FileFinder::Path(UInt32 auiIndex)
+{
+    return this->PathA.GetAt(auiIndex);
+}
+
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+extern SettingT<INISettingCollection> bUseBackgroundFileLoader;
+
+// Name src: inferred.
+// FUNCTION PC1.2.1 - XB1.2.1 - PC1.2 - PC1.1 0x00431770 PC1.0 0x00431820 XB1.0 ?.
+void FileFinder::CreateFileLoader()
+{
+    if (pFinder && !pFinder->pFileLoader && bUseBackgroundFileLoader.uValue.b)
+    {
+        NiProcessorAffinity kAffinity = { 4, 0xC };
+        pFinder->pFileLoader = new BSFileLoader(kAffinity);
+    }
+}
+#endif
