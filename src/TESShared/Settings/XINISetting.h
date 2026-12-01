@@ -77,7 +77,11 @@ inline SettingT<INISettingCollection>::SettingT(const char* apName, SInt32 aiVal
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 0x0040D010 PC1.0 0x0040D140 XB1.0 ?.
 template <>
 inline SettingT<INISettingCollection>::SettingT(const char* apName, const char* apValue)
+#ifdef TES4_PTR64
+    : Setting(apName, apValue)
+#else
     : Setting(apName, (UInt32)(uintptr_t)apValue)
+#endif
 {
     (&SettingT<INISettingCollection>::stCollection)->SettingCollectionList<Setting>::Add(this);
 }

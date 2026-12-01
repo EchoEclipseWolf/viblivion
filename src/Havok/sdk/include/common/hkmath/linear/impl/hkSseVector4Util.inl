@@ -18,7 +18,7 @@ HK_FORCE_INLINE void HK_CALL hkVector4Util::transformPoints(const hkTransform& t
 	const hkQuadReal c1 = t.getColumn(1).getQuad();
 	const hkQuadReal c2 = t.getColumn(2).getQuad();
 	const hkQuadReal translation = t.getTranslation().getQuad();
-	const int outputOffset = (char*)vectorsOut - (const char*)vectorsIn;
+	const hkLong outputOffset = (char*)vectorsOut - (const char*)vectorsIn;   // port: was int (wraps on x64)
 	do
 	{
 		const hkQuadReal v = vectorsIn->getQuad();

@@ -906,7 +906,7 @@ void HK_CALL hkWorldOperationUtil::splitSimulationIslands(hkWorld* world)
                         for (int c = 0; c < entity->m_constraintsMaster.m_size; c++)
                         {
                             hkConstraintInfo info;
-                            master->m_constraint->getData()->getConstraintInfo(info);
+                            master->m_constraint->getData()->getConstraintInfo(info); HK_CONSTRAINT_INFO_ADD_PTR64_SLACK(info);
                             island->subConstraintInfo(master->m_constraint, info);
                             newIsland->addConstraintInfo(master->m_constraint, info);
                             master->m_constraint->setOwner(newIsland);

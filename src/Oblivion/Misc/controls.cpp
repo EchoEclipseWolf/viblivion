@@ -1608,11 +1608,11 @@ extern UInt8 g_aucKeyMapItalianShift[0x100];
 
 // Keyboard data format (c_dfDIKeyboard).
 // GLOBAL PC1.2.1 0x00A78E5C XB1.2.1 ? PC1.2 0x00A793AC PC1.1 0x00A466AC PC1.0 0x00A35AFC XB1.0 ?. Name src: DirectX SDK
-extern "C" const DIDATAFORMAT c_dfDIKeyboard = {24, 16, 2, 256, 256, (LPDIOBJECTDATAFORMAT)kKeyboardObjects};
+extern "C" const DIDATAFORMAT c_dfDIKeyboard = {sizeof(DIDATAFORMAT), sizeof(DIOBJECTDATAFORMAT), 2, 256, 256, (LPDIOBJECTDATAFORMAT)kKeyboardObjects};
 
 // Mouse data format (c_dfDIMouse2).
 // GLOBAL PC1.2.1 0x00A78A4C XB1.2.1 ? PC1.2 0x00A78F9C PC1.1 0x00A4629C PC1.0 0x00A356EC XB1.0 ?. Name src: DirectX SDK
-extern "C" const DIDATAFORMAT c_dfDIMouse2 = {24, 16, 2, 20, 11, (LPDIOBJECTDATAFORMAT)kMouse2Objects};
+extern "C" const DIDATAFORMAT c_dfDIMouse2 = {sizeof(DIDATAFORMAT), sizeof(DIOBJECTDATAFORMAT), 2, 20, 11, (LPDIOBJECTDATAFORMAT)kMouse2Objects};
 #endif
 
 // Name & args & locals src: OR PDB.

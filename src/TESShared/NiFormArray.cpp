@@ -28,7 +28,7 @@ void NiFormArray::InsertFormAt(UInt32 aiIndex, TESForm* apForm)
         UInt32 newsize = m_uiSize + 1;
         if (m_uiMaxSize < newsize)
             SetSize(m_uiGrowBy + newsize);
-        memmove(&m_pBase[aiIndex + 1], &m_pBase[aiIndex], (m_uiSize - aiIndex) * 4);
+        memmove(&m_pBase[aiIndex + 1], &m_pBase[aiIndex], (m_uiSize - aiIndex) * sizeof(*m_pBase));
         m_uiSize++;
         m_uiESize = m_uiSize;
         m_pBase[aiIndex] = apForm;

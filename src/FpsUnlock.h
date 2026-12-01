@@ -1,0 +1,52 @@
+// Framerate unlock with fixed-step, interpolated physics. Built only with TES4_FPS_UNLOCK.
+//
+// INI keys (defaults shown):
+//   [Display] iMaxFPS=0                frame cap; 0 = uncapped (vsync via iPresentInterval still applies)
+//   [Display] iRefreshRate=0           fullscreen refresh rate in Hz; 0 = driver default
+//   [HAVOK]   bPhysicsInterpolation=1  whole fMaxTime steps + render interpolation (needs iUpdateType=0)
+//   [General] bFPSLog=0                frame/physics stats to FPSUnlock.log every 2 s
+//
+// Test harness (toolchain\tools\harness.py; leave unset for normal play):
+//   [General] sHarnessLoadSave=        save to load from the main menu (no .ess)
+//   [General] fHarnessLoadDelay=1.5    seconds after the main menu opens before loading
+//   [General] fHarnessQuitAfter=0      quit this many seconds after reaching the world (or the menu, with no save)
+//   [General] bHarnessAlwaysActive=0   keep running while the window is inactive
+//   [General] fHarnessTurnRate=0       turn the player at this many deg/s
+//   [General] fHarnessMoveSpeed=0      glide forward at this many units/s over the terrain (fast horse ~500)
+//   [General] bHarnessGodMode=0        tgm once in the world
+//   [General] iHarnessCellTest=0       TES::TestAllCells(n) once in the world (3 = every cell, one per frame)
+//   [General] sHarnessTour=            ';'-separated cells to coc through, then quit
+//   [General] fHarnessTourDwell=15     seconds per tour stop
+//   [General] fHarnessGameHour=-1      GameHour set on each arrival; < 0 leaves it
+//   [General] bFPSLogFrames=0          every frame time to FPSFrames.csv
+//   [General] bProfilePhases=0         main-loop phase times to FPSPhases.csv
+#ifndef FPSUNLOCK_H
+#define FPSUNLOCK_H
+
+#ifdef TES4_FPS_UNLOCK
+
+#include "Types.h"
+
+namespace FpsUnlock
+{
+    // WinMain: 1 ms timer resolution, so Sleep(1) sleeps 1 ms.
+    void Init();
+    // After INI load and bhkWorld::iUpdateType: picks the physics mode.
+    void ApplyPhysicsSettings();
+    // Main::OnIdle, before the frame timer sample: waits out the iMaxFPS period.
+    void LimitFrame();
+    // Main::OnIdle, after the frame's physics steps are planned.
+    void FrameStats(float afGameDelta, UInt32 auiPhysicsSteps);
+    // Renderer::Init: iRefreshRate if the display has it at this resolution, else 0 (driver default).
+    UInt32 QRefreshRate(UInt32 auiWidth, UInt32 auiHeight);
+    // Main::OnIdle: drives the test harness.
+    void HarnessTick();
+    bool QAlwaysActive();
+    // Harness runs: answer each modal message box with its first button (logged to Harness.log).
+    bool QHarnessAutoAnswer(const char* apText);
+    // Main::OnIdle phase boundary 0..8 (0 = frame start, 8 = after Swap) for FPSPhases.csv.
+    void ProfMark(int aiMark);
+}
+
+#endif
+#endif

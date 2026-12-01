@@ -22,6 +22,9 @@ hkReferencedObject* HK_CALL hkSystemClockcreate()
 // FUNCTION PC1.2.1 0x00945A30 XB1.2.1 ? PC1.2 0x0079DDB0 PC1.1 0x008389C0 PC1.0 0x008388C0 XB1.0 ?.
 hkUint64 hkWindowsSystemClock::getTickCounter()
 {
+#ifdef _WIN64
+	return __rdtsc();
+#else
 	unsigned __int64 value;
 	__asm
 	{
@@ -32,6 +35,7 @@ hkUint64 hkWindowsSystemClock::getTickCounter()
 		mov dword ptr [value+4], edx
 	}
 	return value;
+#endif
 }
 
 // Name src: OR PDB.

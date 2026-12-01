@@ -84,7 +84,11 @@ public:
 
     NiDX9Renderer* m_pkRenderer;     // 08. Name src: Gamebryo 1.2.2.6
     NiPixelFormat m_kPixelFormat;    // 0C. Name src: Gamebryo 1.2.2.6
+#ifdef TES4_PTR64  // the integer view must be pointer-sized
+    union { uintptr_t m_uiTexture; D3DBaseTexturePtr m_pkD3DTexture; }; // 50. Name src: inferred
+#else
     union { UInt32 m_uiTexture; D3DBaseTexturePtr m_pkD3DTexture; }; // 50. Name src: inferred
+#endif
     UInt32 m_uiWidth;            // 54. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiHeight;               // 58. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiLevels;               // 5C. Name src: Gamebryo 1.2.2.6
@@ -138,7 +142,11 @@ public:
     // FUNCTION PC1.2.1 F0x007616D0 XB1.2.1 ? PC1.2 F0x008FB380 PC1.1 F0x00499B30 PC1.0 F0x004CD130 XB1.0 ?.
     virtual NiDX9DynamicTextureData* GetAsDynamicTexture() { return this; }
 
+#ifdef TES4_PTR64
+    union { uintptr_t m_uiSysMemTexture; D3DTexturePtr m_pkD3DLockableSysMemTexture; }; // 60. Name src: inferred
+#else
     union { UInt32 m_uiSysMemTexture; D3DTexturePtr m_pkD3DLockableSysMemTexture; }; // 60. Name src: inferred
+#endif
     UInt8 m_bLocked;          // 64. Name src: inferred
 };
 

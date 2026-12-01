@@ -97,6 +97,18 @@
 	<References>
 	</References>
 	<Files>
+		<File
+			RelativePath="LinkFixes.cpp"
+			>
+		</File>
+		<File
+			RelativePath="BinkStubX64.cpp"
+			>
+		</File>
+		<File
+			RelativePath="FpsUnlock.h"
+			>
+		</File>
 		<Filter
 			Name="SDK\BSMemory"
 			>
@@ -2121,6 +2133,10 @@
 				>
 			</File>
 		</Filter>
+		<File
+			RelativePath="FpsUnlock.cpp"
+			>
+		</File>
 	</Files>
 	<Globals>
 	</Globals>

@@ -1095,6 +1095,10 @@ void NiD3DShader::SetupSCMExtraData(NiD3DShader* pkD3DShader, NiGeometry* pkGeom
 template <>
 NiTArray<NiPointer<NiD3DPass> >::~NiTArray()
 {
+#ifdef TES4_PTR64
+    // Port fix: the #else body hand-codes the 4-byte new[] cookie; x64 uses 8, so freeing base - 4 corrupts the heap.
+    delete[] m_pBase;
+#else
     NiPointer<NiD3DPass>* base = m_pBase;
     if (base)
     {
@@ -1108,6 +1112,7 @@ NiTArray<NiPointer<NiD3DPass> >::~NiTArray()
         }
         operator delete[](reinterpret_cast<UInt32*>(base) - 1);
     }
+#endif
 }
 
 // FUNCTION PC1.2.1 0x0076CFF0 XB1.2.1 0x825C3620 PC1.2 0x008A5CE0 PC1.1 0x006D1BB0 PC1.0 0x006D1BB0 XB1.0 ?.

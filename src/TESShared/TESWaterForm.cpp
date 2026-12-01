@@ -396,7 +396,16 @@ bool TESWaterForm::Load(TESFile* apFile)
             apFile->GetChunkData(&cFlags, 1);
             break;
         case 'MANG':
+#ifdef TES4_PTR64  // three 32-bit form IDs on file
+            {
+                UInt32 auiIDs[3] = { 0, 0, 0 };
+                apFile->GetChunkData(auiIDs, sizeof(auiIDs));
+                for (UInt32 j = 0; j < 3; j++)
+                    pWaterWeatherControl[j] = (TESWaterForm*)(uintptr_t)auiIDs[j];
+            }
+#else
             apFile->GetChunkData(pWaterWeatherControl, sizeof(pWaterWeatherControl));
+#endif
             break;
         case 'MANM':
             {

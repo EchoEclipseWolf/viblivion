@@ -85,7 +85,7 @@ const hkShape* hkConvexPieceMeshShape::getChildShape(hkShapeKey key, hkShapeColl
         const hkUint32* stream = streamData->m_convexPieceStream.m_data + streamOffset;
         piece->m_numKeys = stream[0];
         piece->m_keys = (const int*)(stream + 1);
-        hkVector4* vertices = (hkVector4*)(((unsigned long)&buffer + sizeof(hkConvexPieceShape) + 15) & ~15u);
+        hkVector4* vertices = (hkVector4*)(((hkUlong)&buffer + sizeof(hkConvexPieceShape) + 15) & ~(hkUlong)15);
         piece->m_vertices = vertices;
         piece->m_numVertices = 0;
         for (int t = 0; t < piece->m_numKeys; ++t)
@@ -110,7 +110,7 @@ const hkShape* hkConvexPieceMeshShape::getChildShape(hkShapeKey key, hkShapeColl
         piece->m_numKeys = 1;
         const hkShapeKey* keys = (const hkShapeKey*)m_convexPieceStream->m_convexPieceSingleTriangles.m_data + (key - m_convexPieceStream->m_convexPieceOffsets.m_size);
         piece->m_keys = (const int*)keys;
-        hkVector4* vertices = (hkVector4*)(((unsigned long)&buffer + sizeof(hkConvexPieceShape) + 15) & ~15u);
+        hkVector4* vertices = (hkVector4*)(((hkUlong)&buffer + sizeof(hkConvexPieceShape) + 15) & ~(hkUlong)15);
         piece->m_vertices = vertices;
         piece->m_numVertices = 3;
         hkShapeCollection::ShapeBuffer triangleBuffer;

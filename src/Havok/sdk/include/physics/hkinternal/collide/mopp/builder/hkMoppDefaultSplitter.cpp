@@ -454,8 +454,8 @@ void hkMoppDefaultSplitter::distibuteMiddle(hkMoppCompilerPrimitive*& firstBegin
 		hkAlgorithm::quickSort(outputBegin, outputCount);
 	}
 
-	const int firstBytes = reinterpret_cast<int>(firstEnd) - reinterpret_cast<int>(firstBegin);
-	const int secondBytes = reinterpret_cast<int>(secondEnd) - reinterpret_cast<int>(secondBegin);
+	const int firstBytes = (int)((const char*)firstEnd - (const char*)firstBegin);
+	const int secondBytes = (int)((const char*)secondEnd - (const char*)secondBegin);
 	bool takeSecond = (firstBytes & -16) < (secondBytes & -16);
 
 	while (outputBegin < outputEnd)

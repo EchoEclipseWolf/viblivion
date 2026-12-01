@@ -73,7 +73,7 @@ void HK_CALL hkAgent3Bridge::createZombie(hkAgentEntry* entry, void* agentData, 
 void* HK_CALL hkAgent3Bridge::create(const hkAgent3Input& input, hkAgentEntry* entry, void* agentData)
 {
     hkCollisionAgent* agent = input.m_input->m_dispatcher->getNewCollisionAgent(*input.m_bodyA, *input.m_bodyB, *input.m_input, input.m_contactMgr);
-    entry->m_userData = reinterpret_cast<unsigned long>(agent);
+    entry->m_userData = reinterpret_cast<hkUlong>(agent);
     entry->m_streamCommand = hkAgent3::STREAM_CALL_AGENT;
     return agentData;
 }

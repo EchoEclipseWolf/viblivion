@@ -1643,7 +1643,13 @@ bool BSShaderAccumulator::RegisterObject(NiGeometry* apGeometry)
 
             if ((SInt32)uiShaderType > -1 && iKind >= 1)
             {
+#ifdef TES4_PTR64
+                // Port fix: not every property here is a BSShaderLightingProperty; retail over-reads uiReferenceID.
+                if (NiIsKindOf(BSShaderLightingProperty, pshp) && static_cast<BSShaderLightingProperty*>(pshp)->uiReferenceID
+                    && IsBoundVolumeOccluded(static_cast<BSShaderLightingProperty*>(pshp)->uiReferenceID, true))
+#else
                 if (static_cast<BSShaderLightingProperty*>(pshp)->uiReferenceID && IsBoundVolumeOccluded(static_cast<BSShaderLightingProperty*>(pshp)->uiReferenceID, true))
+#endif
                     return true;
                 NiAlphaProperty* pAlpha = pState->GetAlpha();
                 if (!apGeometry->GetBit(NiAVObject::SELECTIVE_XFORMS_OVERRIDE_MASK) && (UInt16)BSShaderManager::usRenderMode != 5)

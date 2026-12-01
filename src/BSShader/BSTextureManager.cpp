@@ -381,6 +381,28 @@ void BSTextureManager::LookupTextureParameters(NiRenderer* apOwner, UInt32 auiId
     *apuiArg = 0;
     switch (auiId)
     {
+#ifdef TES4_FPS_UNLOCK
+    // HDR blur chain at 512x512, not 256x256 (blocky glows at high res). The kernel is in texels, so the ini doubles
+    // it (fBlurRadius 7, iNumBlurpasses 3). Square keeps the 4:1 luminance chain.
+    case 0:
+        *apuiType = 0x26;
+        *apuiHeight = 0x200;
+        *apuiWidth = 0x200;
+        *apuiFormat = 0x71;
+        return;
+    case 1:
+        *apuiType = 0x26;
+        *apuiWidth = 0x200;
+        *apuiHeight = max(0x200, (SInt32)((float)apOwner->GetDefaultRenderTargetGroup()->GetHeight(0) * 0.5f));
+        *apuiFormat = 0x71;
+        return;
+    case 2:
+        *apuiType = 0x26;
+        *apuiHeight = 0x200;
+        *apuiWidth = 0x200;
+        *apuiFormat = 0x71;
+        return;
+#else
     case 0:
         *apuiType = 0x26;
         *apuiHeight = 0x100;
@@ -399,6 +421,7 @@ void BSTextureManager::LookupTextureParameters(NiRenderer* apOwner, UInt32 auiId
         *apuiWidth = 0x100;
         *apuiFormat = 0x71;
         return;
+#endif
     case 3:
         *apuiWidth = apOwner->GetDefaultRenderTargetGroup()->GetWidth(0);
         *apuiHeight = apOwner->GetDefaultRenderTargetGroup()->GetHeight(0);

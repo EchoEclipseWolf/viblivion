@@ -3,6 +3,7 @@
 #include <string.h>
 #include "TESShared/TESFaction.h"
 #include "TESShared/TESFile.h"
+#include "TESShared/DiskLayout.h"
 
 // FUNCTION PC1.2.1 0x0051FCD0 XB1.2.1 ? PC1.2 0x0051FF10 PC1.1 0x00514BA0 PC1.0 0x00515120 XB1.0 ?.
 TESFaction::~TESFaction()
@@ -194,7 +195,16 @@ bool TESFaction::Load(TESFile* apFile)
         case 'MANX':
             {
                 GROUP_REACTION* pdata = new GROUP_REACTION;
+#ifdef TES4_PTR64  // file layout: form ID, reaction
+                {
+                    UInt32 auiDisk[2] = { 0, 0 };
+                    apFile->GetChunkData(auiDisk, 8);
+                    pdata->pForm = (TESForm*)(uintptr_t)auiDisk[0];
+                    pdata->iReaction = (SInt32)auiDisk[1];
+                }
+#else
                 apFile->GetChunkData(pdata, sizeof(GROUP_REACTION));
+#endif
                 m_reactionList.Append(pdata);
             }
             break;

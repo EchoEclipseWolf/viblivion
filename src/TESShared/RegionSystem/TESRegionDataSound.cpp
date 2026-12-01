@@ -221,6 +221,7 @@
 #include <vector>
 #include <windows.h>
 #include <xmmintrin.h>
+#include "TESShared/DiskLayout.h"
 
 // FUNCTION PC1.2.1 0x004A55C0 XB1.2.1 ? PC1.2 0x004A53D0 PC1.1 0x0049DFC0 PC1.0 0x0049E0D0 XB1.0 ?.
 TESRegionDataSound::TESRegionDataSound()
@@ -342,11 +343,25 @@ bool TESRegionDataSound::LoadRegionDataSound(TESFile* apFile)
             return true;
         }
         UInt32 uisize = apFile->GetChunkSize();
+#ifdef TES4_PTR64  // file entries are 12 bytes: sound ID, flags, chance
+        UInt32 uicount = uisize / 12;
+        if (uisize != 4)
+        {
+            static const DiskField kFields[] = { TES4_DISK_FIELD(TESRegionSound, pSound, 0),
+                TES4_DISK_FIELD(TESRegionSound, uiFlags, 4), TES4_DISK_FIELD(TESRegionSound, uiChance, 8) };
+            TESRegionSound* tmpArray = new TESRegionSound[uicount];
+            UInt8* pdisk = new UInt8[uicount * 12 + 1];
+            apFile->GetChunkData(pdisk, uicount * 12);
+            for (UInt32 j = 0; j < uicount; j++)
+                DiskToMem(&tmpArray[j], pdisk + j * 12, 12, kFields, TES4_DISK_COUNT(kFields));
+            delete[] pdisk;
+#else
         UInt32 uicount = uisize / sizeof(TESRegionSound);
         if (uisize != 4)
         {
             TESRegionSound* tmpArray = new TESRegionSound[uicount];
             apFile->GetChunkData(tmpArray, uicount * sizeof(TESRegionSound));
+#endif
             UInt32 i = uicount;
             if (i > 0)
             {

@@ -20,7 +20,7 @@ void HK_CALL hkWorldConstraintUtil::removeConstraint(hkConstraintInstance* const
 	static_cast<hkSimulationIsland*>(constraint->getOwner())->m_splitCheckRequested = true;
 
 	hkConstraintInfo info;
-	internal->m_data->getConstraintInfo(info);
+	internal->m_data->getConstraintInfo(info); HK_CONSTRAINT_INFO_ADD_PTR64_SLACK(info);
 	constraint->getOwner()->subConstraintInfo(constraint, info);
 	constraint->setOwner(0);
 
@@ -104,7 +104,7 @@ void HK_CALL hkWorldConstraintUtil::addConstraint(hkWorld* world, hkConstraintIn
 	constraint->m_owner = masterEntity->m_simulationIsland;
 	{
 		hkConstraintInfo info;
-		intern->m_data->getConstraintInfo(info);
+		intern->m_data->getConstraintInfo(info); HK_CONSTRAINT_INFO_ADD_PTR64_SLACK(info);
 		constraint->m_owner->addConstraintInfo(constraint, info);
 	}
 

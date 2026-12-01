@@ -232,7 +232,13 @@ bool L3Stream::LoadBuffer(char* apPath)
         delete pFile;
         return false;
     }
+#ifdef TES4_PTR64
+    // Port fix: the bit reader looks up to a few bytes past the last frame; pad with zeros (retail over-reads).
+    buffer = (UInt8*)operator new(bufferSize + 64);
+    memset(buffer + bufferSize, 0, 64);
+#else
     buffer = (UInt8*)operator new(bufferSize);
+#endif
     pFile->NiBinaryStream::Read(buffer, bufferSize);
     delete pFile;
     FrameCount = 0;

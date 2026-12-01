@@ -153,6 +153,10 @@ UInt32 bhkWorld::iSteps;
 
 // GLOBAL PC1.2.1 0x00BA7910 XB1.2.1 ? PC1.2 0x00B9C310 PC1.1 0x00B61D10 PC1.0 0x00B48090 XB1.0 ?. Name src: OR PDB
 float bhkWorld::fTimeRemainder;
+#ifdef TES4_FPS_UNLOCK
+bool bhkWorld::bFixedStepInterp;
+float bhkWorld::fInterpAlpha;
+#endif
 
 // GLOBAL PC1.2.1 0x00B2E2E4 XB1.2.1 ? PC1.2 0x006E3450 PC1.1 0x00AE4D98 PC1.0 0x00ACF788 XB1.0 ?. Name src: OR PDB
 float bhkWorld::fBSDeltaTime = 0.01600000075995922f;
@@ -2440,6 +2444,28 @@ void bhkWorld::SetDeltaTime(float afDeltaTime, bool abQuickSimulate)
         return;
     }
     unsigned int imaxSteps = abQuickSimulate ? 2 : 3;
+#ifdef TES4_FPS_UNLOCK
+    if (bhkWorld::bFixedStepInterp)
+    {
+        // Whole steps only (mode 0's odd-sized half steps made bodies stutter at high fps). Up to 4 catch-up steps
+        // hold real time down to 15 fps at 1/60; the rest is dropped.
+        const float fstep = bhkWorld::fMaxStepTime;
+        unsigned int isteps = (unsigned int)(bhkWorld::fDeltaTime / fstep);
+        if (isteps > 4)
+            isteps = 4;
+        float fremainder = bhkWorld::fDeltaTime - isteps * fstep;
+        if (fremainder > fstep)
+            fremainder = fstep;
+        else if (fremainder < 0.0f)
+            fremainder = 0.0f;
+        bhkWorld::iSteps = isteps;
+        bhkWorld::fStepTime = fstep;
+        bhkWorld::fDeltaTime = isteps * fstep;
+        bhkWorld::fTimeRemainder = fremainder;
+        bhkWorld::fInterpAlpha = fremainder / fstep;
+        return;
+    }
+#endif
     switch (bhkWorld::iUpdateType)
     {
     case 0:

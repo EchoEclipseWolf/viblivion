@@ -20,7 +20,7 @@ public:
     HK_FORCE_INLINE ~hkStringMap() {}
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE void insert(const char* key, V val) { m_map.insert(key, (unsigned long)val); }
+    HK_FORCE_INLINE void insert(const char* key, V val) { m_map.insert(key, (hkUlong)val); }
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     HK_FORCE_INLINE Dummy* findKey(const char* key) const { return m_map.findKey(key); }
@@ -29,10 +29,14 @@ public:
     HK_FORCE_INLINE hkBool hasKey(const char* key) const { return m_map.hasKey(key); }
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE V getWithDefault(const char* key, V def) const { return (V)m_map.getWithDefault(key, (unsigned long)def); }
+    HK_FORCE_INLINE V getWithDefault(const char* key, V def) const { return (V)m_map.getWithDefault(key, (hkUlong)def); }
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE hkResult get(const char* key, V* out) const { return m_map.get(key, reinterpret_cast<unsigned long*>(out)); }
+#ifdef TES4_PTR64  // V may be narrower than the 64-bit slot
+    HK_FORCE_INLINE hkResult get(const char* key, V* out) const { hkUlong v; hkResult r = m_map.get(key, &v); if (r == HK_SUCCESS) *out = (V)v; return r; }
+#else
+    HK_FORCE_INLINE hkResult get(const char* key, V* out) const { return m_map.get(key, reinterpret_cast<hkUlong*>(out)); }
+#endif
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     HK_FORCE_INLINE hkResult remove(const char* key) { return m_map.remove(key); }
@@ -56,7 +60,7 @@ public:
     HK_FORCE_INLINE V getValue(Dummy* it) const { return (V)m_map.getValue(it); }
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE void setValue(Dummy* it, V val) { m_map.setValue(it, (unsigned long)val); }
+    HK_FORCE_INLINE void setValue(Dummy* it, V val) { m_map.setValue(it, (hkUlong)val); }
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     HK_FORCE_INLINE Dummy* getNext(Dummy* it) const { return m_map.getNext(it); }

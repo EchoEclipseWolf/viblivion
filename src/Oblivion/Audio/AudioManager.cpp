@@ -309,7 +309,7 @@ UInt16 AudioManager::FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 
     L3Decoder* pDecoder = new L3Decoder(pReader);
     // Mono 16-bit PCM at the stream's sample rate, one 0x900 byte block per MP3 frame.
     DSBUFFERDESC desc = {};
-    desc.dwSize = 0x24;
+    desc.dwSize = sizeof(DSBUFFERDESC);
     WAVEFORMATEX wfx;
     wfx.cbSize = 0;
     UInt32 uiRate = pReader->m_FrameHeader->samplefrequency;
@@ -381,7 +381,11 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
         {
             if (pFile->m_bGood)
             {
+#ifdef TES4_PTR64
+                memcpy(pInfo->adwInfo, &pFile, sizeof(pFile));
+#else
                 pInfo->adwInfo[0] = (DWORD)(uintptr_t)pFile;
+#endif
                 pInfo->lDiskOffset = 0;
                 return 0;
             }
@@ -391,7 +395,11 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
     }
     case MMIOM_CLOSE:
     {
+#ifdef TES4_PTR64  // the pointer spans adwInfo[0..1]
+        BSFile* pFile; memcpy(&pFile, pInfo->adwInfo, sizeof(pFile));
+#else
         BSFile* pFile = (BSFile*)(uintptr_t)pInfo->adwInfo[0];
+#endif
         if (!pFile)
             return MMIOERR_CANNOTCLOSE;
         delete pFile;
@@ -399,7 +407,11 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
     }
     case MMIOM_READ:
     {
+#ifdef TES4_PTR64  // the pointer spans adwInfo[0..1]
+        BSFile* pFile; memcpy(&pFile, pInfo->adwInfo, sizeof(pFile));
+#else
         BSFile* pFile = (BSFile*)(uintptr_t)pInfo->adwInfo[0];
+#endif
         if (!pFile)
             return MMIOERR_CANNOTREAD;
         LRESULT iRead = pFile->ReadBytes((void*)lParam1, lParam2);
@@ -413,7 +425,11 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
             iOrigin = NiFile::ms_iSeekSet;
         else if (lParam2 == SEEK_END)
             iOrigin = NiFile::ms_iSeekEnd;
+#ifdef TES4_PTR64  // the pointer spans adwInfo[0..1]
+        BSFile* pFile; memcpy(&pFile, pInfo->adwInfo, sizeof(pFile));
+#else
         BSFile* pFile = (BSFile*)(uintptr_t)pInfo->adwInfo[0];
+#endif
         if (!pFile)
             return MMIOERR_CANNOTSEEK;
         pFile->Seek(lParam1, iOrigin);
@@ -2319,7 +2335,7 @@ AudioManager::AudioManager(void* hWnd)
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     DSBUFFERDESC kDesc;
     memset(&kDesc, 0, sizeof(kDesc));
-    kDesc.dwSize = 0x24;
+    kDesc.dwSize = sizeof(DSBUFFERDESC);
 #if OBLIVION_VERSION < OBLIVION_1_1_425
     if (AudioManager::bUseSoftwareAudio3D.uValue.b)
         iAudioFlags |= 0x80;
@@ -2338,7 +2354,7 @@ AudioManager::AudioManager(void* hWnd)
     iAudioFlags |= 1;
     DSBUFFERDESC kDesc;
     memset(&kDesc, 0, sizeof(kDesc));
-    kDesc.dwSize = 0x24;
+    kDesc.dwSize = sizeof(DSBUFFERDESC);
     // A second, unchecked caps query into a local whose dwSize is never set.
     DSCAPS kLocalCaps;
     pDirectSound->GetCaps(&kLocalCaps);
@@ -2809,8 +2825,8 @@ void AudioManager::MediaUpdate()
     }
     IMediaEvent* pEvent;
     long lCode;
-    long lParam1;
-    long lParam2;
+    LONG_PTR lParam1;  // == long on x86
+    LONG_PTR lParam2;
     UInt32 icurrentTime = appTimer.GetTime();
     float fcurrPct = (float)(icurrentTime - startQueueTime) / 1700.0f;
     if (fcurrPct < 0.0f)

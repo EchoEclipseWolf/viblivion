@@ -95,7 +95,7 @@ public:
     UInt32 Length() const { return m_dataLen == kLength_Unknown ? strlen(m_data) : m_dataLen; }
     // Name src: inferred.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    const char* c_str() const { return int(m_data) != 0 ? m_data : ""; }
+    const char* c_str() const { return m_data != 0 ? m_data : ""; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     char* String() const { return m_data; }

@@ -72,10 +72,10 @@ public:
     HK_FORCE_INLINE hkBool getWantRuntime() const { return m_wantRuntime; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE unsigned int getUserData() const { return m_userData; }
+    HK_FORCE_INLINE hkUserDataUint getUserData() const { return m_userData; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE void setUserData(unsigned int v) { m_userData = v; }
+    HK_FORCE_INLINE void setUserData(hkUserDataUint v) { m_userData = v; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     hkConstraintInstance::ConstraintPriority getPriority() const;
@@ -117,7 +117,7 @@ protected:
     hkBool m_wantRuntime;  // +0x19. Name src: OR PDB
     const char* m_name;  // +0x1C. Name src: OR PDB
 public:
-    unsigned int m_userData;  // +0x20. Name src: OR PDB
+    hkUserDataUint m_userData;  // +0x20. Name src: OR PDB
 protected:
     hkConstraintInternal* m_internal;  // +0x24. Name src: OR PDB
 };

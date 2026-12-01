@@ -1839,7 +1839,13 @@ template class NiTMapBase<NiTPointerAllocator<unsigned int >, unsigned int, TESF
 // INIT PC1.2.1 0x009DBF80 XB1.2.1 ? PC1.2 0x009DBCA0 PC1.1 0x0099F980 PC1.0 0x0099BFA0 XB1.0 ?.
 // DEST PC1.2.1 0x00A18530 XB1.2.1 ? PC1.2 0x00A18250 PC1.1 0x009F0110 PC1.0 0x009DEAC0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B06164 XB1.2.1 0x82A6FB2C PC1.2 0x00B06164 PC1.1 0x00AEDE54 PC1.0 0x00AD7AB4 XB1.0 ?. Name src: OR PDB
+#ifdef TES4_PTR64
+// Port fix: the map copies its keys. Retail keys on the forms' editor-ID strings, which overrides and discarded
+// records free (retail survives the read-after-free because its heap never unmaps).
+BSTCaseInsensitiveStringMap<TESForm*> TESForm::allFormsByEditorID(0xFA1, true);
+#else
 BSTCaseInsensitiveStringMap<TESForm*> TESForm::allFormsByEditorID(0xFA1, false);
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 F0x0060D0A0 XB1.2.1 ? PC1.2 F0x009569D0 PC1.1 F0x005287E0 PC1.0 F0x00463110 XB1.0 ?.

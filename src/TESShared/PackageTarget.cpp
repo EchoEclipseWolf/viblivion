@@ -248,6 +248,9 @@ void PackageTarget::LoadGame()
         }
         break;
     case 2:
+#ifdef TES4_PTR64  // 4-byte value into the pointer-sized slot
+        this->pReference = 0;
+#endif
         pSaveLoadGame->LoadGameData(&this->pReference, 4);
         break;
     }

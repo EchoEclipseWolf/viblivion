@@ -6,7 +6,7 @@ HK_FORCE_INLINE const char* hkAction::getName() const { return m_name; }
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-HK_FORCE_INLINE unsigned int hkAction::getUserData() const { return m_userData; }
+HK_FORCE_INLINE hkUserDataUint hkAction::getUserData() const { return m_userData; }
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
@@ -26,7 +26,7 @@ HK_FORCE_INLINE void hkAction::setName(const char* v) { m_name = v; }
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-HK_FORCE_INLINE void hkAction::setUserData(unsigned int v) { m_userData = v; }
+HK_FORCE_INLINE void hkAction::setUserData(hkUserDataUint v) { m_userData = v; }
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

@@ -114,7 +114,7 @@ extern "C" int HK_CALL _snprintf(char*, unsigned int, const char*, ...);
 
 // Name src: TDU PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x008F6010 XB1.2.1 ? PC1.2 0x0074E210 PC1.1 0x007E7FE0 PC1.0 0x007E7EB0 XB1.0 ?.
-void hkStackTracer::dumpStackTrace(const unsigned long* trace, int numtrace, PrintFunction pfunc, void* context)
+void hkStackTracer::dumpStackTrace(const hkUlong* trace, int numtrace, PrintFunction pfunc, void* context)
 {
     void* process = GetCurrentProcess();
     for (int index = 0; index < numtrace; ++index)

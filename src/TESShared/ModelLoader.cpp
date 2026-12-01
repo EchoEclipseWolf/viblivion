@@ -2922,7 +2922,7 @@ LockFreeMap<char const*, Model*>::LockFreeMap(UInt32 auiMaxThreads, UInt32 auiNu
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (MarkedPointer<HashListNode>*)new Bucket[auiNumBuckets];
-    pReferencedNodes = (HashListNode**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -2934,7 +2934,7 @@ LockFreeMap<char const*, KFModel*>::LockFreeMap(UInt32 auiMaxThreads, UInt32 aui
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = new Bucket[auiNumBuckets];
-    pReferencedNodes = (void**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -5921,9 +5921,13 @@ typedef LockFreeQueue<NiPointer<IOTask> > IOTaskQueue;
 template <class Node> inline bool QueueCompareExchange(Node* volatile* location,
     Node* desired, Node* expected)
 {
+#ifdef TES4_PTR64
+    return InterlockedCompareExchangePointer((void* volatile*)location, desired, expected) == expected;
+#else
     bool result = InterlockedCompareExchange((volatile LONG*)location,
         (LONG)(uintptr_t)desired, (LONG)(uintptr_t)expected) == (LONG)(uintptr_t)expected;
     return result;
+#endif
 }
 
 // Name src: OR PDB.
@@ -5949,7 +5953,11 @@ void LockFreeQueue<T>::LockFreeQueueInterface::Push(T* apItem)
             QueueCompareExchange(&pQueue->pTail, pNext, pCurrentTail);
             continue;
         }
+#ifdef TES4_PTR64
+        if (InterlockedCompareExchangePointer((void* volatile*)&pCurrentTail->pNext, pNode, 0) != 0)
+#else
         if (InterlockedCompareExchange((volatile LONG*)&pCurrentTail->pNext, (LONG)(uintptr_t)pNode, 0) != 0)
+#endif
             continue;
         pQueue->IncrementCount();
         QueueCompareExchange(&pQueue->pTail, pNode, pTail);
@@ -5963,7 +5971,9 @@ template FR2MatrixVTC<float>::FR2MatrixVTC();
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00439050 XB1.2.1 0x826A6710 PC1.2 0x00438ED0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+#ifndef _WIN64
 template std::vector<float, FaceGenAlloc<float> >::iterator std::vector<float, FaceGenAlloc<float> >::erase(std::vector<float, FaceGenAlloc<float> >::iterator, std::vector<float, FaceGenAlloc<float> >::iterator);
+#endif
 
 extern SettingT<GameSettingCollection> fMagicCostScale;
 extern SettingT<GameSettingCollection> fPotionT3RetMagMult;
@@ -6986,7 +6996,7 @@ LockFreeMap<TESObjectREFR*, NiPointer<QueuedReference> >::LockFreeMap(UInt32 aui
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (MarkedPointer<HashListNode>*)new Bucket[auiNumBuckets];
-    pReferencedNodes = (HashListNode**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -6998,7 +7008,7 @@ LockFreeMap<AnimIdle*, NiPointer<QueuedAnimIdle> >::LockFreeMap(UInt32 auiMaxThr
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = new Bucket[auiNumBuckets];
-    pReferencedNodes = (void**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -7010,7 +7020,7 @@ LockFreeMap<TESObjectREFR*, NiPointer<QueuedHelmet> >::LockFreeMap(UInt32 auiMax
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = new Bucket[auiNumBuckets];
-    pReferencedNodes = (void**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }

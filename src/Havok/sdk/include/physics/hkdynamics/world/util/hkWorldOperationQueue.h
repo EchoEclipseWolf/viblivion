@@ -352,7 +352,11 @@ namespace hkWorldOperation
         // Name src: TDU PDB.
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
         HK_FORCE_INLINE BiggestOperation() : BaseOperation(OPERATION_ID_ANY) {}
+#ifdef TES4_PTR64  // must hold the largest operation, whose four slots may be pointers
+        hkUlong dummy[4];  // +0x8. Name src: inferred
+#else
         int dummy[4];  // +0x4. Name src: inferred
+#endif
     };
 }
 

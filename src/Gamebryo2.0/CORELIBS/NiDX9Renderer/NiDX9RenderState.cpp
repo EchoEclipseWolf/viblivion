@@ -47,7 +47,7 @@ void NiDX9RenderState::RestoreVertexShader()
 
 // Name src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x0077B3C0 XB1.2.1 ? PC1.2 0x008BAB80 PC1.1 0x006E0170 PC1.0 0x006E01C0 XB1.0 ?.
-void NiDX9RenderState::ClearVertexShader(UInt32 value)
+void NiDX9RenderState::ClearVertexShader(NiD3DShaderBits value)
 {
     if (m_uiVertexShader == value)
     {

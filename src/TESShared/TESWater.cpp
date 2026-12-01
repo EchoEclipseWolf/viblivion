@@ -1236,7 +1236,16 @@ void TESWaterSystem::RenderWaterGroupStencil(NiCamera* apCamera, NiNode* apScene
     {
         spCamera = new NiCamera;
         if (!spReflectionTexture)
+#ifdef TES4_FPS_UNLOCK
+        {
+            // Screen-sized reflection target (shares screen depth); retail's square 256x256 was heavily magnified.
+            NiRenderTargetGroup* pScreen = BSShaderManager::pRenderer->GetDefaultRenderTargetGroup();
+            spReflectionTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer),
+                pScreen->GetWidth(0), pScreen->GetHeight(0), 0, 0, 0);
+        }
+#else
             spReflectionTexture = BSShaderManager::pTextureManager->BorrowRenderedTexture(((NiD3DRenderer*)BSShaderManager::pRenderer), 0x100, 0, 0, 0);
+#endif
     }
 
     float fHeight = fLastWaterHeight;
@@ -1879,7 +1888,11 @@ struct TESWaterGridRoot
 struct TESWaterGridData
 {
     UInt32 pad00;                   // 00. Name src: inferred
+#ifdef TES4_PTR64  // mirrors TESWater: bOn, spWaterNode, spaWaterGeometry
+    void* pad04;                    // 04. Name src: inferred
+#else
     UInt32 pad04;                   // 04. Name src: inferred
+#endif
     TESWaterGridRoot* pWater;       // 08. Name src: inferred
 };
 // Type location src: inferred.

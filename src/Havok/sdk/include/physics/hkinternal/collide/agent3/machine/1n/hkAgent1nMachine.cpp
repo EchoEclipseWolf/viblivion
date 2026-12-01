@@ -20,6 +20,11 @@
 #include <hkmath/linear/hkVector4Util.h>
 #include <hkcollide/agent/hkProcessCdPoint.h>
 
+#ifdef TES4_PTR64  // agent streams are copied in 16-byte blocks (hkString::memCpy16)
+static_assert((sizeof(hkAgent1nMachinePaddedEntry) & 15) == 0, "hkAgent1nMachinePaddedEntry must be a multiple of 16 bytes");
+static_assert((sizeof(hkAgent1nMachineTimEntry) & 15) == 0, "hkAgent1nMachineTimEntry must be a multiple of 16 bytes");
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00934270 XB1.2.1 0x8285D128 PC1.2 0x0078C590 PC1.1 0x008271A0 PC1.0 0x00827120 XB1.0 ?.
 // Starts the track with one sector holding only the STREAM_END entry.
@@ -532,7 +537,7 @@ void HK_CALL hkAgent1nMachine_Process(hkAgent1nTrack& agentTrack, const hkAgent3
             else if (readHeader->m_shapeKey < key)
             {
                 // the shape is gone: destroy the agent
-                hkAgentData* data = ((readHeader->m_streamCommand & 0xe) == hkAgent3::STREAM_CALL_WITH_TIM) ? hkAddByteOffset<hkAgentData>(readHeader, 0x20) : hkAddByteOffset<hkAgentData>(readHeader, 0x10);
+                hkAgentData* data = ((readHeader->m_streamCommand & 0xe) == hkAgent3::STREAM_CALL_WITH_TIM) ? hkAddByteOffset<hkAgentData>(readHeader, sizeof(hkAgent1nMachineTimEntry)) : hkAddByteOffset<hkAgentData>(readHeader, sizeof(hkAgent1nMachinePaddedEntry));
                 readPtr = hkAddByteOffset(readPtr, readHeader->m_size);
                 hkContactMgr* mgr = input.m_contactMgr;
                 dispatcher->getAgent3DestroyFunc(readHeader->m_agentType)(readHeader, data, mgr);
@@ -834,13 +839,13 @@ void HK_CALL hkAgent1nMachine_VisitAllAgents(hkAgent1nTrack& track, hkAgent1nMac
 		hkAgent1nMachineEntry* entry = reinterpret_cast<hkAgent1nMachineEntry*>(dst);
 		const hkUint32 key = reinterpret_cast<hkAgent1nMachineEntry*>(entryStart)->m_shapeKey;
 		hkAgent1nMachine_VisitorInput vin = *input;
-		int agentOffset = 0x10;
+		int agentOffset = sizeof(hkAgent1nMachinePaddedEntry);
 		hkShapeCollection::ShapeBuffer buffer;
 
 		switch (entry->m_streamCommand)
 		{
 		case hkAgent3::STREAM_CALL_WITH_TIM_FLIPPED:
-			agentOffset = 0x20;
+			agentOffset = sizeof(hkAgent1nMachineTimEntry);
 		case hkAgent3::STREAM_CALL_FLIPPED:
 			{
 				const hkShape* childShape = input->m_shapeCollection->getChildShape(key, buffer);
@@ -851,7 +856,7 @@ void HK_CALL hkAgent1nMachine_VisitAllAgents(hkAgent1nTrack& track, hkAgent1nMac
 			}
 			break;
 		case hkAgent3::STREAM_CALL_WITH_TIM:
-			agentOffset = 0x20;
+			agentOffset = sizeof(hkAgent1nMachineTimEntry);
 		case hkAgent3::STREAM_CALL:
 		case hkAgent3::STREAM_CALL_AGENT:
 			child.setShape(input->m_shapeCollection->getChildShape(key, buffer), key);
@@ -863,7 +868,7 @@ void HK_CALL hkAgent1nMachine_VisitAllAgents(hkAgent1nTrack& track, hkAgent1nMac
 			}
 			break;
 		case hkAgent3::STREAM_END:
-			dst += 0x10;
+			dst += sizeof(hkAgent1nMachinePaddedEntry);
 			break;
 		}
 

@@ -515,6 +515,15 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     static float QDeltaTime() { return fDeltaTime; }
+#ifdef TES4_FPS_UNLOCK
+    // Fixed-step physics (iUpdateType 0 and bPhysicsInterpolation): SetDeltaTime takes whole fMaxStepTime steps
+    // and keeps the rest; fInterpAlpha = rest / step places each body between its last two states.
+    static bool bFixedStepInterp;
+    static float fInterpAlpha;
+    static float QFixedStep() { return fMaxStepTime; }
+    static UInt32 QUpdateType() { return iUpdateType; }
+    static UInt32 QSteps() { return iSteps; }
+#endif
     // Adds a world object to the Havok world.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0088C210 XB1.2.1 0x82794700 PC1.2 0x006E4650 PC1.1 0x006F6E60 PC1.0 0x006F7010 XB1.0 ?.

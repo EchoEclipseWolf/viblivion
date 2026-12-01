@@ -1196,6 +1196,16 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004534D0 XB1.2.1 0x8212C3A8 PC1.2 0x004534C0 PC1.1 0x00453F70 PC1.0 0x00454060 XB1.0 ?.
     void LoadGameData(void* apData, UInt32 aiSize);
+#if defined(_WIN64) && defined(TES4_X64_AUDIT)
+    template <class T> void LoadGameData(T* apData, UInt32 aiSize)
+    { X64AuditType<T> kAudit; (void)kAudit; LoadGameData((void*)apData, aiSize); }
+    template <class T> void LoadGameData(T* apData, UInt32 aiSize, UInt32 aiElementSize)
+    { X64AuditType<T> kAudit; (void)kAudit; LoadGameData((void*)apData, aiSize, aiElementSize); }
+    template <class T> void SaveGameData(T* apData, UInt32 aiSize)
+    { X64AuditType<T> kAudit; (void)kAudit; SaveGameData((void*)apData, aiSize); }
+    template <class T> void SaveGameData(T* apData, UInt32 aiSize, UInt32 aiElementSize)
+    { X64AuditType<T> kAudit; (void)kAudit; SaveGameData((void*)apData, aiSize, aiElementSize); }
+#endif
 #ifdef XENON
     // Xbox: reads the data, then byte-swaps it in place element by element (2, 4 or 8 byte elements).
     // Name src: inferred.

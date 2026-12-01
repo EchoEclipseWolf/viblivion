@@ -19,6 +19,8 @@
 #include <xmmintrin.h>
 #include "BSHavok/bhkRefObject.h"
 #include <stdio.h>
+#include "TESShared/DiskLayout.h"
+#include "Port/PortLog.h"
 
 // INIT PC1.2.1 0x00A12160 XB1.2.1 ? PC1.2 0x00A002E0 PC1.1 0x009DCE10 PC1.0 0x009CB7C0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00BA7C00 XB1.2.1 0x82AEC100 PC1.2 0x00B9C600 PC1.1 0x00B62900 PC1.0 0x00B48C80 XB1.0 ?. Name src: Gamebryo 1.2.2.6
@@ -58,6 +60,49 @@ void bhkSerializable::LoadBinary(NiStream& arStream)
     LoadCInfo(arStream);
 }
 
+#ifdef TES4_PTR64
+// .nif files hold the 32-bit image of each cinfo struct; bhkCinfoLayout64.inl maps it onto the 64-bit layout.
+struct bhkCinfoLayout64
+{
+    const char* pClassName;
+    UInt32 uiSize;
+    const DiskField* pFields;
+    UInt32 uiCount;
+};
+#include "BSHavok/bhkCinfoLayout64.inl"
+
+static const bhkCinfoLayout64* FindCinfoLayout64(const char* apClassName)
+{
+    for (UInt32 i = 0; i < TES4_DISK_COUNT(kCinfoLayouts64); i++)
+    {
+        if (!strcmp(kCinfoLayouts64[i].pClassName, apClassName))
+            return &kCinfoLayouts64[i];
+    }
+    return 0;
+}
+
+void bhkReadCinfoImage64(NiStream& arStream, const char* pName, void* apInfo, SInt32 isize)
+{
+    UInt8 aucImage[0x100];
+    if (isize > (SInt32)sizeof(aucImage))
+        isize = sizeof(aucImage);
+    arStream.Istr().BinaryRead(aucImage, isize, 0, 0);
+    const bhkCinfoLayout64* pLayout = FindCinfoLayout64(pName);
+    if (pLayout && (UInt32)isize <= pLayout->uiSize)
+        DiskToMem(apInfo, aucImage, isize, pLayout->pFields, pLayout->uiCount);
+    else
+    {
+        static bool bWarned = false;
+        if (!bWarned)
+        {
+            bWarned = true;
+            PortLog("x64: no cinfo layout for %s (%d bytes); copied raw\n", pName, (int)isize);
+        }
+        memcpy(apInfo, aucImage, isize);
+    }
+}
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0089D670 XB1.2.1 0x827AA2E0 PC1.2 0x006F5AC0 PC1.1 0x0072A840 PC1.0 0x0072AAD0 XB1.0 ?.
 SInt32 bhkSerializable::LoadCInfo(NiStream& arStream)
@@ -68,7 +113,11 @@ SInt32 bhkSerializable::LoadCInfo(NiStream& arStream)
     if (pi)
     {
         isize = QCinfoSize();
+#ifdef TES4_PTR64
+        bhkReadCinfoImage64(arStream, GetRTTI()->GetName(), pi, isize);
+#else
         arStream.Istr().BinaryRead(pi, isize, 0, 0);
+#endif
     }
     return isize;
 }

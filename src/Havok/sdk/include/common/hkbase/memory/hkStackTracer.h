@@ -17,11 +17,11 @@ public:
     // FUNCTION PC1.2.1 0x008F5FA0 XB1.2.1 ? PC1.2 0x0074E1A0 PC1.1 0x007E7F70 PC1.0 0x007E7E40 XB1.0 ?.
     virtual ~hkStackTracer();
     // unsupported signature (base(1,0) (base(2,1)*,base(1,0)*) cc=0): dumpStackTrace base(1,0) (base(14,4)*,base(6,4),base(1,0) (base(2,1)*,base(1,0)*) cc=0*,base(1,0)*) cc=0
-    int getStackTrace(unsigned long*, int);
+    int getStackTrace(hkUlong*, int);
     typedef void (HK_CALL *PrintFunction)(const char*, void* context);
     // Name src: TDU PDB. Args src: FNV PDB.
     // FUNCTION PC1.2.1 0x008F6010 XB1.2.1 ? PC1.2 0x0074E210 PC1.1 0x007E7FE0 PC1.0 0x007E7EB0 XB1.0 ?.
-    void dumpStackTrace(const unsigned long* trace, int numtrace, PrintFunction pfunc, void* context);
+    void dumpStackTrace(const hkUlong* trace, int numtrace, PrintFunction pfunc, void* context);
 };
 
 

@@ -222,6 +222,7 @@
 #include "TESShared/BSTempNodeManager.h"
 #include "TESShared/BSTexturePalette.h"
 #include "TESShared/BSTimer.h"
+#include "FpsUnlock.h"
 #include "TESShared/ExteriorCellLoader.h"
 #include "TESShared/ExtraDataList.h"
 #include "TESShared/ExtraDataObjects.h"
@@ -2352,8 +2353,17 @@ void Main::OnIdle()
     if (!XNotifyListener::Instance()->XUIIsUp())
 #endif
     {
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::LimitFrame();
+        appTimer.UpdateHiRes();
+        bhkWorld::SetDeltaTime(appTimer.fDelta, Main::bSceneIsComplex);
+        FpsUnlock::FrameStats(appTimer.fDelta, bhkWorld::QSteps());
+        FpsUnlock::HarnessTick();
+        FpsUnlock::ProfMark(0);  // frame start
+#else
         appTimer.Update(GetTickCount());
         bhkWorld::SetDeltaTime(appTimer.fDelta, Main::bSceneIsComplex);
+#endif
     }
 #ifdef XENON  // pad polling takes the frame time
     g_auiPadFrameState[0] = 0;
@@ -2367,6 +2377,9 @@ void Main::OnIdle()
 #else
     // 1.2 change: the IO manager's post-process queue replaces the model loader pump.
     ((IOManager*)pIOManager)->UpdateQueue();
+#endif
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::ProfMark(1);  // io: IOManager post-process queue
 #endif
 
     if (Main::bSceneIsComplex)
@@ -2479,6 +2492,9 @@ void Main::OnIdle()
         Main::bMenuBGReady = false;
     }
 #endif
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::ProfMark(2);  // pre: LOD mults, FaceGen queue, menu background
+#endif
     SetDeviceThreadMode(2);
     pFaderManager->UpdateFaders(true);
     if (NiParallelUpdateTaskManager::ms_pkManager)
@@ -2536,8 +2552,14 @@ void Main::OnIdle()
             }
         }
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::ProfMark(3);  // ai: faders, calendar, scripts, process lists
+#endif
     pCamera = Main::WorldRootCamera();
     BSTreeManager::Update(pCamera, Interface::GetMenuMode());
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::ProfMark(4);  // trees: BSTreeManager::Update
+#endif
     if (!Interface::GetMenuMode() && !pPlayer->GetLoadingFromMainMenu())
     {
         tes->UpdateCurrentGridCell(&pPlayer->GetData()->Location, true);
@@ -2550,6 +2572,9 @@ void Main::OnIdle()
             pPlayer->PositionPlayer(*pPos, *pRot, tes->GetWorldSpace()->GetCellFromWorldCoord(pPlayer->GetLocationOnReference()), 0);
         }
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::ProfMark(5);  // grid: UpdateCurrentGridCell (cell attach)
+#endif
     if (!Interface::GetMenuMode() || Interface::InDialog() || pFaderManager->IsFaderVisible(FADER_TO_BLACK))
     {
         g_processManager.UpdateTempEffects(appTimer.fDelta);
@@ -2568,6 +2593,9 @@ void Main::OnIdle()
 #else
     DisplayDebugText();
 #endif
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::ProfMark(6);  // anim: temp effects, UpdateCellAnimations (Havok, scene), projectiles
+#endif
     Interface::PreIdleStuff();
     Interface::Idle();
     Interface::PostIdleStuff();
@@ -2582,7 +2610,13 @@ void Main::OnIdle()
 #endif
         pFaderManager->CreateFader(FADER_TO_BLACK, fFadeToBlackFadeSeconds.uValue.f);
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::ProfMark(7);  // ui: debug text, Interface idle, loading-after-wait
+#endif
     Swap();
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::ProfMark(8);  // render: Swap (world render + present)
+#endif
     if (Renderer::bDoResize)
     {
 #ifndef XENON // the Xbox output size is fixed
@@ -2779,7 +2813,10 @@ void Main::InitTES(NiNode* pScene)
     ImpactMixer::Initialize(0);
     UInt32 ivalue = iFPSClamp.uValue.u;
     if (ivalue - 1 <= 0xC6)
-#if OBLIVION_VERSION < OBLIVION_1_2_0214
+#ifdef TES4_FPS_UNLOCK
+        // Retail's g_fCaptureFrameTime is BSTimer::fClamp (appTimer + 4); the decomp made it a separate global.
+        appTimer.SetClampMs(1000.0f / ivalue);
+#elif OBLIVION_VERSION < OBLIVION_1_2_0214
         g_fCaptureFrameTime = ivalue ? (float)(1000.0f / ivalue) : 0.0f;
 #else
         g_fCaptureFrameTime = ivalue ? (float)(1000.0 / ivalue) : 0.0f;
@@ -4075,6 +4112,9 @@ inline void MessageHandler::Open()
 // FUNCTION PC1.2.1 0x0040DF80 XB1.2.1 - PC1.2 0x0040DF50 PC1.1 0x0040DB20 PC1.0 0x0040DC50 XB1.0 -.
 int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine, int nCmdShow)
 {
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::Init();
+#endif
     char acIniPath[0x104];
     char acPath[0x104];
     sprintf(acIniPath, ".\\%s", pAppININame);
@@ -4474,7 +4514,11 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
             DispatchMessageA(&kMsg);
         }
         if (GetActiveWindow() != hMainWnd && !tes->bRunningCellTests && !tes->bRunningCellTests2
-            && !spcameraPath)
+            && !spcameraPath
+#ifdef TES4_FPS_UNLOCK
+            && !FpsUnlock::QAlwaysActive()
+#endif
+            )
             Sleep(50);
         else if (((NiD3DRenderer*)NiRenderer::GetRenderer())->GetD3DDevice()->TestCooperativeLevel() < 0)
         {

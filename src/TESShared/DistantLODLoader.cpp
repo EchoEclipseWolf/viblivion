@@ -763,7 +763,7 @@ LockFreeMap<unsigned int, NiPointer<DistantLODLoaderTask> >::LockFreeMap(UInt32 
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (MarkedPointer<HashListNode>*)new Bucket[auiNumBuckets];
-    pReferencedNodes = (void**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }

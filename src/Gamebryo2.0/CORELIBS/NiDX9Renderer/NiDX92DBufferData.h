@@ -97,7 +97,11 @@ public:
     virtual void ReleaseReferences();
 
     Ni2DBuffer* m_pkBuffer;  // Name src: inferred
+#ifdef TES4_PTR64  // the integer view must be pointer-sized
+    union { uintptr_t m_uiSurface; LPDIRECT3DSURFACE9 m_pkSurface; };  // Name src: inferred
+#else
     union { UInt32 m_uiSurface; LPDIRECT3DSURFACE9 m_pkSurface; };  // Name src: inferred
+#endif
     NiPixelFormat* m_pkPixelFormat;  // Name src: inferred
 
 public:
@@ -124,8 +128,10 @@ inline NiDX92DBufferData* NiDX92DBufferData::DynamicCast(const NiRTTI* pkRTTI,
     return pkObject->DynamicCast(pkRTTI);
 }
 
+#ifndef _WIN64
 typedef char NiDX92DBufferDataSizeCheck[
     sizeof(NiDX92DBufferData) == 0x14 ? 1 : -1];
+#endif
 
 // Type location src: inferred.
 // CLASS NiDX9DepthStencilBufferData. Name src: Gamebryo 2.3.0.1
@@ -228,7 +234,11 @@ public:
     // FUNCTION PC1.2.1 0x0076DAB0 XB1.2.1 ? PC1.2 0x008A67A0 PC1.1 0x006D26A0 PC1.0 0x006D2690 XB1.0 ?.
     virtual void ReleaseReferences();
 
+#ifdef TES4_PTR64
+    union { uintptr_t m_uiTexture; D3DBaseTexturePtr m_pkRenderTexture; };  // Name src: inferred
+#else
     union { UInt32 m_uiTexture; D3DBaseTexturePtr m_pkRenderTexture; };  // Name src: inferred
+#endif
 
 public:
     // Donor API declarations (NiDX9TextureBufferData; Gamebryo 2.3.0.1 / 1.2.2.6).
@@ -290,18 +300,30 @@ public:
     virtual bool CanDisplayFrame();
 };
 
+#ifndef _WIN64
 typedef char NiDX9DepthStencilBufferDataSizeCheck[
     sizeof(NiDX9DepthStencilBufferData) == 0x14 ? 1 : -1];
+#endif
+#ifndef _WIN64
 typedef char NiDX9ImplicitDepthStencilBufferDataSizeCheck[
     sizeof(NiDX9ImplicitDepthStencilBufferData) == 0x14 ? 1 : -1];
+#endif
+#ifndef _WIN64
 typedef char NiDX9AdditionalDepthStencilBufferDataSizeCheck[
     sizeof(NiDX9AdditionalDepthStencilBufferData) == 0x1C ? 1 : -1];
+#endif
+#ifndef _WIN64
 typedef char NiDX9TextureBufferDataSizeCheck[
     sizeof(NiDX9TextureBufferData) == 0x18 ? 1 : -1];
+#endif
+#ifndef _WIN64
 typedef char NiDX9OnscreenBufferDataSizeCheck[
     sizeof(NiDX9OnscreenBufferData) == 0x4C ? 1 : -1];
+#endif
+#ifndef _WIN64
 typedef char NiDX9ImplicitBufferDataSizeCheck[
     sizeof(NiDX9ImplicitBufferData) == 0x50 ? 1 : -1];
+#endif
 
 // Swap-chain buffers. Only the RTTI is recovered so far.
 // Type location src: inferred.

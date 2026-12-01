@@ -410,6 +410,15 @@ UInt32 MemoryHeap::GetAvailablePhysicalMemory()
 // FUNCTION PC1.2.1 0x00401260 XB1.2.1 0x821102D0 PC1.2 0x00401270 PC1.1 0x00401210 PC1.0 0x004010B0 XB1.0 ?.
 void MemoryHeap::InitHeap(size_t size, bool abNoPools)
 {
+#ifdef TES4_PTR64
+    // Block heap and pools assume 32-bit addresses (28-bit sizes, pool table by address >> 24). Leave the heap
+    // empty: with uiHeapSize == 0 every call falls through to the 16-byte aligned CRT heap.
+    memset(&iDefaultAlignment, 0, (char*)&bDeleted + 1 - (char*)&iDefaultAlignment);
+    iDefaultAlignment = 16;
+    MinFreeBlockSize = 0x10;
+    bNoPools = 1;
+    return;
+#endif
     bDeleted = 0;
     MEMORYSTATUS status;
     GlobalMemoryStatus(&status);
@@ -419,10 +428,38 @@ void MemoryHeap::InitHeap(size_t size, bool abNoPools)
     MinFreeBlockSize = 0x10;
     pBlockPageList = 0;
     uiReserved58 = 0;
+#ifdef TES4_FPS_UNLOCK
+    // One contiguous 768 MB reservation can fail around system DLLs (retail silently exit(0)s): retry top-down,
+    // then smaller, and log to MemoryHeap.log.
+    pMemHeap = (uintptr_t)DoHeapAllocation(size);
+    if (!pMemHeap)
+    {
+        DWORD ierr = GetLastError();
+        size_t itry = size;
+        pMemHeap = (uintptr_t)VirtualAlloc(0, itry, MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE);
+        while (!pMemHeap && itry > (256u << 20))
+        {
+            itry -= 128u << 20;
+            pMemHeap = (uintptr_t)VirtualAlloc(0, itry, MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE);
+        }
+        FILE* plog = fopen("MemoryHeap.log", "a");
+        if (plog)
+        {
+            fprintf(plog, "heap: %u MB reservation failed (error %lu); got %u MB\n", (unsigned)(size >> 20), ierr,
+                pMemHeap ? (unsigned)(itry >> 20) : 0u);
+            fclose(plog);
+        }
+        size = itry;
+    }
+    uiHeapSize = size;
+    if (!pMemHeap)
+        exit(0);
+#else
     uiHeapSize = size;
     pMemHeap = (uintptr_t)DoHeapAllocation(size);
     if (!pMemHeap)
         exit(0);
+#endif
     iNumSmallFreeLists = 0x400;
     pSmallFreeList = (FreeHeapBlockList*)DoInternalAllocation(0x2000);
     pLastSmallList = &pSmallFreeList[iNumSmallFreeLists - 1];
@@ -570,6 +607,104 @@ MemoryHeap::Stats* MemoryHeap::GetStats(Stats* __restrict out, bool walkBlocks)
     return out;
 }
 
+#ifdef TES4_PTR64
+// Page heap, enabled by TES4_GUARD_HEAP=1: each block ends at a guard page and freed pages are never reused, so
+// overruns and use-after-free fault at the culprit. Overruns inside the 16-byte rounding are caught on free.
+namespace GuardHeap
+{
+    static const size_t kPage = 0x1000;
+    static const size_t kArena = (size_t)1 << 40;      // 1 TB of address space, reserved only
+    static const UInt32 kMagic = 0x47554152;            // 'GUAR'
+    static const UInt8 kFill = 0xAB;
+    struct Header { void* apCaller[6]; UInt32 uiMagic; UInt32 uiPages; size_t uiSize; };   // 64 bytes: keeps 16-byte alignment
+    static char* pArena = 0;
+    static volatile LONG64 iNextPage = 0;
+    static int iEnabled = -1;
+
+    static bool Enabled()
+    {
+        if (iEnabled < 0)
+        {
+            char buf[8] = {0};
+            bool on = GetEnvironmentVariableA("TES4_GUARD_HEAP", buf, sizeof(buf)) && buf[0] == '1';
+            if (on)
+                pArena = (char*)VirtualAlloc(0, kArena, MEM_RESERVE, PAGE_NOACCESS);
+            iEnabled = (on && pArena) ? 1 : 0;
+        }
+        return iEnabled == 1;
+    }
+    static bool Owns(const void* p) { return pArena && (const char*)p >= pArena && (const char*)p < pArena + kArena; }
+    static Header* HeaderOf(void* p)
+    {
+        Header* h = (Header*)((char*)p - sizeof(Header));
+        if (h->uiMagic != kMagic)
+        {
+            // Interior pointer (e.g. new[]/delete mismatch): log the enclosing block.
+            FILE* f = fopen("GuardHeap.log", "a");
+            if (f)
+            {
+                fprintf(f, "bad free %p:", p);
+                for (char* q = (char*)(((uintptr_t)p & ~(uintptr_t)15) - sizeof(Header)); q > (char*)p - 64 * kPage; q -= 16)
+                {
+                    MEMORY_BASIC_INFORMATION mbi;
+                    if (!VirtualQuery(q, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT)
+                        break;
+                    if (((Header*)q)->uiMagic == kMagic)
+                    {
+                        fprintf(f, " inside block %p (size %llu) at offset %lld", q + sizeof(Header),
+                            (unsigned long long)((Header*)q)->uiSize, (long long)((char*)p - (q + sizeof(Header))));
+                        HMODULE hexe = GetModuleHandleA(0);
+                        fprintf(f, "; allocated from (rva):");
+                        for (int i = 0; i < 6; ++i)
+                            fprintf(f, " %llx", (unsigned long long)((char*)((Header*)q)->apCaller[i] - (char*)hexe));
+                        break;
+                    }
+                }
+                fprintf(f, "\n");
+                fclose(f);
+            }
+            __debugbreak();                              // not a live guard block: double free or wild pointer
+        }
+        return h;
+    }
+    static void* Alloc(size_t size)
+    {
+        size_t rounded = (size + 15) & ~(size_t)15;
+        if (!rounded)
+            rounded = 16;
+        size_t pages = (rounded + sizeof(Header) + kPage - 1) / kPage;
+        LONG64 first = InterlockedExchangeAdd64(&iNextPage, (LONG64)(pages + 1)); // +1: the guard page
+        if ((size_t)(first + pages + 1) * kPage > kArena)
+            __debugbreak();                              // arena exhausted
+        char* base = pArena + (size_t)first * kPage;
+        if (!VirtualAlloc(base, pages * kPage, MEM_COMMIT, PAGE_READWRITE))
+            __debugbreak();
+        char* user = base + pages * kPage - rounded;
+        Header* h = (Header*)(user - sizeof(Header));
+        h->uiMagic = kMagic;
+        h->uiPages = (UInt32)pages;
+        h->uiSize = size;
+        memset(h->apCaller, 0, sizeof(h->apCaller));
+        RtlCaptureStackBackTrace(2, 6, h->apCaller, 0);
+        memset(user + size, kFill, rounded - size);
+        return user;
+    }
+    static size_t Size(void* p) { return HeaderOf(p)->uiSize; }
+    static void Free(void* p)
+    {
+        Header* h = HeaderOf(p);
+        size_t rounded = (h->uiSize + 15) & ~(size_t)15;
+        if (!rounded)
+            rounded = 16;
+        for (size_t i = h->uiSize; i < rounded; ++i)
+            if (((UInt8*)p)[i] != kFill)
+                __debugbreak();                          // small overrun past the requested size
+        char* base = (char*)p + rounded - (size_t)h->uiPages * kPage;
+        VirtualFree(base, (size_t)h->uiPages * kPage, MEM_DECOMMIT);
+    }
+}
+#endif
+
 // Pools indexed by the top byte of an address.
 // GLOBAL PC1.2.1 0x00B32C80 XB1.2.1 ? PC1.2 0x00B32C80 PC1.1 0x00AEA370 PC1.0 0x00AD4C18 XB1.0 ?. Name src: inferred
 MemoryPool* g_apPoolsByAddress[256];
@@ -579,6 +714,10 @@ MemoryPool* g_apPoolsByAddress[256];
 size_t MemoryHeap::Size(void* apPointer)
 {
     uintptr_t address = (uintptr_t)apPointer;
+#ifdef TES4_PTR64
+    if (GuardHeap::Owns(apPointer))
+        return GuardHeap::Size(apPointer);
+#endif
     if (!bNoPools)
     {
         MemoryPool* pool = g_apPoolsByAddress[address >> 24];
@@ -676,6 +815,10 @@ void MemoryHeap::Free(void* ptr)
 {
     if (!ptr)
         return;
+#ifdef TES4_PTR64
+    if (GuardHeap::Owns(ptr))
+        return GuardHeap::Free(ptr);
+#endif
     if (!uiHeapSize)
         return DoSystemFree(ptr);
     bool inHeap = (uintptr_t)ptr >= pMemHeap && (uintptr_t)ptr < pMemHeap + uiHeapSize;
@@ -716,7 +859,13 @@ void MemoryHeap::Free(void* ptr)
 void* MemoryHeap::Allocate(size_t aSize, bool __formal)
 {
     if (!uiHeapSize)
+    {
+#ifdef TES4_PTR64
+        if (GuardHeap::Enabled())
+            return GuardHeap::Alloc(aSize);
+#endif
         return malloc(aSize);
+    }
     if (aSize < 8)
         aSize = 8;
     if (aSize & (iDefaultAlignment - 1))
@@ -1007,6 +1156,19 @@ void MemoryHeap::CleanEnd()
 // FUNCTION PC1.2.1 0x00401A30 XB1.2.1 0x82111510 PC1.2 0x00401A40 PC1.1 0x00401AC0 PC1.0 0x004019A0 XB1.0 ?.
 void MemoryHeap::TryAndDefragment(Block* block)
 {
+#ifdef TES4_FPS_UNLOCK
+    // Heap over 256 MB: skip merges that would overflow the 28-bit size field.
+    while (block && block->Prev() && block->Prev()->IsFree()
+        && block->Prev()->size + block->size + BLOCK_HEADER_SIZE <= 0x0FFFFFFF)
+    {
+        Block* prev = block->Prev();
+        MergeFreeBlocks(prev, block);
+        block = prev;
+    }
+    while (block && block != pBlockTail && block->Next()->IsFree()
+        && block->size + block->Next()->size + BLOCK_HEADER_SIZE <= 0x0FFFFFFF)
+        MergeFreeBlocks(block, block->Next());
+#else
     while (block && block->Prev() && block->Prev()->IsFree())
     {
         Block* prev = block->Prev();
@@ -1015,6 +1177,7 @@ void MemoryHeap::TryAndDefragment(Block* block)
     }
     while (block && block != pBlockTail && block->Next()->IsFree())
         MergeFreeBlocks(block, block->Next());
+#endif
     CleanEnd();
 }
 

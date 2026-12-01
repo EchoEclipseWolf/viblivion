@@ -5,6 +5,15 @@
 #include <hkmath/hkMath.h>
 struct hkInternalClassMember;
 
+#ifdef TES4_PTR64
+// x64 port: getConstraintInfo uses 32-bit schema sizes (header 0x18, 2d friction 0x14), but schemas hold pointers,
+// so every caller adds this slack (symmetric for add/sub). See hkSimpleContactConstraintData.cpp.
+#define HK_CONSTRAINT_INFO_PTR64_SLACK 0x30
+#define HK_CONSTRAINT_INFO_ADD_PTR64_SLACK(info) ((info).m_sizeOfSchemas += HK_CONSTRAINT_INFO_PTR64_SLACK)
+#else
+#define HK_CONSTRAINT_INFO_ADD_PTR64_SLACK(info) ((void)0)
+#endif
+
 // Type location src: TDU PDB.
 // CLASS hkConstraintInfo. Name src: TDU PDB
 struct hkConstraintInfo

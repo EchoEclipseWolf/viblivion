@@ -12,6 +12,13 @@
 #include <hkinternal/collide/mopp/code/hkMoppCode.h>
 #include <hkinternal/collide/mopp/machine/hkMoppAabbCastVirtualMachine.h>
 
+// The jump offset can be negative: don't zero-extend it into 64-bit pointer arithmetic.
+#ifdef TES4_PTR64
+#define HK_MOPP_JUMP_DELTA(a, b) ((int)((a) - (b)))
+#else
+#define HK_MOPP_JUMP_DELTA(a, b) ((a) - (b))
+#endif
+
 extern "C" bool processFlyingColors(int component);
 /* set once the MOPP keycode component (4) has been validated */
 // GLOBAL PC1.2.1 0x00BA9429 XB1.2.1 0x82AED8D4 PC1.2 0x00B9DE29 PC1.1 0x00B68695 PC1.0 0x00B4EA15 XB1.0 ?. Name src: inferred
@@ -448,7 +455,7 @@ copyQuery:
 		/* the ray crosses both children: visit the near one with a copy of the ray clipped to it, then clip
 		   this ray to the far one; a closer hit found meanwhile shortens the ray end and may reject the far child */
 		{
-			const unsigned char* const left = PC + (leftJump - rightJump);
+			const unsigned char* const left = PC + HK_MOPP_JUMP_DELTA(leftJump, rightJump);
 			const unsigned char* const right = PC;
 			const hkReal fromHi = from - hi;
 			const hkReal fromLo = from - lo;

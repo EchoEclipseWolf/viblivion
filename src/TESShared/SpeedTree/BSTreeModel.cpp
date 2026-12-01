@@ -1042,7 +1042,7 @@ bool ModelMap::LockFreeMapInterface::FindValue(UInt32 aiBucket, Model* const& ar
             {
                 UnmarkedNext.pPointer = Next.GetPointer();
                 UnmarkedNext.SetMark(false);
-                if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(uintptr_t)(int)UnmarkedNext, (void*)(uintptr_t)(int)UnmarkedCurrent))
+                if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))
                     DeleteNode(Current.GetPointer());
                 else
                     {

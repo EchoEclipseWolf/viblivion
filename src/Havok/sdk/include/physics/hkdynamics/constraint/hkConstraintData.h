@@ -59,10 +59,10 @@ public:
     virtual ~hkConstraintData() {}
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE unsigned int getUserData() const { return m_userData; }
+    HK_FORCE_INLINE hkUserDataUint getUserData() const { return m_userData; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE void setUserData(unsigned int v) { m_userData = v; }
+    HK_FORCE_INLINE void setUserData(hkUserDataUint v) { m_userData = v; }
     virtual hkBool isValid() const = 0;
     virtual int getType() const = 0;
     virtual void getRuntimeInfo(hkBool, hkConstraintData::RuntimeInfo&) const = 0;
@@ -74,7 +74,7 @@ public:
     virtual void addInstance(hkConstraintInstance*, void*, int) const;
     virtual void buildJacobian(const hkConstraintQueryIn&, hkConstraintQueryOut&) = 0;
     virtual void getConstraintInfo(hkConstraintInfo&) const = 0;
-    unsigned int m_userData;  // +0x8. Name src: OR PDB
+    hkUserDataUint m_userData;  // +0x8. Name src: OR PDB
 };
 
 

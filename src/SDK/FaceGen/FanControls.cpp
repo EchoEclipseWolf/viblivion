@@ -197,13 +197,13 @@ void FanGenCtlsGrpC::setAttributes(FanRaceE race, FanTypeE type, const float* va
         coord[type][0] += attr[race][aa][type].ctl.transpose().operator*(delta[aa]);
 }
 
-#if _MSC_VER >= 1400  // VS2005 STL internals
+#if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006EE160 XB1.2.1 0x82596748 PC1.2 0x0094C040 PC1.1 - PC1.0 - XB1.0 ?.
 template FanLinCtlS* stdext::unchecked_copy<FanLinCtlS*, FanLinCtlS*>(FanLinCtlS*, FanLinCtlS*, FanLinCtlS*);
 #endif
 
-#if _MSC_VER >= 1400  // VS2005 STL internals
+#if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006EDB80 XB1.2.1 0x825961D0 PC1.2 0x0094BA60 PC1.1 - PC1.0 - XB1.0 ?.
 template FanLinCtlS* std::_Copy_opt<FanLinCtlS*, FanLinCtlS*, std::forward_iterator_tag>(FanLinCtlS*, FanLinCtlS*, FanLinCtlS*, std::forward_iterator_tag, std::_Nonscalar_ptr_iterator_tag, std::_Range_checked_iterator_tag);

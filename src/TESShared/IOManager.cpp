@@ -363,7 +363,7 @@ bool TaskMap::LockFreeMapInterface::Find(UInt32 aiBucket, __int64 aKey)
             {
                 UnmarkedNext.pPointer = Next.GetPointer();
                 UnmarkedNext.SetMark(false);
-                if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(uintptr_t)(int)UnmarkedNext, (void*)(uintptr_t)(int)UnmarkedCurrent))
+                if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))
                     DeleteNode(Current.GetPointer());
                 else
                     {
@@ -421,7 +421,7 @@ bool TaskMap::LockFreeMapInterface::FindValue(UInt32 aiBucket, const NiPointer<B
             {
                 UnmarkedNext.pPointer = Next.GetPointer();
                 UnmarkedNext.SetMark(false);
-                bool bSwapped = CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(uintptr_t)(int)UnmarkedNext, (void*)(uintptr_t)(int)UnmarkedCurrent);
+                bool bSwapped = CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent);
                 if (!bSwapped)
                     break;
                 DeleteNode(Current.GetPointer());
@@ -516,12 +516,12 @@ bool TaskMap::LockFreeMapInterface::RemoveAt(UInt32 aiBucket, __int64 aKey)
         UnmarkedNext.SetMark(false);
         MarkedNext.pPointer = Next.GetPointer();
         MarkedNext.SetMark(true);
-        if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(uintptr_t)(int)MarkedNext, (void*)(uintptr_t)(int)UnmarkedNext))
+        if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(intptr_t)MarkedNext, (void*)(intptr_t)UnmarkedNext))
             continue;
         Current.GetPointer()->Data = 0;
         MarkedPointer<HashListNode> UnmarkedCurrent(Current.GetPointer());
         UnmarkedCurrent.SetMark(false);
-        if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(uintptr_t)(int)UnmarkedNext, (void*)(uintptr_t)(int)UnmarkedCurrent))
+        if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))
             DeleteNode(Current.GetPointer());
         else
             Find(aiBucket, aKey);
@@ -540,7 +540,7 @@ LockFreeMap<__int64, NiPointer<BSTask<__int64> > >::LockFreeMap(UInt32 auiMaxThr
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (MarkedPointer<HashListNode>*)new Bucket[auiNumBuckets];
-    pReferencedNodes = (HashListNode**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -647,7 +647,7 @@ bool TaskMap::LockFreeMapInterface::SetAt(UInt32 aiBucket, __int64 aKey, const N
             UnmarkedCurrent.SetMark(false);
             pnode->pNext = UnmarkedCurrent;
             UnmarkedNode.SetMark(false);
-            if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(uintptr_t)(int)UnmarkedNode, (void*)(uintptr_t)(int)UnmarkedCurrent))
+            if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNode, (void*)(intptr_t)UnmarkedCurrent))
             {
                 pOwner->IncrementCount();
                 break;
@@ -683,11 +683,11 @@ bool TaskMap::LockFreeMapInterface::Remove(UInt32 aiBucket, const NiPointer<BSTa
         UnmarkedNext.SetMark(false);
         MarkedPointer<HashListNode> MarkedNext(Next.GetPointer());
         MarkedNext.SetMark(true);
-        if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(uintptr_t)(int)MarkedNext, (void*)(uintptr_t)(int)UnmarkedNext))
+        if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(intptr_t)MarkedNext, (void*)(intptr_t)UnmarkedNext))
             continue;
         MarkedPointer<HashListNode> UnmarkedCurrent(Current.GetPointer());
         UnmarkedCurrent.SetMark(false);
-        if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(uintptr_t)(int)UnmarkedNext, (void*)(uintptr_t)(int)UnmarkedCurrent))
+        if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))
             DeleteNode(Current.GetPointer());
         else
             FindValue(aiBucket, arData);

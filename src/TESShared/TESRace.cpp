@@ -658,7 +658,16 @@ bool TESRace::Load(TESFile* apFile)
         case 'MANX':
             {
                 GROUP_REACTION* pdata = new GROUP_REACTION;
+#ifdef TES4_PTR64  // file layout: form ID, reaction
+                {
+                    UInt32 auiDisk[2] = { 0, 0 };
+                    apFile->GetChunkData(auiDisk, 8);
+                    pdata->pForm = (TESForm*)(uintptr_t)auiDisk[0];
+                    pdata->iReaction = (SInt32)auiDisk[1];
+                }
+#else
                 apFile->GetChunkData(pdata, 8);
+#endif
                 m_reactionList.Append(pdata);
             }
             break;
@@ -1518,6 +1527,7 @@ template UInt32 BSSimpleList<TESRegionData*>::CountItems() const;
 template UInt32 BSSimpleList<CombatTarget*>::CountItems() const;
 template UInt32 BSSimpleList<FACTION_RANK*>::CountItems() const;
 #include "Oblivion/Interface/Menus/HUDSubtitleMenu.h"
+#include "TESShared/DiskLayout.h"
 template UInt32 BSSimpleList<HUDSubtitleMenu::NoticeData*>::CountItems() const;
 #endif
 

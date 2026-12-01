@@ -28,6 +28,12 @@ class NiTransform;
 // slot names. The two typed state operations below are established both by
 // their bodies and by NiD3DRenderStateGroup call sites.
 
+// Integer view of a shader handle.
+#ifdef TES4_PTR64
+typedef uintptr_t NiD3DShaderBits;
+#else
+typedef UInt32 NiD3DShaderBits;
+#endif
 // Type location src: Gamebryo 1.2.2.6.
 // CLASS NiD3DRenderState. Name src: EXE
 class NiD3DRenderState : public NiRefObject
@@ -134,11 +140,11 @@ public:
     virtual void RestorePixelShader();
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 0x0077B0F0 XB1.2.1 ? PC1.2 0x008BA8B0 PC1.1 0x006DFED0 PC1.0 0x006DFF20 XB1.0 ?.
-    virtual void ClearPixelShader(UInt32 value);
+    virtual void ClearPixelShader(NiD3DShaderBits value);
     virtual void SetVertexShader(NiD3DVertexShaderHandle hShader, bool bSave = false) = 0;
     virtual NiD3DVertexShaderHandle GetVertexShader() = 0;
     virtual void RestoreVertexShader() = 0;
-    virtual void ClearVertexShader(UInt32 value) = 0;
+    virtual void ClearVertexShader(NiD3DShaderBits value) = 0;
     virtual void SetFVF(UInt32 value, bool save = false) = 0;
     virtual UInt32 GetFVF() = 0;
     virtual void RestoreFVF() = 0;
@@ -288,11 +294,31 @@ public:
     NiRenderStateSetting m_akRenderStateSettings[256]; // 120. Name src: Gamebryo 1.2.2.6
     NiRenderStateSetting m_akTextureStageStateSettings[16][8]; // 920. Name src: Gamebryo 1.2.2.6
     NiRenderStateSetting m_akSamplerStateSettings[16][5]; // D20. Name src: Gamebryo 1.2.2.6
+#ifdef TES4_PTR64  // the integer view must be pointer-sized
+    union { uintptr_t m_apkTextures[16]; D3DBaseTexturePtr m_apkTextureStageTextures[16]; }; // FA0. Name src: inferred
+#else
     union { UInt32 m_apkTextures[16]; D3DBaseTexturePtr m_apkTextureStageTextures[16]; }; // FA0. Name src: inferred
+#endif
+#ifdef TES4_PTR64
+    union { uintptr_t m_uiVertexShader; NiD3DVertexShaderHandle m_hCurrentVertexShader; };      // FE0. Name src: inferred
+#else
     union { UInt32 m_uiVertexShader; NiD3DVertexShaderHandle m_hCurrentVertexShader; };      // FE0. Name src: inferred
+#endif
+#ifdef TES4_PTR64
+    union { uintptr_t m_uiSavedVertexShader; NiD3DVertexShaderHandle m_hPreviousVertexShader; }; // FE4. Name src: inferred
+#else
     union { UInt32 m_uiSavedVertexShader; NiD3DVertexShaderHandle m_hPreviousVertexShader; }; // FE4. Name src: inferred
+#endif
+#ifdef TES4_PTR64
+    union { uintptr_t m_uiPixelShader; NiD3DPixelShaderHandle m_hCurrentPixelShader; };         // FE8. Name src: inferred
+#else
     union { UInt32 m_uiPixelShader; NiD3DPixelShaderHandle m_hCurrentPixelShader; };         // FE8. Name src: inferred
+#endif
+#ifdef TES4_PTR64
+    union { uintptr_t m_uiSavedPixelShader; NiD3DPixelShaderHandle m_hPreviousPixelShader; };   // FEC. Name src: inferred
+#else
     union { UInt32 m_uiSavedPixelShader; NiD3DPixelShaderHandle m_hPreviousPixelShader; };   // FEC. Name src: inferred
+#endif
     NiPointer<NiD3DShaderConstantManager> m_spShaderConstantManager; // FF0. Name src: Gamebryo 1.2.2.6
     UInt8 m_bForceNormalizeNormals;                        // FF4. Name src: Gamebryo 1.2.2.6
     UInt8 m_bInternalNormalizeNormals;                        // FF5. Name src: Gamebryo 1.2.2.6

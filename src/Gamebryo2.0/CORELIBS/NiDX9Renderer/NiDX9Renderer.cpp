@@ -2190,16 +2190,33 @@ public:
             if (IsKeysEqual(kKey, pkItem->m_key))
             {
                 ClearValue(pkItem);
-                SetValue(pkItem, kKey, spValue);
+                StoreValue(pkItem, kKey, spValue);
                 return;
             }
             pkItem = pkItem->m_pkNext;
         }
         pkItem = NewItem();
-        SetValue(pkItem, kKey, spValue);
+        StoreValue(pkItem, kKey, spValue);
         pkItem->m_pkNext = m_ppkHashTable[uiIndex];
         m_ppkHashTable[uiIndex] = pkItem;
         m_uiCount++;
+    }
+
+    // The map is really NiTPointerMap<void*, NiRenderTargetGroup*>. A NiPointer by value fit its raw-pointer
+    // SetValue on x86, but x64 passes it by address, which stored a stack address in the map.
+    void StoreValue(NiTMapItem<void*, NiPointer<NiRenderTargetGroup> >* pkItem, void* kKey,
+        const NiPointer<NiRenderTargetGroup>& spValue)
+    {
+#ifdef TES4_PTR64
+        // The map's reference keeps the default group alive (m_spDefaultRenderTargetGroup is raw here); never released.
+        pkItem->m_key = kKey;
+        NiRenderTargetGroup* pkGroup = spValue;
+        if (pkGroup)
+            pkGroup->IncRefCount();
+        *reinterpret_cast<NiRenderTargetGroup**>(&pkItem->m_val) = pkGroup;
+#else
+        SetValue(pkItem, kKey, spValue);
+#endif
     }
 
     // Name src: inferred.
@@ -4827,9 +4844,16 @@ UInt32 NiDX9AdapterDesc::ModeDesc::GetNearestRefreshRate(UInt32 rate)
     if (rate == 0)
         return 0;
 
+#ifdef TES4_FPS_UNLOCK
+    // Retail starts from best = 0, so a match at the list head returned 0 (driver default).
+    NiTListIterator position = m_kRefreshRates.GetHeadPos();
+    UInt32 best = m_kRefreshRates.GetNext(position);
+    UInt32 bestDelta = abs(int(best - rate));
+#else
     NiTListIterator position = m_kRefreshRates.GetHeadPos();
     UInt32 bestDelta = abs(int(m_kRefreshRates.GetNext(position) - rate));
     UInt32 best = 0;
+#endif
     while (position)
     {
         UInt32 current = m_kRefreshRates.GetNext(position);

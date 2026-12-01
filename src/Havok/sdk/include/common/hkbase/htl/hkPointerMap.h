@@ -32,7 +32,11 @@ public:
     HK_FORCE_INLINE V getWithDefault(K key, V def) const { return (V)m_map.getWithDefault(hkUlong(key), hkUlong(def)); }
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+#ifdef TES4_PTR64  // V may be narrower than the 64-bit slot
+    HK_FORCE_INLINE hkResult get(K key, V* out) const { hkUlong v; hkResult r = m_map.get(hkUlong(key), &v); if (r == HK_SUCCESS) *out = (V)v; return r; }
+#else
     HK_FORCE_INLINE hkResult get(K key, V* out) const { return m_map.get(hkUlong(key), reinterpret_cast<hkUlong*>(out)); }
+#endif
     // Name src: TDU PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     HK_FORCE_INLINE hkResult remove(K key) { return m_map.remove(hkUlong(key)); }

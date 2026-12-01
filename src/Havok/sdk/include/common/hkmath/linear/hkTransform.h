@@ -3,7 +3,7 @@
 #define HK_MATH_TRANSFORM_H
 #include <hkmath/linear/hkQuaternion.h>
 #include <hkmath/linear/hkRotation.h>
-extern hkReal hkTransformIdentity[];
+extern HK_ALIGN16( hkReal hkTransformIdentity[] );
 HK_CLASSALIGN16(class) hkTransform
 {
 public:

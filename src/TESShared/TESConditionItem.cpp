@@ -16,6 +16,7 @@
 #include "TESShared/TESTopicInfo.h"
 #include <time.h>
 #include "TESShared/TESScriptShared.h"
+#include "TESShared/DiskLayout.h"
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
@@ -178,7 +179,21 @@ void TESConditionItem::Load(TESFile* apFile)
     {
         // The old CTDT layout is flagged in the low byte of bOldVariableData.
         bool bOldVariableData = apFile->GetTESChunk() == 'TDTC';
+#ifdef TES4_PTR64  // file layout (24 bytes): flags, value or global ID, function, param 1, param 2, unused
+        {
+            typedef CONDITION_ITEM_DATA D;
+            static const DiskField kFields[] = { TES4_DISK_FIELD(D, iFlags, 0), TES4_DISK_FIELD(D, pGlobal, 4),
+                TES4_DISK_FIELD(D, FunctionData.iFunction, 8), TES4_DISK_FIELD(D, FunctionData.pad02, 10),
+                TES4_DISK_FIELD(D, FunctionData.pParam[0], 12), TES4_DISK_FIELD(D, FunctionData.pParam[1], 16) };
+            UInt8 aucDisk[0x18];
+            memset(aucDisk, 0, sizeof(aucDisk));
+            UInt32 uiSize = apFile->GetChunkSize();
+            apFile->GetChunkData(aucDisk, sizeof(aucDisk));
+            DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields, TES4_DISK_COUNT(kFields));
+        }
+#else
         apFile->GetChunkData(&Data, 0x18);
+#endif
         Data.bOldVariableData = bOldVariableData;
     }
 }

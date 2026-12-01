@@ -16,6 +16,7 @@ NiProcessorSpecificCode::PointTransformFunc
 
 #pragma optimize("w",on)
 
+#ifndef _WIN64  // x64 port: x87 inline asm; x64 uses TransformPointsBasic/VectorsBasic
 //---------------------------------------------------------------------------
 // Assembly version - appears to be about 15-20% faster than the tuned C++
 // code below (on a Pentium).  Change the above if to 0 if this code has 
@@ -180,6 +181,7 @@ NIASMPTLOOPTOP:
 NIASMPTEND:
 }
 }
+#endif  // !_WIN64 (x87 transforms)
 #pragma optimize("",off)
 
 //---------------------------------------------------------------------------
@@ -208,7 +210,12 @@ void NiProcessorSpecificCode::IdentifyProcessor()
     ms_bIDSet = true;
     
     ((void)0);
+#ifdef _WIN64
+    ms_eProcessorID = NI_PENTIUM_III;  // x64 port: SSE2 is baseline; no cpuid asm needed
+    return;
+#endif
 
+#ifndef _WIN64
     static unsigned int uiCPUIDResults = 0;
 
     __try
@@ -316,6 +323,7 @@ void NiProcessorSpecificCode::IdentifyProcessor()
     }
 
     ms_eProcessorID = NI_PENTIUM_III;
+#endif
 }
 //---------------------------------------------------------------------------
 // Name src: Gamebryo 1.2.2.6.
@@ -339,6 +347,7 @@ void NiProcessorSpecificCode::OptimizeMainEngineForProcessor()
     SetPointTransformFunction(TransformPointsBasic);
     SetVectorTransformFunction(TransformVectorsBasic);
 
+#ifndef _WIN64
     switch(ms_eProcessorID)
     {
         case NI_UNSUPPORTED: 
@@ -354,6 +363,7 @@ void NiProcessorSpecificCode::OptimizeMainEngineForProcessor()
             SetVectorTransformFunction(NiTransformVectorsPentium);
             break;
     };
+#endif
 }
 //---------------------------------------------------------------------------
 // Name src: Gamebryo 2.3.0.1. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).

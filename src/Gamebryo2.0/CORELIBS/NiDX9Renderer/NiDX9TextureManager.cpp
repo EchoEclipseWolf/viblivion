@@ -77,9 +77,20 @@ D3DBaseTexturePtr NiDX9TextureManager::PrepareTextureForRendering(NiTexture* pkN
 
     NiDX9Renderer* renderer = static_cast<NiDX9Renderer*>(
         NiRenderer::GetRenderer());
+#ifdef TES4_FPS_UNLOCK
+    // Lock-free fast path: loaders hold this lock while building textures, stalling the render thread. The
+    // renderer data is published last (NiDX9SourceTextureData::Create), so non-null means finished.
+    NiDX9TextureData* data = reinterpret_cast<NiDX9TextureData*>(
+        pkNewTexIm->GetRendererData());
+    if (data)
+        goto have_data;
+    renderer->m_kSourceDataCriticalSection.Lock();
+    data = reinterpret_cast<NiDX9TextureData*>(pkNewTexIm->GetRendererData());
+#else
     renderer->m_kSourceDataCriticalSection.Lock();
     NiDX9TextureData* data = reinterpret_cast<NiDX9TextureData*>(
         pkNewTexIm->GetRendererData());
+#endif
     if (!data)
     {
         NiSourceTexture* source = static_cast<NiSourceTexture*>(
@@ -100,6 +111,9 @@ D3DBaseTexturePtr NiDX9TextureManager::PrepareTextureForRendering(NiTexture* pkN
     {
         renderer->m_kSourceDataCriticalSection.Unlock();
     }
+#ifdef TES4_FPS_UNLOCK
+have_data:
+#endif
     *pbNonPow2 = (IsPowerOfTwo(data->GetWidth()) &&
         IsPowerOfTwo(data->GetHeight())) ? false : true;
 

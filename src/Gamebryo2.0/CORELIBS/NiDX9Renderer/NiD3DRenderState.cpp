@@ -876,7 +876,7 @@ void NiD3DRenderState::InitTextures()
 
 // Name src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x0077B0F0 XB1.2.1 ? PC1.2 0x008BA8B0 PC1.1 0x006DFED0 PC1.0 0x006DFF20 XB1.0 ?.
-void NiD3DRenderState::ClearPixelShader(UInt32 value)
+void NiD3DRenderState::ClearPixelShader(NiD3DShaderBits value)
 {
     if (m_uiPixelShader == value)
     {

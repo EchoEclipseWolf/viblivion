@@ -950,7 +950,7 @@ LockFreeMap<TESObjectREFR*, BSTreeNode*>::LockFreeMap(UInt32 auiMaxThreads, UInt
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = new Bucket[auiNumBuckets];
-    pReferencedNodes = (void**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (void**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }
@@ -1109,7 +1109,7 @@ bool ModelMap::LockFreeMapInterface::SetAt(UInt32 aiBucket, const char* aKey, Mo
         UnmarkedNode.pPointer = pnode;
         UnmarkedNode.SetMark(false);
         pnode->pNext = UnmarkedCurrent;
-        if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(uintptr_t)(int)UnmarkedNode, (void*)(uintptr_t)(int)UnmarkedCurrent))
+        if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNode, (void*)(intptr_t)UnmarkedCurrent))
         {
             pOwner->IncrementCount();
             break;
@@ -1136,12 +1136,12 @@ bool ModelMap::LockFreeMapInterface::RemoveAt(UInt32 aiBucket, const char* aKey)
         UnmarkedNext.SetMark(false);
         MarkedPointer<HashListNode> MarkedNext(Next.GetPointer());
         MarkedNext.SetMark(true);
-        if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(uintptr_t)(int)MarkedNext, (void*)(uintptr_t)(int)UnmarkedNext))
+        if (!CompareAndSwapPtrEx((void* volatile*)&Current.GetPointer()->pNext, (void*)(intptr_t)MarkedNext, (void*)(intptr_t)UnmarkedNext))
             continue;
         Current.GetPointer()->Data = 0;
         MarkedPointer<HashListNode> UnmarkedCurrent(Current.GetPointer());
         UnmarkedCurrent.SetMark(false);
-        if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(uintptr_t)(int)UnmarkedNext, (void*)(uintptr_t)(int)UnmarkedCurrent))
+        if (CompareAndSwapPtrEx((void* volatile*)pPrev, (void*)(intptr_t)UnmarkedNext, (void*)(intptr_t)UnmarkedCurrent))
             DeleteNode(Current.GetPointer());
         else
             Find(aiBucket, aKey);

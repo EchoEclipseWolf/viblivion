@@ -540,7 +540,7 @@ Animation::Animation() : spManager(0)
     spManager = 0;
     pAnimIdle = 0;
     pAnimIdleQueued = 0;
-    memset(&pAnimIdleFreeWhenInactive[0], 0, 8);
+    memset(&pAnimIdleFreeWhenInactive[0], 0, sizeof(pAnimIdleFreeWhenInactive));
     pAnimSequenceMap = new NiTPointerMap<unsigned short, AnimSequenceBase*>(0x65);
     memset(pSoundPriorityBone, 0, sizeof(pSoundPriorityBone));
     memset(pCurrentSequence, 0, sizeof(pCurrentSequence));

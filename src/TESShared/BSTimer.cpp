@@ -49,6 +49,52 @@ void BSTimer::Init(UInt32 aiTime)
     iFirstTime = aiTime;
 }
 
+#ifdef TES4_FPS_UNLOCK
+// Update(GetTickCount()) with the frame delta from QueryPerformanceCounter. GetTickCount steps every ~15.6 ms,
+// so above ~64 fps most frames read 0 ms, were forced to 1 ms (game time ran fast) and every 3rd-4th got a full tick.
+void BSTimer::UpdateHiRes()
+{
+    static LARGE_INTEGER s_kFreq;
+    static LARGE_INTEGER s_kLast;
+    LARGE_INTEGER know;
+    QueryPerformanceCounter(&know);
+    if (!s_kFreq.QuadPart)
+    {
+        QueryPerformanceFrequency(&s_kFreq);
+        s_kLast = know;
+    }
+    double dseconds = (double)(know.QuadPart - s_kLast.QuadPart) / (double)s_kFreq.QuadPart;
+    s_kLast = know;
+
+    UInt32 iscaleTime = GetTickCount() - iFirstTime;
+    iLastFaceGenTime = iCurrentFaceGenTime;
+    iCurrentFaceGenTime = iscaleTime;
+    if (QEnabled())
+    {
+        if (fClamp != 0.0f)
+        {
+            float fTotal = fClampRemainder + fClamp;
+            UInt32 iclampTicks = (UInt32)fTotal;
+            fClampRemainder = fTotal - (float)iclampTicks;
+            iscaleTime = iLastTime + iclampTicks;
+            fDelta = fClamp * 0.001f;
+        }
+        else
+        {
+            if (dseconds < 0.0)
+                dseconds = 0.0;
+            else if (dseconds > 0.166)
+                dseconds = 0.166;
+            fDelta = (float)dseconds;
+        }
+        iLastTime = iscaleTime;
+        fDelta = fDelta * fGlobalTimeMultiplier.uValue.f;
+    }
+    else
+        fDelta = 0.0f;
+}
+#endif
+
 class INISettingCollection;
 
 // Name & args src: OR PDB.

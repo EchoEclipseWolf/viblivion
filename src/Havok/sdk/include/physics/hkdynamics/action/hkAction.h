@@ -48,10 +48,10 @@ public:
     virtual void entityRemovedCallback(hkEntity*) = 0;
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE unsigned int getUserData() const;
+    HK_FORCE_INLINE hkUserDataUint getUserData() const;
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    HK_FORCE_INLINE void setUserData(unsigned int v);
+    HK_FORCE_INLINE void setUserData(hkUserDataUint v);
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     HK_FORCE_INLINE const char* getName() const;
@@ -74,7 +74,7 @@ private:
     hkWorld* m_world;  // +0x8. Name src: OR PDB
     hkSimulationIsland* m_island;  // +0xC. Name src: OR PDB
 protected:
-    unsigned int m_userData;  // +0x10. Name src: OR PDB
+    hkUserDataUint m_userData;  // +0x10. Name src: OR PDB
     const char* m_name;  // +0x14. Name src: OR PDB
 };
 

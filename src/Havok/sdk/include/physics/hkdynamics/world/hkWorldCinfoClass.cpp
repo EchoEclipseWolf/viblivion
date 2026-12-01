@@ -7,7 +7,9 @@
 #include <hkbase/class/hkTypeInfo.h>
 #include <hkdynamics/world/hkWorldCinfo.h>
 
+#ifndef _WIN64  /* x64 port: use the CRT's own declaration */
 extern "C" void* HK_CALL memcpy(void*, const void*, unsigned int);
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

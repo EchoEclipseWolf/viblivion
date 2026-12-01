@@ -2,7 +2,9 @@
 #ifndef UNSORTED_CRITICALSECTION_H
 #define UNSORTED_CRITICALSECTION_H
 
+#ifndef _WIN64
 #define _WIN32_WINNT 0x0400
+#endif
 #include "SDK/BSMemory/MemoryHeap.h"
 #include <windows.h>
 

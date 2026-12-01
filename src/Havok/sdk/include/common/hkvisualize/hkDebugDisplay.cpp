@@ -57,7 +57,7 @@ void hkDebugDisplay::addDebugDisplayHandler(hkDebugDisplayHandler* debugDisplay)
 // Name src: OR PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x008A7830 XB1.2.1 0x827B3270 PC1.2 0x006FFBC0 PC1.1 0x0074B990 PC1.0 0x0074BA30 XB1.0 ?.
 /* handler slot 2 (setGeometryColor) with three forwarded arguments; the staged name removeGeometry was a misattribution */
-void hkDebugDisplay::setGeometryColor(int color, unsigned long id, int tag)
+void hkDebugDisplay::setGeometryColor(int color, hkUlong id, int tag)
 {
     m_arrayLock->enter();
     for (int i = 0; i < m_debugDisplayHandlers.getSize(); ++i)

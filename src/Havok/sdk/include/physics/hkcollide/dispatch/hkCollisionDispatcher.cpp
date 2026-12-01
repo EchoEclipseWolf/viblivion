@@ -145,8 +145,13 @@ void hkCollisionDispatcher::registerAlternateShapeType(hkShapeType primaryType, 
 int hkCollisionDispatcher::registerAgent3(hkCollisionDispatcher::Agent3Funcs& f, hkShapeType typeA, hkShapeType typeB)
 {
 	m_agent3Registered = true;
+#ifdef TES4_PTR64  // 64-bit entry header (64/80 bytes) + agent data; entry sizes are stored in a byte (<= 255)
+	m_agent3AgentSize = 0xC0;
+	m_agent3SectorSize = 0x300;
+#else
 	m_agent3AgentSize = 0x80;
 	m_agent3SectorSize = 0x200;
+#endif
 
 	Agent3FuncsIntern f3;
 	static_cast<Agent3Funcs&>(f3) = f;
@@ -495,7 +500,12 @@ hkCollisionDispatcher::hkCollisionDispatcher(CreateFunc defaultCreateFunc, hkCon
         m_hasAlternateType[k] = 1 << k;
     }
     resetCreationFunctions();
+#ifdef TES4_PTR64  // 64-bit entry header (64/80 bytes) + agent data; entry sizes are stored in a byte (<= 255)
+    m_agent3AgentSize = 0xC0;
+    m_agent3SectorSize = 0x300;
+#else
     m_agent3AgentSize = 0x80;
     m_agent3SectorSize = 0x200;
+#endif
     m_agent3Registered = false;
 }

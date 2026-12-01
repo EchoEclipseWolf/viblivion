@@ -1820,14 +1820,14 @@ public:
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 template <class Node> inline Node* Unmark(Node* apNode)
 {
-    return (Node*)((UInt32)apNode & ~1);
+    return (Node*)((uintptr_t)apNode & ~1);
 }
 
 // Name src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 template <class Node> inline bool IsMarked(Node* apNode)
 {
-    return ((UInt32)apNode & 1) != 0;
+    return ((uintptr_t)apNode & 1) != 0;
 }
 
 #include "TESShared/ThreadSafeStructures.inl"

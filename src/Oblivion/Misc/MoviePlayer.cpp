@@ -671,7 +671,11 @@ BinkTextures* Create_Bink_textures(IDirect3DDevice9* apDevice, UInt32 auiWidth, 
     UInt32 remHeight = auiHeight % auiTileSize;
     UInt32 lastHeight = RoundUpTileSize(remHeight);
     UInt32 count = (auiWidth + auiTileSize - 1) / auiTileSize * ((auiHeight + auiTileSize - 1) / auiTileSize);
+#ifdef TES4_PTR64  // pointer array: 8 bytes per texture
+    BinkTextures* textures = (BinkTextures*)g_formHeap.AllocateMemory(count * sizeof(IDirect3DTexture9*) + sizeof(BinkTextures), 1);
+#else
     BinkTextures* textures = (BinkTextures*)g_formHeap.AllocateMemory(count * 4 + sizeof(BinkTextures), 1);
+#endif
     if (!textures)
         return 0;
     memset(textures, 0, sizeof(BinkTextures));

@@ -1258,7 +1258,11 @@ void bhkCharacterController::SetBSReference(UInt32 aiKey, void* apObject)
     if (pObject && !pObject->HasProperty(aiKey))
     {
         hkWorldObject* pHavok = (hkWorldObject*)pObject->GethkObject();
+#ifdef TES4_PTR64  // the value is read back with getPtr
+        hkPropertyValue kValue(apObject);
+#else
         hkPropertyValue kValue((int)(uintptr_t)apObject);
+#endif
         if (pHavok)
             pHavok->addProperty(aiKey, kValue);
     }

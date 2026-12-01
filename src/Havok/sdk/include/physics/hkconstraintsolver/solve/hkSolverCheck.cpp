@@ -3,7 +3,9 @@
 
 #include <string.h>
 #include <hkbase/hkBase.h>
+#ifndef _WIN64  /* x64 port: use the CRT's own declaration */
 extern "C" char* HK_CALL strncat(char*, const char*, unsigned int);
+#endif
 
 extern "C" void HK_CALL hkErrorMessage(const char* text);
 

@@ -12,6 +12,13 @@
 #include <hkinternal/collide/mopp/code/hkMoppCode.h>
 #include <hkinternal/collide/mopp/machine/hkMoppLongRayVirtualMachine.h>
 
+// The jump offset can be negative: don't zero-extend it into 64-bit pointer arithmetic.
+#ifdef TES4_PTR64
+#define HK_MOPP_JUMP_DELTA(a, b) ((int)((a) - (b)))
+#else
+#define HK_MOPP_JUMP_DELTA(a, b) ((a) - (b))
+#endif
+
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x00944A90 XB1.2.1 ? PC1.2 0x0079CE10 PC1.1 0x00837A20 PC1.0 0x00837920 XB1.0 ?.
 hkMoppLongRayVirtualMachineQueryInt& hkMoppLongRayVirtualMachineQueryInt::operator=(const hkMoppLongRayVirtualMachineQueryInt& source)
@@ -396,7 +403,7 @@ terminal:
 					const hkReal t = fromHi / (fromHi - toHi);
 					nearRay.m_ray[1].setInterpolate4(nearRay.m_ray[0], nearRay.m_ray[1], t);
 				}
-				queryRayOnTree(query, PC + (leftJump - rightJump), &nearRay);
+				queryRayOnTree(query, PC + HK_MOPP_JUMP_DELTA(leftJump, rightJump), &nearRay);
 				if (toLo * fromLo < 0.0f)
 				{
 					const hkReal t = fromLo / (fromLo - toLo);
@@ -442,7 +449,7 @@ terminal:
 						return;
 					}
 				}
-				PC += leftJump - rightJump;
+				PC += HK_MOPP_JUMP_DELTA(leftJump, rightJump);
 			}
 		}
 	}

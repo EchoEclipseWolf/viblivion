@@ -403,6 +403,9 @@ void PackageLocation::LoadGame()
         }
         break;
     case 5:
+#ifdef TES4_PTR64  // 4-byte value into the pointer-sized slot
+        this->pObject = 0;
+#endif
         pSaveLoadGame->LoadGameData(&this->pObject, 4);
         break;
     }

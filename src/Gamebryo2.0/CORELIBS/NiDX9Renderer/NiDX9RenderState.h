@@ -32,7 +32,7 @@ public:
     virtual void RestoreVertexShader();
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 0x0077B3C0 XB1.2.1 ? PC1.2 0x008BAB80 PC1.1 0x006E0170 PC1.0 0x006E01C0 XB1.0 ?.
-    virtual void ClearVertexShader(UInt32 value);
+    virtual void ClearVertexShader(NiD3DShaderBits value);
     // Name & args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
     // FUNCTION PC1.2.1 0x0077B410 XB1.2.1 ? PC1.2 0x008BABD0 PC1.1 0x006E01C0 PC1.0 0x006E0210 XB1.0 ?.
     virtual void SetFVF(UInt32 uiFVF, bool bSave = false);

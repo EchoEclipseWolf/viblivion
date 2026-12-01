@@ -238,6 +238,7 @@
 #include "TESShared/SpeedTree/BSTreeNode.h"
 #include "TESShared/TempEffects/BSTempEffectGeometryDecal.h"
 #include "TESShared/TES.h"
+#include "FpsUnlock.h"
 #include "TESShared/TESActorBase.h"
 #include "TESShared/TESActorBaseData.h"
 #include "TESShared/TESAIForm.h"
@@ -3993,6 +3994,9 @@ TES::TES(char* apPathname, NiNode* apRoot, NiNode* apLandRoot, Sky* apSky)
 	bhkWorld::fDebrisMaxVelocity = fDebrisMaxVelocity.uValue.f;
 	bhkWorld::fDebrisMinExtent = fDebrisMinExtent.uValue.f;
 	bhkWorld::iUpdateType = iHavokUpdateType.uValue.i;
+#ifdef TES4_FPS_UNLOCK
+	FpsUnlock::ApplyPhysicsSettings();
+#endif
 	bhkWorld::fChaseDeltaMultPerFrame = fChaseDeltaMult.uValue.f;
 	bhkCharacterListener::fMoveLimitMass = fHavokMoveLimitMass.uValue.f;
 	bhkWorld::SetRecFunction(bhkWorld::OA_ADD, TESObjectREFR::FilteredAddObject);
@@ -4253,6 +4257,9 @@ TES::~TES()
 	{
 		pRunScriptOnceRefList->RemoveAll();
 		delete pRunScriptOnceRefList;
+#ifdef TES4_PTR64
+		pRunScriptOnceRefList = 0;   // port fix: the cell unloads below still call RemoveRunScriptOnceRef
+#endif
 	}
 	pObjFog = 0;
 	pObjLight = 0;

@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include "TESShared/BSSimpleList.h"
 #include "TESShared/TESEnchantableForm.h"
+#include "TESShared/DiskLayout.h"
 
 // FUNCTION PC1.2.1 0x004EED50 XB1.2.1 ? PC1.2 0x004EED20 PC1.1 0x004E4980 PC1.0 0x004E4BD0 XB1.0 ?.
 TESWeatherList::TESWeatherList()
@@ -170,6 +171,22 @@ void TESWeatherList::LoadWeatherListChunk(TESWeatherList* apWeatherList, TESFile
 {
     if (!apFile || !apWeatherList || !pForm)
         return;
+#ifdef TES4_PTR64  // file entries are 8 bytes: weather ID, chance
+    UInt32 uiCount = apFile->GetChunkSize() / 8;
+    if (uiCount <= 0)
+        return;
+    apWeatherList->FlushList();
+    WeatherEntry* tmpArray = new WeatherEntry[uiCount];
+    {
+        static const DiskField kFields[] = { TES4_DISK_FIELD(WeatherEntry, pWeather, 0), TES4_DISK_FIELD(WeatherEntry, uiChance, 4) };
+        UInt8* pdisk = new UInt8[uiCount * 8];
+        if (!apFile->GetChunkData(pdisk, uiCount * 8))
+            Warning("Error getting TESWeatherList chunk for form ID: %d", pForm->GetFormID());
+        for (UInt32 j = 0; j < uiCount; j++)
+            DiskToMem(&tmpArray[j], pdisk + j * 8, 8, kFields, TES4_DISK_COUNT(kFields));
+        delete[] pdisk;
+    }
+#else
     UInt32 uiCount = apFile->GetChunkSize() / sizeof(WeatherEntry);
     if (uiCount <= 0)
         return;
@@ -177,6 +194,7 @@ void TESWeatherList::LoadWeatherListChunk(TESWeatherList* apWeatherList, TESFile
     WeatherEntry* tmpArray = new WeatherEntry[uiCount];
     if (!apFile->GetChunkData(tmpArray, uiCount * sizeof(WeatherEntry)))
         Warning("Error getting TESWeatherList chunk for form ID: %d", pForm->GetFormID());
+#endif
     for (UInt32 i = 0; i < uiCount; i++)
     {
         WeatherEntry* pentry = &tmpArray[i];

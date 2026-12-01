@@ -286,7 +286,11 @@ SInt32 bhkNiTriStripsShape::LoadCInfo(NiStream& arStream)
         isize = QCinfoSize();
         if (arStream.m_BSStreamHeader.uiVersion < 4)
             isize -= 0x10;
+#ifdef TES4_PTR64
+        bhkReadCinfoImage64(arStream, "bhkNiTriStripsShape", pi, isize);
+#else
         arStream.Istr().BinaryRead(pi, isize, 0, 0);
+#endif
     }
     return isize;
 }

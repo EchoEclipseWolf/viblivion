@@ -1551,8 +1551,24 @@ Archive::Archive(char* apArchiveName, UInt32 aiBufferSize, bool abSecondaryArchi
         itime = GetTickCount();
         SendInitFlowMessage("Loading archive %s", apArchiveName);
         pDirectories = new BSDirectoryEntry[Directories()];
+#ifdef TES4_PTR64
+        // On disk a directory entry is 16 bytes (hash, file count, 32-bit offset); in memory the offset is a pointer.
+        {
+            struct DiskDirectoryEntry { BSHash hash; UInt32 iFiles; UInt32 uiOffset; };
+            DiskDirectoryEntry* pdisk = new DiskDirectoryEntry[Directories()];
+            NiBinaryStream::Read(pdisk, sizeof(DiskDirectoryEntry) * Directories());
+            for (UInt32 i = 0; i < Directories(); ++i)
+            {
+                memcpy(&pDirectories[i].hash, &pdisk[i].hash, sizeof(BSHash));
+                pDirectories[i].iFiles = pdisk[i].iFiles;
+                pDirectories[i].pFiles = 0;
+            }
+            delete[] pdisk;
+        }
+#else
         NiBinaryStream::Read(pDirectories,
             sizeof(BSDirectoryEntry) * Directories());
+#endif
 
         if (QDirStrings() && QLoadStrings())
         {

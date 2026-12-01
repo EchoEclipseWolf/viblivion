@@ -5043,7 +5043,7 @@ void TESObjectREFR::Copy(TESForm* apCopy)
     if (GetObjectReference() && GetObjectReference() != pCopy->GetObjectReference())
         Set3D(0);
     float fOldScale = fRefScale;
-    memcpy(&data.pObjectReference, &pCopy->data.pObjectReference, 0x1C);
+    memcpy(&data.pObjectReference, &pCopy->data.pObjectReference, sizeof(OBJ_REFR));
     if ((fOldScale != pCopy->fRefScale && !IsActor())
         || (GetObjectReference()->GetFormType() == AMMO_ID && m_Extra.GetCount() != pCopy->m_Extra.GetCount()))
         Set3D(0);

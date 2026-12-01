@@ -80,8 +80,9 @@ void BSSimpleList<T>::Insert(T item, int (*compare)(T, T))
 }
 
 template void BSSimpleList<void*>::Insert(void* item, int (*compare)(void*, void*));
-#ifdef XENON
+#if defined(XENON) || defined(_WIN64)
 // The Xbox link keeps one copy per element type, so callers need each instance.
+// x64 port: so does the x64 link (pointer-sized items no longer share code with UInt32 ones).
 class ActiveEffect; class EffectSetting; class SaveGameFile; class SpellItem; class TESClass; class TESObjectREFR;
 struct CombatMagicItem; struct CombatTarget; struct LoadFormHeader;
 // FUNCTION PC1.2.1 - XB1.2.1 0x82314A30 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

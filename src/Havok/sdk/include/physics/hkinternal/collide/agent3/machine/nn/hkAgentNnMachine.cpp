@@ -24,6 +24,11 @@
 #include <hkmath/linear/hkSweptTransformUtil.h>
 #include <hkmath/linear/hkTransform.h>
 
+#ifdef TES4_PTR64  // agent streams are copied in 16-byte blocks (hkString::memCpy16)
+static_assert((sizeof(hkAgentNnMachinePaddedEntry) & 15) == 0, "hkAgentNnMachinePaddedEntry must be a multiple of 16 bytes");
+static_assert((sizeof(hkAgentNnMachineTimEntry) & 15) == 0, "hkAgentNnMachineTimEntry must be a multiple of 16 bytes");
+#endif
+
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x008E6630 XB1.2.1 ? PC1.2 0x0073E8D0 PC1.1 0x007CEAB0 PC1.0 0x007CEAA0 XB1.0 ?.

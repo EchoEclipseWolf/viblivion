@@ -31,6 +31,7 @@
 #include "TESShared/TESTopic.h"
 #include "TESShared/TESTopicInfo.h"
 #include <time.h>
+#include "TESShared/DiskLayout.h"
 
 // INIT PC1.2.1 0x009E4000 XB1.2.1 0x829E5BF0 PC1.2 0x009E3D20 PC1.1 0x009B16C0 PC1.0 0x009A46A0 XB1.0 ?.
 // DEST PC1.2.1 0x00A1C3E0 XB1.2.1 0x82A199A0 PC1.2 0x00A1C100 PC1.1 0x009F2390 PC1.0 0x009E0D10 XB1.0 ?.
@@ -62,7 +63,20 @@ void TESResponse::Copy(TESResponse* apCopy)
 void TESResponse::Load(TESFile* apFile)
 {
     if (apFile && apFile->GetTESChunk() == 'TDRT')
+#ifdef TES4_PTR64  // file layout: emotion, value, topic ID, response ID (4 bytes each)
+    {
+        static const DiskField kFields[] = { TES4_DISK_FIELD(RESPONSE_DATA, eEmotion, 0),
+            TES4_DISK_FIELD(RESPONSE_DATA, iEmotionValue, 4), TES4_DISK_FIELD(RESPONSE_DATA, pConversationTopic, 8),
+            TES4_DISK_FIELD(RESPONSE_DATA, ucResponseID, 12) };
+        UInt8 aucDisk[16];
+        memset(aucDisk, 0, sizeof(aucDisk));
+        UInt32 uiSize = apFile->GetChunkSize();
+        apFile->GetChunkData(aucDisk, sizeof(aucDisk));
+        DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields, TES4_DISK_COUNT(kFields));
+    }
+#else
         apFile->GetChunkData(&Data, sizeof(RESPONSE_DATA));
+#endif
 }
 
 

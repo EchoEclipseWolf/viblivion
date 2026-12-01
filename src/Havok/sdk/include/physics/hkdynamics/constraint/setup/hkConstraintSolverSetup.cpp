@@ -128,7 +128,7 @@ hkBool HK_CALL hkConstraintSolverSetup::internalIsMemoryOkForNewJacobianElements
     for (; constraints < end; constraints++)
     {
         hkConstraintInfo info;
-        (*constraints)->getData()->getConstraintInfo(info);
+        (*constraints)->getData()->getConstraintInfo(info); HK_CONSTRAINT_INFO_ADD_PTR64_SLACK(info);
         jacobians += info.m_sizeOfJacobians;
         elemTemp += info.m_numSolverResults * sizeof(hkSolverElemTemp);
         int list = (*constraints)->getPriority() >= hkConstraintInstance::PRIORITY_TOI_FORCED;

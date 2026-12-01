@@ -349,27 +349,27 @@ NiSourceTexture* BSFaceGenImage::GetCompressedImage(float afUncompressedMin, flo
     return spCompressedImage;
 }
 
-#if _MSC_VER >= 1400  // VS2005 STL internals
+#if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x0054D9A0 XB1.2.1 ? PC1.2 0x0094EF90 PC1.1 - PC1.0 - XB1.0 ?.
 template void std::_Fill<BSFaceGenRGBA*, BSFaceGenRGBA>(BSFaceGenRGBA*, BSFaceGenRGBA*, const BSFaceGenRGBA&);
 #endif
 
-#if _MSC_VER >= 1400  // VS2005 STL internals
+#if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x0054D9D0 XB1.2.1 ? PC1.2 0x0054DA60 PC1.1 - PC1.0 - XB1.0 ?.
 template void std::_Uninit_fill_n<BSFaceGenRGBA*, size_t, BSFaceGenRGBA, FaceGenAlloc<BSFaceGenRGBA> >(BSFaceGenRGBA*, size_t,
     const BSFaceGenRGBA&, FaceGenAlloc<BSFaceGenRGBA>&, std::_Nonscalar_ptr_iterator_tag, std::_Range_checked_iterator_tag);
 #endif
 
-#if _MSC_VER >= 1400  // VS2005 STL internals
+#if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x0054D910 XB1.2.1 ? PC1.2 0x0054D9D0 PC1.1 - PC1.0 - XB1.0 ?.
 template BSFaceGenRGBA* std::_Uninit_copy<BSFaceGenRGBA*, BSFaceGenRGBA*, FaceGenAlloc<BSFaceGenRGBA> >(BSFaceGenRGBA*,
     BSFaceGenRGBA*, BSFaceGenRGBA*, FaceGenAlloc<BSFaceGenRGBA>&, std::_Nonscalar_ptr_iterator_tag, std::_Range_checked_iterator_tag);
 #endif
 
-#if _MSC_VER >= 1400  // VS2005 STL internals
+#if _MSC_VER >= 1400 && _MSC_VER < 1500  // VS2005 STL internals
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x0054D950 XB1.2.1 ? PC1.2 0x0054DA10 PC1.1 - PC1.0 - XB1.0 ?.
 template BSFaceGenRGBA* std::_Copy_opt<BSFaceGenRGBA*, BSFaceGenRGBA*>(BSFaceGenRGBA*, BSFaceGenRGBA*, BSFaceGenRGBA*,

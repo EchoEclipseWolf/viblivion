@@ -905,6 +905,7 @@ void Interface::HideMenuPopups()
 extern SettingT<INISettingCollection> iDebugTextTopBottomOffset;
 
 #include "TESShared/BSTimer.h"
+#include "FpsUnlock.h"
 
 // Values of the fKeyRepeatTime:Interface and fKeyRepeatInterval:Interface INI settings.
 // GLOBAL PC1.2.1 0x00B135B0 XB1.2.1 ? PC1.2 0x00B135B0 PC1.1 0x00AFAA84 PC1.0 0x00AE1534 XB1.0 ?. Name src: OR PDB
@@ -2065,6 +2066,10 @@ void InterfaceManager::LocalMessgeResults()
 // FUNCTION PC1.2.1 0x00579CF0 XB1.2.1 0x822D4110 PC1.2 0x00579BF0 PC1.1 0x0056CF80 PC1.0 0x0056D180 XB1.0 ?.
 char Interface::CreateModalMessageMenu(const char* aText, SInt32 aiFirstButtonResult, const char* axFirst, ...)
 {
+#ifdef TES4_FPS_UNLOCK
+    if (FpsUnlock::QHarnessAutoAnswer(aText))
+        return (char)aiFirstButtonResult;
+#endif
     FaderManager* pFaders = pFaderManager;
     g_ucMessageButtonResult = 0xFF;
     pFaders->RemoveFader(FADER_TO_BLACK, true);

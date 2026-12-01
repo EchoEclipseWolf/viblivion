@@ -133,7 +133,11 @@ SInt32 bhkMoppBvTreeShape::LoadCInfo(NiStream& arStream)
     if (arStream.m_BSStreamHeader.uiVersion < 6)
     {
         uiSize -= 4;
+#ifdef TES4_PTR64
+        bhkReadCinfoImage64(arStream, "bhkMoppBvTreeShape", pi, uiSize);
+#else
         arStream.Istr().BinaryRead(pi, uiSize, 0, 0);
+#endif
         const char* pname = arStream.GetFileName();
         const char* pdude = arStream.m_BSStreamHeader.pAuthor;
         if (!*pdude)

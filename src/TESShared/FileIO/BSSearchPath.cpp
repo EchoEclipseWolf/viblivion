@@ -9,7 +9,7 @@ bool BSSearchPath::GetNextSearchPath(char* apPath, UInt32 uiStringLen)
         return false;
 
     char* source = m_acFilePath;
-    const SInt32 destinationOffset = apPath - source;
+    const ptrdiff_t destinationOffset = apPath - source;  // pointer-sized: the buffers can be far apart on 64-bit
     char value;
     do
     {

@@ -8557,7 +8557,11 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
         // Pull the camera in to the first thing between it and the player.
         NiPoint3 from = *apTargetPos;
         // Pick copies the hit with aligned SSE stores, so the buffer must be 16-byte aligned.
+#ifdef TES4_PTR64  // hkRootCdPoint holds two collidable pointers: 0x40 bytes on 64-bit
+        __declspec(align(16)) UInt8 result[0x40];
+#else
         __declspec(align(16)) UInt8 result[0x30];
+#endif
         NiPoint3 to = cameraLocation;
         if (this->pCameraCaster->Pick(from, to, *(hkRootCdPoint*)result))
         {

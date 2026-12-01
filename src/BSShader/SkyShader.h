@@ -98,6 +98,9 @@ public:
     NiPointer<NiD3DPixelShader> spSkySICloudsPixelShader;             // D8. Name src: inferred
     float pVSParam;                  // DC. Name src: FNV PDB
     float pPSParam[2];               // E0. Name src: FNV PDB
+#ifdef TES4_PTR64
+    float afParamPad[2];             // port: the "Params" constants upload whole 16-byte registers from here
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x007BD0D0 XB1.2.1 0x826D8C10 PC1.2 0x007CBC80 PC1.1 0x00857620 PC1.0 0x00855350 XB1.0 ?.
     static NiPointer<NiTriShape> CreateSkyQuad();

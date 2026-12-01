@@ -1013,7 +1013,7 @@ void TESWorldSpace::GetGrassForLocation(NiPoint2 aMinWorldLoc, NiPoint2 aMaxWorl
     if (pgenlist && (!pgenlist->IsEmpty()))
     {
         TESRegionGrassObject** pgrassArray = new TESRegionGrassObject*[aiNumGrassParams];
-        memset(pgrassArray, 0, aiNumGrassParams * 4);
+        memset(pgrassArray, 0, aiNumGrassParams * sizeof(*pgrassArray));
         BSSimpleList<TESRegionGrassObject::GenGrass*>* pcurrentGen = pgenlist;
         for (UInt32 i = 0; i < aiNumGrassParams; i++)
         {

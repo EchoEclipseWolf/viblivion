@@ -4085,6 +4085,10 @@ struct SCRIPT_REFERENCED_OBJECT;
 struct ScriptVariable;
 template void BSSimpleList<DialogueItem*>::Append(DialogueItem* item);
 template void BSSimpleList<DialogueResponse*>::Append(DialogueResponse* item);
+#ifdef _WIN64  // x64 port: char* lists no longer fold into void* ones at link time
+template void BSSimpleList<char*>::Append(char* item);
+template void BSSimpleList<const char*>::Append(const char* item);
+#endif
 class Archive;
 // Name src: inferred.
 // FUNCTION PC1.2.1 F0x0067B1E0 XB1.2.1 0x82146200 PC1.2 F0x005B1460 PC1.1 F0x006651D0 PC1.0 F0x0050EE10 XB1.0 ?.
@@ -4157,7 +4161,7 @@ LipMap::LockFreeMap(UInt32 auiMaxThreads, UInt32 auiNumBuckets, UInt32 auiDelete
     iCount = 0;
     iNumBuckets = auiNumBuckets;
     pBuckets = (HashListNode* volatile*)new Bucket[auiNumBuckets];
-    pReferencedNodes = (HashListNode**)new UInt32[auiMaxThreads * 3];
+    pReferencedNodes = (HashListNode**)new void*[auiMaxThreads * 3];
     iDeleteBatchSize = auiDeleteBatchSize;
     pInterfaceManager = new ThreadSpecificInterfaceManager(auiMaxThreads);
 }

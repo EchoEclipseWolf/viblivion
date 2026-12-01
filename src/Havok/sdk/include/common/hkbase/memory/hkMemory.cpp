@@ -79,8 +79,12 @@ void HK_CALL hkMemory::replaceInstance(hkMemory* m)
     s_instance = m;
 }
 
+#ifdef _WIN64
+#include <malloc.h>
+#else
 extern "C" void* HK_CALL _aligned_malloc(unsigned int size, unsigned int alignment);
 extern "C" void HK_CALL _aligned_free(void* p);
+#endif
 
 // Default system allocation hooks.
 // Name src: TDU map.

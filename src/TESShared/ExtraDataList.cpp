@@ -52,6 +52,7 @@
 #include "TESShared/TESWorldSpace.h"
 #include "TESShared/TESAnimGroup.h"
 #include "Oblivion/Misc/Main.h"
+#include "TESShared/DiskLayout.h"
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
@@ -1903,7 +1904,17 @@ void ExtraDataList::Load(TESFile* apFile, TESForm* apOwner)
                 pLock = pExtra->pLock;
             UInt32 isize = apFile->GetChunkSize();
             if (isize == 0xC)
+#ifdef TES4_PTR64  // file layout: level, key ID, flags (4 bytes each)
+            {
+                static const DiskField kFields[] = { TES4_DISK_FIELD(REFR_LOCK, cBaseLevel, 0),
+                    TES4_DISK_FIELD(REFR_LOCK, pKey, 4), TES4_DISK_FIELD(REFR_LOCK, cFlags, 8) };
+                UInt8 aucDisk[0xC];
+                apFile->GetChunkData(aucDisk, isize);
+                DiskToMem(pLock, aucDisk, isize, kFields, TES4_DISK_COUNT(kFields));
+            }
+#else
                 apFile->GetChunkData(pLock, isize);
+#endif
             else if (isize == 0x10)
             {
                 OLD_REFR_LOCK::ReadWriteData olddata;
@@ -2112,7 +2123,14 @@ void ExtraDataList::Load(TESFile* apFile, TESForm* apOwner)
                 TESObjectREFR* ref;
                 UInt32 flags;
             } olddata = { 0 };
+#ifdef TES4_PTR64  // file layout: reference ID, flags
+            UInt32 auiDisk[2] = { 0, 0 };
+            apFile->GetChunkData(auiDisk, 8);
+            olddata.ref = (TESObjectREFR*)(uintptr_t)auiDisk[0];
+            olddata.flags = auiDisk[1];
+#else
             apFile->GetChunkData(&olddata, 8);
+#endif
             SetEnableStateParent(olddata.ref);
             SetEnableStateParentFlags(olddata.flags);
         }

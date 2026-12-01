@@ -3028,7 +3028,9 @@ void TESNPC::InitParts(TESObjectREFR* apRef, class BipedAnim* apBipedAnim)
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00527160 XB1.2.1 0x8227AF58 PC1.2 0x00937160 PC1.1 0x0051BF60 PC1.0 0x0051C380 XB1.0 ?.
+#ifndef _WIN64
 template void std::vector<float, FaceGenAlloc<float> >::resize(size_t, float);
+#endif
 
 void FormHeap_Free(void* apMemory);
 
@@ -3039,7 +3041,9 @@ template void NiTArray<TESPathGridPoint*>::Compact();
 // Instantiated here: TESNPC is the adjacent caller.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00523AF0 XB1.2.1 0x8227B078 PC1.2 0x00523D20 PC1.1 0x00944020 PC1.0 0x0084F6C0 XB1.0 ?.
+#ifndef _WIN64
 template void std::vector<float, FaceGenAlloc<float> >::_Insert_n(std::vector<float, FaceGenAlloc<float> >::iterator, size_t, const float&);
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

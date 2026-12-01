@@ -14,7 +14,7 @@
 // FUNCTION PC1.2.1 0x00430110 XB1.2.1 ? PC1.2 0x0042FE70 PC1.1 0x00962B46 PC1.0 0x009629B6 XB1.0 ?.
 wchar_t* CopyWideString(wchar_t* destination, const wchar_t* source)
 {
-    SInt32 offset = reinterpret_cast<char*>(destination) -
+    ptrdiff_t offset = reinterpret_cast<char*>(destination) -  // pointer-sized on 64-bit
         reinterpret_cast<const char*>(source);
     wchar_t value;
     do

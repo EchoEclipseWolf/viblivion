@@ -5,6 +5,9 @@
 #include "BSHavok/bhkRigidBody.h"
 #include "BSHavok/bhkWorldObject.h"
 #include "BSHavok/bhkConvert.h"
+#ifdef TES4_FPS_UNLOCK
+#include "BSHavok/bhkWorld.h"
+#endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAVObject.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiObject.h"
@@ -111,6 +114,30 @@ void bhkCollisionObject::hktoNiTransform()
         return;
 
     NiTransform nit;
+#ifdef TES4_FPS_UNLOCK
+    // Fixed-step physics: draw the body between its last two states (the swept transform's interval, normally one
+    // step ending now), at now - (1 - alpha) * step. TOI-shortened intervals clamp; frozen bodies (inverse interval
+    // 0) take the plain copy below.
+    if (bhkWorld::bFixedStepInterp)
+    {
+        const hkSweptTransform& rswept = (**prb)->getRigidMotion()->m_motionState.getSweptTransform();
+        float finvInterval = rswept.getInvDeltaTime();
+        if (finvInterval > 0.0f)
+        {
+            float fr = 1.0f - (1.0f - bhkWorld::fInterpAlpha) * bhkWorld::QFixedStep() * finvInterval;
+            if (fr < 0.0f)
+                fr = 0.0f;
+            else if (fr > 1.0f)
+                fr = 1.0f;
+            hkTransform hkt;
+            rswept.approxTransformAt(rswept.getBaseTime() + fr / finvInterval, hkt);
+            HK2NI(&nit.m_Rotate, &hkt);
+            HK2NI(&nit.m_Translate, &hkt.getTranslation());
+            SetTransform(nit);
+            return;
+        }
+    }
+#endif
     {
         NiQuaternion niq;
         prb->GetRotation(niq);

@@ -446,6 +446,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
 
 #include "TESShared/BSTimer.h"
 #include "Oblivion/Misc/Main.h"
+#include "FpsUnlock.h"
 
 __declspec(noreturn) void ThrowVectorLengthError();
 extern SettingT<GameSettingCollection> fMagicCostScale;
@@ -583,7 +584,11 @@ void Renderer::DoResize()
         rect.top = 0;
         rect.right = Renderer::iINIScreenWidth.uValue.u;
         rect.bottom = Renderer::iINIScreenHeight.uValue.u;
+        #ifdef _WIN64
+        AdjustWindowRect(&rect, GetWindowLongA(hParentWndRef, GWL_STYLE), GetClassLongPtrA((HWND)Renderer::hRendererWnd, GCLP_MENUNAME) != 0);
+#else
         AdjustWindowRect(&rect, GetWindowLongA(hParentWndRef, GWL_STYLE), GetClassLongA((HWND)Renderer::hRendererWnd, GCL_MENUNAME));
+#endif
         int uiwidth = rect.right - rect.left;
         int uiheight = rect.bottom - rect.top;
         SetWindowPos(hParentWndRef, 0, Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i, uiwidth, uiheight,
@@ -976,7 +981,11 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
             rect.top = 0;
             rect.right = Renderer::iScreenWidth;
             rect.bottom = Renderer::iScreenHeight;
+            #ifdef _WIN64
+            BOOL bMenu = GetClassLongPtrA(Renderer::hRendererWnd, GCLP_MENUNAME) != 0;
+#else
             BOOL bMenu = (BOOL)GetClassLongA(Renderer::hRendererWnd, GCL_MENUNAME);
+#endif
             AdjustWindowRect(&rect, GetWindowLongA(Renderer::hParentWnd, GWL_STYLE), bMenu);
             int iWidth = rect.right - rect.left;
             int iHeight = rect.bottom - rect.top;
@@ -986,6 +995,10 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
         Renderer::eMode = (NiDX9Renderer::FramebufferMode)(Renderer::GetHighDynamicRange() ? 0 : (Renderer::iMultiSamples.uValue.i <= 1 ? 0 : Renderer::iMultiSamples.uValue.i));
         if (Renderer::bAllowScreenShot.uValue.b && !Renderer::eMode)
             Renderer::eMode = NiDX9Renderer::FBMODE_LOCKABLE;
+#ifdef TES4_FPS_UNLOCK
+        // Retail never sets iRefreshRate (0 = driver default, often 60 Hz in fullscreen).
+        Renderer::iRefreshRate = FpsUnlock::QRefreshRate(Renderer::iScreenWidth, Renderer::iScreenHeight);
+#endif
         Renderer::spRenderer = NiDX9Renderer::Create(Renderer::iScreenWidth, Renderer::iScreenHeight, Renderer::iFlags,
             Renderer::hRendererWnd, Renderer::hRendererWnd, Renderer::iAdapter.uValue.u, Renderer::eType,
             Renderer::eFrameBufferFormat, Renderer::eStencilFormat, Renderer::ePresentationInterval, Renderer::eSwapEffect, Renderer::eMode,

@@ -497,6 +497,10 @@ void NiD3DPass::ShutdownPools()
 template <>
 NiTArray<NiPointer<NiD3DTextureStage> >::~NiTArray()
 {
+#ifdef TES4_PTR64
+    // Port fix: the #else body hand-codes the 4-byte new[] cookie; x64 uses 8, so freeing base - 4 corrupts the heap.
+    delete[] m_pBase;
+#else
     NiPointer<NiD3DTextureStage>* base = m_pBase;
     if (base)
     {
@@ -510,6 +514,7 @@ NiTArray<NiPointer<NiD3DTextureStage> >::~NiTArray()
         }
         operator delete[](reinterpret_cast<UInt32*>(base) - 1);
     }
+#endif
 }
 
 // FUNCTION PC1.2.1 0x007601C0 XB1.2.1 0x825B2D90 PC1.2 0x00899040 PC1.1 0x006C4BB0 PC1.0 0x006C4A90 XB1.0 ?.
