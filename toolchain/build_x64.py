@@ -21,6 +21,10 @@ EXTRA_DEFINES = ['TES4_FPS_UNLOCK', 'TES4_X64', 'TES4_PTR64', '_WIN32_WINNT=0x06
 EXTRA_DEFINES += [d for d in os.environ.get('TES4_X64_AUDIT_DEFINES', '').split(';') if d]
 # NO_STRICT: hkBsdSocket passes void* as HWND (as in build_havok.py).
 FILE_DEFINES = {'hkBsdSocket.cpp': ['NO_STRICT']}
+# Movies play through FFmpeg (minimal LGPL shared build from tools/build_ffmpeg.py); only these files see its headers.
+FFMPEG = os.path.join(TC, 'ffmpeg')
+FFMPEG_FILES = ('BinkFFmpeg.cpp', 'MovieDecoder.cpp')
+FFMPEG_LIBS = ('avformat', 'avcodec', 'avutil', 'swscale')
 
 
 def load_env():
@@ -125,7 +129,11 @@ def collect(selected, file_filter):
             if excluded or (file_filter and file_filter.lower() not in src.lower()):
                 continue
             flags = cl_flags(attrs) + ['/D' + d for d in FILE_DEFINES.get(os.path.basename(src), [])]
-            units.append(Unit(name, pdir, src, flags, inc))
+            finc = inc
+            if os.path.basename(src) in FFMPEG_FILES:
+                flags.append('/DTES4_FFMPEG')
+                finc = inc + [os.path.join(FFMPEG, 'include')]
+            units.append(Unit(name, pdir, src, flags, finc))
     return units
 
 
@@ -168,6 +176,8 @@ def main():
     if a.clean and os.path.isdir(OUT):
         shutil.rmtree(OUT)
     env = load_env()
+    if not os.path.isdir(os.path.join(FFMPEG, 'include')):
+        sys.exit('no FFmpeg in toolchain/ffmpeg: run python -I toolchain/tools/build_ffmpeg.py')
     cl = os.path.join(env['VCToolsInstallDir'], 'bin', 'Hostx64', 'x64', 'cl.exe')
     units = collect(set(filter(None, a.projects.split(','))), a.files)
     todo = [u for u in units if not u.up_to_date()]
@@ -239,6 +249,7 @@ def link_all(units, env):
     rsp = os.path.join(OUT, 'link.rsp')
     open(rsp, 'w').write('\n'.join([f'"{o}"' for o in byproj.get('Oblivion', [])] + [f'"{l}"' for l in libs] +
                                     [l + '.lib' for l in syslibs] +
+                                    [f'"{os.path.join(FFMPEG, "lib", l + ".lib")}"' for l in FFMPEG_LIBS] +
                                     [f'"{os.path.join(ROOT, "build", "link", "Oblivion.res")}"']))
     code, out = run([os.path.join(bindir, 'link.exe'), '/nologo', '/MACHINE:X64', '/SUBSYSTEM:WINDOWS', '/DEBUG',
                      '/OPT:REF', '/OPT:ICF', '/MAP:' + os.path.join(OUT, 'Oblivion.map'), '/OUT:' + exe, '@' + rsp], env)

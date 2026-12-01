@@ -762,7 +762,11 @@ bool Movie::OpenBink(const char* apFileName, bool abSkipWarning, bool abPreloadB
     if ((abPreloadBink || abForcePreload) && _stat(path, &st) != -1 && (st.st_size <= MoviePlayer::iPreloadSizeLimit.uValue.i || abForcePreload))
         flags = BINKPRELOADALL;
     bool suspended = false;
+#ifdef TES4_PTR64 // BinkOpen allocates and starts a thread: a main thread suspended mid-allocation could deadlock it
+    if (false)
+#else
     if (appMain)
+#endif
     {
         UInt32 mainThreadID = appMain->GetThread();
         if (GetCurrentThreadId() != mainThreadID)
@@ -1005,6 +1009,8 @@ void InitBinkSound()
     if (appMain->GetAudioManager() && AudioManager::bSoundEnabled.uValue.b)
 #ifdef XENON
         BinkSetSoundSystem(BinkOpenXAudio, 0);
+#elif defined(TES4_PTR64) // the FFmpeg Bink stand-in plays through the game's DirectSound object
+        BinkSetSoundSystem(BinkOpenDirectSound, (UINTa)appMain->GetAudioManager()->pDirectSound);
 #else
         BinkSetSoundSystem(BinkOpenDirectSound, 0);
 #endif

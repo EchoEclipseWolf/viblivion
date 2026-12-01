@@ -102,7 +102,11 @@
 			>
 		</File>
 		<File
-			RelativePath="BinkStubX64.cpp"
+			RelativePath="BinkFFmpeg.cpp"
+			>
+		</File>
+		<File
+			RelativePath="Port\MovieDecoder.cpp"
 			>
 		</File>
 		<File

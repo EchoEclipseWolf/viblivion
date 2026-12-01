@@ -20,7 +20,7 @@ GAME = os.environ.get('OBLIVION_DIR', r'C:\Program Files (x86)\Steam\steamapps\c
 MYGAMES = os.path.join(os.environ['USERPROFILE'], 'Documents', 'My Games', 'Oblivion')
 LOCALAPP = os.path.join(os.environ['LOCALAPPDATA'], 'Oblivion')
 HARNESS_ROOT = r'E:\OblivionHarness'
-X64_TREE = r'E:\tes4decomp-x64'
+X64_TREE = REPO   # the checkout this script runs from
 
 BUILDS = {
     'x86': {'exe': os.path.join(REPO, 'build', 'vs', 'Release GOG', 'Oblivion.exe'),
@@ -30,7 +30,8 @@ BUILDS = {
     'x64': {'exe': os.path.join(X64_TREE, 'build', 'x64', 'Oblivion.exe'),
             'map': os.path.join(X64_TREE, 'build', 'x64', 'Oblivion.map'),
             'debugger': os.path.join(X64_TREE, 'toolchain', 'tools', 'crashcatch64.py'),
-            'copy': ['dxvk.conf']},                               # system d3d9 (the game's DXVK is 32-bit)
+            'copy': ['dxvk.conf'],                                # system d3d9 (the game's DXVK is 32-bit)
+            'dlls': os.path.join(X64_TREE, 'toolchain', 'ffmpeg', 'bin')},   # FFmpeg for movies (tools/build_ffmpeg.py)
 }
 LOCK = os.path.join(HARNESS_ROOT, 'run.lock')   # one game at a time across sessions (GPU contention, kills)
 
@@ -395,6 +396,11 @@ def refresh_exe(build, rd):
     """Copy the latest build in, unless unchanged. A previous run's process can still hold the file for a moment,
     so make sure no harness game is left running and retry briefly."""
     src, dst = BUILDS[build]['exe'], os.path.join(rd, exe_name(build))
+    dlls = BUILDS[build].get('dlls')
+    for f in sorted(os.listdir(dlls)) if dlls and os.path.isdir(dlls) else []:
+        d = os.path.join(rd, f)
+        if not os.path.exists(d) or os.path.getsize(d) != os.path.getsize(os.path.join(dlls, f)):
+            shutil.copy2(os.path.join(dlls, f), d)
     if os.path.exists(dst) and os.path.getsize(dst) == os.path.getsize(src) and \
             int(os.path.getmtime(dst)) == int(os.path.getmtime(src)):
         return
