@@ -703,6 +703,121 @@ namespace GuardHeap
         VirtualFree(base, (size_t)h->uiPages * kPage, MEM_DECOMMIT);
     }
 }
+// TES4_GUARD_HEAP=2: canaries, a poisoned quarantine of freed blocks, allocating stacks; damage goes to GuardHeap.log.
+namespace CanaryHeap
+{
+    static const UInt32 kMagic = 0x43414E41;            // 'CANA'
+    static const UInt32 kDead = 0x44454144;             // 'DEAD'
+    static const size_t kTail = 32;
+    static const UInt8 kFill = 0xAB, kPoison = 0xDD;
+    struct Header { void* apCaller[6]; UInt32 uiMagic; UInt32 uiPad; size_t uiSize; };
+    static int iEnabled = -1;
+    static CRITICAL_SECTION kLock;
+    static const UInt32 kQuarantine = 1 << 16;
+    static Header* apQuarantine[kQuarantine];
+    static void* aapFreedBy[kQuarantine][6];
+    static UInt32 uiQNext;
+    static size_t uiQBytes;
+
+    static bool Enabled()
+    {
+        if (iEnabled < 0)
+        {
+            char buf[8] = {0};
+            iEnabled = GetEnvironmentVariableA("TES4_GUARD_HEAP", buf, sizeof(buf)) && buf[0] == '2';
+            if (iEnabled)
+                InitializeCriticalSection(&kLock);
+        }
+        return iEnabled == 1;
+    }
+    static size_t Rounded(size_t size) { return ((size ? size : 1) + 15) & ~(size_t)15; }
+    static void Report(const char* what, Header* h, size_t off)
+    {
+        FILE* f = fopen("GuardHeap.log", "a");
+        if (f)
+        {
+            HMODULE hexe = GetModuleHandleA(0);
+            fprintf(f, "%s: block %p size %llu, first bad byte at offset %lld; allocated from (rva):", what, (char*)(h + 1),
+                (unsigned long long)h->uiSize, (long long)off);
+            for (int i = 0; i < 6; ++i)
+                fprintf(f, " %llx", (unsigned long long)((char*)h->apCaller[i] - (char*)hexe));
+            fprintf(f, "\n");
+            fclose(f);
+        }
+        __debugbreak();
+    }
+    static bool Is(void* p)
+    {
+        return iEnabled == 1 && p && (((Header*)p - 1)->uiMagic == kMagic || ((Header*)p - 1)->uiMagic == kDead);
+    }
+    static void* Alloc(size_t size)
+    {
+        Header* h = (Header*)malloc(sizeof(Header) + Rounded(size) + kTail);
+        if (!h)
+            return 0;
+        memset(h->apCaller, 0, sizeof(h->apCaller));
+        RtlCaptureStackBackTrace(2, 6, h->apCaller, 0);
+        h->uiMagic = kMagic;
+        h->uiPad = 0;
+        h->uiSize = size;
+        memset((char*)(h + 1) + size, kFill, Rounded(size) - size + kTail);
+        return h + 1;
+    }
+    static size_t Size(void* p) { size_t n = ((Header*)p - 1)->uiSize; return n ? n : 1; }   // 0 would send Reallocate to realloc()
+    static void Release(Header* h)
+    {
+        UInt8* pu = (UInt8*)(h + 1);
+        size_t n = Rounded(h->uiSize) + kTail;
+        for (size_t i = 0; i < n; ++i)
+            if (pu[i] != kPoison)
+                Report("write after free", h, (size_t)i);
+        uiQBytes -= n;
+        free(h);
+    }
+    static void Free(void* p)
+    {
+        Header* h = (Header*)p - 1;
+        UInt8* pu = (UInt8*)p;
+        if (h->uiMagic == kDead)
+        {
+            FILE* f = fopen("GuardHeap.log", "a");
+            if (f)
+            {
+                HMODULE hexe = GetModuleHandleA(0);
+                fprintf(f, "double free: block %p size %llu; allocated from (rva):", p, (unsigned long long)h->uiSize);
+                for (int i = 0; i < 6; ++i)
+                    fprintf(f, " %llx", (unsigned long long)((char*)h->apCaller[i] - (char*)hexe));
+                for (UInt32 q = 0; q < kQuarantine; ++q)
+                    if (apQuarantine[q] == h)
+                    {
+                        fprintf(f, "; first freed from (rva):");
+                        for (int i = 0; i < 6; ++i)
+                            fprintf(f, " %llx", (unsigned long long)((char*)aapFreedBy[q][i] - (char*)hexe));
+                        break;
+                    }
+                fprintf(f, "\n");
+                fclose(f);
+            }
+            __debugbreak();
+        }
+        size_t n = Rounded(h->uiSize) + kTail;
+        for (size_t i = h->uiSize; i < n; ++i)
+            if (pu[i] != kFill)
+                Report("overrun", h, (size_t)i);
+        h->uiMagic = kDead;
+        memset(pu, kPoison, n);
+        EnterCriticalSection(&kLock);
+        Header* pold = apQuarantine[uiQNext];
+        apQuarantine[uiQNext] = h;
+        memset(aapFreedBy[uiQNext], 0, sizeof(aapFreedBy[0]));
+        RtlCaptureStackBackTrace(2, 6, aapFreedBy[uiQNext], 0);
+        uiQNext = (uiQNext + 1) % kQuarantine;
+        uiQBytes += n;
+        if (pold)
+            Release(pold);
+        LeaveCriticalSection(&kLock);
+    }
+}
 #endif
 
 // Pools indexed by the top byte of an address.
@@ -717,6 +832,8 @@ size_t MemoryHeap::Size(void* apPointer)
 #ifdef TES4_PTR64
     if (GuardHeap::Owns(apPointer))
         return GuardHeap::Size(apPointer);
+    if (CanaryHeap::Is(apPointer))
+        return CanaryHeap::Size(apPointer);
 #endif
     if (!bNoPools)
     {
@@ -818,6 +935,8 @@ void MemoryHeap::Free(void* ptr)
 #ifdef TES4_PTR64
     if (GuardHeap::Owns(ptr))
         return GuardHeap::Free(ptr);
+    if (CanaryHeap::Is(ptr))
+        return CanaryHeap::Free(ptr);
 #endif
     if (!uiHeapSize)
         return DoSystemFree(ptr);
@@ -863,6 +982,8 @@ void* MemoryHeap::Allocate(size_t aSize, bool __formal)
 #ifdef TES4_PTR64
         if (GuardHeap::Enabled())
             return GuardHeap::Alloc(aSize);
+        if (CanaryHeap::Enabled())
+            return CanaryHeap::Alloc(aSize);
 #endif
         return malloc(aSize);
     }

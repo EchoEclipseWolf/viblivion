@@ -4,16 +4,17 @@
 // Name src: inferred.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 template <class Key> inline
-bool NiTMapReplaceExistingKey<Key>::IsCopy(const void*)
+bool NiTMapReplaceExistingKey<Key>::IsCopy(const void*, size_t)
 {
     return true;
 }
 
 // Name src: inferred.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-inline bool NiTMapReplaceExistingKey<const char*>::IsCopy(const void* map)
+inline bool NiTMapReplaceExistingKey<const char*>::IsCopy(const void* map, size_t uiBaseSize)
 {
-    return *(reinterpret_cast<const bool*>(map) + 0x10);
+    // fixed 0x10 was the x86 layout; on x64 it read the hash table pointer
+    return *(reinterpret_cast<const bool*>(map) + uiBaseSize);
 }
 
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
@@ -131,7 +132,7 @@ void NiTMapBase<Allocator, Key, Value>::SetAt(Key key, Value val)
         {
             if (NiTMapReplaceExistingKey<Key>::IN_PLACE)
             {
-                if (!NiTMapReplaceExistingKey<Key>::IsCopy(this))
+                if (!NiTMapReplaceExistingKey<Key>::IsCopy(this, sizeof(*this)))
                     pkItem->m_key = key;
                 pkItem->m_val = val;
             }

@@ -15,6 +15,8 @@
 #include "TESShared/Settings/XINISetting.h"
 #include "TESShared/Settings/Setting.h"
 #include <windows.h>
+#include <psapi.h>
+#include <malloc.h>
 #include <mmsystem.h>
 #include <stdio.h>
 #include <math.h>
@@ -166,9 +168,13 @@ void FpsUnlock::FrameStats(float afGameDelta, UInt32 auiPhysicsSteps)
         s_pLog = fopen("FPSUnlock.log", "w");
     if (s_pLog)
     {
-        fprintf(s_pLog, "fps %7.1f | avg %6.2f ms max %7.2f ms | physics %6.1f steps/s (step %.4f s, interp %d) | game/real time %.3f\n",
+        PROCESS_MEMORY_COUNTERS_EX kMem = {sizeof(kMem)};
+        GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&kMem, sizeof(kMem));
+        fprintf(s_pLog, "fps %7.1f | avg %6.2f ms max %7.2f ms | physics %6.1f steps/s (step %.4f s, interp %d) | game/real time %.3f"
+            " | mem %u MB private, %u MB peak working set\n",
             s_uiFrames / freal, freal * 1000.0 / s_uiFrames, s_fMaxFrameMs, s_uiSteps / freal,
-            bhkWorld::QFixedStep(), (int)bhkWorld::bFixedStepInterp, s_fGameTime / freal);
+            bhkWorld::QFixedStep(), (int)bhkWorld::bFixedStepInterp, s_fGameTime / freal,
+            (unsigned)(kMem.PrivateUsage >> 20), (unsigned)(kMem.PeakWorkingSetSize >> 20));
         fflush(s_pLog);
         if (s_pFrames)
             fflush(s_pFrames);
@@ -369,6 +375,12 @@ void FpsUnlock::HarnessTick()
             if (!s_pTourNext || !*s_pTourNext)
             {
                 HarnessLogPos();
+                HEAP_SUMMARY kHeap = {sizeof(kHeap)};   // walks the heap (~70 ms): once, at quit
+                HeapSummary((HANDLE)_get_heap_handle(), 0, &kHeap);
+                char acHeap[64];
+                _snprintf(acHeap, sizeof(acHeap) - 1, "game heap %u MB", (unsigned)(kHeap.cbAllocated >> 20));
+                acHeap[sizeof(acHeap) - 1] = 0;
+                HarnessLog(acHeap);
                 HarnessLog("tour done; quit");
                 PostMessageA((HWND)appMain->GetWindow(), WM_CLOSE, 0, 0);
                 s_iState = DONE;

@@ -175,23 +175,34 @@ def sampler():
         time.sleep(0.01)
     lo = image_base[0]
     hi = lo + IMAGE_SPAN
+
+    def take(tid, ht):
+        if k32.SuspendThread(ht) == 0xFFFFFFFF:
+            return
+        t = time.perf_counter() * 1000.0
+        ctx = Ctx(ht)
+        stack = readmem(ctx['rsp'], 0x4000) if ctx.ok else b''
+        k32.ResumeThread(ht)
+        if ctx.ok:
+            frames = []
+            for i in range(0, len(stack) - 7, 8):
+                v = int.from_bytes(stack[i:i + 8], 'little')
+                if lo <= v < hi:
+                    frames.append(v - lo + PREFERRED_BASE)
+                    if len(frames) >= 32:
+                        break
+            rip = ctx['rip']
+            rip = rip - lo + PREFERRED_BASE if lo <= rip < hi else 0
+            samples.append((round(t, 3), rip, frames, tid))
+
+    n = 0
     while not sampling.is_set():
-        if k32.SuspendThread(pi.ht) != 0xFFFFFFFF:
-            t = time.perf_counter() * 1000.0
-            ctx = Ctx(pi.ht)
-            stack = readmem(ctx['rsp'], 0x4000) if ctx.ok else b''
-            k32.ResumeThread(pi.ht)
-            if ctx.ok:
-                frames = []
-                for i in range(0, len(stack) - 7, 8):
-                    v = int.from_bytes(stack[i:i + 8], 'little')
-                    if lo <= v < hi:
-                        frames.append(v - lo + PREFERRED_BASE)
-                        if len(frames) >= 32:
-                            break
-                rip = ctx['rip']
-                rip = rip - lo + PREFERRED_BASE if lo <= rip < hi else 0
-                samples.append((round(t, 3), rip, frames))
+        take(pi.tid, pi.ht)
+        n += 1
+        if n % 4 == 0:   # other threads every ~8 ms
+            for tid, ht in list(threads.items()):
+                if tid != pi.tid:
+                    take(tid, ht)
         time.sleep(0.002)
 
 
@@ -199,8 +210,8 @@ def write_samples():
     sampling.set()
     if samples_path:
         with open(samples_path, 'w') as f:
-            for t, rip, frames in samples:
-                f.write(json.dumps({'t': t, 'eip': rip, 's': frames}) + chr(10))
+            for t, rip, frames, tid in samples:
+                f.write(json.dumps({'t': t, 'eip': rip, 's': frames, 'tid': tid, 'main': tid == pi.tid}) + chr(10))
 
 
 if samples_path:

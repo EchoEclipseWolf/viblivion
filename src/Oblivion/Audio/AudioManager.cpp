@@ -278,6 +278,145 @@ bool AudioManager::PickSmallestFilename(char* apPath)
 }
 #endif
 
+#ifdef TES4_FPS_UNLOCK
+#include <deque>
+// Voice MP3s: the first frames decode inline, the rest on one worker; ~TESGameSound cancels before releasing.
+SettingT<INISettingCollection> iVoiceSyncFrames("iVoiceSyncFrames:Audio", 16);
+namespace VoiceDecoder
+{
+    struct Job { IDirectSoundBuffer* pBuffer; L3Stream* pReader; L3Decoder* pDecoder; UInt32 uiFrame; };
+    static std::deque<Job> kQueue;
+    static CRITICAL_SECTION kLock;
+    static CRITICAL_SECTION kWork;   // held while a batch touches its buffer; Cancel/Shutdown take it to wait one out
+    static IDirectSoundBuffer* pCurrent;     // buffer of the running job (under kWork)
+    static IDirectSoundBuffer* pCancelled;   // set by Cancel: the running job stops before its next batch
+    static HANDLE hWake;
+    static volatile LONG iStarted;
+    static volatile bool bStopped;
+    static struct Init { Init() { InitializeCriticalSection(&kLock); InitializeCriticalSection(&kWork); hWake = CreateEventA(0, FALSE, FALSE, 0); } } kInit;
+
+    static DWORD WINAPI Run(LPVOID)
+    {
+        for (;;)
+        {
+            WaitForSingleObject(hWake, INFINITE);
+            for (;;)
+            {
+                EnterCriticalSection(&kLock);
+                if (kQueue.empty())
+                {
+                    LeaveCriticalSection(&kLock);
+                    break;
+                }
+                Job kJob = kQueue.front();
+                kQueue.pop_front();
+                LeaveCriticalSection(&kLock);
+                EnterCriticalSection(&kWork);
+                pCurrent = kJob.pBuffer;
+                pCancelled = 0;
+                LeaveCriticalSection(&kWork);
+                const UInt32 uiFrames = kJob.pDecoder->stream->FrameCount;
+                bool bDropped = false;   // buffer destroyed or DirectSound gone: never touch it again
+                for (;;)
+                {
+                    EnterCriticalSection(&kWork);
+                    if (bStopped || pCancelled == kJob.pBuffer)
+                    {
+                        bDropped = true;
+                        LeaveCriticalSection(&kWork);
+                        break;
+                    }
+                    if (kJob.uiFrame >= uiFrames)
+                    {
+                        LeaveCriticalSection(&kWork);
+                        break;
+                    }
+                    UInt32 uiBatch = uiFrames - kJob.uiFrame < 32 ? uiFrames - kJob.uiFrame : 32;
+                    char* pDest = 0;
+                    DWORD uiLen = 0;
+                    if (kJob.pBuffer->Lock(kJob.uiFrame * 0x900, uiBatch * 0x900, (void**)&pDest, &uiLen, 0, 0, 0) < 0)
+                    {
+                        LeaveCriticalSection(&kWork);
+                        break;
+                    }
+                    void* pLock = pDest;
+                    UInt32 uiFit = uiLen / 0x900 < uiBatch ? uiLen / 0x900 : uiBatch;   // never past what Lock gave
+                    UInt32 i = 0;
+                    for (; i < uiFit; ++i)
+                    {
+                        void* pChunk = kJob.pDecoder->decode();
+                        if (!pChunk)
+                            break;
+                        memcpy(pDest, pChunk, 0x900);
+                        pDest += 0x900;
+                    }
+                    if (uiFit < uiBatch)
+                        i = 0;   // short lock: stop this job
+                    kJob.pBuffer->Unlock(pLock, uiLen, 0, 0);
+                    kJob.uiFrame += i;
+                    LeaveCriticalSection(&kWork);
+                    if (i < uiBatch)
+                        break;
+                }
+                EnterCriticalSection(&kWork);
+                if (!bDropped && !bStopped && pCancelled != kJob.pBuffer)
+                    kJob.pBuffer->Release();
+                pCurrent = 0;
+                pCancelled = 0;
+                LeaveCriticalSection(&kWork);
+                delete kJob.pReader;
+                delete kJob.pDecoder;
+            }
+        }
+    }
+
+    static void Push(const Job& akJob)
+    {
+        if (!InterlockedCompareExchange(&iStarted, 1, 0))
+            CloseHandle(CreateThread(0, 0, Run, 0, 0, 0));
+        EnterCriticalSection(&kLock);
+        kQueue.push_back(akJob);
+        LeaveCriticalSection(&kLock);
+        SetEvent(hWake);
+    }
+
+    // Before a voice buffer is destroyed: drops its queued jobs and stops a running one after the current batch.
+    void Cancel(IDirectSoundBuffer* apBuffer)
+    {
+        if (!iStarted || !apBuffer)
+            return;
+        EnterCriticalSection(&kLock);
+        for (std::deque<Job>::iterator it = kQueue.begin(); it != kQueue.end();)
+        {
+            if (it->pBuffer == apBuffer)
+            {
+                delete it->pReader;
+                delete it->pDecoder;
+                it = kQueue.erase(it);
+            }
+            else
+                ++it;
+        }
+        LeaveCriticalSection(&kLock);
+        EnterCriticalSection(&kWork);
+        if (pCurrent == apBuffer)
+            pCancelled = apBuffer;
+        LeaveCriticalSection(&kWork);
+    }
+
+    // Before DirectSound is released: waits out a running job and drops the rest.
+    static void Shutdown()
+    {
+        if (!iStarted)
+            return;
+        EnterCriticalSection(&kWork);
+        bStopped = true;
+        LeaveCriticalSection(&kWork);
+    }
+}
+#endif
+
+
 #ifndef XENON // DirectSound; the Xbox plays through XAudio
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x006A9E00 XB1.2.1 - PC1.2 0x006A9930 PC1.1 0x006921F0 PC1.0 0x00691FD0 XB1.0 -.
@@ -337,12 +476,34 @@ UInt16 AudioManager::FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 
             if (pDSBuffer->Lock(0, 0, (void**)&pDest, &uiLen1, 0, 0, DSBLOCK_ENTIREBUFFER) >= 0)
             {
                 void* pLock1 = pDest;
+#ifdef TES4_FPS_UNLOCK
+                UInt32 uiSync = iVoiceSyncFrames.uValue.i > 0 ? (UInt32)iVoiceSyncFrames.uValue.i : 0xFFFFFFFF;
+                UInt32 uiDone = 0;
+                while (uiDone < uiSync)
+                {
+                    void* pChunk = pDecoder->decode();
+                    if (!pChunk)
+                        break;
+                    memcpy(pDest, pChunk, 0x900);
+                    pDest += 0x900;
+                    ++uiDone;
+                }
+                pDSBuffer->Unlock(pLock1, uiLen1, 0, 0);
+                if (uiDone == uiSync && uiDone < pDecoder->stream->FrameCount)
+                {
+                    pDSBuffer->AddRef();
+                    VoiceDecoder::Job kJob = { pDSBuffer, pReader, pDecoder, uiDone };
+                    VoiceDecoder::Push(kJob);
+                    return usDuration;
+                }
+#else
                 while (void* pChunk = pDecoder->decode())
                 {
                     memcpy(pDest, pChunk, 0x900);
                     pDest += 0x900;
                 }
                 pDSBuffer->Unlock(pLock1, uiLen1, 0, 0);
+#endif
                 delete pReader;
                 delete pDecoder;
                 return usDuration;
@@ -445,6 +606,121 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
 }
 #endif
 
+#ifdef TES4_FPS_UNLOCK
+#include <list>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+// Decoded WAV cache, LRU capped by iSoundCacheKB (0 disables): each play used to stat, parse and byte-copy the file.
+SettingT<INISettingCollection> iSoundCacheKB("iSoundCacheKB:Audio", 32768);
+namespace SoundCache
+{
+    struct Entry { PCMWAVEFORMAT kFormat; std::string kData; };
+    typedef std::list<std::pair<std::string, Entry> > List;
+    static List kLru;
+    static std::unordered_map<std::string, List::iterator> kIndex;
+    static std::unordered_set<std::string> kMissing;
+    static size_t uiBytes;
+    static CRITICAL_SECTION kLock;
+    static struct Init { Init() { InitializeCriticalSection(&kLock); } } kInit;
+
+    static std::string Key(const char* apName)
+    {
+        std::string k(apName);
+        for (size_t i = 0; i < k.size(); ++i)
+            k[i] = (char)tolower((unsigned char)k[i]);
+        return k;
+    }
+
+    // Parses apFileName (or data\sound\apFileName) into akOut; false if missing or not PCM.
+    static bool Load(const char* apFileName, Entry& akOut)
+    {
+        MMIOINFO kInfo;
+        memset(&kInfo, 0, sizeof(kInfo));
+        kInfo.fccIOProc = mmioFOURCC('W', 'A', 'V', 0);
+        kInfo.pIOProc = (LPMMIOPROC)MMIOReadBSFileProc;
+        char acPath[0x100];
+        if (FileFinder::pFinder && FileFinder::pFinder->Exist(apFileName, 0, 0, (UInt32)-1))
+            strncpy(acPath, apFileName, sizeof(acPath) - 1);
+        else
+        {
+            strcpy(acPath, "data\\sound\\");
+            strncat(acPath, apFileName, sizeof(acPath) - 12);
+            if (!FileFinder::pFinder || !FileFinder::pFinder->Exist(acPath, 0, 0, (UInt32)-1))
+                return false;
+        }
+        acPath[sizeof(acPath) - 1] = 0;
+        HMMIO hFile = mmioOpenA(acPath, &kInfo, MMIO_ALLOCBUF);
+        if (!hFile)
+            return false;
+        MMCKINFO kRiff, kChunk;
+        bool bOk = mmioDescend(hFile, &kRiff, 0, 0) != MMIOERR_CHUNKNOTFOUND;
+        kChunk.ckid = 0x20746D66;
+        bOk = bOk && mmioDescend(hFile, &kChunk, &kRiff, MMIO_FINDCHUNK) != MMIOERR_CHUNKNOTFOUND
+            && kChunk.cksize >= sizeof(PCMWAVEFORMAT);
+        bOk = bOk && mmioRead(hFile, (HPSTR)&akOut.kFormat, sizeof(PCMWAVEFORMAT)) == sizeof(PCMWAVEFORMAT)
+            && akOut.kFormat.wf.wFormatTag == WAVE_FORMAT_PCM;
+        if (bOk)
+        {
+            mmioAscend(hFile, &kChunk, 0);
+            kChunk.ckid = 0x61746164;
+            mmioDescend(hFile, &kChunk, &kRiff, MMIO_FINDCHUNK);
+            akOut.kData.resize(kChunk.cksize);
+            bOk = !kChunk.cksize || mmioRead(hFile, &akOut.kData[0], (LONG)kChunk.cksize) == (LONG)kChunk.cksize;
+        }
+        mmioClose(hFile, 0);
+        return bOk;
+    }
+
+    // Copy of the cached entry for apFileName, loading it on a miss; false if the file is missing or invalid.
+    static bool Get(const char* apFileName, Entry& akOut)
+    {
+        std::string k = Key(apFileName);
+        size_t uiCap = (size_t)iSoundCacheKB.uValue.i * 1024;
+        EnterCriticalSection(&kLock);
+        if (kMissing.count(k))
+        {
+            LeaveCriticalSection(&kLock);
+            return false;
+        }
+        std::unordered_map<std::string, List::iterator>::iterator it = kIndex.find(k);
+        if (it != kIndex.end())
+        {
+            kLru.splice(kLru.begin(), kLru, it->second);
+            akOut = it->second->second;
+            LeaveCriticalSection(&kLock);
+            return true;
+        }
+        LeaveCriticalSection(&kLock);
+        if (!Load(apFileName, akOut))
+        {
+            EnterCriticalSection(&kLock);
+            if (kMissing.size() < 4096)
+                kMissing.insert(k);
+            LeaveCriticalSection(&kLock);
+            return false;
+        }
+        if (akOut.kData.size() > uiCap / 4)
+            return true;   // too big to keep
+        EnterCriticalSection(&kLock);
+        if (!kIndex.count(k))
+        {
+            kLru.push_front(std::make_pair(k, akOut));
+            kIndex[k] = kLru.begin();
+            uiBytes += akOut.kData.size();
+            while (uiBytes > uiCap && !kLru.empty())
+            {
+                uiBytes -= kLru.back().second.kData.size();
+                kIndex.erase(kLru.back().first);
+                kLru.pop_back();
+            }
+        }
+        LeaveCriticalSection(&kLock);
+        return true;
+    }
+}
+#endif
+
 typedef void* (__stdcall *MmioOpenFn)(char*, void*, UInt32);
 typedef UInt32 (__stdcall *MmioDescendFn)(void*, VoiceMMCKInfo*, VoiceMMCKInfo*, UInt32);
 typedef long (__stdcall *MmioReadFn)(void*, void*, long);
@@ -458,6 +734,57 @@ typedef UInt32 (__stdcall *MmioAdvanceFn)(void*, void*, UInt32);
 // FUNCTION PC1.2.1 0x006AABD0 XB1.2.1 - PC1.2 0x006AA590 PC1.1 0x00691CC0 PC1.0 0x00691A80 XB1.0 -.
 UInt16 AudioManager::FillBufferFromWavFile(void** appBuffer, char* apFileName, UInt32 aiSoundType, void* apDescOut)
 {
+#ifdef TES4_FPS_UNLOCK
+    if (pDirectSound && iSoundCacheKB.uValue.i > 0)
+    {
+        SoundCache::Entry kWav;
+        if (!SoundCache::Get(apFileName, kWav))
+            return 0;
+        UInt32 uiBytes = (UInt32)kWav.kData.size();
+        DSBUFFERDESC kDesc;
+        memset(&kDesc, 0, sizeof(kDesc));
+        kDesc.dwSize = sizeof(DSBUFFERDESC);
+        UInt32 uiFlags = 0;
+        if (aiSoundType & 1)
+            uiFlags = 0x40;
+        else if ((aiSoundType & 4) && (aiSoundType & 2))
+            uiFlags = 0x30010;
+        else if ((aiSoundType & 0x10A) || (aiSoundType & 2))
+            uiFlags = 0x20010;
+        uiFlags |= 0xA0;
+        if (iAudioFlags & 4)
+            uiFlags |= 0x40000;
+        kDesc.dwFlags = uiFlags;
+        kDesc.dwBufferBytes = uiBytes;
+        kDesc.guid3DAlgorithm = DS3DALG_DEFAULT;
+        WAVEFORMATEX kWfx;
+        memcpy(&kWfx, &kWav.kFormat, sizeof(PCMWAVEFORMAT));
+        kWfx.cbSize = 0;
+        kDesc.lpwfxFormat = &kWfx;
+        UInt16 usDuration = (UInt16)((uiBytes / (kWfx.wBitsPerSample >> 3)) / (kWfx.nSamplesPerSec / 1000));
+        if (pDirectSound->CreateSoundBuffer(&kDesc, (IDirectSoundBuffer**)appBuffer, 0) < 0)
+        {
+            if ((aiSoundType & 2) && kWfx.nChannels > 1)
+                Warning("Attempting to play %i channel sound \"%s\" in 3D (must be mono)", kWfx.nChannels, apFileName);
+            return 0;
+        }
+        IDirectSoundBuffer* pBuffer = *(IDirectSoundBuffer**)appBuffer;
+        void* pLock1 = 0;
+        unsigned long uiLen1 = 0;
+        if (pBuffer->Lock(0, uiBytes, &pLock1, &uiLen1, 0, 0, 0) < 0)
+            return 0;
+        memcpy(pLock1, kWav.kData.data(), uiLen1 < uiBytes ? uiLen1 : uiBytes);
+        pBuffer->Unlock(pLock1, uiLen1, 0, 0);
+        DSBUFFERDESC* pDescOut = (DSBUFFERDESC*)apDescOut;
+        if (pDescOut)
+        {
+            *pDescOut = kDesc;
+            pDescOut->lpwfxFormat = (WAVEFORMATEX*)operator new(sizeof(WAVEFORMATEX));
+            *pDescOut->lpwfxFormat = kWfx;
+        }
+        return usDuration;
+    }
+#endif
     if (pDirectSound)
     {
         MMIOINFO kInfo;
@@ -1796,6 +2123,9 @@ AudioManager::~AudioManager()
         }
         delete pMessages;
     }
+#ifdef TES4_FPS_UNLOCK
+    VoiceDecoder::Shutdown();
+#endif
     if (pDirectSound)
         this->pDirectSound->Release();
     CoUninitialize();

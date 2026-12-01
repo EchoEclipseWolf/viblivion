@@ -15,6 +15,15 @@
 #include "TESShared/BSTexturePalette.h"
 #include "TESShared/MessageHandler.h"
 
+#ifdef TES4_PTR64
+#include <stddef.h>
+// NiTMapReplaceExistingKey<const char*>::IsCopy reads m_bCopy at sizeof(base map).
+static_assert(offsetof(NiTStringPointerMap<NiPointer<NiTexture> >, m_bCopy) ==
+    sizeof(NiTMapBase<NiTPointerAllocator<unsigned int>, const char*, NiPointer<NiTexture> >), "m_bCopy offset");
+static_assert(offsetof(NiTStringPointerMap<NiAVObject*>, m_bCopy) ==
+    sizeof(NiTMapBase<NiTPointerAllocator<unsigned int>, const char*, NiAVObject*>), "m_bCopy offset");
+#endif
+
 // INIT PC1.2.1 0x009E0190 XB1.2.1 ? PC1.2 0x009DFEB0 PC1.1 0x009A6790 PC1.0 0x0099EF70 XB1.0 ?.
 // DEST PC1.2.1 0x00A1A700 XB1.2.1 ? PC1.2 0x00A1A420 PC1.1 0x009F0F70 PC1.0 0x009DF8F0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B35300 XB1.2.1 0x82AF1E54 PC1.2 0x00B35300 PC1.1 0x00AF0E38 PC1.0 0x00AD9A80 XB1.0 ?. Name src: OR PDB
@@ -425,7 +434,7 @@ void NiTMapBase<NiTPointerAllocator<unsigned int>, const char*, NiPointer<NiText
     {
         if (IsKeysEqual(key, pkItem->m_key))
         {
-            if (!NiTMapReplaceExistingKey<const char*>::IsCopy(this))
+            if (!NiTMapReplaceExistingKey<const char*>::IsCopy(this, sizeof(*this)))
                 pkItem->m_key = key;
             pkItem->m_val = value;
             return;

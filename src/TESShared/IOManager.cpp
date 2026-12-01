@@ -1049,7 +1049,11 @@ void IOManager::LoadQueuedPriority(IO_TASK_PRIORITY aePriority)
                     Interface::LoadingPercent(Interface::eLoadingCellModels, fpercent);
                 UInt32 uiTasks = pManager->GetCount();
                 if (uiTasks > pManager->pPostProcessQueue->GetCount())
+#ifdef TES4_FPS_UNLOCK
+                    Sleep(1);    // was 50 ms per poll while loader tasks run
+#else
                     Sleep(50);
+#endif
                 pManager->UpdateQueue();
                 uiSum = pManager->GetQueuedCount(aePriority);
                 uiQueued = pManager->pPostProcessQueue->GetCount();

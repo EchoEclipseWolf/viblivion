@@ -44,11 +44,19 @@ def pid_alive(pid):
     return str(pid) in out
 
 
+def games_running():
+    """Any Oblivion*.exe process (ours or another session's)."""
+    out = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True).stdout
+    return [l.split(',')[0].strip('"') for l in out.splitlines() if l.lower().startswith('"oblivion')]
+
+
 def acquire_lock(timeout=1800):
     """Wait for the shared run lock (HARNESS_ROOT/run.lock holds the owner's pid)."""
     t0 = time.time()
     while True:
         try:
+            if games_running():   # someone launched without the lock
+                raise FileExistsError
             fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             os.write(fd, str(os.getpid()).encode())
             os.close(fd)
@@ -58,7 +66,7 @@ def acquire_lock(timeout=1800):
                 owner = int(open(LOCK).read().strip() or 0)
             except (OSError, ValueError):
                 owner = 0
-            if owner and not pid_alive(owner):
+            if owner and not pid_alive(owner) and not games_running():   # a dead owner's game may still run
                 try:
                     os.remove(LOCK)    # stale lock
                 except FileNotFoundError:
@@ -250,15 +258,16 @@ def load_map(mapfile):
     import bisect, re
     syms = []
     for line in open(mapfile, errors='replace'):
-        m = re.match(r'\s*[0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{8}(?:[0-9a-f]{8})?)\s+(f\s+)?(i\s+)?(\S+)', line)
+        m = re.match(r'\s*0001:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{8}(?:[0-9a-f]{8})?)\s+f\s', line)   # .text functions only
         if m:
             syms.append((int(m.group(2), 16), m.group(1)))
     syms.sort()
     keys = [a for a, _ in syms]
+    end = keys[-1] + 0x10000
 
     def sym(addr):
         i = bisect.bisect_right(keys, addr) - 1
-        return syms[i][1] if i >= 0 else hex(addr)
+        return syms[i][1] if i >= 0 and addr < end else None   # None: not code (data pointer on the stack)
     return sym
 
 
@@ -270,11 +279,11 @@ def sample_stats(rd, mapfile, hitch_ms=12.0, top=15, code_range=(0x401000, 0xA00
     rows = list(csv.DictReader(open(ppath)))
     windows = []
     for prev, cur in zip(rows, rows[1:]):
-        if cur.get('render') and float(cur['render']) > hitch_ms:
+        if cur.get('render') and sum(float(cur[p]) for p in PHASES if cur.get(p)) > hitch_ms:   # whole frame, any phase
             windows.append((float(prev['t_ms']), float(cur['t_ms'])))
     if not windows:
         return {'hitch_samples': 0}
-    samples = [json.loads(l) for l in open(spath)]
+    samples = [s for s in (json.loads(l) for l in open(spath)) if s.get('main', True)]
     sym = load_map(mapfile)
     inner, incl, n = {}, {}, 0
     wi = 0
@@ -285,9 +294,9 @@ def sample_stats(rd, mapfile, hitch_ms=12.0, top=15, code_range=(0x401000, 0xA00
         if wi >= len(windows) or not (windows[wi][0] <= t <= windows[wi][1]):
             continue
         n += 1
-        game = [a for a in [smp['eip']] + smp['s'] if code_range[0] <= a < code_range[1]]
+        game = [a for a in [smp['eip']] + smp['s'] if code_range[0] <= a < code_range[1] and sym(a)]
         leaf = sym(game[0]) if game else 'external'
-        if not (code_range[0] <= smp['eip'] < code_range[1]):
+        if not (code_range[0] <= smp['eip'] < code_range[1] and sym(smp['eip'])):
             leaf = f'[outside game code] <- {leaf}'
         inner[leaf] = inner.get(leaf, 0) + 1
         for name in set(sym(a) for a in game):
@@ -296,20 +305,90 @@ def sample_stats(rd, mapfile, hitch_ms=12.0, top=15, code_range=(0x401000, 0xA00
     return {'hitch_samples': n, 'hitch_innermost_pct': pct(inner), 'hitch_on_stack_pct': pct(incl)}
 
 
+def steady_profile(rd, mapfile, code_range, top=40):
+    """Main-thread samples in in-world frames: innermost game function and inclusive share (CPU cost ranking)."""
+    import bisect
+    spath, fpath = os.path.join(rd, 'samples.jsonl'), os.path.join(rd, 'FPSPhases.csv')   # QPC ms, same clock as the samples
+    if not (os.path.exists(spath) and os.path.exists(fpath)):
+        return {}
+    frames = [(float(r['t_ms']), r['in_world']) for r in csv.DictReader(open(fpath))]
+    ts = [t for t, _ in frames]
+    sym = load_map(mapfile)
+    inner, incl, n = {}, {}, 0
+    for smp in (json.loads(l) for l in open(spath)):
+        if not smp.get('main', True):
+            continue
+        i = bisect.bisect_left(ts, smp['t'])   # the frame that ends after this sample
+        if i >= len(frames) or frames[i][1] in ('0', ''):
+            continue
+        n += 1
+        game = [a for a in [smp['eip']] + smp['s'] if code_range[0] <= a < code_range[1] and sym(a)]
+        leaf = sym(game[0]) if game else 'external'
+        inner[leaf] = inner.get(leaf, 0) + 1
+        for name in set(sym(a) for a in game[:12]):   # near frames only: deep raw-scan hits are mostly stale
+            incl[name] = incl.get(name, 0) + 1
+    pct = lambda d: [(k, round(100.0 * v / n, 1)) for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:top]]
+    return {'steady_samples': n, 'steady_innermost_pct': pct(inner), 'steady_inclusive_pct': pct(incl)}
+
+
+def load_profile(rd, mapfile, harness_log, code_range, top=12):
+    """Samples inside tour loads (coc -> loaded), split into main thread and workers: where load time goes."""
+    import re
+    spath = os.path.join(rd, 'samples.jsonl')
+    if not os.path.exists(spath):
+        return {}
+    wins, start = [], None
+    for line in harness_log.splitlines():
+        m = re.match(r"([0-9.]+) tour '[^']+': (coc|loaded)", line)
+        if m:
+            t = float(m.group(1)) * 1000.0
+            if m.group(2) == 'coc':
+                start = t
+            elif start is not None:
+                wins.append((start, t))
+                start = None
+    if not wins:
+        return {}
+    sym = load_map(mapfile)
+    out = {}
+    for group in ('main', 'workers'):
+        inner, incl, n = {}, {}, 0
+        for smp in (json.loads(l) for l in open(spath)):
+            if smp.get('main', True) != (group == 'main'):
+                continue
+            if not any(a <= smp['t'] <= b for a, b in wins):
+                continue
+            n += 1
+            game = [a for a in [smp['eip']] + smp['s'] if code_range[0] <= a < code_range[1] and sym(a)]
+            leaf = sym(game[0]) if game else 'external'
+            if not (code_range[0] <= smp['eip'] < code_range[1] and sym(smp['eip'])):
+                leaf = f'[outside game code] <- {leaf}'
+            inner[leaf] = inner.get(leaf, 0) + 1
+            for name in set(sym(a) for a in game):
+                incl[name] = incl.get(name, 0) + 1
+        pct = lambda d: [(k, round(100.0 * v / n, 1)) for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:top]]
+        out[group] = {'samples': n, 'innermost_pct': pct(inner) if n else [], 'on_stack_pct': pct(incl) if n else []}
+    return {'load_profile': out}
+
+
 def fps_log_stats(rd):
     path = os.path.join(rd, 'FPSUnlock.log')
     if not os.path.exists(path):
         return {}
-    phys, ratio = [], []
+    phys, ratio, priv, peak, heap = [], [], [], [], []
     for line in open(path):
         try:
             phys.append(float(line.split('physics')[1].split('steps/s')[0]))
-            ratio.append(float(line.rsplit('game/real time', 1)[1]))
+            ratio.append(float(line.split('game/real time', 1)[1].split('|')[0]))
+            if 'mem ' in line:
+                priv.append(int(line.split('mem ')[1].split(' MB private')[0]))
+                peak.append(int(line.split('private, ')[1].split(' MB peak')[0]))
         except (IndexError, ValueError):
             pass
     tail = lambda v: v[len(v) // 2:] or v   # second half: skips loading
     return {'physics_steps_per_s': round(statistics.median(tail(phys)), 1) if phys else None,
-            'game_real_ratio': round(statistics.median(tail(ratio)), 3) if ratio else None}
+            'game_real_ratio': round(statistics.median(tail(ratio)), 3) if ratio else None,
+            'mem_private_max_mb': max(priv) if priv else None, 'mem_peak_ws_mb': max(peak) if peak else None, 'mem_game_heap_mb': max(heap) if heap else None}
 
 
 def refresh_exe(build, rd):
@@ -335,6 +414,10 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
     if not os.path.exists(os.path.join(rd, exe_name(build))):
         sys.exit(f'run "harness.py setup --build {build}" first')
     refresh_exe(build, rd)
+    for _ in range(60):   # a game that is still exiting keeps its logs open
+        if not games_running():
+            break
+        time.sleep(1)
     for f in ('samples.jsonl', 'FPSFrames.csv', 'FPSPhases.csv', 'FPSUnlock.log', 'Harness.log', 'crash.log', 'dump_stacks.trigger'):
         if os.path.exists(os.path.join(rd, f)):
             os.remove(os.path.join(rd, f))
@@ -346,7 +429,8 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
         trigger = os.path.join(rd, 'dump_stacks.trigger')
         proc = subprocess.Popen([sys.executable, '-I', '-u', dbg, os.path.join(rd, exe_name(build)), rd, BUILDS[build]['map'],
                                  trigger, os.path.join(rd, 'samples.jsonl') if profile else ''], stdout=crashlog, stderr=subprocess.STDOUT,
-                                cwd=os.environ.get('SystemRoot', 'C:\\'))
+                                cwd=os.environ.get('SystemRoot', 'C:\\'),
+                                env=dict(os.environ, _NO_DEBUG_HEAP='1'))   # normal heap under the debugger
         try:
             proc.wait(timeout=timeout or seconds + 300)
             timed_out = False
@@ -381,12 +465,16 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
             elif parts[1] == 'in world':
                 stamps['world'] = float(parts[0])
     result['tour'] = tour_stats(rd, harness_log)
+    hm = [l for l in harness_log.splitlines() if ' game heap ' in l]
+    result['mem_game_heap_mb'] = int(hm[-1].split('game heap ')[1].split(' MB')[0]) if hm else None
     if 'load' in stamps and 'world' in stamps:
         result['load_seconds'] = round(stamps['world'] - stamps['load'], 2)
     result.update(fps_log_stats(rd))
     result.update(phase_stats(rd, warmup))
     if profile:
         result.update(sample_stats(rd, BUILDS[build]['map'], code_range=(0x401000, 0xA00000) if build == 'x86' else (0x140001000, 0x144000000)))
+        result.update(load_profile(rd, BUILDS[build]['map'], harness_log, (0x401000, 0xA00000) if build == 'x86' else (0x140001000, 0x144000000)))
+        result.update(steady_profile(rd, BUILDS[build]['map'], (0x401000, 0xA00000) if build == 'x86' else (0x140001000, 0x144000000)))
     os.makedirs(os.path.join(rd, 'results'), exist_ok=True)
     out = os.path.join(rd, 'results', time.strftime('%Y%m%d-%H%M%S') + '-' + (label or 'run') + '.json')
     json.dump(result, open(out, 'w'), indent=1)
@@ -467,6 +555,10 @@ def main():
         print(summary_line(res))
         if res.get('tour'):
             print(tour_report(res))
+        for grp, d in res.get('load_profile', {}).items():
+            print(f"  load time, {grp} ({d['samples']} samples), on the stack:")
+            for k, v in d['on_stack_pct'][:10]:
+                print(f'    {v:5.1f}%  {k[:110]}')
         for l in res.get('tour_failed', []):
             print('  !', l)
         print(phase_report(res))

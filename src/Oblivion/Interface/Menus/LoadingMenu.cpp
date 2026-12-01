@@ -599,6 +599,9 @@ void LoadingMenu::WaitForBar()
 #endif
     pMenu->bWaiting = true;
     pMenu->iRealPercentage = 100;
+#ifdef TES4_FPS_UNLOCK
+    pMenu->iChasePercentage = 100;   // was animated 1% per GetTickCount tick (15.6 ms): up to 1.5 s per load
+#endif
     while ((SInt32)pMenu->iShownPercentage < 100)
         LoadingMenu::ChaseBarUpdate(0);
     pMenu->bWaiting = false;

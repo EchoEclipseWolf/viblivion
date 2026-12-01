@@ -18,7 +18,7 @@ struct NiTMapReplaceExistingKey
 {
     // Non-string keys: an existing item is refilled through ClearValue + SetValue.
     enum { IN_PLACE = 0 };
-    static bool IsCopy(const void*);
+    static bool IsCopy(const void*, size_t);
 };
 
 // Type location src: inferred.
@@ -32,8 +32,8 @@ struct NiTMapReplaceExistingKey<const char*>
 #else
     enum { IN_PLACE = 1 };
 #endif
-    // The string map's m_bCopy flag (offset 0x10): copied keys are kept, borrowed keys are replaced.
-    static bool IsCopy(const void* map);
+    // The string map's m_bCopy flag, right after the base map: copied keys are kept, borrowed keys are replaced.
+    static bool IsCopy(const void* map, size_t uiBaseSize);
 };
 
 // Type location src: inferred.

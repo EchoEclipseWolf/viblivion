@@ -48,6 +48,36 @@
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESTexture.h"
 #include "TESShared/BSTexturePalette.h"
+#ifdef TES4_FPS_UNLOCK
+#include <string>
+#include <unordered_map>
+#include <io.h>
+// Caches _access for relative asset paths (dir\file, not Saves): archive misses probed the disk on every lookup.
+// File scope, not function-local: the build has /Zc:threadSafeInit-, and loader threads call this at startup.
+static std::unordered_map<std::string, int> g_kAccessCache;
+static SRWLOCK g_kAccessLock = SRWLOCK_INIT;
+static int CachedAccess(const char* apPath)
+{
+    if (!strchr(apPath, '\\') || strchr(apPath, ':') || apPath[0] == '\\' || !_strnicmp(apPath, "saves", 5))
+        return _access(apPath, 0);
+    std::string k(apPath);
+    for (size_t i = 0; i < k.size(); ++i)
+        k[i] = k[i] == '/' ? '\\' : (char)tolower((unsigned char)k[i]);
+    AcquireSRWLockShared(&g_kAccessLock);
+    std::unordered_map<std::string, int>::const_iterator it = g_kAccessCache.find(k);
+    int iResult = it != g_kAccessCache.end() ? it->second : 1;
+    ReleaseSRWLockShared(&g_kAccessLock);
+    if (iResult != 1)
+        return iResult;
+    iResult = _access(apPath, 0);
+    AcquireSRWLockExclusive(&g_kAccessLock);
+    if (g_kAccessCache.size() < 200000)
+        g_kAccessCache[k] = iResult;
+    ReleaseSRWLockExclusive(&g_kAccessLock);
+    return iResult;
+}
+#define _access(p, m) CachedAccess(p)
+#endif
 
 // GLOBAL PC1.2.1 0x00B33A04 XB1.2.1 0x82AF1228 PC1.2 0x00B33A04 PC1.1 0x00AEBE0C PC1.0 0x00AD5E04 XB1.0 ?. Name src: OR PDB
 BSArchiveFileFinder* FileFinder::pFinder;

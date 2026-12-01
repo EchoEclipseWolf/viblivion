@@ -1275,6 +1275,9 @@ TESGameSound::TESGameSound(char* apFileName, SInt32 aiID, UInt32 aiSoundType)
     TESGameSound::iGlobalSoundCount++;
     frealVolume = 1.0f;
 }
+#ifdef TES4_FPS_UNLOCK
+namespace VoiceDecoder { void Cancel(IDirectSoundBuffer* apBuffer); }
+#endif
 
 // FUNCTION PC1.2.1 0x006B6700 XB1.2.1 - PC1.2 0x006B60E0 PC1.1 0x0069D580 PC1.0 0x0069D500 XB1.0 -.
 TESGameSound::~TESGameSound()
@@ -1286,6 +1289,9 @@ TESGameSound::~TESGameSound()
         delete this->pName;
     if (pDSBuffer)
     {
+#ifdef TES4_FPS_UNLOCK
+        VoiceDecoder::Cancel((IDirectSoundBuffer*)pDSBuffer);   // the loop below drops the decode worker's reference too
+#endif
         while (pDSBuffer->Release())
             ;
         pDSBuffer = 0;
