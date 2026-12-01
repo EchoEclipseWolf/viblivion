@@ -19,7 +19,7 @@ from test_ini import set_key  # noqa: E402
 GAME = os.environ.get('OBLIVION_DIR', r'C:\Program Files (x86)\Steam\steamapps\common\Oblivion')
 MYGAMES = os.path.join(os.environ['USERPROFILE'], 'Documents', 'My Games', 'Oblivion')
 LOCALAPP = os.path.join(os.environ['LOCALAPPDATA'], 'Oblivion')
-HARNESS_ROOT = r'E:\OblivionHarness'
+HARNESS_ROOT = os.environ.get('TES4_HARNESS_ROOT', r'E:\OblivionHarness')
 X64_TREE = REPO   # the checkout this script runs from
 
 BUILDS = {
@@ -53,6 +53,8 @@ def games_running():
 
 def acquire_lock(timeout=1800):
     """Wait for the shared run lock (HARNESS_ROOT/run.lock holds the owner's pid)."""
+    if os.environ.get('TES4_HARNESS_NOLOCK') == '1':   # a private HARNESS_ROOT: no shared lock
+        return
     t0 = time.time()
     while True:
         try:
@@ -420,7 +422,7 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
     if not os.path.exists(os.path.join(rd, exe_name(build))):
         sys.exit(f'run "harness.py setup --build {build}" first')
     refresh_exe(build, rd)
-    for _ in range(60):   # a game that is still exiting keeps its logs open
+    for _ in range(0 if os.environ.get('TES4_HARNESS_NOLOCK') == '1' else 60):   # a game still exiting holds its logs
         if not games_running():
             break
         time.sleep(1)
@@ -457,7 +459,7 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
     result = {'label': label or 'run', 'build': build, 'save': save, 'res': res, 'overrides': overrides,
               'wall_seconds': round(elapsed, 1), 'timed_out': timed_out,
               'reached_world': 'in world' in harness_log, 'clean_quit': 'quit' in harness_log, 'tour_failed': [l for l in harness_log.splitlines() if 'NOT FOUND' in l or 'timed out' in l],
-              'crashed': 'EXCEPTION' in crash, 'crash': crash.strip()[:2000] if 'EXCEPTION' in crash else '',
+              'crashed': 'EXCEPTION' in crash, 'crash': crash[max(0, crash.find('EXCEPTION') - 300):].strip()[:4000] if 'EXCEPTION' in crash else '',
               'hang_stacks': crash.split('=== stack dump on request ===', 1)[1][:6000] if 'stack dump' in crash else '',
               'user_files_changed': changed}
     result.update(frame_stats(rd, warmup) or {})

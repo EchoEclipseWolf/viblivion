@@ -3968,10 +3968,16 @@ inline void Main::SetActive(bool abValue)
         rpControls->Poll();
 #endif
     }
-    if (abValue)
-        appTimer.Enable();
-    else
-        appTimer.Disable();
+#ifdef TES4_FPS_UNLOCK
+    // Harness always-active runs keep playing unfocused; pausing the timer there froze loading fades mid-way.
+    if (!FpsUnlock::QAlwaysActive())
+#endif
+    {
+        if (abValue)
+            appTimer.Enable();
+        else
+            appTimer.Disable();
+    }
     bGameActive = abValue;
 }
 
@@ -4186,6 +4192,10 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     }
 
     HWND hRunning = FindWindowA(pAppClassName, 0);
+#ifdef TES4_FPS_UNLOCK
+    if (GetEnvironmentVariableA("TES4_ALLOW_MULTI", 0, 0))   // harness runs in separate folders, side by side
+        hRunning = 0;
+#endif
     if (hRunning)
     {
         SetForegroundWindow(hRunning);

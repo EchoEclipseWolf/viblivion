@@ -11,6 +11,8 @@
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/TES.h"
 #include "TESShared/TESGlobal.h"
+#include "TESShared/BSTimer.h"
+#include "Oblivion/Interface/FaderManager.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "TESShared/Settings/XINISetting.h"
 #include "TESShared/Settings/Setting.h"
@@ -421,6 +423,29 @@ void FpsUnlock::HarnessTick()
         char acMsg[200];
         if (bbusy || (!s_bTourSawLoad && pPlayer->GetParentCell() == s_pTourFromCell && fload < 3.0))
         {
+            static bool s_bStallLogged;
+            if (fload > 30.0 && !s_bStallLogged)
+            {
+                s_bStallLogged = true;   // intermittent stuck coc: record what is still open
+                char acStall[200];
+                _snprintf(acStall, sizeof(acStall) - 1, "tour stall: menumode %d type %d loadingmenu %d mainmenu %d savegame-loading %d cell %p",
+                    (int)Interface::GetMenuMode(), (int)Interface::GetMenuModeType(),
+                    Tile::GetMenuByClass(Interface::eLoadingMenu) != 0, Tile::GetMenuByClass(Interface::eMainMenu) != 0,
+                    (int)pSaveLoadGame->GetLoading(), (void*)pPlayer->GetParentCell());
+                acStall[sizeof(acStall) - 1] = 0;
+                HarnessLog(acStall);
+                for (int f = 0; f < 3; ++f)
+                {
+                    _snprintf(acStall, sizeof(acStall) - 1, "tour stall: fader %d root %d fadingin %d alpha %.3f speed %.3f",
+                        f, FaderData[f].pRoot != 0, (int)FaderData[f].bFadingIn, FaderData[f].fAlpha, FaderData[f].fFadeSpeed);
+                    acStall[sizeof(acStall) - 1] = 0;
+                    HarnessLog(acStall);
+                }
+                _snprintf(acStall, sizeof(acStall) - 1, "tour stall: appTimer enabled %d delta %.6f",
+                    (int)appTimer.QEnabled(), appTimer.GetSeconds());
+                acStall[sizeof(acStall) - 1] = 0;
+                HarnessLog(acStall);
+            }
             if (fload > 300.0)
             {
                 HarnessLog("tour: timed out loading");
