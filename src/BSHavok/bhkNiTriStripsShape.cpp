@@ -19,7 +19,9 @@
 #include <hkcollide/shape/hkShape.h>
 #include <math.h>
 #include "Oblivion/AI/MobileObject.h"
+#include "Port/PortLog.h"
 #include "SDK/BSMemory/MemoryHeap.h"
+#include "TESShared/DiskLayout.h"
 #include "Types.h"
 #include "BSHavok/bhkCharacterListener.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTArray.h"
@@ -394,6 +396,16 @@ inline const hkNiTriStripsData& bhkNiTriStripsShape::GetSubpart(UInt32 aiKey)
 // FUNCTION PC1.2.1 F0x008BAD10 XB1.2.1 ? PC1.2 F0x007130A0 PC1.1 F0x007A2680 PC1.0 F0x007058B0 XB1.0 ?.
 // FUNCTION PC1.2.1 0x008C6E80 XB1.2.1 0x827DA588 PC1.2 0x0071F160 PC1.1 0x00797D30 PC1.0 0x00797F10 XB1.0 ?.
 
+#ifdef TES4_PTR64
+// Old bhkMeshShape block, 32-bit image (0xC0 bytes); arrays at +0x24 skipped so their disk pointers are never freed.
+static const DiskField kOldMeshShapeCinfo64[] = {
+    TES4_DISK_FIELD(hkMeshShapeCinfo, m_userData, 0x0),
+    TES4_DISK_FIELD(hkMeshShapeCinfo, m_radius, 0x4),
+    TES4_DISK_FIELD(hkMeshShapeCinfo, m_scaling, 0x10),
+    TES4_DISK_FIELD(hkMeshShapeCinfo, m_numBitsForSubpartIndex, 0x20),
+};
+#endif
+
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x008C74F0 XB1.2.1 0x827DB0B0 PC1.2 0x0071F7D0 PC1.1 0x007983A0 PC1.0 0x00798580 XB1.0 ?.
 void bhkNiTriStripsShape::LoadBinary(NiStream& arStream)
@@ -414,7 +426,14 @@ void bhkNiTriStripsShape::LoadBinary(NiStream& arStream)
         }
         NiObject::LoadBinary(arStream);
         hkMeshShapeCinfo cmi;
+#ifdef TES4_PTR64
+        UInt8 aucImage[0xC0];
+        arStream.Istr().BinaryRead(aucImage, sizeof(aucImage), 0, 0);
+        DiskToMem(&cmi, aucImage, sizeof(aucImage), kOldMeshShapeCinfo64, TES4_DISK_COUNT(kOldMeshShapeCinfo64));
+        PortLog("x64: old bhkMeshShape in %s\n", arStream.GetFileName());
+#else
         arStream.Istr().BinaryRead(&cmi, 0xC0, 0, 0);
+#endif
         if (pi)
         {
             cmi.RebuildFrom();

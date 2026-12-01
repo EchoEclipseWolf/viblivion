@@ -74,6 +74,15 @@ struct oldhkMalleableConstraintCinfo : public oldhkConstraintCinfo
     hkConstraintInstance* m_constraint;                       // 14. Name src: OR PDB
 };
 
+#ifdef TES4_PTR64
+static const DiskField kOldCinfo64[] = {
+    TES4_OLD_CONSTRAINT_HEAD(oldhkMalleableConstraintCinfo),
+    TES4_DISK_FIELD(oldhkMalleableConstraintCinfo, m_tau, 0xC),
+    TES4_DISK_FIELD(oldhkMalleableConstraintCinfo, m_damping, 0x10),
+    TES4_DISK_FIELD(oldhkMalleableConstraintCinfo, m_constraint, 0x14),
+};
+#endif
+
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x008BEDE0 XB1.2.1 ? PC1.2 0x00717130 PC1.1 0x00790030 PC1.0 0x007902C0 XB1.0 ?.
 void hkMalleableConstraintCinfo::SetDamping(float afDamping)
@@ -145,7 +154,11 @@ void hkMalleableConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinf
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
+#ifdef TES4_PTR64
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x18, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#else
         arStream.Istr().BinaryRead(apInfo, 0x18, 0, 0);
+#endif
     }
     oldhkMalleableConstraintCinfo* pOld = (oldhkMalleableConstraintCinfo*)apInfo;
     CreateData();

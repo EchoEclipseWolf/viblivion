@@ -729,8 +729,13 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
                         axData.xLineWidths.Append(iwidth - iHyphen);
                         if (imax_width < iwidth - iHyphen)
                             imax_width = iwidth - iHyphen;
+#ifdef TES4_PTR64
+                        // Retail reads the heap byte before the buffer, which can index unmapped memory here.
+                        pGlyph = &pFontData->pFontLetters[(UInt8)pdest[uiPos - 1]];
+#else
                         // The retail code reads the byte before the buffer here, not the last character.
                         pGlyph = &pFontData->pFontLetters[(SInt8)pdest[-1]];
+#endif
                         iwidth = (SInt32)(pGlyph->fSpacing + pGlyph->fWidth);
                         FontLetter* pCurrent = &pFontData->pFontLetters[cChar];
                         iwidth += (SInt32)(pCurrent->fSpacing + pCurrent->fWidth);
@@ -750,7 +755,11 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
                     iline_count++;
                     iBreakIndex = 0;
                 }
+#ifdef TES4_PTR64
+                else if (uiPos)   // retail breaks before the first character too, through pdest[-1] (heap header)
+#else
                 else
+#endif
                 {
                     if (uiPos + 3 >= uiCapacity)
                     {
@@ -769,7 +778,11 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
                     if (imax_width < iwidth - iHyphen)
                         imax_width = iwidth - iHyphen;
                     iline_count++;
+#ifdef TES4_PTR64
+                    pGlyph = &pFontData->pFontLetters[(UInt8)pdest[uiPos - 1]];   // retail: signed, so chars >= 0x80 index before the table
+#else
                     pGlyph = &pFontData->pFontLetters[(SInt8)pdest[uiPos - 1]];
+#endif
                     iwidth = (SInt32)(pGlyph->fSpacing + pGlyph->fWidth);
                     FontLetter* pCurrent = &pFontData->pFontLetters[cChar];
                     iwidth += (SInt32)(pCurrent->fSpacing + pCurrent->fWidth);
@@ -788,7 +801,11 @@ void Font::PrepText(BSStringT<char>& axTextString, Font::TextData& axData)
         }
         if (iLineEnd > 0 && iline_count > iLineEnd && uiPos)
         {
+#ifdef TES4_PTR64
+            while (uiPos && pdest[uiPos] != axData.cLineSep)   // retail walks on below the buffer if hyphen breaks left no separator
+#else
             while (pdest[uiPos] != axData.cLineSep)
+#endif
                 uiPos--;
             pdest[uiPos] = 0;
             iheight = (SInt32)(iheight - (pFontData->fBaseLine + iExtra));

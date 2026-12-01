@@ -108,6 +108,15 @@ struct oldhkBreakableConstraintCinfo : public oldhkConstraintCinfo
     UInt32 pad1C;                       // 1C. Name src: inferred
 };
 
+#ifdef TES4_PTR64
+static const DiskField kOldCinfo64[] = {
+    TES4_OLD_CONSTRAINT_HEAD(oldhkBreakableConstraintCinfo),
+    TES4_DISK_FIELD(oldhkBreakableConstraintCinfo, m_isBroken, 0xC),
+    TES4_DISK_FIELD(oldhkBreakableConstraintCinfo, m_solverResultLimit, 0x10),
+    TES4_DISK_FIELD(oldhkBreakableConstraintCinfo, m_removeWhenBroken, 0x14),
+};
+#endif
+
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x008BF530 XB1.2.1 0x827D12A0 PC1.2 0x00717800 PC1.1 0x007908F0 PC1.0 0x00790B80 XB1.0 ?.
 void hkBreakableConstraintCinfo::CloneData(hkConstraintData* apData, NiCloningProcess& arCloneData)
@@ -166,7 +175,11 @@ void hkBreakableConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinf
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
+#ifdef TES4_PTR64
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x20, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#else
         arStream.Istr().BinaryRead(apInfo, 0x20, 0, 0);
+#endif
     }
     oldhkBreakableConstraintCinfo* pOld = (oldhkBreakableConstraintCinfo*)apInfo;
     CreateData();

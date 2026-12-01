@@ -4208,9 +4208,13 @@ void ExtraDataList::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags, TESObjectREF
                 }
                 if (pSaveLoadGame->GetCurrentVersion() < 0x15)
                 {
+#ifdef TES4_PTR64  // the save holds the 32-bit image, with form IDs
+                    OLD_REFR_LOCK::ReadWriteData tempLock;
+#else
                     OLD_REFR_LOCK tempLock;
+#endif
                     pSaveLoadGame->LoadGameData(&tempLock, 0x10);
-                    TESForm* pform = (TESForm*)tempLock.pKey;
+                    TESForm* pform = (TESForm*)(uintptr_t)tempLock.pKey;
                     plock->pKey = (TESKey*)pform;
                     plock->cBaseLevel = tempLock.cLevel;
                     plock->cFlags = tempLock.cFlags;

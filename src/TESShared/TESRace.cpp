@@ -681,10 +681,17 @@ bool TESRace::Load(TESFile* apFile)
                 }
                 else if (ichunksize == 8)
                 {
+#ifdef TES4_PTR64  // two 4-byte form IDs
+                    UInt32 auiDisk[2] = { 0, 0 };
+                    apFile->GetChunkData(auiDisk, 8);
+                    SetVoiceRace(SEX_MALE, (TESRace*)(uintptr_t)auiDisk[0]);
+                    SetVoiceRace(SEX_FEMALE, (TESRace*)(uintptr_t)auiDisk[1]);
+#else
                     TESRace* apRaces[2];
                     apFile->GetChunkData(apRaces, ichunksize);
                     SetVoiceRace(SEX_MALE, apRaces[0]);
                     SetVoiceRace(SEX_FEMALE, apRaces[1]);
+#endif
                 }
             }
             break;
@@ -696,10 +703,17 @@ bool TESRace::Load(TESFile* apFile)
             break;
         case 'MAND':
             {
+#ifdef TES4_PTR64  // two 4-byte form IDs
+                UInt32 auiDisk[2] = { 0, 0 };
+                apFile->GetChunkData(auiDisk, 8);
+                SetDefaultHair(SEX_MALE, (TESHair*)(uintptr_t)auiDisk[0]);
+                SetDefaultHair(SEX_FEMALE, (TESHair*)(uintptr_t)auiDisk[1]);
+#else
                 TESHair* apRaces[2];
                 apFile->GetChunkData(apRaces, 8);
                 SetDefaultHair(SEX_MALE, apRaces[0]);
                 SetDefaultHair(SEX_FEMALE, apRaces[1]);
+#endif
             }
             break;
         case 'MANF':

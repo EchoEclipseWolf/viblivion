@@ -29,6 +29,15 @@ struct __declspec(align(16)) oldhkPointToPathConstraintCinfo : public oldhkConst
     hkTransform m_transforms[2];        // 20
 };
 
+#ifdef TES4_PTR64
+static const DiskField kOldCinfo64[] = {
+    TES4_OLD_CONSTRAINT_HEAD(oldhkPointToPathConstraintCinfo),
+    TES4_DISK_FIELD(oldhkPointToPathConstraintCinfo, m_ucOrientation, 0xC),
+    TES4_DISK_FIELD(oldhkPointToPathConstraintCinfo, m_fMaxFriction, 0x14),
+    TES4_DISK_BLOCK(oldhkPointToPathConstraintCinfo, m_transforms, 0x20, 0x80),
+};
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00926720 XB1.2.1 0x8284E370 PC1.2 0x0077EA10 PC1.1 0x008132E0 PC1.0 0x00813240 XB1.0 ?.
 void hkPointToPathConstraintCinfo::CloneData(hkConstraintData* apData, NiCloningProcess& arCloneData)
@@ -82,7 +91,11 @@ void hkPointToPathConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCi
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
+#ifdef TES4_PTR64
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0xA0, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#else
         arStream.Istr().BinaryRead(apInfo, 0xA0, 0, 0);
+#endif
     }
     oldhkPointToPathConstraintCinfo* pi = (oldhkPointToPathConstraintCinfo*)apInfo;
     hkConstraintCinfo::LoadOld(arStream, (oldhkConstraintCinfo*)pi);

@@ -35,6 +35,7 @@
 #include <hkdynamics/world/hkWorldObject.h>
 #include <intrin.h>
 #include <new.h>
+#include "Port/PortLog.h"
 #include "SDK/BSMemory/MemoryHeap.h"
 #include <stdio.h>
 #include <xmmintrin.h>
@@ -285,6 +286,18 @@ void hkConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinfo* apInfo
 {
     CreateData();
 }
+
+#ifdef TES4_PTR64
+void bhkReadOldConstraintCinfo64(NiStream& arStream, void* apInfo, UInt32 auiSize, const DiskField* apFields, UInt32 auiCount)
+{
+    UInt8 aucImage[0xA0];
+    if (auiSize > sizeof(aucImage))
+        auiSize = sizeof(aucImage);
+    arStream.Istr().BinaryRead(aucImage, auiSize, 0, 0);
+    DiskToMem(apInfo, aucImage, auiSize, apFields, auiCount);
+    PortLog("x64: old bhkConstraint in %s\n", arStream.GetFileName());
+}
+#endif
 
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x008BED90 XB1.2.1 0x827D0A08 PC1.2 0x007170E0 PC1.1 0x007908B0 PC1.0 0x00790B40 XB1.0 ?.

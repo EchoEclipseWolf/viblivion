@@ -4,6 +4,7 @@
 #include "BSHavok/bhkMoppBvTreeShape.h"
 #include "BSHavok/bhkStream.h"
 #include "BSShared/BSCloningProcess.h"
+#include "Port/PortLog.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiCloningProcess.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRTTI.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiStream.h"
@@ -135,6 +136,7 @@ SInt32 bhkMoppBvTreeShape::LoadCInfo(NiStream& arStream)
         uiSize -= 4;
 #ifdef TES4_PTR64
         bhkReadCinfoImage64(arStream, "bhkMoppBvTreeShape", pi, uiSize);
+        PortLog("x64: old bhkMoppBvTreeShape in %s\n", arStream.GetFileName());
 #else
         arStream.Istr().BinaryRead(pi, uiSize, 0, 0);
 #endif

@@ -892,6 +892,7 @@ bhkCharacterController* MobileObject::Move(float afDeltaTime, NiPoint3& arDeltaM
             if (IsActor() && ((Actor*)this)->GetHorse() && pCurrentProcess && pCurrentProcess->GetSitSleepState() == SIT_SLEEP_IS_SITTING)
             {
                 NiPoint3 horsePos = *(NiPoint3*)&((Actor*)this)->GetHorse()->data.Location.x;
+                newPos = horsePos;   // retail keeps both in one stack slot: a seated rider stays at the horse
                 pcon->SetPosition(horsePos);
                 arDeltaMove = NiPoint3::ZERO;
                 md.Displacement = arDeltaMove;

@@ -148,7 +148,7 @@ void HK_CALL hkWorldConstraintUtil::addConstraint(hkWorld* world, hkConstraintIn
 			rt.m_size = oldSize + rInfo.m_sizeOfExternalRuntime;
 			unsigned char* newStart = rt.begin();
 			unsigned char* insertPoint = newStart;
-			int offset = int(newStart - oldStart);
+			hkLong offset = hkLong(newStart - oldStart);   // port: was int; buffers can be >2 GB apart on x64
 
 			int p;
 			for (p = 0; p < insertPos; p++)

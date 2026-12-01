@@ -3074,13 +3074,14 @@ void Animation::Update(TESObjectREFR* ownerObject, float fSecondsPassed, float f
         }
         if (pseq->GetState() != NiControllerSequence::ANIMATING)
             continue;
-        if (egroup - 3 <= 0xD)
+        // Unsigned range checks as in retail: idle groups 0-2 (GetUp included) keep normal speed.
+        if ((UInt32)(egroup - 3) <= 0xD)
         {
             float fnewPhase = pseq->GetOffset() - pseq->GetBeginKeyTime();
             fnewPhase = (m_fMoveSpeed * fSecondsPassed - fSecondsPassed) + fnewPhase;
             pseq->SetOffset(fnewPhase + pseq->GetBeginKeyTime());
         }
-        else if (egroup - 0x11 <= 9)
+        else if ((UInt32)(egroup - 0x11) <= 9)
         {
             float fnewPhase = pseq->GetOffset() - pseq->GetBeginKeyTime();
             fnewPhase = (m_fAttackSpeed * fSecondsPassed - fSecondsPassed) + fnewPhase;
@@ -3285,7 +3286,8 @@ void Animation::Update(TESObjectREFR* ownerObject, float fSecondsPassed, float f
             if (pCurrentSequence[0] && (smoveMode & 0xF))
             {
                 UInt32 uiType = 0;
-                if (pCurrentSequence[0]->GetAnimGroup()->GetType() - 0x28 <= 1
+                // Unsigned as in retail: other groups move by root motion unless the player is blending in.
+                if ((UInt32)(pCurrentSequence[0]->GetAnimGroup()->GetType() - 0x28) <= 1
                     || ((pCurrentSequence[0]->GetState() == NiControllerSequence::EASEIN
                         || pCurrentSequence[0]->GetState() == NiControllerSequence::TRANSDEST) && pactor == (Actor*)pPlayer))
                 {

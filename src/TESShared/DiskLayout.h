@@ -22,6 +22,8 @@ struct DiskField
     { (UInt16)(diskOffset), (UInt16)offsetof(T, m),                                             \
       (UInt8)(std::is_pointer<TES4_DISK_MEMBER_TYPE(T, m)>::value ? 4 : sizeof(TES4_DISK_MEMBER_TYPE(T, m))), \
       std::is_pointer<TES4_DISK_MEMBER_TYPE(T, m)>::value }
+// Run of plain fields (no pointers) laid out alike on both sides, starting at member m.
+#define TES4_DISK_BLOCK(T, m, diskOffset, size) { (UInt16)(diskOffset), (UInt16)offsetof(T, m), (UInt8)(size), false }
 
 // Fields past the end of a short record keep their values (callers set defaults first, as before).
 inline void DiskToMem(void* apMem, const void* apDisk, UInt32 auiDiskSize, const DiskField* apFields, UInt32 auiCount)

@@ -34,7 +34,9 @@
 #include <hkmath/linear/hkQuaternion.h>
 #include <intrin.h>
 #include <math.h>
+#include "Port/PortLog.h"
 #include "SDK/BSMemory/MemoryHeap.h"
+#include "TESShared/DiskLayout.h"
 #include <stdio.h>
 #include "Types.h"
 #include <xmmintrin.h>
@@ -194,6 +196,19 @@ struct oldhkRigidBodyCinfo : public hkEntityCinfo
 oldhkRigidBodyCinfo::oldhkRigidBodyCinfo()
 {
 }
+
+#ifdef TES4_PTR64
+// 32-bit image (0xC0 bytes); m_properties skipped so the destructor never frees its disk pointer.
+static const DiskField kOldRigidBodyCinfo64[] = {
+    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_collisionFilterInfo, 0x0),
+    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_shape, 0x4),
+    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_broadPhaseType, 0x8),
+    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_collisionResponse, 0x18),
+    TES4_DISK_FIELD(oldhkRigidBodyCinfo, m_processContactCallbackDelay, 0x1A),
+    { 0x20, (UInt16)offsetof(oldhkRigidBodyCinfo, m_position), 0xA0, false },
+};
+static_assert(sizeof(oldhkRigidBodyCinfo) - offsetof(oldhkRigidBodyCinfo, m_position) >= 0xA0, "old cinfo tail");
+#endif
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x008A3200 XB1.2.1 ? PC1.2 0x006FB650 PC1.1 0x00735190 PC1.0 0x007352D0 XB1.0 ?.
@@ -1066,16 +1081,22 @@ SInt32 bhkRigidBody::LoadCInfo(NiStream& arStream)
     if (arStream.m_BSStreamHeader.uiVersion < 6)
     {
         oldhkRigidBodyCinfo ci;
+#ifdef TES4_PTR64
+        UInt8 aucImage[0xC0];
+        arStream.Istr().BinaryRead(aucImage, sizeof(aucImage), 0, 0);
+        DiskToMem(&ci, aucImage, sizeof(aucImage), kOldRigidBodyCinfo64, TES4_DISK_COUNT(kOldRigidBodyCinfo64));
+        PortLog("x64: old bhkRigidBody in %s\n", arStream.GetFileName());
+#else
         arStream.Istr().BinaryRead(&ci, 0xC0, 0, 0);
+#endif
         if (pi)
         {
             *pi = ci;
             pi->FromHK();
             pi->m_broadPhaseType = hkWorldObjectCinfo::BROAD_PHASE_ENTITY;
         }
-        char* pdude = (char*)&arStream;
-        char* pname = pdude + 0xE0;
-        pdude += 8;
+        const char* pname = arStream.GetFileName();
+        const char* pdude = arStream.m_BSStreamHeader.pAuthor;
         if (!*pdude)
             pdude = "Please";
         char assertBuf[0x200];

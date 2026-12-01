@@ -199,6 +199,14 @@ struct oldhkRagdollConstraintCinfo : public oldhkConstraintCinfo
     float m_maxFrictionTorque;          // 84. Name src: OR PDB
 };
 
+#ifdef TES4_PTR64
+static const DiskField kOldCinfo64[] = {
+    TES4_OLD_CONSTRAINT_HEAD(oldhkRagdollConstraintCinfo),
+    TES4_DISK_BLOCK(oldhkRagdollConstraintCinfo, m_pivotInA, 0x10, 0x78),
+};
+static_assert(offsetof(oldhkRagdollConstraintCinfo, m_maxFrictionTorque) - offsetof(oldhkRagdollConstraintCinfo, m_pivotInA) == 0x74, "old cinfo tail");
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x008C0B70 XB1.2.1 0x827D2BA0 PC1.2 0x00718EC0 PC1.1 0x00791E20 PC1.0 0x00792060 XB1.0 ?.
 void hkRagdollConstraintCinfo::CloneData(hkConstraintData* apData, NiCloningProcess& arCloneData)
@@ -236,7 +244,11 @@ void hkRagdollConstraintCinfo::LoadOld(NiStream& arStream, oldhkConstraintCinfo*
     if (!apInfo)
     {
         apInfo = (oldhkConstraintCinfo*)&cinfo;
+#ifdef TES4_PTR64
+        bhkReadOldConstraintCinfo64(arStream, apInfo, 0x90, kOldCinfo64, TES4_DISK_COUNT(kOldCinfo64));
+#else
         arStream.Istr().BinaryRead(apInfo, 0x90, 0, 0);
+#endif
     }
     oldhkRagdollConstraintCinfo* pOld = (oldhkRagdollConstraintCinfo*)apInfo;
     hkConstraintCinfo::LoadOld(arStream, (oldhkConstraintCinfo*)pOld);
