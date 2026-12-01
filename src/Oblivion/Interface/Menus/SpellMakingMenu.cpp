@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/SpellMakingMenu.cpp).
 #include <mbstring.h>
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "TESShared/MenuGameSettings.h"
 #include "Oblivion/Interface/InterfaceManager.h"
@@ -404,6 +407,9 @@ void SpellMakingMenu::DoClick(SInt32 aiID, Tile* apTarget)
         pPlayer->GetExtra()->GetContainerChanges()->RemoveGold(pPlayer, igold, 0);
         pDataHandler->AddFormToDataHandler(pSpell);
         pSaveLoadGame->AddCreatedBaseObject(pSpell);
+#ifdef TES4_OBSE
+        OBSEHooks::ItemCreated(OBSEHooks::kCreated_Spell, pSpell, true);
+#endif
         InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
         Close();
         Interface::ShowText(sSpellmakingSuccess.uValue.str, 0, 1, 5.0f);

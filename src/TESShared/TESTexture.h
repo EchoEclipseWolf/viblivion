@@ -15,6 +15,9 @@ class NiAVObject;
 // CLASS TESTexture. Name src: EXE
 class TESTexture : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend void LoadSkyLayerTexture(NiAVObject* apLayer, const TESTexture* apTexture, void* apCallback, bool abHide);
     friend class AlchemyMenu;
     friend class BSFaceGenManager;

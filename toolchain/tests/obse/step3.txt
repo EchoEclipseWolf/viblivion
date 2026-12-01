@@ -1,0 +1,10 @@
+scn ObseStep3
+array_var arr
+short n
+begin _GameMode
+let arr := ar_Construct array
+ar_Append arr 5
+let n := 3
+player.SetAV Luck (n * 10 + 1)
+PrintToConsole "step3: override size %.0f luck %.0f" (ar_Size arr) (player.GetAV Luck)
+end

@@ -1,5 +1,9 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESConditionFunctions.cpp).
 #include "BSHavok/bhkBlendController.h"
+#ifdef TES4_OBSE
+class TESRace;
+bool OBSE_IsRaceAlias(TESRace* charRace, TESRace* aliasRace);   // Commands_Race.cpp
+#endif
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkEntityListener.h"
 #include "BSHavok/bhkNiCollisionObject.h"
@@ -2351,6 +2355,11 @@ bool Script::GetIsRaceConditionFunction(CONDITION_FUNCTION_ARGS)
         prace = (TESRace*)pForm;
     if (pnpc && prace && pnpc->GetFormRace() == prace)
         afReturnValue = 1.0;
+#ifdef TES4_OBSE
+    // OBSE's SetRaceAlias
+    if (!afReturnValue && pnpc && prace && OBSE_IsRaceAlias(pnpc->GetFormRace(), prace))
+        afReturnValue = 1.0;
+#endif
     if (m_bSystemOutput)
         Interface::PrintLine("GetIsRace >> %0.2f", afReturnValue);
     return true;

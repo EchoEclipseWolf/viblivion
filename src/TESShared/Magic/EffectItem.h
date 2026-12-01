@@ -54,6 +54,9 @@ struct EffectItemData
 // CLASS EffectItem. Name src: OR PDB
 class EffectItem
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Actor;
     friend class CombatController;
     friend class AlchemyMenu;

@@ -30,6 +30,9 @@ class hkRigidBody;
 // Type location src: OR PDB.
 class MagicCaster
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class ExtraDataList;
     friend class Actor;
     friend class MagicSystem;

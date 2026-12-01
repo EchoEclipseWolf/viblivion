@@ -1,0 +1,59 @@
+scn ObseAdd
+int a
+int b
+begin Function { a, b }
+SetFunctionValue (a + b) * 10
+end
+;;
+scn ObsePhase2
+string_var s
+string_var t
+string_var keep
+array_var arr
+array_var m
+array_var item
+int i
+int total
+float f
+begin gamemode
+let s := "hello"
+let s += " world"
+let i := sv_Length s
+PrintToConsole "phase2: s=%z len=%.0f" s i
+let arr := ar_Construct array
+let i := 0
+while i < 5
+  ar_Append arr (i * 2)
+  let i += 1
+loop
+let total := 0
+foreach item <- arr
+  let total += item["value"]
+loop
+let i := ar_Size arr
+PrintToConsole "phase2: size=%.0f total=%.0f" i total
+let m := ar_Construct stringmap
+let m["k"] := 42
+let i := m["k"]
+let f := call ObseAdd 3 4
+let t := ToString f
+PrintToConsole "phase2: map=%.0f call=%.0f str=%z" i f t
+let t := TypeOf arr
+let i := (s == "hello world") && (t == "Array")
+if i
+  PrintToConsole "phase2: compare ok"
+endif
+if eval (i == 1)
+  PrintToConsole "phase2: eval ok"
+endif
+let i := 0
+while 1
+  let i += 1
+  if i >= 3
+    break
+  endif
+loop
+PrintToConsole "phase2: break at %.0f" i
+let keep := "obse roundtrip"
+PrintToConsole "phase2: keep %z" keep
+end

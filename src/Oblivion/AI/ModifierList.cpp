@@ -951,6 +951,9 @@ template void BSSimpleList<EnchantmentItem*>::Remove(EnchantmentItem* item);
 template void BSSimpleList<ExtraDataList*>::Remove(ExtraDataList* item);
 template void BSSimpleList<FriendHit*>::Remove(FriendHit* item);
 template void BSSimpleList<ItemChange*>::Remove(ItemChange* item);
+#ifdef TES4_OBSE
+template void BSSimpleList<const char*>::Remove(const char* item);    // OBSE's ToggleSpecialAnim
+#endif
 template void BSSimpleList<MagicHitEffect*>::Remove(MagicHitEffect* item);
 template void BSSimpleList<MobileObject*>::Remove(MobileObject* item);
 template void BSSimpleList<SaveGameFile*>::Remove(SaveGameFile* item);

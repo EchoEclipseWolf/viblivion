@@ -67,6 +67,9 @@ class bhkCharacterController;
 // Type location src: OR PDB.
 class bhkCharacterListener : public hkCharacterProxyListener
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 	friend class bhkCharacterStateSwimming;
 	friend class bhkCharacterStateFlying;
 	friend class TES;

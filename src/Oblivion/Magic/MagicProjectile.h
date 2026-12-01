@@ -23,6 +23,9 @@ class EffectSetting;
 // CLASS MagicProjectile. Name src: EXE
 class MagicProjectile : public MobileObject
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class CombatController;
     friend class MagicBoltProjectile;
 public:

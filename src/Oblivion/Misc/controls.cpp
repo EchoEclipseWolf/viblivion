@@ -1,4 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/controls.cpp).
+#ifdef TES4_OBSE
+#include "OBSE/Hooks_Input.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
@@ -900,6 +903,10 @@ SInt32 Controls::GetBufferedKeyStateChange(UInt32* pKey)
 {
     if (!pKeyboardDevice)
         return 0;
+#ifdef TES4_OBSE
+    if (SInt32 iFake = OBSEHooks::InputFakeBufferedKey(pKey))  // MenuTapKey and friends
+        return iFake;
+#endif
     DIDEVICEOBJECTDATA kData;
     DWORD uiCount = 1;
     if (pKeyboardDevice->GetDeviceData(sizeof(kData), &kData, &uiCount, 0) || !uiCount)
@@ -1526,6 +1533,9 @@ Controls::Controls(HINSTANCE hInstance)
     settingAControl = false;
     updated = false;
     ResetControlMap(3);
+#ifdef TES4_OBSE
+    OBSEHooks::InputInit(keyboardState, mouseState, cControlMap, mouseButtonsSwapped != 0);
+#endif
 }
 #endif
 

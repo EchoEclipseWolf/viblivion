@@ -23,6 +23,9 @@ struct AlchemyItemData
 class AlchemyItem : public MagicItemObject, public TESModel, public TESIcon,
                     public TESScriptableForm, public TESWeightForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class MagicItemObject; // the Xbox Save byte-swaps the data block in place (PDBs record no friends)
     friend class AlchemyMenu;
     friend class IngredientItem;
@@ -85,6 +88,9 @@ struct IngredientItemData
 class IngredientItem : public MagicItemObject, public TESModel, public TESIcon,
                        public TESScriptableForm, public TESWeightForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class MagicItemObject; // the Xbox Save byte-swaps the data block in place (PDBs record no friends)
     friend class InventoryChanges;
     friend class ActiveEffect;

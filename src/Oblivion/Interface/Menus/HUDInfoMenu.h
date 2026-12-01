@@ -11,6 +11,9 @@ class TESObjectREFR;
 // CLASS HUDInfoMenu. Name src: EXE
 class HUDInfoMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Enum src: OR PDB.
     // Type location src: OR PDB.

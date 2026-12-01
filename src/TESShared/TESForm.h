@@ -347,6 +347,11 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     UInt32 GetFormID() const { return iFormID; }
+#ifdef TES4_OBSE
+    // OBSE: load-order index of the form's file; 0xFF for forms created in game.
+    UInt8 GetModIndex() const { return (UInt8)(iFormID >> 24); }
+    bool IsCloned() const { return GetModIndex() == 0xFF; }
+#endif
     void SetDisabled(bool abDisabled);
 
     // Writes the record header of this form to the save buffer.

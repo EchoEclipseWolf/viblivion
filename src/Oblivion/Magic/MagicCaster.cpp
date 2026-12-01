@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicCaster.cpp).
 #include "BSHavok/bhkAabbPhantom.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionFilter.h"
@@ -296,9 +299,15 @@ bool MagicCaster::CastSpell(MagicItem* apSpell, MagicTarget* apDesiredTarget, bo
     {
     case MagicSystem::DISEASE:
         TransferDisease(dynamic_cast<SpellItem*>(apSpell), (MagicTarget*)apDesiredTarget, abLoadCast);
+#ifdef TES4_OBSE
+        OBSEHooks::MagicCast(this, apSpell, apDesiredTarget);
+#endif
         return true;
     case MagicSystem::ABILITY:
         CastAbility(dynamic_cast<SpellItem*>(apSpell), abLoadCast);
+#ifdef TES4_OBSE
+        OBSEHooks::MagicCast(this, apSpell, apDesiredTarget);
+#endif
         return true;
     }
     if (GetCurrentSpell())
@@ -312,6 +321,9 @@ bool MagicCaster::CastSpell(MagicItem* apSpell, MagicTarget* apDesiredTarget, bo
         StartAim();
     else
         StartCast();
+#ifdef TES4_OBSE
+    OBSEHooks::MagicCast(this, apSpell, apDesiredTarget);
+#endif
     return true;
 }
 

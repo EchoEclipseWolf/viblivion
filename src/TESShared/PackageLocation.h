@@ -30,6 +30,9 @@ class TESForm;
 // CLASS PackageLocation. Name src: OR PDB
 class PackageLocation
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // FUNCTION PC1.2.1 0x005696B0 XB1.2.1 ? PC1.2 0x00569630 PC1.1 0x0055CDF0 PC1.0 0x0055D440 XB1.0 ?.
     PackageLocation();

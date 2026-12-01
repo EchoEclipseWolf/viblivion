@@ -11,6 +11,9 @@
 // CLASS PackageSchedule. Name src: OR PDB
 class PackageSchedule
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // FUNCTION PC1.2.1 0x00569D60 XB1.2.1 ? PC1.2 0x00569CE0 PC1.1 0x0055D4B0 PC1.0 0x0055DB00 XB1.0 ?.
     PackageSchedule();

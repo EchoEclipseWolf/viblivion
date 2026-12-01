@@ -1,5 +1,14 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESParameters.cpp).
 #include "BSHavok/bhkCharacterController.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+// OBSE's commands extend the function table past the game's own
+#define SCRIPT_FUNCTION_AT(i) (*OBSEHooks::ConditionFunction(i))
+#define SCRIPT_FUNCTION_TOTAL OBSEHooks::ConditionFunctionCount()
+#else
+#define SCRIPT_FUNCTION_AT(i) SCRIPT_FUNCTION_AT(i)
+#define SCRIPT_FUNCTION_TOTAL SCRIPT_FUNCTION_COUNT
+#endif
 #include "BSHavok/bhkNiCollisionObject.h"
 #include "BSHavok/bhkRigidBody.h"
 #include "BSShader/BSRenderedTexture.h"
@@ -147,7 +156,7 @@ void TESParameters::InitItem(TESForm* apOwner, FUNCTION_DATA* apFuncData, bool b
                 continue;
             }
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 change: a magic item parameter must resolve to a magic item.
-            if (g_akScriptParamTypes[scriptFunctions[apFuncData->iFunction].pParameters[i].eParamType].uiFormType == 0xB)
+            if (g_akScriptParamTypes[SCRIPT_FUNCTION_AT(apFuncData->iFunction).pParameters[i].eParamType].uiFormType == 0xB)
             {
                 MagicItem* pMagic = dynamic_cast<MagicItem*>(pForm);
                 ((TESForm**)apFuncData->pParam)[i] = (TESForm*)pMagic;
@@ -200,8 +209,8 @@ void TESParameters::InitItem(TESForm* apOwner, FUNCTION_DATA* apFuncData, bool b
 UInt32 TESParameters::GetParamCount(UInt32 aiFunction)
 {
     UInt32 iretval = 0;
-    if (aiFunction < SCRIPT_FUNCTION_COUNT)
-        iretval = scriptFunctions[aiFunction].sParamCount;
+    if (aiFunction < SCRIPT_FUNCTION_TOTAL)
+        iretval = SCRIPT_FUNCTION_AT(aiFunction).sParamCount;
     return iretval;
 }
 
@@ -211,7 +220,7 @@ bool TESParameters::GetParamIsTESForm(UInt32 aiFunction, UInt32 aiParam)
 {
     bool bResult = false;
     if (aiParam < GetParamCount(aiFunction))
-        bResult = g_akScriptParamTypes[scriptFunctions[aiFunction].pParameters[aiParam].eParamType].bIsForm;
+        bResult = g_akScriptParamTypes[SCRIPT_FUNCTION_AT(aiFunction).pParameters[aiParam].eParamType].bIsForm;
     return bResult;
 }
 
@@ -219,7 +228,7 @@ bool TESParameters::GetParamIsTESForm(UInt32 aiFunction, UInt32 aiParam)
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 inline bool TESParameters::GetParamIsScriptVariable(UInt32 aiFunction, UInt32 aiParam)
 {
-    return aiParam < GetParamCount(aiFunction) && scriptFunctions[aiFunction].pParameters[aiParam].eParamType == SCRIPT_PARAM_SCRIPT_VAR;
+    return aiParam < GetParamCount(aiFunction) && SCRIPT_FUNCTION_AT(aiFunction).pParameters[aiParam].eParamType == SCRIPT_PARAM_SCRIPT_VAR;
 }
 
 // Name & args & locals src: OR PDB.
@@ -229,7 +238,7 @@ bool TESParameters::GetParamIsReference(UInt32 aiFunction, UInt32 aiParam)
     bool bretval = false;
     if (aiParam < GetParamCount(aiFunction))
     {
-        switch (scriptFunctions[aiFunction].pParameters[aiParam].eParamType)
+        switch (SCRIPT_FUNCTION_AT(aiFunction).pParameters[aiParam].eParamType)
         {
         case SCRIPT_PARAM_OBJECTREF:
         case SCRIPT_PARAM_ACTOR:
@@ -247,7 +256,7 @@ Script* TESParameters::GetScriptFromParam(UInt32 aiParam, FUNCTION_DATA* apFuncD
     UInt32 uiOpcode = apFuncData->iFunction;
     if (aiParam < GetParamCount(uiOpcode))
     {
-        UInt32 uiType = scriptFunctions[uiOpcode].pParameters[aiParam].eParamType;
+        UInt32 uiType = SCRIPT_FUNCTION_AT(uiOpcode).pParameters[aiParam].eParamType;
         if (g_akScriptParamTypes[uiType].bIsForm)
         {
             TESForm* pform = (TESForm*)apFuncData->pParam[aiParam];

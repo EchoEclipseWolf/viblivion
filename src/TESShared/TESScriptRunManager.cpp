@@ -29,6 +29,9 @@
 #include "Types.h"
 #include "TESShared/TESConditionItem.h"
 #include "TESShared/Expression.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #ifdef XENON
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiEndian.h"
 #endif
@@ -55,7 +58,14 @@ inline ScriptRunner::ScriptRunner()
     m_global = 0;
     m_scriptRunning = 0;
     m_bScriptErrorFound = false;
+#ifdef TES4_OBSE
+    m_iDataDelta = 0;
+#endif
 }
+
+#ifdef TES4_OBSE
+ScriptRunner* ScriptRunner::s_pActive;
+#endif
 
 // Name src: EXE. Args src: OR PDB.
 // FUNCTION PC1.2.1 0x00517330 XB1.2.1 0x82263E78 PC1.2 0x00517590 PC1.1 0x0050C770 PC1.0 0x0050CC10 XB1.0 ?.
@@ -84,6 +94,11 @@ bool ScriptRunner::Run(Script* apScript, TESObjectREFR* apOwnerObject, ScriptLoc
         return this->m_bStopObjectScriptExecution;
     }
     this->m_scriptRunning = apScript;
+#ifdef TES4_OBSE
+    ScriptRunner* pPrevActive = s_pActive;
+    s_pActive = this;
+    m_iDataDelta = 0;
+#endif
     CExpression ce;
     ScriptLocals* tempVars = 0;
     m_ifFlags[0] = 0;
@@ -139,7 +154,14 @@ bool ScriptRunner::Run(Script* apScript, TESObjectREFR* apOwnerObject, ScriptLoc
             }
         }
         uiDataOffset += iLineSize;
+#ifdef TES4_OBSE
+        uiDataOffset += m_iDataDelta;
+        m_iDataDelta = 0;
+#endif
     }
+#ifdef TES4_OBSE
+    s_pActive = pPrevActive;
+#endif
     if (!abIsPartialScript && !bbadscript)
         m_currentVars->ClearActionFlags();
     if (tempVars)
@@ -382,6 +404,11 @@ bool ScriptRunner::EvaluateLine(Script* apScript, SCRIPT_OUTPUT aeExp, TESObject
         SInt16 sSize = *(SInt16*)(pCompiledData + uiCurrentOffset);
         uiCurrentOffset += 2;
         CExpression ce;
+#ifdef TES4_OBSE
+        // OBSE commands on the right of the set read the target variable (string and array IDs)
+        OBSEHooks::SetTarget kObseTarget(eBlockType == 'G' ? (pRefObj ? (TESForm*)pRefObj->pForm : 0) : 0,
+            pScriptLocals, (SInt16)sVariableID, pRefObj ? 0 : apScript);
+#endif
         fVal = ce.Eval(pCompiledData + uiCurrentOffset, apFunctionOwner, (TESObjectREFR*)this->m_currentContainer,
             apScript, m_currentVars, sSize, (UInt8)abEndian);
         uiCurrentOffset += sSize;

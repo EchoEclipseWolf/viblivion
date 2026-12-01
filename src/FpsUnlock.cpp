@@ -8,12 +8,17 @@
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/Menus/MainMenu.h"
 #include "Oblivion/AI/PlayerCharacter.h"
+#include "TESShared/TESConditionItem.h"
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/TES.h"
 #include "TESShared/TESGlobal.h"
+#include "TESShared/TESScriptCompiler.h"
 #include "TESShared/BSTimer.h"
 #include "Oblivion/Interface/FaderManager.h"
 #include "BSHavok/bhkCharacterController.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "TESShared/Settings/XINISetting.h"
 #include "TESShared/Settings/Setting.h"
 #include <windows.h>
@@ -42,6 +47,10 @@ SettingT<INISettingCollection> bHarnessGodMode("bHarnessGodMode:General", false)
 SettingT<INISettingCollection> sHarnessTour("sHarnessTour:General", "");
 SettingT<INISettingCollection> fHarnessTourDwell("fHarnessTourDwell:General", 15.0f);
 SettingT<INISettingCollection> fHarnessGameHour("fHarnessGameHour:General", -1.0f);
+// "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
+// Harness-only commands: CloseMenus, RunScriptFile <path> (";;"-separated scripts; the last runs once).
+SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
+static ScriptCompiler* s_pHarnessCompiler;
 
 // GameHour (global 0x38) = fHarnessGameHour when >= 0, so runs share a time of day.
 static void HarnessSetHour()
@@ -198,6 +207,104 @@ static void HarnessLog(const char* apMessage)
     }
 }
 
+SettingT<INISettingCollection> bHarnessConsoleLog("bHarnessConsoleLog:General", false);
+
+void FpsUnlock::HarnessConsoleLine(const char* apFormat, va_list aArgs)
+{
+    if (!bHarnessConsoleLog.uValue.b)
+        return;
+    char acLine[0x400] = "con: ";
+    _vsnprintf(acLine + 5, sizeof(acLine) - 6, apFormat, aArgs);
+    acLine[sizeof(acLine) - 1] = 0;
+    HarnessLog(acLine);
+}
+
+// RunScriptFile keeps each script for later ones to call and runs the last once; RunScriptEach runs each on compile.
+static Script* s_pLoopScript;          // RunScriptLoop: run every frame with its own locals
+static ScriptLocals* s_pLoopLocals;
+
+static void HarnessRunScriptFile(const char* apPath, bool abEach = false, bool abLoop = false)
+{
+    FILE* pFile = fopen(apPath, "rb");
+    if (!pFile)
+    {
+        HarnessLog("RunScriptFile: cannot open file");
+        return;
+    }
+    fseek(pFile, 0, SEEK_END);
+    long iSize = ftell(pFile);
+    fseek(pFile, 0, SEEK_SET);
+    char* pRaw = new char[iSize + 1];
+    pRaw[fread(pRaw, 1, iSize, pFile)] = 0;
+    fclose(pFile);
+    // the compiler ends lines at CR
+    char* pText = new char[2 * iSize + 1];
+    char* pOut = pText;
+    for (const char* p = pRaw; *p; p++)
+    {
+        if (*p == '\n' && (p == pRaw || p[-1] != '\r'))
+            *pOut++ = '\r';
+        *pOut++ = *p;
+    }
+    *pOut = 0;
+    delete[] pRaw;
+
+    if (!s_pHarnessCompiler)
+        s_pHarnessCompiler = new ScriptCompiler;
+    Script* pLast = 0;
+    for (char* pChunk = pText; pChunk && *pChunk;)
+    {
+        char* pEnd = strstr(pChunk, "\n;;");
+        if (pEnd)
+            *pEnd = 0;
+        Script* pScript = new Script;
+        pScript->SetText(pChunk);
+        char acMsg[160];
+        if (s_pHarnessCompiler->CompileText(pScript) && pScript->GetHeader()->dataSize)
+        {
+            const char* pName = pChunk + strspn(pChunk, " \t\r\n");
+            char acName[64] = {};
+            if (!_strnicmp(pName, "scn ", 4) || !_strnicmp(pName, "scriptname ", 11))
+                sscanf(strchr(pName, ' '), " %63s", acName);
+            if (acName[0])
+                TESForm::allFormsByEditorID.SetAt(_strdup(acName), pScript);
+            _snprintf(acMsg, sizeof(acMsg) - 1, "RunScriptFile: compiled %s (%u bytes)", acName, pScript->GetHeader()->dataSize);
+            pLast = pScript;
+        }
+        else if (abEach)
+        {
+            const char* pName = pChunk + strspn(pChunk, " \t\r\n");
+            char acName[64] = {};
+            sscanf(pName, "%*s %63s", acName);
+            _snprintf(acMsg, sizeof(acMsg) - 1, "RunScriptEach: compile failed %s", acName);
+            pLast = 0;
+        }
+        else
+        {
+            _snprintf(acMsg, sizeof(acMsg) - 1, "RunScriptFile: compile failed");
+            pEnd = 0;
+            pLast = 0;   // don't run an earlier script in its place
+        }
+        acMsg[sizeof(acMsg) - 1] = 0;
+        if (!abEach || !pLast)
+            HarnessLog(acMsg);
+        if (abEach && pLast)
+        {
+            pLast->Run(pPlayer, 0, 0, false);
+            pLast = 0;
+        }
+        pChunk = pEnd ? pEnd + 3 : 0;
+    }
+    delete[] pText;
+    if (pLast && abLoop)
+    {
+        s_pLoopScript = pLast;
+        s_pLoopLocals = pLast->CloneLocals();
+    }
+    else if (pLast)
+        pLast->Run(pPlayer, 0, 0, false);
+}
+
 void FpsUnlock::ProfMark(int aiMark)
 {
     static LONGLONG s_aiMarks[9];
@@ -230,6 +337,20 @@ void FpsUnlock::ProfMark(int aiMark)
         fflush(s_pPhases);
     for (int i = 0; i <= 8; i++)
         s_aiMarks[i] = 0;
+}
+
+// sHarnessConsole as written in the ini: the game reads string settings into 256 bytes
+static char s_acHarnessConsole[0x8000];
+static const char* HarnessConsoleText()
+{
+    if (!s_acHarnessConsole[0])
+    {
+        GetPrivateProfileStringA("General", "sHarnessConsole", "", s_acHarnessConsole, sizeof(s_acHarnessConsole),
+            SettingT<INISettingCollection>::stCollection.pSettingFile);
+        if (!s_acHarnessConsole[0])
+            strncpy(s_acHarnessConsole, sHarnessConsole.uValue.str ? sHarnessConsole.uValue.str : "", sizeof(s_acHarnessConsole) - 1);
+    }
+    return s_acHarnessConsole;
 }
 
 static void HarnessLogPos()
@@ -338,6 +459,90 @@ void FpsUnlock::HarnessTick()
         s_iMark = inow;
         return;
     case RUNNING:
+        {
+            if (s_pLoopScript)
+                s_pLoopScript->Run(pPlayer, s_pLoopLocals, 0, false);
+            static int s_iConsoleDone;
+            int iCmd = 0;
+            for (const char* p = HarnessConsoleText(); p && *p; iCmd++)
+            {
+                const char* pColon = strchr(p, ':');
+                size_t n = strcspn(p, ";");
+                if (iCmd == s_iConsoleDone && pColon && pColon < p + n && fsince >= atof(p))
+                {
+                    char acCmd[200];
+                    size_t uiLen = (size_t)(p + n - pColon - 1) < sizeof(acCmd) - 1 ? (size_t)(p + n - pColon - 1) : sizeof(acCmd) - 1;
+                    memcpy(acCmd, pColon + 1, uiLen);
+                    acCmd[uiLen] = 0;
+                    if (!_stricmp(acCmd, "CloseMenus"))
+                    {
+                        if (Interface::GetMenuMode())
+                            Interface::EmergencyCloseAllMenusAndBreakStuff();
+                    }
+                    else if (!_strnicmp(acCmd, "RunScriptFile ", 14))
+                        HarnessRunScriptFile(acCmd + 14);
+                    else if (!_strnicmp(acCmd, "RunScriptEach ", 14))
+                        HarnessRunScriptFile(acCmd + 14, true);
+                    else if (!_strnicmp(acCmd, "RunScriptLoop ", 14))
+                        HarnessRunScriptFile(acCmd + 14, false, true);
+                    else if (!_stricmp(acCmd, "LogPlayerStats"))
+                    {
+                        char acStats[160];
+                        _snprintf(acStats, sizeof(acStats) - 1, "player: run speed %.2f walk %.2f magic effectiveness %.3f",
+                            pPlayer->GetRunSpeed(), pPlayer->GetWalkSpeed(), pPlayer->GetMagicEffectivenessModifier(false, 0.0f));
+                        acStats[sizeof(acStats) - 1] = 0;
+                        HarnessLog(acStats);
+                    }
+#ifdef TES4_OBSE
+                    else if (!_strnicmp(acCmd, "TestCondition ", 14))
+                    {
+                        // a condition item on the named function, evaluated on the player as the game does
+                        SCRIPT_FUNCTION* pFunc = OBSEHooks::GetFunctionByName(acCmd + 14);
+                        char acRes[160];
+                        if (pFunc)
+                        {
+                            TESConditionItem kItem;
+                            kItem.SetConditionFunction(pFunc->eOutput);
+                            double fValue = -1.0;
+                            bool bHas = pFunc->pConditionFunction != 0;
+                            if (bHas)
+                                pFunc->pConditionFunction(pPlayer, 0, 0, fValue);
+                            bool bDisposition = false;
+                            bool bTrue = kItem.IsTrue(pPlayer, pPlayer, bDisposition);
+                            _snprintf(acRes, sizeof(acRes) - 1, "condition %s: opcode %04X index %u eval %d value %g IsTrue(==0) %d",
+                                acCmd + 14, pFunc->eOutput, kItem.GetConditionFunction(), bHas, fValue, bTrue);
+                        }
+                        else
+                            _snprintf(acRes, sizeof(acRes) - 1, "condition %s: no such function", acCmd + 14);
+                        acRes[sizeof(acRes) - 1] = 0;
+                        HarnessLog(acRes);
+                    }
+#endif
+#ifdef TES4_OBSE
+                    else if (!_strnicmp(acCmd, "DumpObseCommands ", 17))
+                        OBSEHooks::DumpCommands(acCmd + 17);
+#endif
+                    else
+                    {
+                        if (!s_pHarnessCompiler)
+                            s_pHarnessCompiler = new ScriptCompiler;
+                        Script kScript;
+                        kScript.SetTemporary();
+                        kScript.SetText(acCmd);
+                        kScript.CompileAndRun(s_pHarnessCompiler, SYSTEM_WINDOW_COMPILER, 0);
+                    }
+                    char acMsg[240];
+                    _snprintf(acMsg, sizeof(acMsg) - 1, "console: %s", acCmd);
+                    acMsg[sizeof(acMsg) - 1] = 0;
+                    HarnessLog(acMsg);
+                    s_iConsoleDone++;
+                    break;
+                }
+                p += n;
+                if (*p)
+                    p++;
+            }
+        }
         if (s_bHarnessInWorld && fHarnessTurnRate.uValue.f != 0.0f && !Interface::GetMenuMode())
         {
             if (s_iLastTurn)

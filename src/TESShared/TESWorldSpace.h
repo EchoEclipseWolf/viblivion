@@ -149,6 +149,9 @@ class BSCriticalSection;
 // Type location src: OR PDB.
 class TESWorldSpace : public TESForm, public TESFullName, public TESTexture
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

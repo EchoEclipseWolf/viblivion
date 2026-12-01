@@ -1,0 +1,13 @@
+scn ObseCosaveCheck
+int i
+int n
+begin gamemode
+let i := 1
+while i < 64
+  let n := sv_Length i
+  if n > 0
+    PrintToConsole "cosave: string %.0f = %z" i i
+  endif
+  let i += 1
+loop
+end

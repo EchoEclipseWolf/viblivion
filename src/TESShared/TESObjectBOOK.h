@@ -32,6 +32,9 @@ class TESObjectBOOK : public TESBoundObject,
       public TESWeightForm,
       public TESDescription
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class BookMenu;
     friend class LowProcess;
 public:

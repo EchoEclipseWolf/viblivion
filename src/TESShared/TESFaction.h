@@ -37,6 +37,9 @@ struct FACTION_DATA
 // CLASS TESFaction. Name src: EXE
 class TESFaction : public TESForm, public TESFullName, public TESReactionForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // FUNCTION PC1.2.1 0x0051F820 XB1.2.1 0x8226E938 PC1.2 0x0051FA60 PC1.1 0x005146F0 PC1.0 0x00514C70 XB1.0 ?.
     TESFaction();

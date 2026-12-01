@@ -288,6 +288,9 @@
 #include "TESShared/TESForm.h"
 #include "TESShared/TESScriptShared.h"
 #include "TESShared/Expression.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 
 // Runs the script of a reference when it has no pending events.
 // Name & args & locals src: OR PDB.
@@ -637,7 +640,12 @@ extern UInt32 iWarnCurrentLine;
 double ScriptLocals::GetVariable(UInt32 auiID, Script* apScript)
 {
     SCRIPT_LOCAL* plocalvar = 0;
+#ifdef TES4_OBSE
+    // no cache: function scripts reuse locals (OBSE's numeric variable fix)
+    if (true)
+#else
     if (ScriptLocals::pLastVarSearchScriptLocals != this || ScriptLocals::iLastVarSearchID != auiID || (plocalvar = ScriptLocals::pLastVar) == 0)
+#endif
     {
         BSSimpleList<SCRIPT_LOCAL*>* plist = m_pLocalList;
         while (plist && !plist->IsEmpty())
@@ -678,8 +686,10 @@ SCRIPT_REFERENCED_OBJECT* Script::GetReferencedObject(UInt32 aiIndex, ScriptLoca
         return 0;
     if (aiIndex > m_header.refObjectCount)
         return 0;
+#ifndef TES4_OBSE  // OBSE's "apple bug" fix: the cache missed changes to the ref variable
     if (Script::pLastRefSearchScript == this && Script::iLastRefSearchIndex == aiIndex && Script::pLastScriptLocals == apScriptLocals)
         return Script::pLastRefObject;
+#endif
     BSSimpleList<SCRIPT_REFERENCED_OBJECT*>* pList = &listRefObjects;
     for (UInt32 iCount = 1; pList; iCount++)
     {
@@ -1392,8 +1402,22 @@ bool Script::ParseParameters(const SCRIPT_PARAMETER* apParameters, const char* a
         return false;
     SInt16 sActualParamCount = *(UInt16*)(apCompiledParams + auiOffset);
     auiOffset += 2;
+#ifdef TES4_OBSE
+    // a negative count: compiled by OBSE's expression parser (compiler override)
+    if (sActualParamCount < 0)
+    {
+        bool bResult = OBSEHooks::ExtractArgsOverride(sActualParamCount, apParameters, apCompiledParams, auiOffset, apScript,
+            apScriptLocals, args);
+        va_end(args);
+        return bResult;
+    }
+#endif
     for (SInt16 n = 0; n < sActualParamCount; n++)
     {
+#ifdef TES4_OBSE
+        if ((UInt32)apParameters[n].eParamType >= SCRIPT_PARAM_COUNT)  // OBSE types need ExtractArgsEx
+            return false;
+#endif
         if (g_akScriptParamTypes[apParameters[n].eParamType].bIsForm)
         {
             char cType = apCompiledParams[auiOffset++];
@@ -1704,6 +1728,9 @@ bool Script::ParseParameters(const SCRIPT_PARAMETER* apParameters, const char* a
                     char* pOut = va_arg(args, char*);
                     memcpy(pOut, apCompiledParams + auiOffset, sSize);
                     pOut[sSize] = 0;
+#ifdef TES4_OBSE
+                    OBSEHooks::ResolveStringArg(pOut, sSize, apScriptLocals);
+#endif
                 }
                 auiOffset += sSize;
                 break;
@@ -2184,6 +2211,9 @@ BSSimpleList<Script*>* TESDataHandler::GetScriptList()
 bool Script::SetActionFlag(TESForm* apActionForm, ExtraDataList* apExtra, uintptr_t aiFlag)
 {
     bool result = false;
+#ifdef TES4_OBSE
+    OBSEHooks::GameEvent((UInt32)aiFlag, apExtra, apActionForm);  // OBSE's game events (OnHit, OnDeath...)
+#endif
     if (apExtra && apExtra->GetScriptLocals())
     {
         ScriptLocals* locals = apExtra->GetScriptLocals();

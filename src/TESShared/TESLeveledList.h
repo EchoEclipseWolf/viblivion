@@ -37,6 +37,9 @@ struct LEVELED_OBJECT
 // CLASS TESLeveledList. Name src: EXE
 class TESLeveledList : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0046D070 XB1.2.1 0x821956F0 PC1.2 0x0046CF50 PC1.1 0x00466AE0 PC1.0 0x00466B20 XB1.0 ?.

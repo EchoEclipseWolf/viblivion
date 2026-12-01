@@ -100,6 +100,9 @@ class TESObjectREFR;
 // CLASS InterfaceManager. Name src: OR PDB
 class InterfaceManager
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00578DC0 XB1.2.1 0x822D40E8 PC1.2 0x00578CC0 PC1.1 0x0056CF50 PC1.0 0x0056D150 XB1.0 ?.

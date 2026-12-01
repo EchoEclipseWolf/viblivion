@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/EnchantmentMenu.cpp).
 #include "BSShared/BSUtilities.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/Menus/EffectsSettingsMenu.h"
@@ -624,6 +627,9 @@ void EnchantmentMenu::CreateEnchantment()
     }
     pDataHandler->AddFormToDataHandler(pNewForm);
     pSaveLoadGame->AddCreatedBaseObject(pNewForm);
+#ifdef TES4_OBSE
+    OBSEHooks::ItemCreated(OBSEHooks::kCreated_Enchanted, pNewForm, true);
+#endif
     pItem = (ItemChange*)pItemEnchant;
     ExtraDataList* pextra = 0;
     if (pItem->GetExtraDataList())

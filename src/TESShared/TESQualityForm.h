@@ -10,6 +10,9 @@ class TESForm;
 // Type location src: OR PDB.
 class TESQualityForm : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class ItemChange;
 public:
     // Name & args src: OR PDB.

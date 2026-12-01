@@ -365,6 +365,9 @@
 #include "Oblivion/Pathfinding/PathLow.h"
 #include "TESShared/TempEffects/BSTempEffect.h"
 #include "TESShared/BipedAnim.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
@@ -2280,6 +2283,9 @@ TESObjectREFR* TESObjectREFR::RemoveItem(TESBoundObject* apObject, ExtraDataList
         Script::SetActionFlag(this, apExtra, 4);
         InventoryChanges* pinventory = InventoryChanges::GetInventoryChanges(this, pCont);
         pdroppedref = pinventory->RemoveItem(this, apObject, abStealing, aiNumber, apExtra, abDropWorld, apContainerObj, apPoint, apRotate, abDelete, abPreferStolen);
+#ifdef TES4_OBSE
+        OBSEHooks::ItemDropped(this, pdroppedref);
+#endif
     }
     return pdroppedref;
 }
@@ -7719,6 +7725,9 @@ bool TESObjectREFR::Activate(TESObjectREFR* apActionRef, bool abIdFlag, TESBound
 {
     bool bskipFadeOutActionCheck = false;
     g_bActivateResult = false;
+#ifdef TES4_OBSE
+    OBSEHooks::Activate(this, apActionRef);  // OBSE's OnActivate event
+#endif
     if (apActionRef && apActionRef->IsActor() && ((Actor*)apActionRef)->GetCurrentAIProcess()
         && !((Actor*)apActionRef)->GetCurrentAIProcess()->GetProcessLevel() && ((Actor*)apActionRef)->GetCurrentAIProcess()->GetFadeState() == BaseProcess::FADE_TELEPORT_OUT)
         bskipFadeOutActionCheck = true;

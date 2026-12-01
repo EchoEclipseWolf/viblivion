@@ -1,4 +1,7 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsdevices/xenon/xcontrols.cpp).
+#ifdef TES4_OBSE
+#include "OBSE/Hooks_Input.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
@@ -416,6 +419,9 @@ void Controls::Poll()
         }
         UpdateDoubleClicks();
     }
+#ifdef TES4_OBSE
+    OBSEHooks::InputPoll();  // OBSE's input hook: disabled, held and tapped keys, key events
+#endif
 }
 #endif
 #ifdef XENON

@@ -22,6 +22,9 @@ struct SpellItemData
 // CLASS SpellItem. Name src: EXE
 class SpellItem : public MagicItemForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class MagicItemForm; // the Xbox Save byte-swaps the data block in place (PDBs record no friends)
     friend class PlayerCharacter;
     friend class Actor;

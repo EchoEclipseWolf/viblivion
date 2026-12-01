@@ -178,6 +178,9 @@ enum ACTOR_LIFE_STATE
 // Type location src: OR PDB.
 class Actor : public MobileObject, public MagicCaster, public MagicTarget
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class CombatController;
     friend class HighProcess;
     friend class ArrowProjectile;

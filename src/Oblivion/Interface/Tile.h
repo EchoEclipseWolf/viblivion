@@ -20,6 +20,9 @@ class XMLStorage;
 // Type location src: OR PDB.
 class Tile
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class MenuConsole;
     friend class Interface;
 public:
@@ -501,6 +504,9 @@ public:
     // Type location src: OR PDB.
     class Value
     {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     public:
         Tile* pParent;              // 00. Name src: OR PDB
         float fValue;               // 04. Name src: OR PDB

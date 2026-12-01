@@ -36,6 +36,9 @@ class TESFile;
 // CLASS MapMarkerData. Name src: OR PDB
 class MapMarkerData
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

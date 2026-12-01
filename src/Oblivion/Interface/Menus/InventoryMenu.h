@@ -13,6 +13,9 @@ class ItemChange;
 // CLASS InventoryMenu. Name src: EXE
 class InventoryMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
 #ifdef XENON
     friend class Interface;

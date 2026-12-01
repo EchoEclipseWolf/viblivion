@@ -1,0 +1,145 @@
+scn HdOnAction
+ref who
+string_var nm
+begin Function { who }
+let nm := GetCurrentEventName
+PrintToConsole "harden: action event %z" nm
+end
+;;
+scn HdOnTrap
+ref a
+ref b
+begin Function { a, b }
+PrintToConsole "harden: soul trap gem %i" b
+end
+;;
+scn HdOnWater
+ref who
+begin Function { who }
+PrintToConsole "harden: water event"
+end
+;;
+scn HdOnMagic
+ref a
+ref b
+string_var nm
+begin Function { a, b }
+let nm := GetCurrentEventName
+PrintToConsole "harden: %z %i -> %i" nm a b
+end
+;;
+scn HdLoop
+float t
+short stage
+ref tmp
+ref rat
+ref f
+float g
+float v
+float wh
+ref c
+float hx
+float hy
+float hz
+float ang
+short b
+short ok
+string_var s
+begin gamemode
+let t += 0.02	; frames, as menus stop game time
+if stage == 0
+  SetEventHandler "OnAttack" HdOnAction
+  SetEventHandler "OnRelease" HdOnAction
+  SetEventHandler "OnBowAttack" HdOnAction
+  SetEventHandler "OnBlock" HdOnAction
+  SetEventHandler "OnRecoil" HdOnAction
+  SetEventHandler "OnStagger" HdOnAction
+  SetEventHandler "OnDodge" HdOnAction
+  SetEventHandler "OnSoulTrap" HdOnTrap
+  SetEventHandler "OnMagicCast" HdOnMagic
+  SetEventHandler "OnMagicApply" HdOnMagic
+  SetEventHandler "OnWaterDive" HdOnWater
+  SetEventHandler "OnWaterSurface" HdOnWater
+  let g := GetLocalGravity Z
+  SetLocalGravity -1500
+  let v := GetLocalGravity Z
+  PrintToConsole "harden: gravity %.1f -> %.1f" g v
+  SetLocalGravity g
+  player.SetVelocity 0 0 300
+  let v := player.GetVelocity Z
+  PrintToConsole "harden: velocity z %.1f" v
+  let f := GetFormFromMod "Oblivion.esm" "02CF9F"
+  let tmp := player.PlaceAtMe f 1
+  tmp.Disable
+  let stage := 1
+elseif stage == 1 && t > 1
+  let b := tmp.DeleteReference
+  PrintToConsole "harden: delete queued %.0f" b
+  let stage := 10
+elseif stage == 10 && t > 2
+  let b := IsFormValid tmp
+  PrintToConsole "harden: deleted ref valid %.0f" b
+  let f := GetFormFromMod "Oblivion.esm" "025314"
+  let rat := player.PlaceAtMe f 1
+  let f := GetFormFromMod "Oblivion.esm" "015B8E"
+  player.AddItem f 1
+  rat.StartCombat player
+  let stage := 2
+elseif stage == 2 && t > 7
+  let b := IsFormValid tmp
+  PrintToConsole "harden: deleted ref valid later %.0f" b
+  let ang := player.GetAngle z
+  let hx := player.GetPos x + 90 * sin ang
+  let hy := player.GetPos y + 90 * cos ang
+  let hz := player.GetPos z
+  rat.SetPos x hx
+  rat.SetPos y hy
+  rat.SetPos z hz
+  let f := GetFormFromMod "Oblivion.esm" "0AA04F"
+  player.AddSpell f
+  SetActiveSpell f
+  TapControl 7
+  let stage := 3
+elseif stage == 3 && t > 10
+  let b := rat.IsSpellTarget f
+  let hx := player.GetDistance rat
+  let hy := player.GetHeadingAngle rat
+  PrintToConsole "harden: soul trap on rat %.0f dist %.0f heading %.0f" b hx hy
+  rat.Kill player
+  let stage := 4
+elseif stage == 4 && t > 12
+  let wh := player.GetPos z
+  let wh += 500
+  let c := player.GetParentCell
+  SetCellHasWater c 1
+  SetCellWaterHeight c wh
+  let ok := ParentCellHasWater
+  let wh := GetParentCellWaterHeight
+  PrintToConsole "harden: cell water %.0f height %.1f" ok wh
+  let stage := 5
+elseif stage == 5 && t > 15
+  let wh := player.GetPos z
+  let wh -= 1000
+  SetCellWaterHeight c wh
+  let stage := 6
+elseif stage == 6 && t > 18
+  OpenTextInput "Name?" 0 20
+  InsertInInputText "abc"
+  let s := GetInputText
+  let b := IsTextInputInUse
+  PrintToConsole "harden: text input '%z' in use %.0f" s b
+  CloseTextInput
+  let b := IsTextInputInUse
+  PrintToConsole "harden: text input closed, in use %.0f" b
+  let stage := 7
+elseif stage == 7 && t > 20
+  let f := GetFormFromMod "Oblivion.esm" "000907"
+  player.CopyRace f
+  PrintToConsole "harden: copyrace done"
+  let stage := 8
+elseif stage == 8 && t > 22
+  SetPlayerSkeletonPath "Characters\_Male\skeleton.nif"
+  PrintToConsole "harden: skeleton set"
+  let stage := 9
+endif
+end

@@ -29,6 +29,9 @@ class ScriptLocals;
 // Type location src: OR PDB.
 class ItemChange
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend void PrintActorInfo(Actor* apActor, SInt32 aiLineHeight, SInt32* apY, SInt32* apY2);
     friend class PlayerCharacter;
     friend class Actor;
@@ -287,6 +290,9 @@ public:
 // CLASS InventoryChanges. Name src: OR PDB
 class InventoryChanges
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Returns the inventory changes of a reference, creating them when there are none.
     // Name & args & locals src: OR PDB.

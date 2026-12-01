@@ -372,6 +372,10 @@ public:
     BSSimpleList<TESFile*>* GetFileList() { return &listFiles; }
     // Name src: OR PDB
     void ClearFileList();
+#ifdef TES4_OBSE
+    // OBSE: number of loaded files (GetCompiledFile takes their load-order index).
+    UInt32 GetCompiledFileCount() const { return iNumCompile; }
+#endif
 private:
     UInt32 iNumCompile;             // 8D0 number of loaded files. Name src: OR PDB
     TESFile* pFileIndex[255];       // 8D4 loaded files by compile index. Name src: OR PDB

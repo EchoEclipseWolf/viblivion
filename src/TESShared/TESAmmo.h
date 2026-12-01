@@ -39,6 +39,9 @@ class TESAmmo : public TESBoundObject,
       public TESWeightForm,
       public TESAttackDamageForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Actor;
     friend class CombatController;
     friend class HighProcess;

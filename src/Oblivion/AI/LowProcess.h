@@ -70,6 +70,9 @@ struct ObjectstoAquire
 // CLASS LowProcess. Name src: EXE
 class LowProcess : public BaseProcess
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Actor;
     friend class HighProcess;
 public:

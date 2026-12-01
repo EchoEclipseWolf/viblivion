@@ -1,0 +1,18 @@
+scn ObseStep4b
+ref b
+ref c
+ref r
+short n
+short k
+begin gamemode
+let b := player.GetBaseObject
+let c := player.GetParentCell
+let n := GetNumRefs 0 0
+let r := GetFirstRef 0 0
+let k := 0
+while r && k < 1000
+  let k += 1
+  let r := GetNextRef
+loop
+PrintToConsole "step4b: numrefs %.0f walked %.0f cell %i base %i" n k c b
+end

@@ -260,6 +260,9 @@ struct AdvancedCombatStyleData
 // CLASS TESCombatStyle. Name src: EXE
 class TESCombatStyle : public TESForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004AA1F0 XB1.2.1 ? PC1.2 0x004A9F00 PC1.1 0x004A2620 PC1.0 0x004A2770 XB1.0 ?.

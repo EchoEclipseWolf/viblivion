@@ -15,6 +15,9 @@
 // CLASS CreatureSounds. Name src: OR PDB
 class CreatureSounds
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // FUNCTION PC1.2.1 0x005196D0 XB1.2.1 ? PC1.2 0x00519930 PC1.1 0x0050E920 PC1.0 0x0050EDE0 XB1.0 ?.
     CreatureSounds();

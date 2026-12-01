@@ -191,6 +191,9 @@ struct OLD_PACKAGE_DATA
 // Type location src: OR PDB.
 class TESPackage : public TESForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class CommandEffect;
     friend class DialogMenu;
     friend class Character;

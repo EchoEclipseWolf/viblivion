@@ -59,6 +59,9 @@ NiTPointerMap<UInt32, BSSimpleList<TESPathGridPoint*>*>::~NiTPointerMap();
 // Type location src: OR PDB.
 class TESPathGrid : public TESForm, public TESChildCell
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004E5320 XB1.2.1 0x82227D98 PC1.2 0x004E5170 PC1.1 0x004DB100 PC1.0 0x004DB340 XB1.0 ?.

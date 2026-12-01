@@ -1,0 +1,29 @@
+scn ObseOnSkill
+int skill
+int amount
+begin Function { skill, amount }
+PrintToConsole "phase3: OnScriptedSkillUp %.0f %.0f" skill amount
+end
+;;
+scn ObseOnUser
+array_var args
+string_var nm
+begin Function { args }
+let nm := args["eventName"]
+PrintToConsole "phase3: user event %z" nm
+end
+;;
+scn ObsePhase3
+int i
+int c
+begin gamemode
+DisableKey 17
+let i := IsKeyDisabled 17
+let c := GetControl 0
+EnableKey 17
+PrintToConsole "phase3: key disabled %.0f forward key %.0f" i c
+SetEventHandler "OnScriptedSkillUp" ObseOnSkill
+SetEventHandler "ObseTestEvent" ObseOnUser
+DispatchEvent "ObseTestEvent"
+PrintToConsole "phase3: handlers set"
+end

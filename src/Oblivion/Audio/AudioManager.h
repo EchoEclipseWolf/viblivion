@@ -99,6 +99,9 @@ extern NiTPointerMap<UInt32, AudioSoundStatus*> kSoundStatusMap;
 // CLASS AudioManager. Name src: OR PDB
 class AudioManager
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class ImpactMixer;
     friend int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd);
     friend void InitBinkSound();

@@ -19,6 +19,9 @@ class TESObjectCONT : public TESBoundAnimObject,
       public TESMagicCasterForm,
       public TESMagicTargetForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     static void MessageActivateContainer();
     TESObjectCONT();

@@ -35,6 +35,9 @@
 #include <string.h>
 #include "Types.h"
 #include <windows.h>
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
 // INIT PC1.2.1 0x009FC4E0 XB1.2.1 ? PC1.2 0x009FC200 PC1.1 0x009CCD40 PC1.0 0x009BCF90 XB1.0 ?.
@@ -410,7 +413,11 @@ void MainMenu::ConfirmNewGame()
         // 1.2 change: player anims are no longer queued when a new game starts.
         pPlayer->QueuePlayerAnims();
 #endif
+#ifdef TES4_OBSE
+        OBSEHooks::NewGame();  // OBSE replaced this call
+#else
         DoNothing();
+#endif
     }
     else
         Warning("Unable to find character generation quest '%s'.", sCharGenQuest.uValue.str);

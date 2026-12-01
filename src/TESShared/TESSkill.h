@@ -36,6 +36,9 @@ struct SKILL_DATA
 // Type location src: OR PDB.
 class TESSkill : public TESForm, public TESDescription, public TESTexture
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Script;
     friend class TESDataHandler;
     friend class TrainingMenu;

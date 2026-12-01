@@ -45,6 +45,9 @@
 #include "TESShared/TESWorldSpace.h"
 #include <time.h>
 #include "Types.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 
 // INIT PC1.2.1 0x009E3C80 XB1.2.1 0x829E5630 PC1.2 0x009E39A0 PC1.1 0x009B0E50 PC1.0 0x009A3E30 XB1.0 ?.
 // DEST PC1.2.1 0x00A1C200 XB1.2.1 0x82A197A0 PC1.2 0x00A1BF20 PC1.1 0x009F21F0 PC1.0 0x009E0B70 XB1.0 ?.
@@ -217,7 +220,12 @@ void TESQuest::SetEnabled(bool abEnabled)
 void TESQuest::SetCompleted(bool abCompleted)
 {
     if (abCompleted)
+    {
         data.ucFlags |= 2;
+#ifdef TES4_OBSE
+        OBSEHooks::QuestComplete(this);  // OBSE's OnQuestComplete event
+#endif
+    }
     else
         data.ucFlags &= ~2;
     AddChange(CHANGE_QUEST_FLAGS);

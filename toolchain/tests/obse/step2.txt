@@ -1,0 +1,83 @@
+scn ObseEvCast
+ref a
+ref b
+begin Function { a, b }
+PrintToConsole "step2: magiccast"
+end
+;;
+scn ObseEvApply
+ref a
+ref b
+begin Function { a, b }
+PrintToConsole "step2: magicapply"
+end
+;;
+scn ObseEvSpell
+ref a
+ref b
+begin Function { a, b }
+PrintToConsole "step2: spellcast"
+end
+;;
+scn ObseEvDrink
+ref a
+ref b
+begin Function { a, b }
+PrintToConsole "step2: drinkpotion"
+end
+;;
+scn ObseEvEat
+ref a
+ref b
+begin Function { a, b }
+PrintToConsole "step2: eatingredient"
+end
+;;
+scn ObseEvMarker
+ref a
+begin Function { a }
+PrintToConsole "step2: mapmarkeradd"
+end
+;;
+scn ObseEvFall
+ref a
+begin Function { a }
+PrintToConsole "step2: fallimpact"
+end
+;;
+scn ObseEvDamage
+float d
+ref a
+begin Function { d, a }
+PrintToConsole "step2: healthdamage %.1f" d
+end
+;;
+scn ObseStep2
+float zpos
+float m1
+float m2
+float m3
+ref f
+begin gamemode
+SetEventHandler "OnMagicCast" ObseEvCast
+SetEventHandler "OnMagicApply" ObseEvApply
+SetEventHandler "OnSpellCast" ObseEvSpell
+SetEventHandler "OnDrinkPotion" ObseEvDrink
+SetEventHandler "OnEatIngredient" ObseEvEat
+SetEventHandler "OnMapMarkerAdd" ObseEvMarker
+SetEventHandler "OnFallImpact" ObseEvFall
+SetEventHandler "OnHealthDamage" ObseEvDamage
+let f := GetFormFromMod "Oblivion.esm" "03365D"
+player.AddItem f 1
+let f := GetFormFromMod "Oblivion.esm" "098474"
+player.AddItem f 1
+
+ModPCMovementSpeed 50
+ModPCSpellEffectiveness 0.25
+player.SetActorMaxSwimBreath 99
+let m1 := GetPCMovementSpeedModifier
+let m2 := GetPCSpellEffectivenessModifier
+let m3 := player.GetActorMaxSwimBreath
+PrintToConsole "step2: speedmod %.0f effmod %.2f maxbreath %.0f" m1 m2 m3
+PrintToConsole "step2: handlers set"
+end

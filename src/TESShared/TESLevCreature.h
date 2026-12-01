@@ -24,6 +24,9 @@ class TESLevCreature : public TESBoundAnimObject,
       public TESLeveledList,
       public TESScriptableForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     void TryToFindExistingObjectsForContainer(TESContainer* apCont);
     // GLOBAL PC1.2.1 0x00B35AB0 XB1.2.1 0x82A70FD4 PC1.2 0x00B35AB0 PC1.1 0x00AF23A0 PC1.0 0x00ADA6B8 XB1.0 ?. Name src: OR PDB

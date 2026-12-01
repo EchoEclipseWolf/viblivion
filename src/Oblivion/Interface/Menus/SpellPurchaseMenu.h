@@ -13,6 +13,9 @@ class Actor;
 // Type location src: OR PDB.
 class SpellPurchaseMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005D8FD0 XB1.2.1 0x8235E860 PC1.2 0x005D8DC0 PC1.1 0x005C9820 PC1.0 0x005C9990 XB1.0 ?.

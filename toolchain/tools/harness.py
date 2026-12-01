@@ -20,7 +20,7 @@ GAME = os.environ.get('OBLIVION_DIR', r'C:\Program Files (x86)\Steam\steamapps\c
 MYGAMES = os.path.join(os.environ['USERPROFILE'], 'Documents', 'My Games', 'Oblivion')
 LOCALAPP = os.path.join(os.environ['LOCALAPPDATA'], 'Oblivion')
 HARNESS_ROOT = os.environ.get('TES4_HARNESS_ROOT', r'E:\OblivionHarness')
-X64_TREE = REPO   # the checkout this script runs from
+X64_TREE = os.environ.get('HARNESS_X64_TREE', REPO)   # the checkout this script runs from, or an override
 
 BUILDS = {
     'x86': {'exe': os.path.join(REPO, 'build', 'vs', 'Release GOG', 'Oblivion.exe'),
@@ -492,7 +492,8 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
 
 
 def run_retry(*args, attempts=3, **kw):
-    acquire_lock()
+    if os.environ.get('TES4_HARNESS_NOLOCK') != '1':   # private run folders don't share the lock
+        acquire_lock()
     try:
         return _run_retry(*args, attempts=attempts, **kw)
     finally:

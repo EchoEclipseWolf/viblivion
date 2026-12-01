@@ -9,6 +9,9 @@
 // CLASS MessageMenu. Name src: EXE
 class MessageMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class InterfaceManager;
     friend class XNotifyListener;
     // GLOBAL PC1.2.1 0x00B143AE XB1.2.1 0x82A66AF7 PC1.2 0x00B143AE PC1.1 0x00AD4DDE PC1.0 0x00ABF7EE XB1.0 ?. Name src: OR PDB

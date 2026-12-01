@@ -223,6 +223,9 @@
 #include "TESShared/BSTexturePalette.h"
 #include "TESShared/BSTimer.h"
 #include "FpsUnlock.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "TESShared/ExteriorCellLoader.h"
 #include "TESShared/ExtraDataList.h"
 #include "TESShared/ExtraDataObjects.h"
@@ -2365,6 +2368,9 @@ void Main::OnIdle()
         bhkWorld::SetDeltaTime(appTimer.fDelta, Main::bSceneIsComplex);
 #endif
     }
+#ifdef TES4_OBSE
+    OBSEHooks::OnFrame();  // OBSE's main loop hook
+#endif
 #ifdef XENON  // pad polling takes the frame time
     g_auiPadFrameState[0] = 0;
     g_auiPadFrameState[1] = 0;
@@ -4120,6 +4126,9 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
 {
 #ifdef TES4_FPS_UNLOCK
     FpsUnlock::Init();
+#endif
+#ifdef TES4_OBSE
+    OBSEHooks::Init();
 #endif
     char acIniPath[0x104];
     char acPath[0x104];

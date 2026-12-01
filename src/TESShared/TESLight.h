@@ -57,6 +57,9 @@ class TESObjectLIGH : public TESBoundAnimObject,
       public TESWeightForm,
       public TESValueForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class TES;
     friend class TESObjectREFR;
     friend class Actor;

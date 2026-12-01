@@ -1,0 +1,18 @@
+scn ObseStep4d
+short idx
+short mods
+float g
+ref wth
+array_var q
+short qn
+short con
+begin gamemode
+let idx := GetModIndex "Oblivion.esm"
+let mods := GetNumLoadedMods
+let g := GetGameSetting "fJumpHeightMin"
+let wth := GetCurrentWeatherID
+let q := GetCurrentQuests
+let qn := ar_Size q
+let con := IsConsoleOpen
+PrintToConsole "step4d: modidx %.0f mods %.0f jump %.1f weather %i quests %.0f console %.0f" idx mods g wth qn con
+end

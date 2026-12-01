@@ -8,6 +8,9 @@
 // CLASS TESAttackDamageForm. Name src: EXE
 class TESAttackDamageForm : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // FUNCTION PC1.2.1 0x00468A60 XB1.2.1 ? PC1.2 0x00468910 PC1.1 0x004626C0 PC1.0 0x00462700 XB1.0 ?.
     TESAttackDamageForm();

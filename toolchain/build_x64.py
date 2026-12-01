@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TC = os.path.join(ROOT, 'toolchain')
 OUT = os.path.join(ROOT, 'build', 'x64')
 DXSDK = os.path.join(TC, 'dxsdk_oct2005')
-EXTRA_DEFINES = ['TES4_FPS_UNLOCK', 'TES4_X64', 'TES4_PTR64', '_WIN32_WINNT=0x0601', 'WINVER=0x0601']
+EXTRA_DEFINES = ['TES4_FPS_UNLOCK', 'TES4_OBSE', 'TES4_X64', 'TES4_PTR64', '_WIN32_WINNT=0x0601', 'WINVER=0x0601']
 # Audit builds, e.g. TES4_X64_AUDIT_DEFINES=TES4_X64_AUDIT (rebuilds what it touches).
 EXTRA_DEFINES += [d for d in os.environ.get('TES4_X64_AUDIT_DEFINES', '').split(';') if d]
 # NO_STRICT: hkBsdSocket passes void* as HWND (as in build_havok.py).
@@ -69,6 +69,7 @@ def cl_flags(t):
         f.append('/TC')
     elif t.get('CompileAs') == '2':
         f.append('/TP')
+    f += (t.get('AdditionalOptions') or '').split()
     return f
 
 

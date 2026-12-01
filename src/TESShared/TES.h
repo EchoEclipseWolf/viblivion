@@ -48,6 +48,9 @@ class NiColorA;
 // Type location src: OR PDB.
 class TES
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend UInt32 HandleOutOfMemory(void* apType, void* apSize, UInt32 auiPass, void* apReserved);
     friend void DetachLoadedCellTrees(bool abNearOnly, float afNear, float afFar);
     friend class TESObjectLAND;

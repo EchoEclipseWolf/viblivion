@@ -421,6 +421,9 @@ extern Main* appMain;
 // CLASS PlayerCharacter. Name src: EXE
 class PlayerCharacter : public Character
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Actor;
     friend class Animation;
     friend class BSFadeNode;
@@ -653,6 +656,9 @@ public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0065DAF0 XB1.2.1 0x8241C598 PC1.2 0x0065D5A0 PC1.1 0x00649C10 PC1.0 0x00649E80 XB1.0 ?.
     virtual float GetMagicEffectivenessModifier(bool ignoreFatigue, float fatigue); // 5C:0B
+#ifdef TES4_OBSE
+    float GetMagicEffectivenessModifierBase(bool ignoreFatigue, float fatigue);
+#endif
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0065D4D0 XB1.2.1 0x82413970 PC1.2 0x0065CF80 PC1.1 0x00649240 PC1.0 0x006494D0 XB1.0 ?.
     virtual bool AddTarget(MagicCaster* apCaster, MagicItem* apSpell, ActiveEffect* apActiveEffect, bool abAreaTarget); // 68:00
@@ -1826,8 +1832,15 @@ inline bool PlayerCharacter::GetVampireFed()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0066B120 XB1.2.1 0x824257D8 PC1.2 0x0066ABE0 PC1.1 0x00654320 PC1.0 0x006545A0 XB1.0 ?.
+#ifdef TES4_OBSE
+namespace OBSEHooks { void VampireFeed(); }
+#endif
 inline void PlayerCharacter::SetVampireFed(bool ab)
 {
+#ifdef TES4_OBSE
+    if (ab)
+        OBSEHooks::VampireFeed();
+#endif
     bVampireFed = ab;
 }
 

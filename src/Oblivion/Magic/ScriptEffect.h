@@ -12,6 +12,9 @@ class Script;
 // CLASS ScriptEffect. Name src: EXE
 class ScriptEffect : public ActiveEffect
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // FUNCTION PC1.2.1 0x006A4580 XB1.2.1 0x825EDC30 PC1.2 0x006A4120 PC1.1 0x0068C820 PC1.0 0x0068CA50 XB1.0 ?.
     virtual ~ScriptEffect();

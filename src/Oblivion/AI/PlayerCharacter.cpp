@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/PlayerCharacter.cpp).
 #include "BSHavok/bhkBlendController.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
 #include "BSHavok/bhkEntityListener.h"
@@ -1743,6 +1746,14 @@ void PlayerCharacter::ReturnToOblivionEntryPoint()
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0065DAF0 XB1.2.1 0x8241C598 PC1.2 0x0065D5A0 PC1.1 0x00649C10 PC1.0 0x00649E80 XB1.0 ?.
 float PlayerCharacter::GetMagicEffectivenessModifier(bool abJustArmor, float afUseThisFatigue)
+#ifdef TES4_OBSE
+{
+    // OBSE's ModPCSpellEffectiveness adds to the game's value
+    return OBSEHooks::PlayerSpellEffectiveness(GetMagicEffectivenessModifierBase(abJustArmor, afUseThisFatigue));
+}
+
+float PlayerCharacter::GetMagicEffectivenessModifierBase(bool abJustArmor, float afUseThisFatigue)
+#endif
 {
     if (IsGodMode())
         return MagicCaster::GetMagicEffectivenessModifier(abJustArmor, 0.0f);
@@ -8107,6 +8118,9 @@ static inline void PlayerAdvanceSkill_PlaySound(bool abNewInstance, bool abSkipP
 void PlayerCharacter::AdvanceSkill(TESSkill* apSkill, bool abUsedBook, bool abShowMessage)
 {
     IncMiscStat(MSL_SKILL_INCREASES, 1);
+#ifdef TES4_OBSE
+    OBSEHooks::SkillUp(apSkill->GetIndex());  // OBSE's OnSkillUp event
+#endif
     if (!abUsedBook)
     {
         float fskillUsage = GetSkillUsage((ActorValue::Index)apSkill->GetIndex()) - GetSkillAdvancementUses(apSkill);
@@ -9788,14 +9802,19 @@ void PlayerCharacter::UpdateUFOCamera()
     ufopitchRot.MakeXRotation(this->fUFOCameraPitch);
     NiMatrix3 ufocameraRot = ufoheadingRot * ufopitchRot;
     NiPoint3 translation = NiPoint3::ZERO;
+#ifdef TES4_OBSE
+    float fstep = OBSEHooks::FlyCamSpeed();    // SetFlyCameraSpeedMult
+#else
+    float fstep = 10.0f;
+#endif
     if (pControls->GetUserAction(UACTN_FORWARD, TF_NORMAL))
-        translation.y += 10.0f;
+        translation.y += fstep;
     if (pControls->GetUserAction(UACTN_BACK, TF_NORMAL))
-        translation.y -= 10.0f;
+        translation.y -= fstep;
     if (pControls->GetUserAction(UACTN_SLDRIGHT, TF_NORMAL))
-        translation.x += 10.0f;
+        translation.x += fstep;
     if (pControls->GetUserAction(UACTN_SLDLEFT, TF_NORMAL))
-        translation.x -= 10.0f;
+        translation.x -= fstep;
     translation = ufocameraRot * translation;
     UFOCameraPos += translation;
     SceneGraph* pWorldRoot = Main::spWorldRoot;
@@ -10065,6 +10084,9 @@ extern SettingT<GameSettingCollection> sContinue;
 #include "Oblivion/Interface/QuantityMenu.h"
 #include "Oblivion/Interface/Menus/SleepWaitMenu.h"
 #include "Havok/sdk/include/common/hkmath/linear/hkVector4.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 
 // GLOBAL PC1.2.1 0x00B3BB18 XB1.2.1 ? PC1.2 0x00B3BB18 PC1.1 0x00AFDECC PC1.0 0x00AE4774 XB1.0 ?. Name src: OR PDB
 bool PlayerCharacter::bTurnIn;

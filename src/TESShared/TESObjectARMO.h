@@ -30,6 +30,9 @@ class TESObjectARMO : public TESBoundObject,
       public TESHealthForm,
       public TESBipedModelForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     TESObjectARMO();
     bool GetArmorWeight();

@@ -26,6 +26,9 @@ struct BIPED_MODEL
 // CLASS TESBipedModelForm. Name src: EXE
 class TESBipedModelForm : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Returns the model path a reference overrides for an object, if any.
     // Name & args & locals src: OR PDB.

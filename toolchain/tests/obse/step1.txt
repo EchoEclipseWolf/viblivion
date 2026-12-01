@@ -1,0 +1,27 @@
+scn ObseStep1
+ref item
+ref r
+short n
+short m
+short k
+short left
+array_var a
+ref tor
+begin gamemode
+let tor := GetFormFromMod "Oblivion.esm" "02CF9F"
+player.AddItem tor 3
+let n := 0
+foreach item <- player
+  let n += 1
+  if item.GetItemCount tor >= 0
+    let m += 1
+  endif
+loop
+let a := player.GetInvRefsForItem tor
+let k := ar_Size a
+let r := a[0]
+PrintToConsole "step1: stacks %.0f refs %.0f torchrefs %.0f" n m k
+let k := r.RemoveMeIR
+set left to player.GetItemCount tor
+PrintToConsole "step1: removed %.0f left %.0f" k left
+end

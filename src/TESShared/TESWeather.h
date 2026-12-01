@@ -14,6 +14,9 @@
 // CLASS TESWeather. Name src: EXE
 class TESWeather : public TESForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Clouds;
     friend class Precipitation;
 public:

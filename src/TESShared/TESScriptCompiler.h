@@ -94,6 +94,13 @@ public:
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     BSSimpleList<SCRIPT_LINE*>* GetScriptLineList() { return &listLines; }
+#ifdef TES4_OBSE
+    // OBSE's ScriptBuffer helpers (src/OBSE/Script.cpp).
+    SCRIPT_REFERENCED_OBJECT* ResolveRef(const char* apName);
+    UInt32 GetRefIdx(SCRIPT_REFERENCED_OBJECT* apRef);
+    UInt32 GetVariableType(ScriptVariable* apVar, SCRIPT_REFERENCED_OBJECT* apRef);
+    ScriptVariable* GetVariableByName(const char* apName);
+#endif
 };
 
 // Two text buffers and their cursors, used while compiling a script line. Only the members used so far are declared.
@@ -113,6 +120,27 @@ struct SCRIPT_LINE
     SCRIPT_OUTPUT sExpression;              // 410. Name src: OR PDB
     UInt32 uiRefObjectIndex;        // 414. Name src: OR PDB
     SCRIPT_ERROR eScriptError;                  // 418. Name src: OR PDB
+#ifdef TES4_OBSE
+    // OBSE's ScriptLineBuffer writers: append to pOutput and advance uiOutputSize.
+    static const UInt32 kBufferSize = 0x200;
+    bool Write(const void* apBuf, UInt32 auiSize)
+    {
+        if (uiOutputSize + auiSize >= kBufferSize)
+            return false;
+        memcpy(pOutput + uiOutputSize, apBuf, auiSize);
+        uiOutputSize += auiSize;
+        return true;
+    }
+    bool WriteFloat(double afValue) { return Write(&afValue, sizeof(double)); }
+    bool Write32(UInt32 auiValue) { return Write(&auiValue, sizeof(UInt32)); }
+    bool Write16(UInt16 ausValue) { return Write(&ausValue, sizeof(UInt16)); }
+    bool WriteByte(UInt8 acValue) { return Write(&acValue, sizeof(UInt8)); }
+    bool WriteString(const char* apString)
+    {
+        UInt32 uiLen = (UInt32)strlen(apString);
+        return uiLen < 0x10000 && Write16((UInt16)uiLen) && Write(apString, uiLen);
+    }
+#endif
 };
 
 struct SCRIPT_PARAMETER;
@@ -205,6 +233,17 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00500150 XB1.2.1 0x82247778 PC1.2 0x005002A0 PC1.1 0x004F60C0 PC1.0 0x004F65B0 XB1.0 ?.
     static bool MessageCompile(UInt16 asParamCount, const SCRIPT_PARAMETER* apParameters, SCRIPT_LINE* apScriptLine, ScriptCompileData* apCompileData);
+#ifdef TES4_FPS_UNLOCK
+    // Test harness: compiles a whole script text (scn and blocks) as the editor does.
+    bool CompileText(Script* apScript)
+    {
+        ScriptCompileData kData;
+        kData.input = apScript->GetText();
+        kData.pCurrentScript = apScript;
+        kData.eCompilerIndex = SYSTEM_WINDOW_COMPILER;  // errors to the console
+        return Compile(apScript, &kData);
+    }
+#endif
 };
 
 // FUNCTION PC1.2.1 0x004FCC40 XB1.2.1 ? PC1.2 0x004FCD90 PC1.1 0x004F2580 PC1.0 0x004F2A50 XB1.0 ?.

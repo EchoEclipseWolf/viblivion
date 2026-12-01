@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/HUDMainMenu.cpp).
 #include "BSHavok/bhkBlendController.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkEntityListener.h"
 #include "BSHavok/bhkNiCollisionObject.h"
@@ -653,6 +656,9 @@ void HUDMainMenu::DoIdle()
             bool bMapMarkerDiscovered = false;
             if (!((MapMarkerData*)pitem->pData)->GetVisible() && distance < (float)iMapMarkerRevealDistance.uValue.i)
             {
+#ifdef TES4_OBSE
+                OBSEHooks::MapMarkerAdd(pitem->pRef);
+#endif
                 ((MapMarkerData*)pitem->pData)->SetVisible(true);
                 pitem->pRef->AddChange(CHANGE_MAPMARKER_EXTRA_FLAGS);
                 bMapMarkerDiscovered = true;

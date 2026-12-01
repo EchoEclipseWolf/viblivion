@@ -1,0 +1,10 @@
+scn ObsePhase5
+short a
+short b
+short c
+begin gamemode
+set a to IsModLoaded "Oblivion.esm"
+set b to GetGameLoaded
+set c to player.SetLowLevelProcessing 1
+PrintToConsole "phase5: modloaded %.0f gameloaded %.0f respawns %.0f" a b c
+end

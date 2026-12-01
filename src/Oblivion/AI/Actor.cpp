@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/Actor.cpp).
 #include "BSShader/GethitShader.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "BSHavok/bhkBlendCollisionObject.h"
 #include "BSHavok/bhkBlendCollisionObjectAddRotation.h"
 #include "BSHavok/bhkBlendController.h"
@@ -3063,8 +3066,16 @@ void Actor::InitiateFindWeaponorArrow(bool baArrow, SInt32 aiNumber)
 // FUNCTION PC1.2.1 0x006034B0 XB1.2.1 0x8237E300 PC1.2 0x006032F0 PC1.1 0x005F0B30 PC1.0 0x005F0C20 XB1.0 ?.
 void Actor::HandleHealthDamage(Actor* apAttacker, float afDamage)
 {
+#ifdef TES4_OBSE
+    if (IsDead(false))
+        return;
+    OBSEHooks::HealthDamage(this, apAttacker, afDamage);
+    if (GetActorFloatValue(ActorValue::HEALTH) < 1.0f)
+        Kill(apAttacker, afDamage);
+#else
     if (!IsDead(false) && GetActorFloatValue(ActorValue::HEALTH) < 1.0f)
         Kill(apAttacker, afDamage);
+#endif
 }
 
 // Name & args src: OR PDB.
@@ -3098,7 +3109,11 @@ void Actor::HandleBlockedAttack(float afFullDamage, float afPercentageBlocked, A
         float ffatigueModifier = CombatFormulas::CalcFatigueBlocking(apBlockingActor->GetActorValue(ActorValue::BLOCK), afFullDamage, afPercentageBlocked);
         apBlockingActor->DrainFatigue(-ffatigueModifier);
     }
+#ifdef TES4_OBSE
+    if ((result <= 1 || !OBSEHooks::SkillPerkEnabled(ActorValue::BLOCK, 2)) && pblockItem && apBlockingActor->DamageEquipment(pblockItem, fabsorbedDamage, false))
+#else
     if (result <= 1 && pblockItem && apBlockingActor->DamageEquipment(pblockItem, fabsorbedDamage, false))
+#endif
     {
         apBlockingActor->SetBlock(0);
         if (CombatController::GetShowVerboseMessages())
@@ -4363,6 +4378,9 @@ void Actor::StartCast()
         Interface::ShowText(GetCurrentSpell()->GetCannotCastString((MagicItem::CannotCastReason)ereason).String(), 0, 1, -1.0f);
         return;
     }
+#ifdef TES4_OBSE
+    OBSEHooks::SpellCast(this);
+#endif
     Actor* pThis = this;
     pThis->SetShouldCheckMagicNode(true);
     if (!panim || !GetCurrentSpell())
@@ -8289,8 +8307,13 @@ void Actor::InitiateClearMountPositionPackage()
 // FUNCTION PC1.2.1 0x005E96E0 XB1.2.1 0x82392B60 PC1.2 0x005E9530 PC1.1 0x005D5860 PC1.0 0x005D59B0 XB1.0 ?.
 const char* Actor::GetPickUpSoundName(TESBoundObject* apobjREFR, bool abPickUp, bool abUse)
 {
+#ifdef TES4_OBSE
+    if (!apobjREFR || OBSEHooks::PickUpSoundSuppressed())
+        return 0;
+#else
     if (!apobjREFR)
         return 0;
+#endif
     UInt32 eformType = apobjREFR->GetFormType();
     if (appMain->GetAudioManager())
     {
@@ -10630,6 +10653,9 @@ bhkCharacterController* Actor::Move(float afDeltaTime, NiPoint3& arDeltaMove, UI
         bHit = pcc->QHitDamage();
     if (bHit)
     {
+#ifdef TES4_OBSE
+        OBSEHooks::FallImpact(this);
+#endif
         pcc->ClearFlag(bhkCharacterController::HITDAMAGE);
         float fall = pcc->fDamageTime;
         pcc->fDamageTime = 0.0f;
@@ -12148,7 +12174,11 @@ float Actor::GetWalkSpeed()
     bool bnoWeapon = !pCurrentProcess->GetWeaponDrawn();
     float fequippedencumbrance = GetEquippedEncumbrance();
     bool bIsNPC = IsNpc();
+#ifdef TES4_OBSE
+    float fspeed = GamePlayFormulas::GetActorWalkSpeed((float)OBSEHooks::MovementSpeed(this, GetActorValue(ActorValue::SPEED)), fequippedencumbrance, bsneak, bnoWeapon, bIsNPC);
+#else
     float fspeed = GamePlayFormulas::GetActorWalkSpeed((float)GetActorValue(ActorValue::SPEED), fequippedencumbrance, bsneak, bnoWeapon, bIsNPC);
+#endif
     TESPackage* ppack = GetCurrentPackage();
     if (ppack && ppack->GetPackType() == 1)
     {
@@ -12178,7 +12208,11 @@ float Actor::GetRunSpeed()
     float fequippedencumbrance = GetEquippedEncumbrance();
     bool bSneaking = IsSneaking();
     bool bIsNPC = IsNpc();
+#ifdef TES4_OBSE
+    float fspeed = GamePlayFormulas::GetActorRunSpeed((float)OBSEHooks::MovementSpeed(this, GetActorValue((ActorValue::Index)ActorValue::SPEED)), fequippedencumbrance, bnoWeapon, (float)GetActorValue(ActorValue::ATHLETICS), bIsNPC, bSneaking);
+#else
     float fspeed = GamePlayFormulas::GetActorRunSpeed((float)GetActorValue((ActorValue::Index)ActorValue::SPEED), fequippedencumbrance, bnoWeapon, (float)GetActorValue(ActorValue::ATHLETICS), bIsNPC, bSneaking);
+#endif
     TESPackage* ppack = GetCurrentPackage();
     if (ppack && ppack->GetPackType() == 1)
     {
@@ -12207,7 +12241,11 @@ float Actor::GetSwimWalkSpeed()
     bool bnoWeapon = !pCurrentProcess->GetWeaponDrawn();
     float fequippedencumbrance = GetEquippedEncumbrance();
     bool bIsNPC = IsNpc();
+#ifdef TES4_OBSE
+    float fspeed = GamePlayFormulas::GetActorSwimWalkSpeed((float)OBSEHooks::MovementSpeed(this, GetActorValue((ActorValue::Index)ActorValue::SPEED)), fequippedencumbrance, bnoWeapon, bIsNPC, (float)GetActorValue(ActorValue::ATHLETICS), (float)GetActorValue(ActorValue::SWIM_SPEED_MULT));
+#else
     float fspeed = GamePlayFormulas::GetActorSwimWalkSpeed((float)GetActorValue((ActorValue::Index)ActorValue::SPEED), fequippedencumbrance, bnoWeapon, bIsNPC, (float)GetActorValue(ActorValue::ATHLETICS), (float)GetActorValue(ActorValue::SWIM_SPEED_MULT));
+#endif
     TESPackage* ppack = GetCurrentPackage();
     if (ppack && ppack->GetPackType() == 1)
     {
@@ -12236,7 +12274,11 @@ float Actor::GetSwimRunSpeed()
     bool bnoWeapon = !pCurrentProcess->GetWeaponDrawn();
     float fequippedencumbrance = GetEquippedEncumbrance();
     bool bIsNPC = IsNpc();
+#ifdef TES4_OBSE
+    float fspeed = GamePlayFormulas::GetActorSwimRunSpeed((float)OBSEHooks::MovementSpeed(this, GetActorValue((ActorValue::Index)ActorValue::SPEED)), fequippedencumbrance, bnoWeapon, bIsNPC, (float)GetActorValue(ActorValue::ATHLETICS), (float)GetActorValue(ActorValue::SWIM_SPEED_MULT));
+#else
     float fspeed = GamePlayFormulas::GetActorSwimRunSpeed((float)GetActorValue((ActorValue::Index)ActorValue::SPEED), fequippedencumbrance, bnoWeapon, bIsNPC, (float)GetActorValue(ActorValue::ATHLETICS), (float)GetActorValue(ActorValue::SWIM_SPEED_MULT));
+#endif
     TESPackage* ppack = GetCurrentPackage();
     if (ppack && ppack->GetPackType() == 1)
     {
@@ -12654,7 +12696,11 @@ UInt32 Actor::GetBarterGoldBase()
     TESActorBase* pActorBase = GetActorBase(false);
     UInt16 usBarterGold = pActorBase->actorData.usBartergold;
     UInt32 igold = m_Extra.GetInvestmentGold() + usBarterGold;
+#ifdef TES4_OBSE
+    if (SkillLevel::GetSkillLevel(pPlayer->GetBaseActorValue(ActorValue::MERCANTILE)) == SkillLevel::MASTER && OBSEHooks::SkillPerkEnabled(ActorValue::MERCANTILE, 4))
+#else
     if (SkillLevel::GetSkillLevel(pPlayer->GetBaseActorValue(ActorValue::MERCANTILE)) == SkillLevel::MASTER)
+#endif
         igold += iPerkExtraBarterGoldMaster.uValue.i;
     return igold;
 }
@@ -12758,6 +12804,10 @@ bool Actor::DrinkPotion(AlchemyItem* apPotion, ExtraDataList* pextra, bool abNow
     }
     if (this == pPlayer)
         QuickKeysMenu::CheckForItemsGone();
+#ifdef TES4_OBSE
+    if (bconsumed && abNow)
+        OBSEHooks::DrinkPotion(this, apPotion);
+#endif
     return bconsumed;
 }
 
@@ -12927,6 +12977,10 @@ void Actor::Eat(TESBoundObject* apfood, ExtraDataList* pextra, bool abNow)
     if (!pSaveLoadGame->GetLoading())
     {
         Script::SetActionFlag(this, pextra, 2);
+#ifdef TES4_OBSE
+        if (abNow)
+            OBSEHooks::EatIngredient(this, apfood);
+#endif
         Script::SetActionFlag(apfood, GetExtra(), 2);
     }
     MagicItem* peatspell = 0;
@@ -13204,6 +13258,10 @@ void Actor::SetAnimAction(ANIMATION_ACTION aeAction, BSAnimGroupSequence* apAnim
         }
         break;
     }
+#ifdef TES4_OBSE
+    if (pCurrentProcess && aeAction != ANIM_ACTION_NONE && pCurrentProcess->GetAnimAction() != aeAction)
+        OBSEHooks::ActionChange(this, aeAction);
+#endif
     if (pCurrentProcess)
         pCurrentProcess->SetAnimAction(aeAction, pSequence);
 }
@@ -15776,7 +15834,12 @@ void Actor::Update(float afDelta)
             bool underwater = IsPointDeepUnderwater(data.Location, GetParentCell(), 0.01f);
             bool headUnderwater = IsPointDeepUnderwater(data.Location, GetParentCell(), 0.7f);
             bool submerged = IsPointDeepUnderwater(data.Location, GetParentCell(), 0.875f);
+#ifdef TES4_OBSE
+            float maxBreath = OBSEHooks::MaxSwimBreath(this, GamePlayFormulas::SwimBreathTime(GetActorValue(ActorValue::ENDURANCE)));
+            SInt32 eobseBreath = OBSEHooks::kSwimBreath_Vanilla;
+#else
             float maxBreath = GamePlayFormulas::SwimBreathTime(GetActorValue(ActorValue::ENDURANCE));
+#endif
             bool benteringWater = !bInWater && underwater;
             this->bInWater = underwater;
             if (!IsDead(false))
@@ -15786,11 +15849,25 @@ void Actor::Update(float afDelta)
                     bcanbreathe = !submerged || !(pCurrentProcess->GetMoveMode() & 0x800);
                 else
                     bcanbreathe = submerged;
+#ifdef TES4_OBSE
+                eobseBreath = OBSEHooks::SwimBreath(this, bcanbreathe, submerged, maxBreath);
+                if (eobseBreath == OBSEHooks::kSwimBreath_Vanilla)
+                    eobseBreath = ((IsPc() && pPlayer->IsGodMode()) || bcanbreathe) ? OBSEHooks::kSwimBreath_CanBreathe : OBSEHooks::kSwimBreath_NoBreath;
+                if (eobseBreath >= OBSEHooks::kSwimBreath_Skip)
+                    ;
+                else if (eobseBreath == OBSEHooks::kSwimBreath_CanBreathe)
+#else
                 if ((IsPc() && pPlayer->IsGodMode()) || bcanbreathe)
+#endif
                     pCurrentProcess->SetBreathTimer(maxBreath);
                 else
                 {
                     float fbreathTime = pCurrentProcess->GetBreathTimer();
+#ifdef TES4_OBSE
+                    if (eobseBreath == OBSEHooks::kSwimBreath_NoTick)
+                        ;
+                    else
+#endif
                     if (GetActorValue(ActorValue::WATER_BREATHING))
                         fbreathTime = fbreathTime + appTimer.GetSeconds();
                     else
@@ -15819,7 +15896,11 @@ void Actor::Update(float afDelta)
                     pCurrentProcess->SetBreathTimer(fbreathTime);
                 }
             }
+#ifdef TES4_OBSE
+            if (IsPc() && eobseBreath != OBSEHooks::kSwimBreath_SkipMenu)
+#else
             if (IsPc())
+#endif
             {
                 bool show;
                 Tile* pbreathMenu = (Tile*)Tile::GetMenuByClass(Interface::eBreathMenu);
@@ -16263,7 +16344,11 @@ extern SettingT<GameSettingCollection> fActorSwimBreathDamage;
 bool Actor::CheckBreathTimer()
 {
     bool bretval = true;
+#ifdef TES4_OBSE
+    float ffullbreathtime = OBSEHooks::MaxSwimBreath(this, GamePlayFormulas::SwimBreathTime(GetActorValue(ActorValue::ENDURANCE)));
+#else
     float ffullbreathtime = GamePlayFormulas::SwimBreathTime(GetActorValue(ActorValue::ENDURANCE));
+#endif
     if (pCurrentProcess && pCurrentProcess->GetBreathTimer() < ffullbreathtime)
         bretval = false;
     return bretval;

@@ -73,6 +73,9 @@ public:
 // CLASS Sky. Name src: EXE
 class Sky
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Main;
     friend void LoadSkyLayerTexture(NiAVObject* apLayer, const TESTexture* apTexture, void* apCallback, bool abHide);
     friend class TESWaterSystem;

@@ -296,6 +296,9 @@
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/GlobalFunc.h"
 #include "Oblivion/Interface/Menus/LoadingMenu.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 
 // FUNCTION PC1.2.1 0x004FCD60 XB1.2.1 0x82243A60 PC1.2 0x004FCEB0 PC1.1 0x004F2860 PC1.0 0x004F2D30 XB1.0 ?.
 ScriptCompileData::ScriptCompileData()
@@ -990,6 +993,11 @@ extern UInt8 g_aucModelTestFormTypes[0x24];
 // FUNCTION PC1.2.1 0x004FDE30 XB1.2.1 0x82246430 PC1.2 0x004FDF80 PC1.1 0x004F38C0 PC1.0 0x004F3D90 XB1.0 ?.
 bool ScriptCompiler::StandardCompile(UInt16 asParamCount, const SCRIPT_PARAMETER* apParameters, SCRIPT_LINE* apScriptLine, ScriptCompileData* apCompileData)
 {
+#ifdef TES4_OBSE
+    bool bobseResult;
+    if (OBSEHooks::CompileOverrideParams(asParamCount, apParameters, apScriptLine, apCompileData, bobseResult))
+        return bobseResult;
+#endif
     apScriptLine->uiOffset = 0;
     UInt16* pCount = (UInt16*)&apScriptLine->pOutput[apScriptLine->uiOutputSize];
     *pCount = asParamCount;
@@ -1363,7 +1371,12 @@ bool ScriptCompiler::StandardCompile(UInt16 asParamCount, const SCRIPT_PARAMETER
             return false;
         }
     }
+#ifdef TES4_OBSE
+    // a command nested in an OBSE expression: the expression goes on after its arguments
+    if (apScriptLine->uiOffset < apScriptLine->uiSize && !OBSEHooks::ParsingNestedFunction())
+#else
     if (apScriptLine->uiOffset < apScriptLine->uiSize)
+#endif
     {
         ScriptCompiler::ScriptError(apCompileData, "Expected end of line.\r\nCompiled script not saved!",
             apParameters[sCurrentParam].pParamName);
@@ -1579,6 +1592,10 @@ bool ScriptCompiler::Compile(Script* apScript, ScriptCompileData* apCompileData)
 {
     if (!apScript || !apCompileData)
         return false;
+#ifdef TES4_OBSE
+    if (!OBSEHooks::BeginCompile(apCompileData))
+        return false;
+#endif
     apCompileData->header.bIsQuestScript = apScript->GetHeader()->bIsQuestScript;
     apCompileData->header.bIsMagicEffectScript = apScript->GetHeader()->bIsMagicEffectScript;
     apCompileData->header.m_uiLastID = apScript->GetHeader()->m_uiLastID;
@@ -1673,6 +1690,11 @@ SCRIPT_FUNCTION* ScriptCompiler::GetFunctionDef(SCRIPT_OUTPUT aeExpression)
     const SCRIPT_OUTPUT eFunctionEnd = FUNCTION_PURGECELLBUFFERS;
 #endif
     SCRIPT_FUNCTION* pFunctionDef = 0;
+#ifdef TES4_OBSE
+    // OBSE's table: its commands from 0x1400 and its copies (or replacements) of the script functions
+    if (aeExpression >= START_OF_FUNCTION_SECTION && (pFunctionDef = OBSEHooks::GetFunctionDef(aeExpression)) != 0)
+        return pFunctionDef;
+#endif
     if (aeExpression >= START_OF_CONSOLE_SECTION && aeExpression < eConsoleEnd)
         pFunctionDef = &scriptConsole[aeExpression - START_OF_CONSOLE_SECTION];
     else if (aeExpression >= START_OF_FUNCTION_SECTION && aeExpression < eFunctionEnd)
@@ -1803,11 +1825,21 @@ bool ScriptCompiler::CompileLine(Script* apScript, ScriptCompileData* apCompileD
         if (ScriptCompiler::GetNextWord(apCompileData, &scriptWord, apScriptLine->pLine, apScriptLine->uiOffset, 0, 0))
         {
             SInt32 n;
+#ifdef TES4_OBSE
+            // 'begin _gamemode': OBSE's compiler override for the block
+            const char* pblockName = OBSEHooks::CompileBlockName(scriptWord.pText);
+            for (n = 0; n < 31; n++)
+            {
+                if (!_stricmp(g_akBlockTypeFunctions[n].pFunctionName, pblockName) || !_stricmp(g_akBlockTypeFunctions[n].pShortName, pblockName))
+                    break;
+            }
+#else
             for (n = 0; n < 31; n++)
             {
                 if (!_stricmp(g_akBlockTypeFunctions[n].pFunctionName, scriptWord.pText) || !_stricmp(g_akBlockTypeFunctions[n].pShortName, scriptWord.pText))
                     break;
             }
+#endif
             if (n >= 31)
             {
                 ScriptCompiler::ScriptError(apCompileData, "Syntax Error.  Invalid block type in 'begin' command.");
@@ -1858,6 +1890,10 @@ bool ScriptCompiler::CompileLine(Script* apScript, ScriptCompileData* apCompileD
         }
     }
     case FLOW_END:
+#ifdef TES4_OBSE
+        if (g_uiBlockEndOffset && !OBSEHooks::CompileBlockEnd(apCompileData))
+            return false;
+#endif
         if (g_uiBlockEndOffset)
         {
             UInt32* pJump = (UInt32*)(apCompileData->pOutput + g_uiBlockEndOffset + 4);
@@ -2076,6 +2112,10 @@ bool ScriptCompiler::CompileLine(Script* apScript, ScriptCompileData* apCompileD
         apCompileData->uiOutputOffset += 2;
         memcpy(apCompileData->pOutput + apCompileData->uiOutputOffset, apScriptLine->pOutput, apScriptLine->uiOutputSize);
         apCompileData->uiOutputOffset += apScriptLine->uiOutputSize;
+#ifdef TES4_OBSE
+        if (apScriptLine->sExpression == FLOW_BEGIN && !OBSEHooks::CompileBlockBegun(apCompileData))
+            return false;
+#endif
     }
     return true;
 }
@@ -2118,6 +2158,14 @@ bool ScriptCompiler::GetFunction(SCRIPT_WORD* apWord)
             return true;
         }
     }
+#ifdef TES4_OBSE
+    if (SCRIPT_FUNCTION* pObse = OBSEHooks::GetFunctionByName(apWord->pText))
+    {
+        apWord->cVariableType = 'X';
+        apWord->eFunctionCode = pObse->eOutput;
+        return true;
+    }
+#endif
     return false;
 }
 

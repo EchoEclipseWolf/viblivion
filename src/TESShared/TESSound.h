@@ -11,6 +11,9 @@
 // CLASS TESSound. Name src: EXE
 class TESSound : public TESBoundAnimObject, public TESSoundFile
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // GLOBAL PC1.2.1 0x00B36218 XB1.2.1 ? PC1.2 0x00B36218 PC1.1 0x00AF41B0 PC1.0 0x00ADBA70 XB1.0 ?. Name src: OR PDB
     static TESSound* pFootSounds[25];

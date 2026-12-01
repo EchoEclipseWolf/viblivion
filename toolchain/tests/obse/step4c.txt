@@ -1,0 +1,18 @@
+scn ObseStep4c
+ref cls
+ref sp
+short n
+short t
+long code
+float cost
+short ups
+begin gamemode
+let cls := player.GetClass
+let n := player.GetSpellCount
+let sp := player.GetNthSpell 0
+let t := GetSpellType sp
+let code := GetNthEffectItemCode sp 0
+let cost := GetMagicEffectBaseCostC code
+let ups := GetPCMajorSkillUps
+PrintToConsole "step4c: class %i spells %.0f type %.0f basecost %.2f skillups %.0f" cls n t cost ups
+end

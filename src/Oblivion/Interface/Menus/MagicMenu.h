@@ -17,6 +17,9 @@ class MagicItemForm;
 // CLASS MagicMenu. Name src: EXE
 class MagicMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     // GLOBAL PC1.2.1 0x00B3B404 XB1.2.1 ? PC1.2 0x00B3B404 PC1.1 0x00AFC4C8 PC1.0 0x00AE2EC8 XB1.0 ?. Name src: OR PDB
     static MenuSort menuSorter;
 public:

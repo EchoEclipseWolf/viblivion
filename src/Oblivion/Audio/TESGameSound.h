@@ -81,6 +81,9 @@ class TESGameSoundHandle;
 // CLASS TESGameSound. Name src: OR PDB
 class TESGameSound
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class AudioManager;
     friend class ImpactMixer;
     // GLOBAL PC1.2.1 0x00B3C20C XB1.2.1 ? PC1.2 0x00B3C20C PC1.1 0x00B0031C PC1.0 0x00AE676C XB1.0 ?. Name src: OR PDB

@@ -1,4 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESScriptFunctions.cpp).
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #ifdef XENON
 #include "TESShared/Settings/XSettingsFile.h"
 #include "Oblivion/Misc/XGamerProfile.h"
@@ -1232,6 +1235,9 @@ bool Script::DropMeFunction(SCRIPT_FUNCTION_ARGS)
 {
     if (apRefObject && apContainer)
     {
+#ifdef TES4_OBSE
+        OBSEHooks::InvalidateInventoryRefs(apContainer, apRefObject->GetObjectReference());
+#endif
         apContainer->RemoveItem(apRefObject->GetObjectReference(), 0, 1, 0, 1, 0, 0, 0, 1, 0);
         pPlayer->CheckForQuestTargetUpdate(apRefObject);
         return false;
@@ -1248,6 +1254,10 @@ bool Script::DropItemFunction(SCRIPT_FUNCTION_ARGS)
     if (!ParseParameters(apParameters, apCompiledParams, auiOffset, apRefObject,
             apContainer, apScript, apScriptLocals, &pItem, &iCount))
         return false;
+#ifdef TES4_OBSE
+    if (apRefObject)
+        OBSEHooks::InvalidateInventoryRefs(apRefObject, pItem);
+#endif
     if (apRefObject)
         apRefObject->RemoveItem((TESBoundObject*)pItem, 0, iCount, 0, 1, 0, 0, 0, 1, 0);
     return true;
@@ -2860,6 +2870,10 @@ bool Script::ShowMap(SCRIPT_FUNCTION_ARGS)
     {
         if (!pmarker->GetMapMarkerData()->GetVisible())
             bmarker_added = true;
+#ifdef TES4_OBSE
+        if (bmarker_added)
+            OBSEHooks::MapMarkerAdd(pmarker);
+#endif
         pmarker->GetMapMarkerData()->SetVisible(true);
         pmarker->AddChange(CHANGE_MAPMARKER_EXTRA_FLAGS);
         if (iEnableFastTravel)
@@ -7313,6 +7327,9 @@ bool Script::RemoveMeFunction(SCRIPT_FUNCTION_ARGS)
     {
         if (!apRefObject || !apContainer)
             return true;
+#ifdef TES4_OBSE
+        OBSEHooks::InvalidateInventoryRefs(apContainer, apRefObject->GetObjectReference());
+#endif
         Actor* pactor = dynamic_cast<Actor*>(apContainer);
         ExtraDataList* pextra = 0;
         if (pactor && pactor->WearingObject(apRefObject->GetObjectReference()))
@@ -9289,6 +9306,10 @@ bool Script::RemoveItemFunction(SCRIPT_FUNCTION_ARGS)
     if (!ParseParameters(apParameters, apCompiledParams, auiOffset, apRefObject,
             apContainer, apScript, apScriptLocals, &pItem, &iCount))
         return false;
+#ifdef TES4_OBSE
+    if (apRefObject)
+        OBSEHooks::InvalidateInventoryRefs(apRefObject, pItem);
+#endif
     if (apRefObject)
     {
     TESLevItem* pleveled = dynamic_cast<TESLevItem*>(pItem);
@@ -9414,6 +9435,10 @@ bool Script::ModPCSkillFunction(SCRIPT_FUNCTION_ARGS)
     TESSkill* apSkill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, (ActorValue::Index)iActorValueIndex));
     if (!apSkill)
         return true;
+#ifdef TES4_OBSE
+    if (iValue)
+        OBSEHooks::ScriptedSkillUp(apSkill->GetIndex(), iValue);  // OBSE's OnScriptedSkillUp event
+#endif
     SInt32 eoldlevel = pPlayer->GetSkillLevel(apSkill->GetIndex());
     SInt32 iOldAdvances = pPlayer->iSkillAdvanceCount;
     SkillLevel::Value ecurrentlevel = (SkillLevel::Value)eoldlevel;

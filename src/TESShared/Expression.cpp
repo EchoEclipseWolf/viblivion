@@ -440,7 +440,11 @@ UInt32 CExpression::GetNextToken(char** appInput, char* apToken, EXPRESSION_OPER
     {
         char c = *pSrc;
         SInt16 sOpcode = *(SInt16*)(pSrc + 1);
+#ifdef TES4_OBSE  // OBSE commands too (OBSE patched this bound)
+        if (c == 'X' && sOpcode >= 0x1000 && ScriptCompiler::GetFunctionDef((SCRIPT_OUTPUT)sOpcode))
+#else
         if (c == 'X' && sOpcode >= 0x1000 && sOpcode < 0x1000 + SCRIPT_FUNCTION_COUNT)
+#endif
         {
             SInt16 sSize = *(SInt16*)(pSrc + 3);
             sSize += 5;

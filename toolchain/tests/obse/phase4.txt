@@ -1,0 +1,8 @@
+scn ObsePhase4
+short m
+string_var s
+begin gamemode
+set m to GetActiveMenuMode
+let s := GetActiveUIComponentName
+PrintToConsole "phase4: menu mode %.0f component '%z'" m s
+end

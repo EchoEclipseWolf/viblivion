@@ -16,6 +16,9 @@ class TESWeather;
 // Type location src: OR PDB.
 class TESClimate : public TESForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Sky;
 public:
     // Enum src: OR PDB.

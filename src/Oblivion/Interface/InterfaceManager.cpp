@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/InterfaceManager.cpp).
 #include "BSShared/BSAssert.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks_Input.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
@@ -3243,7 +3246,12 @@ void InterfaceManager::Idle()
             if (!bNoKey)
             {
                 Menu* pover_menu = ((Tile*)Tile::GetMenuByClass(GetEnterStackTop()))->GetMenu();
+#ifdef TES4_OBSE
+                // OBSE text input: the menu under the input box takes no shortcut keys
+                if (!pover_menu || !(OBSEHooks::MenuKeysDisabled(pover_menu) || pover_menu->DoKey(uiCode)))
+#else
                 if (!pover_menu || !pover_menu->DoKey(uiCode))
+#endif
                 {
                     SInt32 itype;
                     switch (uiCode)

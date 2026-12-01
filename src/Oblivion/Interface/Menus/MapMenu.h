@@ -20,6 +20,9 @@ class NiNode;
 // CLASS MapMenu. Name src: EXE
 class MapMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // GLOBAL PC1.2.1 0x00B1437C XB1.2.1 ? PC1.2 0x00B1437C PC1.1 0x00AD4DC4 PC1.0 0x00ABF7D4 XB1.0 ?. Name src: OR PDB
     static bool bFogOfWarEnabled;

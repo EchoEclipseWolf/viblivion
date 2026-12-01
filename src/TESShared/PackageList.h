@@ -11,6 +11,9 @@
 // CLASS PackageList. Name src: OR PDB
 class PackageList
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // FUNCTION PC1.2.1 F0x00434920 XB1.2.1 ? PC1.2 F0x00568E90 PC1.1 F0x0055C6E0 PC1.0 F0x0055CD30 XB1.0 ?.
     PackageList();

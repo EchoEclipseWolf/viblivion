@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/RaceSexMenu.cpp).
 #include "BSHavok/bhkCharacterController.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "BSShader/BSShaderManager.h"
 #include "BSShader/BSShaderProperty.h"
 #include "BSShader/Lighting30ShaderProperty.h"
@@ -1465,6 +1468,9 @@ void RaceSexMenu::Close()
     DoNothing();
     pPlayer->SetSelectedSpell(0);
     pPlayer->ComputeSkillAdvancesInChargen();
+#ifdef TES4_OBSE
+    OBSEHooks::RaceSelectionComplete();
+#endif
     pPlayer->SetFirstPerson(!pMenu->bIsIn3rdPerson);
 }
 

@@ -17,6 +17,9 @@ class EditableTextField;
 // CLASS RaceSexMenu. Name src: EXE
 class RaceSexMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     static SInt32 GenerateID();

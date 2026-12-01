@@ -1,0 +1,10 @@
+scn ObsePhase1
+short ver
+short rev
+short has
+begin gamemode
+set ver to GetOBSEVersion
+set rev to GetOBSERevision
+set has to IsPluginInstalled "NoSuchPlugin"
+PrintToConsole "phase1: version %.0f revision %.0f plugin %.0f" ver rev has
+end

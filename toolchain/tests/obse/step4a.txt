@@ -1,0 +1,22 @@
+scn ObseStep4a
+ref tor
+ref item
+ref w
+short n
+float wt
+float wt2
+long gold2
+long gold
+string_var s
+begin gamemode
+let tor := GetFormFromMod "Oblivion.esm" "02CF9F"
+let n := player.GetNumItems
+let item := player.GetInventoryObject 0
+let w := player.GetEquippedObject 16
+let wt := GetWeight tor
+let gold := GetGoldValue tor
+let s := GetModelPath tor
+let wt2 := GetWeight w
+let gold2 := GetGoldValue w
+PrintToConsole "step4a: items %.0f weight %.1f gold %.0f model %z weapon %.1f %.0f" n wt gold s wt2 gold2
+end

@@ -37,6 +37,9 @@ struct NPC_DATA
 // CLASS TESNPC. Name src: EXE
 class TESNPC : public TESActorBase, public TESRaceForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Actor;
     friend class ClassMenu;
     friend class PlayerCharacter;

@@ -12,6 +12,9 @@ class Actor;
 // CLASS ValueModifierEffect. Name src: EXE
 class ValueModifierEffect : public ActiveEffect
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class AbsorbEffect;
 public:
     // Args src: OR PDB.

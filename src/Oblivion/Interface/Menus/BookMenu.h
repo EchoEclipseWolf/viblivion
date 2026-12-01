@@ -12,6 +12,9 @@ class TESObjectREFR;
 // CLASS BookMenu. Name src: EXE
 class BookMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Whether every required tile was found. Name src: OR PDB
     // Name src: OR PDB.

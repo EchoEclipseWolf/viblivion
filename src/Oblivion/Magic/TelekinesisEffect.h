@@ -16,6 +16,9 @@ class bhkMouseSpringAction;
 // CLASS TelekinesisEffect. Name src: EXE
 class TelekinesisEffect : public ValueModifierEffect
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 protected:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x006A72B0 XB1.2.1 0x82465E20 PC1.2 0x006A6E60 PC1.1 0x0068ED80 PC1.0 0x0068EFD0 XB1.0 ?.

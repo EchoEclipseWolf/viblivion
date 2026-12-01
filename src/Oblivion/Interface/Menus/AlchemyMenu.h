@@ -18,6 +18,9 @@ class EffectItem;
 // Type location src: OR PDB.
 class AlchemyMenu : public Menu
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class RepairMenu;
 public:
     // GLOBAL PC1.2.1 0x00B3B270 XB1.2.1 ? PC1.2 0x00B3B270 PC1.1 0x00AFBAE8 PC1.0 0x00AE2540 XB1.0 ?. Name src: OR PDB

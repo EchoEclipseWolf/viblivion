@@ -10,6 +10,9 @@ class TESForm;
 // CLASS TESHealthForm. Name src: EXE
 class TESHealthForm : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class TESActorBase;
     friend class TESCreature;
     friend class TESNPC;

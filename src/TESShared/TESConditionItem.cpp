@@ -1,5 +1,14 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESConditionItem.cpp).
 #include <float.h>
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+// OBSE's commands extend the function table past the game's own
+#define SCRIPT_FUNCTION_AT(i) (*OBSEHooks::ConditionFunction(i))
+#define SCRIPT_FUNCTION_TOTAL OBSEHooks::ConditionFunctionCount()
+#else
+#define SCRIPT_FUNCTION_AT(i) SCRIPT_FUNCTION_AT(i)
+#define SCRIPT_FUNCTION_TOTAL SCRIPT_FUNCTION_COUNT
+#endif
 #include "TESShared/MessageHandler.h"
 #include "SDK/BSMemory/MemoryHeap.h"
 #include <stdio.h>
@@ -61,11 +70,11 @@ void TESConditionItem::Copy(TESConditionItem* apCopy)
 void TESConditionItem::SetConditionFunction(SCRIPT_OUTPUT aiFunc)
 {
     UInt32 index = aiFunc;
-    if (aiFunc >= 0x1000 && aiFunc <= 0x1000 + SCRIPT_FUNCTION_COUNT - 1)
+    if (aiFunc >= 0x1000 && aiFunc <= 0x1000 + SCRIPT_FUNCTION_TOTAL - 1)
         index = aiFunc - 0x1000;
-    else if (aiFunc >= 0 && aiFunc <= SCRIPT_FUNCTION_COUNT - 1)
+    else if (aiFunc >= 0 && aiFunc <= SCRIPT_FUNCTION_TOTAL - 1)
         aiFunc = (SCRIPT_OUTPUT)(aiFunc + 0x1000);
-    if ((UInt32)index > SCRIPT_FUNCTION_COUNT - 1)
+    if ((UInt32)index > SCRIPT_FUNCTION_TOTAL - 1)
         return;
     Data.FunctionData = FUNCTION_DATA();
 
@@ -133,8 +142,8 @@ bool TESConditionItem::IsTrue(TESObjectREFR* apActionRef, TESObjectREFR* apTarge
     if (!pParam2 && TESParameters::GetParamIsReference(Data.FunctionData.iFunction, 0))
         pParam2 = pOther;
     typedef bool (__cdecl *ConditionFn)(TESObjectREFR*, void*, void*, double&);
-    ConditionFn pCondition = scriptFunctions[Data.FunctionData.iFunction].pConditionFunction;
-    if (pCondition && (!scriptFunctions[Data.FunctionData.iFunction].bReferenceFunction || pSubject)
+    ConditionFn pCondition = SCRIPT_FUNCTION_AT(Data.FunctionData.iFunction).pConditionFunction;
+    if (pCondition && (!SCRIPT_FUNCTION_AT(Data.FunctionData.iFunction).bReferenceFunction || pSubject)
         && pCondition(pSubject, pParam2, Data.FunctionData.pParam[1], fval))
     {
         bool bretval;
@@ -203,7 +212,7 @@ void TESConditionItem::Load(TESFile* apFile)
 void TESConditionItem::InitItem(TESForm* apOwner)
 {
     TESParameters::InitItem(apOwner, &Data.FunctionData, Data.bOldVariableData);
-    if (!scriptFunctions[Data.FunctionData.iFunction].pConditionFunction)
+    if (!SCRIPT_FUNCTION_AT(Data.FunctionData.iFunction).pConditionFunction)
     {
         char formstring[0x410];
         if (apOwner->GetFormType() == INFO_ID)
@@ -220,7 +229,7 @@ void TESConditionItem::InitItem(TESForm* apOwner)
         {
             sprintf(formstring, "Form %s %s (%08X)", apOwner->GetFormTypeString(), apOwner->GetFormEditorID(), apOwner->GetFormID());
         }
-        Warning("%s in file %s contains bad condition item data. Function \"%s\" is not a condition function.", formstring, apOwner->GetFile(-1)->GetFilename(), scriptFunctions[GetConditionFunction()].pFunctionName);
+        Warning("%s in file %s contains bad condition item data. Function \"%s\" is not a condition function.", formstring, apOwner->GetFile(-1)->GetFilename(), SCRIPT_FUNCTION_AT(GetConditionFunction()).pFunctionName);
     }
     if (GetValueIsGlobal() && Data.pGlobal)
     {

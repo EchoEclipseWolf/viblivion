@@ -1,4 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/ContainerMenu.cpp).
+#ifdef TES4_OBSE
+#include "OBSE/Hooks_Menu.h"
+#endif
 #include "OblivionVersion.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
 #include <intrin.h>
@@ -741,6 +744,9 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                             ExtraDataList* pboundExtra = pitem->pExtraObjectList ? pitem->pExtraObjectList->m_item : 0;
                             if (bstolen)
                                 pPlayer->ModAmountStolenSold(iTransactionBaseValue);
+#ifdef TES4_OBSE
+                            OBSEHooks::PlayerSold(this, pitem->GetItemChangeObject(), iTransactionBaseValue);  // OBSE's GetLastTransactionInfo
+#endif
                             Script::SetActionFlag(pPlayer, pboundExtra, 0x4000);
                             {
                                 TESTopic* pTopic = TESTopic::GetTopic(DT_SERVICE, 7);
@@ -788,6 +794,9 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                             pact->ModifyDispositionTowardActor(pPlayer, GamePlayFormulas::GetBarterDispostionMod(iTransactionBaseValue));
                             if (iTransactionBaseValue > 0)
                                 pPlayer->GetExtra()->GetContainerChanges()->RemoveGold(pPlayer, iTransactionBaseValue, 0);
+#ifdef TES4_OBSE
+                            OBSEHooks::PlayerBought(this, pitem->GetItemChangeObject(), pact, iTransactionBaseValue);
+#endif
                             Script::SetActionFlag(pact, pitem->pExtraObjectList ? pitem->pExtraObjectList->m_item : 0, 0x4000);
                             pDataHandler->RemoveItemBarterContainer(pitem, icount, pact);
                             ResetQuantities();

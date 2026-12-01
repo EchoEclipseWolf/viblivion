@@ -120,6 +120,20 @@ private:
     SInt32 m_whileOffset[10];       // 78. Name src: OR PDB
     bool m_bScriptErrorFound;  // A0. Name src: OR PDB
     bool m_bStopObjectScriptExecution;  // A1. Name src: OR PDB
+#ifdef TES4_OBSE
+public:
+    // OBSE flow control (loops, SaveIP/RestoreIP): the runner executing the current line, its if stack, and a
+    // delta added to the offset of the next line (OBSE patched the runner's local for this).
+    static ScriptRunner* GetActive() { return s_pActive; }
+    SInt32* GetIfDepth() { return &m_ifNested; }
+    SInt32* GetIfStack() { return m_ifFlags; }
+    void AddDataDelta(SInt32 aiDelta) { m_iDataDelta += aiDelta; }
+    Script* GetRunningScript() { return m_scriptRunning; }
+    ScriptLocals* GetCurrentLocals() { return m_currentVars; }
+private:
+    SInt32 m_iDataDelta;
+    static ScriptRunner* s_pActive;
+#endif
 };
 
 #endif // TESSHARED_TESSCRIPTRUNMANAGER_H

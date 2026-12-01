@@ -9,6 +9,9 @@ class TESForm;
 // Type location src: OR PDB.
 class TESValueForm : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     enum
     {

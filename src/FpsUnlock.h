@@ -18,6 +18,8 @@
 //   [General] sHarnessTour=            ';'-separated cells to coc through, then quit
 //   [General] fHarnessTourDwell=15     seconds per tour stop
 //   [General] fHarnessGameHour=-1      GameHour set on each arrival; < 0 leaves it
+//   [General] sHarnessConsole=         "seconds:command;..." console commands run in world (RunScriptFile <path> too)
+//   [General] bHarnessConsoleLog=0     console output to Harness.log
 //   [General] bFPSLogFrames=0          every frame time to FPSFrames.csv
 //   [General] bProfilePhases=0         main-loop phase times to FPSPhases.csv
 #ifndef FPSUNLOCK_H
@@ -26,6 +28,7 @@
 #ifdef TES4_FPS_UNLOCK
 
 #include "Types.h"
+#include <stdarg.h>
 
 namespace FpsUnlock
 {
@@ -44,6 +47,8 @@ namespace FpsUnlock
     bool QAlwaysActive();
     // Harness runs: answer each modal message box with its first button (logged to Harness.log).
     bool QHarnessAutoAnswer(const char* apText);
+    // Interface::PrintLine: with bHarnessConsoleLog, console lines go to Harness.log (the console is hidden).
+    void HarnessConsoleLine(const char* apFormat, va_list aArgs);
     // Main::OnIdle phase boundary 0..8 (0 = frame start, 8 = after Swap) for FPSPhases.csv.
     void ProfMark(int aiMark);
 }

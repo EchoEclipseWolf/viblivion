@@ -37,6 +37,9 @@ class NiScreenElements;
 // CLASS Main. Name src: OR PDB
 class Main
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd);
     friend LRESULT CALLBACK WinProc(HWND ahWnd, UINT auiMsg, WPARAM awParam, LPARAM alParam);
     friend void ResetGameCallback();

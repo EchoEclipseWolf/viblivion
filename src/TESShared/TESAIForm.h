@@ -32,6 +32,9 @@ struct AIDATA
 // CLASS TESAIForm. Name src: EXE
 class TESAIForm : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     enum
     {

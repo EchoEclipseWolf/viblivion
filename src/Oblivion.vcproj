@@ -2141,6 +2141,1090 @@
 			RelativePath="FpsUnlock.cpp"
 			>
 		</File>
+		<Filter
+			Name="OBSE"
+			>
+			<File
+				RelativePath="OBSE\Access.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\ArrayVar.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\ArrayVar.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_ActiveEffect.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_ActiveEffect.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Actor.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Actor.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_ActorValue.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_ActorValue.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_AI.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_AI.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Array.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Array.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Cell.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Cell.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Class.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Class.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_CombatStyle.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_CombatStyle.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Console.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Console.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Creature.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Creature.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Faction.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Faction.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Game.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Game.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_General.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_General.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Input.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Input.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Inventory.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Inventory.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_InventoryRef.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_InventoryRef.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_LeveledList.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_LeveledList.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Magic.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Magic.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_MagicEffect.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_MagicEffect.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Math.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Math.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Menu.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Menu.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_MiscForms.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_MiscForms.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_MiscReference.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_MiscReference.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_PathGrid.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_PathGrid.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Physics.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Physics.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Player.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Player.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Quest.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Quest.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Race.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Race.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Script.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Script.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Sound.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Sound.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_String.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_String.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_TextInput.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_TextInput.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Weather.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Commands_Weather.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\CommandTable.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\CommandTable.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\CommandTable_Decls.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\ICriticalSection.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\IDataStream.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\common\IDataStream.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\IDebugLog.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\common\IDebugLog.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\IDirectoryIterator.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\common\IDirectoryIterator.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\IErrors.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\common\IErrors.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\IFileStream.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\common\IFileStream.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\IPrefix.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\ISingleton.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\common\ITypes.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\common\ITypes.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\EventManager.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\EventManager.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\ExpressionEvaluator.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\ExpressionEvaluator.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\FunctionScripts.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\FunctionScripts.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameActorValues.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameAPI.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\GameAPI.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameData.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameExtraData.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameForms.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameMenus.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\GameMenus.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameObjects.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameOSDepend.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\GameTiles.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Hooks.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Hooks_Gameplay.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Hooks_Gameplay.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Hooks_Input.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Hooks_Input.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Hooks_Menu.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Hooks_Script.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Hooks_Script.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\InternalSerialization.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\InternalSerialization.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\InventoryReference.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\InventoryReference.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Loops.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Loops.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\ModTable.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\ModTable.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\obse.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\obse_prefix.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\obse_version.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\ParamInfos.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\PluginAPI.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\PluginManager.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\PluginManager.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Script.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Script.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\ScriptTokens.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\ScriptTokens.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\ScriptUtils.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\ScriptUtils.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Serialization.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Serialization.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Settings.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Settings.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\StringVar.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\StringVar.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\ThreadLocal.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\ThreadLocal.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\Utilities.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++20 /permissive"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
+				RelativePath="OBSE\Utilities.h"
+				>
+			</File>
+			<File
+				RelativePath="OBSE\VarMap.h"
+				>
+			</File>
+		</Filter>
 	</Files>
 	<Globals>
 	</Globals>

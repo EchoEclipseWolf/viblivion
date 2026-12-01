@@ -906,6 +906,9 @@ extern SettingT<INISettingCollection> iDebugTextTopBottomOffset;
 
 #include "TESShared/BSTimer.h"
 #include "FpsUnlock.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 
 // Values of the fKeyRepeatTime:Interface and fKeyRepeatInterval:Interface INI settings.
 // GLOBAL PC1.2.1 0x00B135B0 XB1.2.1 ? PC1.2 0x00B135B0 PC1.1 0x00AFAA84 PC1.0 0x00AE1534 XB1.0 ?. Name src: OR PDB
@@ -2008,6 +2011,18 @@ void Interface::SetMenuSystemVisible(bool abVisible)
 // FUNCTION PC1.2.1 0x00579B60 XB1.2.1 0x822E32F0 PC1.2 0x00579A60 PC1.1 0x0056CD70 PC1.0 0x0056CF70 XB1.0 ?.
 void Interface::PrintLine(const char* apString, ...)
 {
+#ifdef TES4_OBSE
+    if (OBSEHooks::QConsoleOutputSuppressed())  // OBSE's ToggleConsoleOutput
+        return;
+#endif
+#ifdef TES4_FPS_UNLOCK
+    {
+        va_list kArgs;
+        va_start(kArgs, apString);
+        FpsUnlock::HarnessConsoleLine(apString, kArgs);  // bHarnessConsoleLog: console output to Harness.log
+        va_end(kArgs);
+    }
+#endif
 #ifdef XENON
     // Xbox: console output is compiled out; the function is an empty stub.
 #else
@@ -2159,6 +2174,10 @@ bool Interface::InDialog()
 // FUNCTION PC1.2.1 0x0057ACC0 XB1.2.1 0x822D6478 PC1.2 0x0057ABC0 PC1.1 0x0056DF90 PC1.0 0x0056E190 XB1.0 ?.
 bool Interface::ShowText(const char* apString, TESGameSoundHandle* apHandle, SInt32 abIsNotice, float afShowSeconds)
 {
+#ifdef TES4_OBSE
+    if (OBSEHooks::QUIMessagesSuppressed())  // OBSE's ToggleUIMessages
+        return false;
+#endif
     float fDisplayTime = 0.0f;
     if (afShowSeconds > 0.0f)
         fDisplayTime = afShowSeconds;

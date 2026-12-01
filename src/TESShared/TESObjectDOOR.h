@@ -18,6 +18,9 @@ class TESObjectDOOR : public TESBoundAnimObject,
       public TESMagicCasterForm,
       public TESMagicTargetForm
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // Message box callback that unlocks the door with its key.
     static void MessageActivateDoor();

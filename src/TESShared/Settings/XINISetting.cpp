@@ -2,6 +2,9 @@
 #pragma warning(disable : 4073)
 #pragma init_seg(lib)
 #include "BSShader/BSShaderAccumulator.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiViewerStrings.h"
 #include <io.h>
 #include "Oblivion/AI/PlayerCharacter.h"
@@ -372,3 +375,15 @@ bool GameSettingCollection::Close()
     pHandle = 0;
     return true;
 }
+
+#ifdef TES4_OBSE
+bool INISettingCollection::WriteSettings()
+{
+    if (pHandle)
+        OBSEHooks::SaveIni(false);
+    bool bwritten = SettingCollectionList<Setting>::WriteSettings();
+    if (bwritten)
+        OBSEHooks::SaveIni(true);
+    return bwritten;
+}
+#endif

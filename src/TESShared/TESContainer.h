@@ -56,6 +56,9 @@ struct CONTAINER_OBJECT_FILE
 // CLASS TESContainer. Name src: EXE
 class TESContainer : public BaseFormComponent
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
     friend class Actor;
     friend class InventoryChanges;
 public:

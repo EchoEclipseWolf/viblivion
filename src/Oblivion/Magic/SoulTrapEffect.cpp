@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/SoulTrapEffect.cpp).
 #include "Oblivion/AI/Actor.h"
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "Oblivion/AI/Creature.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Magic/MagicCaster.h"
@@ -119,6 +122,9 @@ void SoulTrapEffect::TrapSoul()
     bool bsuccess = pinventory->SetBestSoulGem(ptargetActor);
     if (bsuccess && bcasterPlayer)
     {
+#ifdef TES4_OBSE
+        OBSEHooks::SoulTrap(ptargetActor);
+#endif
         Interface::ShowText(sSoulCaptured.uValue.str, 0, 1, -1.0f);
         InterfaceManager::PlayMenuSound(MENU_SOUND_SOUL_TRAP);
         pPlayer->IncMiscStat(PlayerCharacter::MSL_SOULS_TRAPPED, 1);

@@ -26,6 +26,9 @@ class TESForm;
 // CLASS PackageTarget. Name src: OR PDB
 class PackageTarget
 {
+#ifdef TES4_OBSE
+    friend struct OBSEAccess;
+#endif
 public:
     // FUNCTION PC1.2.1 0x00569E40 XB1.2.1 ? PC1.2 0x00569DC0 PC1.1 0x0055D590 PC1.0 0x0055DBE0 XB1.0 ?.
     PackageTarget();
