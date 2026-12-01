@@ -86,7 +86,7 @@ ContainerMenu::ContainerMenu()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00597A40 XB1.2.1 ? PC1.2 0x005979A0 PC1.1 0x0058A5E0 PC1.0 0x0058A7C0 XB1.0 ?.
-inline void MenuSort::SetCol(UInt32 column)
+CPP_INLINE void MenuSort::SetCol(UInt32 column)
 {
     if (column < 0x80)
         ucData = (ucData & 0x80) | column;

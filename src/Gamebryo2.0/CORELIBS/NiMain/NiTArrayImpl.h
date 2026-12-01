@@ -3,6 +3,7 @@
 #define GAMEBRYO_NITARRAYIMPL_H
 
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTArray.h"
+#include "Types.h"
 
 // Out-of-line NiTArray members. The retail code calls these through shared
 // functions, so they are only visible to the translation units that

@@ -14,7 +14,7 @@
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysEmitter.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysSpawnModifier.h"
 #include <hkdynamics/Phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkutilities/charactercontrol/characterproxy/hkCharacterProxy.h>
 #include <intrin.h>
 #include <math.h>

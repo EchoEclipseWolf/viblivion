@@ -21,6 +21,7 @@ class hkAgentDispatchUtil
 		static HK_FORCE_INLINE void HK_CALL fastUpdate(hkArray<ENTRY>& entries, hkArray<KEY>& keys, const hkCdBody& cA, const hkCdBody& cB, const hkCollisionInput& input, hkContactMgr* mgr, HELPER& helper);
 };
 
+#include <hkcollide/agent/hkShapeCollectionFilter.h>
 #include <hkcollide/agent/util/hkAgentDispatchUtil.inl>
 
 #endif

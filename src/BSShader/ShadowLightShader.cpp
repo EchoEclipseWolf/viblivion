@@ -1068,6 +1068,9 @@ bool ShadowLightShader::LoadVertexShaders()
             }
         }
     }
+#ifdef TES4_PTR64
+    return true;   // retail falls off the end; callers ignore the result
+#endif
 }
 
 // Name src: FNV PDB.

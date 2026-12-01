@@ -27,7 +27,7 @@ void bhkBlendCollisionObjectAddRotation::CopyFrom(bhkBlendCollisionObject* apBle
 }
 
 // FUNCTION PC1.2.1 0x0088E7C0 XB1.2.1 0x82798300 PC1.2 0x006E6BC0 PC1.1 0x00710110 PC1.0 0x00710370 XB1.0 ?.
-inline bhkBlendCollisionObjectAddRotation::bhkBlendCollisionObjectAddRotation()
+CPP_INLINE bhkBlendCollisionObjectAddRotation::bhkBlendCollisionObjectAddRotation()
 {
     AdditionalRotation = NiMatrix3::IDENTITY;
 }

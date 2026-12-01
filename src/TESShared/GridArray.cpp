@@ -66,7 +66,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -228,7 +228,7 @@ GridArray::GridArray()
 }
 
 // FUNCTION PC1.2.1 0x00481DF0 XB1.2.1 ? PC1.2 0x00481C10 PC1.1 0x0047AA20 PC1.0 0x0047AB70 XB1.0 ?.
-inline GridArray::~GridArray()
+CPP_INLINE GridArray::~GridArray()
 {
 }
 

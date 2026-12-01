@@ -271,6 +271,8 @@ public:
     void SetState(ArrowProjectile::ArrowState aValue) { eState = aValue; }
 };
 
+void ClearArrowsStuckTo(void* apOwner, bool abDelete);
+
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x006078C0 XB1.2.1 ? PC1.2 0x004CA300 PC1.1 0x00718F90 PC1.0 0x0076C340 XB1.0 ?.
 void AlignedDelete(void*);

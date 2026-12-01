@@ -23,7 +23,7 @@ Dummy* hkPointerMapBase<T>::getIterator() const
 template <typename T>
 T hkPointerMapBase<T>::getKey(Dummy* it) const
 {
-	return m_elem[(int)it];
+	return m_elem[(hkUlong)it];
 }
 
 // Name src: OR PDB.
@@ -211,8 +211,6 @@ hkResult hkPointerMapBase<T>::remove(T key)
 	return HK_FAILURE;
 }
 
-template class hkPointerMapBase<unsigned long>;
-
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x008B0DA0 XB1.2.1 0x827BE000 PC1.2 0x007091B0 PC1.1 0x007585C0 PC1.0 0x007585D0 XB1.0 ?.
 template <typename T>
@@ -262,11 +260,11 @@ hkPointerMapBase<T>::hkPointerMapBase()
 	clear();
 }
 
-template hkPointerMapBase<unsigned long>::hkPointerMapBase();
-
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x008B1150 XB1.2.1 ? PC1.2 0x00709580 PC1.1 0x00758970 PC1.0 0x007589A0 XB1.0 ?.
 // FUNCTION PC1.2.1 0x008B1170 XB1.2.1 0x827BE5D0 PC1.2 0x007095A0 PC1.1 0x00758990 PC1.0 0x007589C0 XB1.0 ?.
 // FUNCTION PC1.2.1 0x008B1250 XB1.2.1 ? PC1.2 0x00709680 PC1.1 0x00758A70 PC1.0 0x00758AA0 XB1.0 ?.
 // FUNCTION PC1.2.1 0x008B12E0 XB1.2.1 ? PC1.2 0x00709710 PC1.1 0x00758B00 PC1.0 0x00758B30 XB1.0 ?.
+// At the end: clang instantiates only the members defined above an explicit instantiation.
+template class hkPointerMapBase<unsigned long>;
 template class hkPointerMapBase<unsigned __int64>;

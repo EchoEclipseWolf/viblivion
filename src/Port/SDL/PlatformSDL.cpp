@@ -1,0 +1,163 @@
+// SDL2 window and event pump (see Port/Platform.h).
+#ifdef TES4_SDL
+
+#include "Port/Platform.h"
+#include "Port/PortLog.h"
+#include "Port/SDL/PortSDL.h"
+#include <SDL.h>
+#include <SDL_syswm.h>
+#include <SDL_vulkan.h>
+
+namespace port
+{
+    static SDL_Window* s_pWindow;
+    static WindowCallbacks s_kCallbacks;
+    static Uint64 s_uiPumpTicks, s_uiPumpMax;
+    static UInt32 s_uiPumpCalls;
+
+    // Outer frame offset of the client area (0 before the window is decorated).
+    static void FrameBorders(int& aiLeft, int& aiTop)
+    {
+        int iBottom = 0, iRight = 0;
+        aiLeft = aiTop = 0;
+        SDL_GetWindowBordersSize(s_pWindow, &aiTop, &aiLeft, &iBottom, &iRight);
+    }
+
+    void* CreateMainWindow(const char* apTitle, void* ahInstance, const WindowCallbacks& akCallbacks)
+    {
+        s_kCallbacks = akCallbacks;
+        SDL_SetMainReady();
+        SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "101");   // the exe's icon resource, as retail
+        SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "101");
+        SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+        SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+#ifdef _WIN32
+        // Class name as retail, so the single-instance FindWindowA still finds a running game.
+        SDL_RegisterApp(apTitle, 3 /* CS_VREDRAW | CS_HREDRAW */, ahInstance);
+#endif
+        if (SDL_Init(SDL_INIT_VIDEO) < 0)
+        {
+            PortLog("SDL_Init: %s\n", SDL_GetError());
+            return 0;
+        }
+        // The Vulkan backend loads its entry points through SDL's loader (VkPlatformSDL.cpp).
+        if (SDL_Vulkan_LoadLibrary(0) < 0)
+            PortLog("SDL_Vulkan_LoadLibrary: %s\n", SDL_GetError());
+        s_pWindow = SDL_CreateWindow(apTitle, 0, 0, 320, 240, SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN);
+        if (!s_pWindow)
+        {
+            PortLog("SDL_CreateWindow: %s\n", SDL_GetError());
+            return 0;
+        }
+        int iLeft, iTop;
+        FrameBorders(iLeft, iTop);
+        SDL_SetWindowPosition(s_pWindow, iLeft, iTop);
+        SDL_StopTextInput();   // keys come as scancodes; no IME
+        SDL_ShowCursor(SDL_DISABLE);   // hidden over the client area only, as WinProc's WM_NCHITTEST did
+        SDL_SysWMinfo kInfo;
+        SDL_VERSION(&kInfo.version);
+        if (!SDL_GetWindowWMInfo(s_pWindow, &kInfo))
+            return 0;
+#ifdef _WIN32
+        return kInfo.info.win.window;
+#else
+        return s_pWindow;
+#endif
+    }
+
+    void* GetSDLWindow() { return s_pWindow; }
+
+    void SetWindowClientRect(SInt32 aiX, SInt32 aiY, UInt32 auiWidth, UInt32 auiHeight)
+    {
+        SDL_SetWindowSize(s_pWindow, (int)auiWidth, (int)auiHeight);
+        int iLeft, iTop;
+        FrameBorders(iLeft, iTop);
+        SDL_SetWindowPosition(s_pWindow, aiX + iLeft, aiY + iTop);
+        SDL_ShowWindow(s_pWindow);
+    }
+
+    void PumpEvents()
+    {
+        Uint64 uiStart = SDL_GetPerformanceCounter();
+        // One pump, then drain: SDL_PollEvent would pump again for every event.
+        SDL_PumpEvents();
+        SDL_Event e;
+        while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0)
+        {
+            InputEvent(e);
+            switch (e.type)
+            {
+            case SDL_QUIT:
+                if (s_kCallbacks.pfnQuit)
+                    s_kCallbacks.pfnQuit();
+                break;
+            case SDL_WINDOWEVENT:
+                switch (e.window.event)
+                {
+                case SDL_WINDOWEVENT_FOCUS_GAINED:
+                    if (s_kCallbacks.pfnActivate && !(SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_MINIMIZED))
+                        s_kCallbacks.pfnActivate(true);
+                    break;
+                case SDL_WINDOWEVENT_FOCUS_LOST:
+                    if (s_kCallbacks.pfnActivate)
+                        s_kCallbacks.pfnActivate(false);
+                    break;
+                case SDL_WINDOWEVENT_MOVED:
+                    if (s_kCallbacks.pfnMoved)
+                    {
+                        int iLeft, iTop;
+                        FrameBorders(iLeft, iTop);
+                        s_kCallbacks.pfnMoved(e.window.data1 - iLeft, e.window.data2 - iTop);
+                    }
+                    break;
+                }
+                break;
+            case SDL_MOUSEMOTION:
+                if (s_kCallbacks.pfnMouseMove && !SDL_GetRelativeMouseMode())
+                    s_kCallbacks.pfnMouseMove(e.motion.x, e.motion.y);
+                break;
+            }
+        }
+        Uint64 uiTicks = SDL_GetPerformanceCounter() - uiStart;
+        s_uiPumpTicks += uiTicks;
+        if (uiTicks > s_uiPumpMax)
+            s_uiPumpMax = uiTicks;
+        ++s_uiPumpCalls;
+    }
+
+    void PumpStats(double& afAvgUs, double& afMaxUs, UInt32& auiCalls)
+    {
+        double fUs = 1e6 / (double)SDL_GetPerformanceFrequency();
+        auiCalls = s_uiPumpCalls;
+        afAvgUs = s_uiPumpCalls ? (double)s_uiPumpTicks * fUs / s_uiPumpCalls : 0.0;
+        afMaxUs = (double)s_uiPumpMax * fUs;
+    }
+
+    bool IsWindowActive()
+    {
+        return s_pWindow && (SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    }
+
+    void RequestQuit()
+    {
+        SDL_Event e;
+        SDL_zero(e);
+        e.type = SDL_QUIT;
+        SDL_PushEvent(&e);
+    }
+
+    bool HasDisplayMode(UInt32 auiWidth, UInt32 auiHeight, UInt32 auiRefreshRate)
+    {
+        int iCount = SDL_GetNumDisplayModes(0);
+        for (int i = 0; i < iCount; ++i)
+        {
+            SDL_DisplayMode kMode;
+            if (SDL_GetDisplayMode(0, i, &kMode) == 0 && (UInt32)kMode.w == auiWidth && (UInt32)kMode.h == auiHeight
+                && (UInt32)kMode.refresh_rate == auiRefreshRate)
+                return true;
+        }
+        return false;
+    }
+}
+
+#endif

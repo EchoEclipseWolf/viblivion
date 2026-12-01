@@ -14,7 +14,7 @@
 #include <hkdynamics/common/hkProperty.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/Phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <intrin.h>
 #include <new>

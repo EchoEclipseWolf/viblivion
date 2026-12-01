@@ -22,4 +22,19 @@ typedef signed short SInt16;
 typedef signed int SInt32;
 typedef unsigned char NiBool;
 
+// A va_list passed by address: char** in the retail signatures (MSVC's va_list is char*).
+#ifdef _WIN32
+typedef char** VaListPtr;
+#else
+#include <stdarg.h>
+typedef va_list* VaListPtr;
+#endif
+
+// inline body that units without it call: MSVC emits it in every unit (/Zc:inline-), clang only when used.
+#ifdef __clang__
+#define CPP_INLINE inline __attribute__((used))
+#else
+#define CPP_INLINE inline
+#endif
+
 #endif

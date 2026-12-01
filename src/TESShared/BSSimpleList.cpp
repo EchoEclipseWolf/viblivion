@@ -4,11 +4,17 @@
 
 template void BSSimpleList<void*>::RemoveAll();
 template bool BSSimpleList<void*>::IsEmpty() const;
+#ifndef __clang__  // defined in another unit; clang rejects instantiating it here
 template UInt32 BSSimpleList<void*>::CountItems() const;
+#endif
 
+#ifndef __clang__  // defined in another unit; clang rejects instantiating it here
 template void BSSimpleList<void*>::Append(void* item);
+#endif
 
+#ifndef __clang__  // defined in another unit; clang rejects instantiating it here
 template void BSSimpleList<void*>::Remove(void* item);
+#endif
 
 
 
@@ -40,7 +46,9 @@ template void BSSimpleList<void*>::ShellSort(void** items, int (*compare)(void*,
 // FUNCTION PC1.2.1 - XB1.2.1 0x8231BD98 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 template void BSSimpleList<class InventoryItemAndIndex*>::ShellSort(class InventoryItemAndIndex** items, int (*compare)(class InventoryItemAndIndex*, class InventoryItemAndIndex*), SInt32 count);
 
+#ifndef __clang__  // defined in another unit; clang rejects instantiating it here
 template void BSSimpleList<void*>::Sort(int (*compare)(void*, void*));
+#endif
 
 
 // Name & locals src: OR PDB.
@@ -80,7 +88,7 @@ void BSSimpleList<T>::Insert(T item, int (*compare)(T, T))
 }
 
 template void BSSimpleList<void*>::Insert(void* item, int (*compare)(void*, void*));
-#if defined(XENON) || defined(_WIN64)
+#if defined(XENON) || defined(TES4_PTR64)
 // The Xbox link keeps one copy per element type, so callers need each instance.
 // x64 port: so does the x64 link (pointer-sized items no longer share code with UInt32 ones).
 class ActiveEffect; class EffectSetting; class SaveGameFile; class SpellItem; class TESClass; class TESObjectREFR;

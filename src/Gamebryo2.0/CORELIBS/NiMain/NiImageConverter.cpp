@@ -51,7 +51,7 @@ NiPixelData* NiImageConverter::ReadImageFile(const char* pcFilename, NiPixelData
         if ((!kIst) || (!(*kIst)))
         {
             delete kIst;
-            return false;
+            return 0;
         }
         NiPixelData* pkDest = m_kReader.ReadFile(*kIst, pkOptDest);
 

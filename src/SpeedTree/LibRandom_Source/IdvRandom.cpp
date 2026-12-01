@@ -119,14 +119,14 @@ double CIdvRandom::GetNormal(double dMin, double dMax)
 //  CIdvRandom::GetUniform definition
 // Name & args & locals src: SpeedTreeRT 1.6.0. Body src: SpeedTreeRT (verbatim).
 // FUNCTION PC1.2.1 0x0078EA30 XB1.2.1 0x826A49F8 PC1.2 0x009307D0 PC1.1 0x0093F110 PC1.0 0x0093EFB0 XB1.0 ?.
-void CIdvRandom::Reseed(long lSeed)
+void CIdvRandom::Reseed(int lSeed)
 {
     if (lSeed == -1L) // automatically calc a seed
     {
-        long nNewSeed = 12345L;
+        int nNewSeed = 12345L;
         if (SIdvRandomImpl::m_bInit)
-            nNewSeed = static_cast<long>(GetUniform(0.0f, float(INT_MAX)));
-        long nTimeValue = static_cast<long>(time((time_t* ) 0));
+            nNewSeed = static_cast<int>(GetUniform(0.0f, float(INT_MAX)));
+        int nTimeValue = static_cast<int>(time((time_t* ) 0));
 //        srand(nNewSeed);
         if (nNewSeed > nTimeValue)
             Random::Set(double(nTimeValue) / nNewSeed);
@@ -149,7 +149,7 @@ void CIdvRandom::Reseed(long lSeed)
 
 // Name src: SpeedTreeRT 1.6.0.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-long CIdvRandom::GetSeed(void) const
+int CIdvRandom::GetSeed(void) const
 {
     return Random::GetSeed( );
 }

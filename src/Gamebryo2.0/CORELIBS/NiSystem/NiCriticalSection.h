@@ -4,7 +4,7 @@
 
 #include <stddef.h>
 #include "Types.h"
-#include <windows.h>
+#include "Port/Win32.h"
 
 // CLASS NiCriticalSection. Name src: Gamebryo 1.2.2.6
 // 128-byte aligned in the target: the static locks sit on 0x80 boundaries, the renderer

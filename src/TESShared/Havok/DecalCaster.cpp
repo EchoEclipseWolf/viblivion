@@ -13,9 +13,9 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTriStrips.h"
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
-#include <hkcollide/shape/convex/hkConvexShape.h>
+#include <hkcollide/shape/Convex/hkConvexShape.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkvisualize/type/hkColor.h>
 #include <intrin.h>

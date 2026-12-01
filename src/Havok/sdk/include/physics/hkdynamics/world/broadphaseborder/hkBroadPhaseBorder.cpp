@@ -4,7 +4,7 @@
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/Phantom/hkAabbPhantom.h>
-#include <hkdynamics/phantom/hkPhantomOverlapListener.h>
+#include <hkdynamics/Phantom/hkPhantomOverlapListener.h>
 #include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/broadphaseborder/hkBroadPhaseBorder.h>

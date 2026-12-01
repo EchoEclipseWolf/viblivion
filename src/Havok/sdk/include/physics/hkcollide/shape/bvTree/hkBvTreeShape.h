@@ -46,6 +46,6 @@ public:
 };
 
 
-#include <hkcollide/shape/bvtree/hkBvTreeShape.inl>
+#include <hkcollide/shape/bvTree/hkBvTreeShape.inl>
 
 #endif

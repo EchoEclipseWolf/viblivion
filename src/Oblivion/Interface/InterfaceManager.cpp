@@ -312,7 +312,7 @@
 #include "BSHavok/bhkSimpleShapePhantom.h"
 #include "BSHavok/bhkSphereShape.h"
 #include "BSHavok/bhkWorldObject.h"
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkvisualize/type/hkColor.h>
 #include "TESShared/TESKey.h"

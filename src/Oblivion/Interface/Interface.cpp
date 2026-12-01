@@ -121,7 +121,7 @@
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/mopp/code/hkMoppCode.h>
 #include <hkmath/linear/hkVector4.h>
@@ -408,7 +408,7 @@
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
 #include <hkmath/hkMath.h>
@@ -694,7 +694,7 @@ bool Interface::CreateGenericMenu(const char* axXMLFilename, void (*afpResult)()
     {
         va_list xlist;
         va_start(xlist, aeType);
-        return GenericMenu::Create(axXMLFilename, afpResult, abQueue, apPointer, aeType, (char**)&xlist);
+        return GenericMenu::Create(axXMLFilename, afpResult, abQueue, apPointer, aeType, (VaListPtr)&xlist);
     }
     return false;
 }
@@ -970,6 +970,7 @@ extern SettingT<INISettingCollection> iDebugTextTopBottomOffset;
 // GLOBAL PC1.2.1 0x00B12DB4 XB1.2.1 ? PC1.2 0x00B12DB4 PC1.1 0x00AFA858 PC1.0 0x00AE1308 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> iDebugTextFont;
 #include "TESShared/BSTimer.h"
+#include "Port/Platform.h"
 extern SettingT<GameSettingCollection> sCantQuickSave;
 extern SettingT<GameSettingCollection> sCantQuickLoad;
 // GLOBAL PC1.2.1 0x00B03E1C XB1.2.1 ? PC1.2 0x00B03E1C PC1.1 0x00AC5A2C PC1.0 0x00AB0434 XB1.0 ?. Name src: OR PDB
@@ -2105,6 +2106,9 @@ char Interface::CreateModalMessageMenu(const char* aText, SInt32 aiFirstButtonRe
     {
 #ifndef XENON
         // The Xbox has no window message pump.
+#ifdef TES4_SDL
+        port::PumpEvents();
+#else
         MSG kMsg;
         memset(&kMsg, 0, sizeof(kMsg));
         while (PeekMessageA(&kMsg, 0, 0, 0, PM_REMOVE))
@@ -2112,6 +2116,7 @@ char Interface::CreateModalMessageMenu(const char* aText, SInt32 aiFirstButtonRe
             TranslateMessage(&kMsg);
             DispatchMessageA(&kMsg);
         }
+#endif
 #endif
         appMain->GetControls()->Poll();
         if (InterfaceManager::Instance(false, true) && InterfaceManager::Instance(false, true)->GetCursor())

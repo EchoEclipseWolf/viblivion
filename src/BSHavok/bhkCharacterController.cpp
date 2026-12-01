@@ -142,20 +142,20 @@
 #include <hkcollide/filter/hkCollisionFilter.h>
 #include <hkcollide/shape/Capsule/hkCapsuleShape.h>
 #include <hkcollide/shape/collection/hkShapeCollection.h>
-#include <hkcollide/shape/convex/hkConvexShape.h>
+#include <hkcollide/shape/Convex/hkConvexShape.h>
 #include <hkcollide/shape/hkShape.h>
 #include <hkcollide/shape/hkShapeRayCastInput.h>
 #include <hkcollide/shape/hkShapeRayCastOutput.h>
-#include <hkcollide/shape/list/hkListShape.h>
-#include <hkcollide/shape/transform/hkTransformShape.h>
-#include <hkcollide/shape/triangle/hkTriangleShape.h>
+#include <hkcollide/shape/List/hkListShape.h>
+#include <hkcollide/shape/Transform/hkTransformShape.h>
+#include <hkcollide/shape/Triangle/hkTriangleShape.h>
 #include <hkconstraintsolver/simplex/hkSimplexSolver.h>
 #include <hkdynamics/common/hkProperty.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
 #include <hkdynamics/Phantom/hkAabbPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
-#include <hkdynamics/phantom/hkSimpleShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkSimpleShapePhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/util/hkCollideCapsuleUtil.h>
@@ -662,7 +662,7 @@ inline void bhkRegisterCharacterState(hkCharacterState* apState, hkCharacterStat
 struct bhkCinfoRefObject
 {
     virtual void Destroy(bool abFree);
-    long m_lRefs;  // Name src: inferred
+    LONG m_lRefs;  // Name src: inferred
 };
 
 // Name src: OR PDB.
@@ -1548,7 +1548,7 @@ void bhkCharacterController::UpdateDamage()
 bool bhkWorldObject::HasProperty(UInt32 aiKey)
 {
     hkWorldObject* pObject = this ? (hkWorldObject*)phkObject : 0;
-    return pObject ? pObject->hasProperty(aiKey) : false;
+    return pObject ? pObject->hasProperty(aiKey) : hkBool(false);
 }
 
 // Name & args src: OR PDB.

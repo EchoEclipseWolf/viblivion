@@ -3,7 +3,7 @@
 #define GAMEBRYO_NIREFOBJECT_H
 
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiSystem.h"
-#include <windows.h>
+#include "Port/Win32.h"
 
 class NiTexture;
 // Gamebryo 2.0 intrusive reference-counted base class.

@@ -10,7 +10,9 @@
 #include <hkcollide/shape/ConvexVertices/hkConvexVerticesShape.h>
 
 // IID_/CLSID_ GUIDs for AudioManager's DirectShow music player.
+#ifdef _WIN32
 #pragma comment(lib, "strmiids.lib")
+#endif
 
 // --- Trivial accessors -------------------------------------------------------------------
 
@@ -134,6 +136,7 @@ void NiTListBase<DFALL<RepairItemAndIndex*>, RepairItemAndIndex*>::FreeAllNodes(
 
 // --- Folded template instances --------------------------------------------------------------
 // GENERATED BELOW - do not edit by hand.
+#ifdef _WIN32   // COFF /ALTERNATENAME; the clang builds instantiate or define these instead
 #ifndef _WIN64
 #pragma comment(linker, "/alternatename:?AddHead@?$BSSimpleList@PAUFORM_GROUP@@@@QAEXPAUFORM_GROUP@@@Z=?AddHead@?$BSSimpleList@PAX@@QAEXPAX@Z")
 #pragma comment(linker, "/alternatename:?AllocateInterface@?$LockFreeMap@IV?$NiPointer@VDistantLODLoaderTask@@@@@@UAEPAXI@Z=?AllocateInterface@?$LockFreeMap@PBDPAVModel@@@@UAEPAXI@Z")
@@ -345,4 +348,5 @@ void NiTListBase<DFALL<RepairItemAndIndex*>, RepairItemAndIndex*>::FreeAllNodes(
 #pragma comment(linker, "/alternatename:?SetValue@?$NiTMapBase@V?$NiTPointerAllocator@I@@IPEAX@@UEAAXPEAXI0@Z=?SetValue@?$NiTMapBase@V?$NiTPointerAllocator@I@@IPEAVTESForm@@@@MEAAXPEAV?$NiTMapItem@IPEAVTESForm@@@@IPEAVTESForm@@@Z")
 #pragma comment(linker, "/alternatename:?Sort@?$BSSimpleList@PEAUCombatTarget@@@@QEAAXP6AHPEAUCombatTarget@@0@Z@Z=?Sort@?$BSSimpleList@PEAX@@QEAAXP6AHPEAX0@Z@Z")
 #pragma comment(linker, "/alternatename:?UpdateSize@?$NiTArray@PEAUFaceGenUndo@@@@QEAAXXZ=?UpdateSize@?$NiTArray@PEAX@@QEAAXXZ")
+#endif
 #endif

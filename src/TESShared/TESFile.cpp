@@ -26,8 +26,10 @@
 #include "BSShared/BSArchive.h"
 #include "Oblivion/Misc/Main.h"
 
+#ifndef __clang__   // folded in LinkFixes.cpp; clang instantiates the primary
 template <>
 void BSSimpleList<FORM_GROUP*>::AddHead(FORM_GROUP* item);
+#endif
 #ifdef XENON
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 ? PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

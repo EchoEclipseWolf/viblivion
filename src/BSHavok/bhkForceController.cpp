@@ -23,8 +23,8 @@
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>

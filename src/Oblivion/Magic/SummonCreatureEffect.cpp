@@ -10,7 +10,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiMatrix3.h"
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <math.h>
 #include "Oblivion/AI/Actor.h"
 #include "Oblivion/AI/HighProcess.h"

@@ -626,7 +626,7 @@ void WaterShaderHeightMap::Render(NiGeometry* apGeometry, BSRenderedTexture** ap
     for (i = 0; i < iCount; ++i)
     {
         m_fPassNum = (float)i * 0.0625f + 0.03125f;
-        BSRenderedTexture::StartOffscreen(uiClear, (i == iCount - 1 ? *appSource : spDst)->GetRenderTargetGroup());
+        BSRenderedTexture::StartOffscreen(uiClear, (i == iCount - 1 ? (BSRenderedTexture*)*appSource : (BSRenderedTexture*)spDst)->GetRenderTargetGroup());
         ((NiD3DRenderer*)NiRenderer::GetRenderer())->SetScreenSpaceCameraData((const NiRect<float>*)&kRect);
         ((NiScreenElements*)apGeometry)->Draw(NiRenderer::GetRenderer());
         if (i == iCount - 1)

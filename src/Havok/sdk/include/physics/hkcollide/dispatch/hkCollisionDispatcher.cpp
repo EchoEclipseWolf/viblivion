@@ -509,3 +509,12 @@ hkCollisionDispatcher::hkCollisionDispatcher(CreateFunc defaultCreateFunc, hkCon
 #endif
     m_agent3Registered = false;
 }
+
+#ifndef _MSC_VER
+// The key function: Itanium emits hkCollisionAgent's vtable and typeinfo with it. No agent here linear casts
+// through the base.
+void hkCollisionAgent::linearCast(const hkCdBody&, const hkCdBody&, const hkLinearCastCollisionInput&, hkCdPointCollector&,
+    hkCdPointCollector*)
+{
+}
+#endif

@@ -4,7 +4,7 @@
 
 #include "BSHavok/bhkShapePhantom.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRTTI.h"
-#include <hkdynamics/phantom/hkSimpleShapePhantom.h>
+#include <hkdynamics/Phantom/hkSimpleShapePhantom.h>
 #include "Types.h"
 
 class NiCloningProcess;

@@ -2,11 +2,11 @@
 #ifndef GAMEBRYO_SUPPORT_BSTASKTHREAD_H
 #define GAMEBRYO_SUPPORT_BSTASKTHREAD_H
 
-#ifndef _WIN64
+#ifndef TES4_PTR64
 #define _WIN32_WINNT 0x0400
 #endif
 #include "Types.h"
-#include <windows.h>
+#include "Port/Win32.h"
 
 template <class T0> class BSTask;
 // GLOBAL PC1.2.1 0x00B33A20 XB1.2.1 ? PC1.2 0x00B33A20 PC1.1 0x00AECFE4 PC1.0 0x00AD6F8C XB1.0 ?. Name src: OR PDB
@@ -104,7 +104,7 @@ public:
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiSemaphore.h"
 #include "TESShared/ThreadSafeStructures.h"
 #include "Types.h"
-#include <windows.h>
+#include "Port/Win32.h"
 
 template <class T0> class BSTaskManager;
 template <class T0> class BSTaskManagerThread;

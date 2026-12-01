@@ -90,7 +90,7 @@
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/hkMotion.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkdynamics/world/util/hkWorldOperationUtil.h>

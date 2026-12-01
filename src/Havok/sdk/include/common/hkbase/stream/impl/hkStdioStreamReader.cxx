@@ -31,7 +31,7 @@ public:
 	// Name src: OR PDB.
 	// FUNCTION PC1.2.1 0x008BB1F0 XB1.2.1 ? PC1.2 0x007135B0 PC1.1 0x0078C850 PC1.0 0x0078CAB0 XB1.0 ?.
 	virtual int tell() const;
-	_iobuf* m_handle;  // +0xC. Name src: OR PDB
+	FILE* m_handle;  // +0xC. Name src: OR PDB
 	hkBool m_isOk;  // +0x10. Name src: OR PDB
 };
 

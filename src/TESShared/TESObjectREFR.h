@@ -3,6 +3,7 @@
 #define TESSHARED_TESOBJECTREFR_H
 
 #include "BSHavok/bhkWorld.h"
+class TESObject;
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
 #include "TESShared/ExtraDataList.h"
 #include "TESShared/Settings/Setting.h"

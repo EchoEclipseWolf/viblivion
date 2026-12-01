@@ -6,7 +6,7 @@
 #include <hkdynamics/action/hkActionListener.h>
 #include <hkdynamics/constraint/hkConstraintListener.h>
 #include <hkdynamics/entity/hkEntityListener.h>
-#include <hkdynamics/phantom/hkPhantomListener.h>
+#include <hkdynamics/Phantom/hkPhantomListener.h>
 #include <hkvisualize/hkProcessContext.h>
 #include <hkdynamics/world/listener/hkWorldDeletionListener.h>
 class hkAction;

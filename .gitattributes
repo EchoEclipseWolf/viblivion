@@ -1,0 +1,4 @@
+# Read by the Linux linker as a response file: CR would end up in the symbol names.
+src/Port/Posix/elf_aliases.rsp text eol=lf
+# Shell scripts run inside WSL.
+*.sh text eol=lf

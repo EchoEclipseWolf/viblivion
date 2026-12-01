@@ -59,6 +59,10 @@ public:
     BSTCaseInsensitiveStringMap<T*> SettingsA;    // 10C. Name src: OR PDB
 };
 
+// Defined in XGameSetting.cpp.
+template <> SettingCollectionMap<Setting>::SettingCollectionMap(UInt32 size);
+template <> SettingCollectionMap<Setting>::~SettingCollectionMap();
+
 // Type location src: OR PDB.
 // CLASS GameSettingCollection. Name src: EXE
 class GameSettingCollection : public SettingCollectionMap<Setting >
@@ -90,7 +94,7 @@ public:
 
 // FUNCTION PC1.2.1 0x004055E0 XB1.2.1 0x8211AF30 PC1.2 0x004055A0 PC1.1 0x004083F0 PC1.0 0x00408520 XB1.0 ?.
 template <>
-inline SettingT<GameSettingCollection>::~SettingT()
+CPP_INLINE SettingT<GameSettingCollection>::~SettingT()
 {
     Setting* pSetting = this;
     if (pSetting && pSetting->Key())

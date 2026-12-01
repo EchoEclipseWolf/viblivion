@@ -1,5 +1,5 @@
 // Bink API on FFmpeg (binkw32.dll is 32-bit only); sound goes to the BinkSetSoundSystem DirectSound object.
-#ifdef _WIN64
+#if defined(_WIN64) || defined(TES4_PTR64)
 
 #include <windows.h>
 #include <mmsystem.h>
@@ -256,6 +256,7 @@ extern "C"
         return 0;
     }
 
+#ifdef _WIN32
     // x64 C names carry no leading underscore.
     void* __imp_BinkOpen = (void*)&FFBinkOpen;
     void* __imp_BinkClose = (void*)&FFBinkClose;
@@ -266,6 +267,22 @@ extern "C"
     void* __imp_BinkPause = (void*)&FFBinkPause;
     void* __imp_BinkSetSoundSystem = (void*)&FFBinkSetSoundSystem;
     void* __imp_BinkWait = (void*)&FFBinkWait;
+#else
+    // Plain C symbols elsewhere.
+    HBINK RADEXPLINK BinkOpen(const char* apName, U32 auiFlags) { return FFBinkOpen(apName, auiFlags); }
+    void RADEXPLINK BinkClose(HBINK ahBink) { FFBinkClose(ahBink); }
+    S32 RADEXPLINK BinkCopyToBufferRect(HBINK ahBink, void* apDest, S32 aiPitch, U32 auiHeight, U32 auiX, U32 auiY, U32 auiSrcX,
+        U32 auiSrcY, U32 auiSrcW, U32 auiSrcH, U32 auiFlags)
+    {
+        return FFBinkCopyToBufferRect(ahBink, apDest, aiPitch, auiHeight, auiX, auiY, auiSrcX, auiSrcY, auiSrcW, auiSrcH, auiFlags);
+    }
+    S32 RADEXPLINK BinkDoFrame(HBINK ahBink) { return FFBinkDoFrame(ahBink); }
+    void RADEXPLINK BinkNextFrame(HBINK ahBink) { FFBinkNextFrame(ahBink); }
+    BINKSNDOPEN RADEXPLINK BinkOpenDirectSound(UINTa auiParam) { return FFBinkOpenDirectSound(auiParam); }
+    S32 RADEXPLINK BinkPause(HBINK ahBink, S32 aiPause) { return FFBinkPause(ahBink, aiPause); }
+    S32 RADEXPLINK BinkSetSoundSystem(BINKSNDSYSOPEN apOpen, UINTa auiParam) { return FFBinkSetSoundSystem(apOpen, auiParam); }
+    S32 RADEXPLINK BinkWait(HBINK ahBink) { return FFBinkWait(ahBink); }
+#endif
 }
 
 #endif

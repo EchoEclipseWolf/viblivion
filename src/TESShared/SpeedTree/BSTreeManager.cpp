@@ -106,7 +106,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -923,7 +923,7 @@ void BSTreeManager::BackgroundLoadTree(TESObjectREFR* apRef, TESObjectTREE* apTr
 // FUNCTION PC1.2.1 0x0055E2A0 XB1.2.1 0x822B6768 PC1.2 0x007D7640 PC1.1 0x00711910 PC1.0 0x006FD120 XB1.0 ?.
 
 template <>
-NiPointer<QueuedReference>& NiPointer<QueuedReference>::operator=(const NiPointer<QueuedReference>& arOther)
+inline NiPointer<QueuedReference>& NiPointer<QueuedReference>::operator=(const NiPointer<QueuedReference>& arOther)
 {
     if (m_pObject != arOther.m_pObject)
     {

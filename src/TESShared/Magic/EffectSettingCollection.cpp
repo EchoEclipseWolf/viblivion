@@ -38,6 +38,27 @@
 #include "TESShared/TESTexture.h"
 #include <time.h>
 
+#ifdef __clang__
+// MSVC folds this onto a twin NiTMapBase instance (LinkFixes.cpp); clang needs a body.
+void NiTMapBase<DFALL<EffectSetting*>, MagicSystem::EffectID, EffectSetting*>::SetAt(MagicSystem::EffectID key, EffectSetting* val)
+{
+    const UInt32 uiIndex = KeyToHashIndex(key);
+    for (Item* p = (Item*)buckets[uiIndex]; p; p = p->next)
+    {
+        if (IsKeysEqual(key, p->key))
+        {
+            p->val = val;
+            return;
+        }
+    }
+    Item* pkItem = (Item*)NewItem();
+    SetValue((decltype(NewItem()))pkItem, key, val);
+    pkItem->next = (Item*)buckets[uiIndex];
+    buckets[uiIndex] = pkItem;
+    ++count;
+}
+#endif
+
 // INIT PC1.2.1 0x009DA060 XB1.2.1 0x829DBED0 PC1.2 0x009D9D80 PC1.1 0x0099B6B0 PC1.0 0x00999B10 XB1.0 ?.
 // DEST PC1.2.1 0x00A175D0 XB1.2.1 0x82A16F48 PC1.2 0x00A172F0 PC1.1 0x009EF7E0 PC1.0 0x009DE190 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B33508 XB1.2.1 0x82A6FE84 PC1.2 0x00B33508 PC1.1 0x00AEB380 PC1.0 0x00AD5728 XB1.0 ?. Name src: OR PDB

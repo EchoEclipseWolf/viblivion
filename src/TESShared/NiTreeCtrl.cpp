@@ -21,8 +21,8 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiStream.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiViewerStrings.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiParticleSystem.h"
-#include <hkcollide/shape/list/hkListShape.h>
-#include <hkcollide/shape/transform/hkTransformShape.h>
+#include <hkcollide/shape/List/hkListShape.h>
+#include <hkcollide/shape/Transform/hkTransformShape.h>
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include "Oblivion/AI/Actor.h"
@@ -37,7 +37,7 @@
 
 void FormHeap_Free(void* apMemory);
 
-#ifndef XENON
+#if !defined(XENON) && defined(_WIN32)   // Win32 common-controls viewer; none elsewhere
 
 // FUNCTION PC1.2.1 0x00494F30 XB1.2.1 - PC1.2 0x00494E40 PC1.1 0x0048D9B0 PC1.0 0x0048DD60 XB1.0 -.
 NiTreeCtrl::~NiTreeCtrl()
@@ -783,4 +783,11 @@ NiTreeCtrl::NiTreeCtrl(HINSTANCE ahInstance, UInt32 auiParentWindow, NiAVObject*
     hImages = ImageList_LoadImageA(hInstance, MAKEINTRESOURCEA(0xB4), 16, 1, CLR_DEFAULT, IMAGE_BITMAP, 0);
     SetRoot(apRoot, 0);
 }
+#elif !defined(XENON)
+// No viewer off Windows: the debug commands that open it do nothing.
+NiTreeCtrl::NiTreeCtrl(HINSTANCE__*, UInt32, NiAVObject*, const char*, int, int, int, int) {}
+NiTreeCtrl::~NiTreeCtrl() {}
+void NiTreeCtrl::SetRoot(NiAVObject*, const char*) {}
+int HandleTreeCommand(NiAVObject*, UInt32, UInt32) { return 0; }
+void* g_pDebugTreeHook;
 #endif // XENON

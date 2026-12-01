@@ -6,7 +6,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTransform.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiViewerStrings.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiMatrix3.h"
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <intrin.h>
 #include <new>
 

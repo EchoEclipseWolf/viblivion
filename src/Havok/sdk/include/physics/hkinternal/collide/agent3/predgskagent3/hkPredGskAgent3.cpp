@@ -12,7 +12,7 @@
 #include <hkcollide/agent/hkProcessCollisionOutput.h>
 #include <hkcollide/dispatch/hkCollisionDispatcher.h>
 #include <hkcollide/shape/Capsule/hkCapsuleShape.h>
-#include <hkcollide/shape/convex/hkConvexShape.h>
+#include <hkcollide/shape/Convex/hkConvexShape.h>
 #include <hkcollide/shape/Cylinder/hkCylinderShape.h>
 #include <hkcollide/shape/hkShape.h>
 #include <hkcollide/shape/hkShapeType.h>

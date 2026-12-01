@@ -124,7 +124,7 @@
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkutilities/mousespring/hkMouseSpringAction.h>
 #include <hkvisualize/hkDebugDisplay.h>
@@ -360,7 +360,7 @@
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -371,12 +371,33 @@
 #include "Oblivion/Interface/QuantityMenu.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiBinaryStream.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiCriticalSection.h"
+#include "Port/Platform.h"
+#if !defined(XENON) && !defined(TES4_SDL)
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
+#endif
 
 #ifndef XENON  // DirectInput; the Xbox reads pads through XInput
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004046A0 XB1.2.1 - PC1.2 0x004046B0 PC1.1 0x00403A00 PC1.0 0x00403950 XB1.0 -.
 void Controls::Poll()
 {
+#ifdef TES4_SDL
+    if (port::InputPadsChanged() && Controls::bUseJoystick.uValue.b == 1)
+        EnableJoysticks(true);   // a controller was attached or removed
+    for (SInt32 i = 0; i < joystickCount; ++i)
+    {
+        DIJOYSTATE* pState = joystickState[i];
+        memcpy(&pState[1], &pState[0], sizeof(DIJOYSTATE));
+        port::InputPollPad(i, *(port::PadState*)pState);
+    }
+    memcpy(keyboardState[1], keyboardState[0], sizeof(keyboardState[0]));
+    port::InputPollKeyboard((UInt8*)keyboardState[0]);
+    mouseState[1] = mouseState[0];
+    memset(doubleClicked, 0, sizeof(doubleClicked));
+    port::InputPollMouse(*(port::MouseState*)&mouseState[0]);
+    UpdateDoubleClicks();
+#else
     for (SInt32 i = 0; i < joystickCount; ++i)
     {
         DIJOYSTATE* pState = joystickState[i];
@@ -419,10 +440,15 @@ void Controls::Poll()
         }
         UpdateDoubleClicks();
     }
+#endif
 #ifdef TES4_OBSE
     OBSEHooks::InputPoll();  // OBSE's input hook: disabled, held and tapped keys, key events
 #endif
 }
+#ifdef TES4_SDL
+static_assert(sizeof(port::PadState) == sizeof(port::DIJoyState) && sizeof(port::MouseState) == sizeof(port::DIMouseState2),
+    "port input states must match DirectInput's");
+#endif
 #endif
 #ifdef XENON
 // Name src: FNV PDB.
@@ -457,6 +483,7 @@ Controls::~Controls()
 {
     if (controlFlags & 1)
         EnableJoysticks(false);
+#ifndef TES4_SDL // no DirectInput objects
     if (pKeyboardDevice)
     {
         pKeyboardDevice->Unacquire();
@@ -468,5 +495,6 @@ Controls::~Controls()
         pMouseDevice->Release();
     }
     pDirectInput->Release();
+#endif
 }
 #endif

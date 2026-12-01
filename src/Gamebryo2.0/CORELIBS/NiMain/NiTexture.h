@@ -78,7 +78,11 @@ public:
         // Name src: Gamebryo 2.3.0.1. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
         // FUNCTION PC1.2.1 0x007013A0 XB1.2.1 ? PC1.2 0x008CCBF0 PC1.1 0x006F2C50 PC1.0 0x006F2E30 XB1.0 ?.
         static void SetTextureReplacementFormat(const NiPixelFormat& kFormat);
+#ifdef TES4_PTR64
+    public:   // the cube map loader calls it from outside the class hierarchy clang sees
+#else
     protected:
+#endif
         // Name & args src: Gamebryo 2.3.0.1. Body src: Gamebryo 1.2.2.6 (restructured).
         // FUNCTION PC1.2.1 0x00701400 XB1.2.1 ? PC1.2 0x008CCC50 PC1.1 0x006F2CB0 PC1.0 0x006F2E90 XB1.0 ?.
         static NiPixelData* GetReplacementData(NiTexture* pkTexture, CreationFailure eFailure, bool bReport);

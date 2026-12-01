@@ -93,10 +93,10 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkcollide/shape/list/hkListShape.h>
-#include <hkcollide/shape/transform/hkTransformShape.h>
+#include <hkcollide/shape/List/hkListShape.h>
+#include <hkcollide/shape/Transform/hkTransformShape.h>
 #include <hkdynamics/entity/hkEntity.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
@@ -1169,7 +1169,7 @@ void TESObjectREFR::SetOblivionEntryPoint(TESObjectREFR* apGate)
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004D9040 XB1.2.1 0x822226B0 PC1.2 0x004D9040 PC1.1 0x004CF1A0 PC1.0 0x004CF350 XB1.0 ?.
-inline bool TESObjectREFR::HasQuestObject()
+CPP_INLINE bool TESObjectREFR::HasQuestObject()
 {
     bool bResult = false;
     TESContainer* pcont = HasContainer();
@@ -1506,7 +1506,7 @@ bool TESObjectREFR::GetRespawn()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004D7A50 XB1.2.1 0x82219F68 PC1.2 0x004D7A40 PC1.1 0x004CE020 PC1.0 0x004CE1D0 XB1.0 ?.
-inline bool TESObjectREFR::GetLeveledCreature()
+CPP_INLINE bool TESObjectREFR::GetLeveledCreature()
 {
     bool result = false;
     if (GetObjectReference())
@@ -2144,7 +2144,7 @@ void TESObjectREFR::AddLight(bool abMagic)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004D8150 XB1.2.1 0x8221E8A0 PC1.2 0x004D8140 PC1.1 0x004D2200 PC1.0 0x004D2400 XB1.0 ?.
-inline void TESObjectREFR::RemoveLight(bool abMagic)
+CPP_INLINE void TESObjectREFR::RemoveLight(bool abMagic)
 {
     REFR_LIGHT* lightPtr;
     if (abMagic)
@@ -2157,7 +2157,7 @@ inline void TESObjectREFR::RemoveLight(bool abMagic)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004D8190 XB1.2.1 0x8221E908 PC1.2 0x004D8180 PC1.1 0x004D2240 PC1.0 0x004D2440 XB1.0 ?.
-inline void TESObjectREFR::KillLight(bool abMagic)
+CPP_INLINE void TESObjectREFR::KillLight(bool abMagic)
 {
     REFR_LIGHT* lightPtr;
     if (abMagic)
@@ -4688,7 +4688,7 @@ const NiPoint3& TESObjectREFR::GetPackageStartLocationCoord()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004D6640 XB1.2.1 0x8221E0C8 PC1.2 0x004D66B0 PC1.1 0x004CE2D0 PC1.0 0x004CE480 XB1.0 ?.
-inline void TESObjectREFR::MarkAsDeleted()
+CPP_INLINE void TESObjectREFR::MarkAsDeleted()
 {
     SetDelete(true);
     SetAltered(true);

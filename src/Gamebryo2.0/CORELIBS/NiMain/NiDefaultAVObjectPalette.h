@@ -8,7 +8,9 @@
 class NiAVObject;
 
 template <> NiTPointerMap<char const *, NiAVObject *>::~NiTPointerMap();
+#ifndef __clang__   // never defined: MSVC still uses the primary body, clang would not
 template <> NiTStringTemplateMap<NiTPointerMap<char const *, NiAVObject *>, NiAVObject * >::~NiTStringTemplateMap();
+#endif
 
 // Type location src: OR PDB.
 // CLASS NiDefaultAVObjectPalette. Name src: EXE

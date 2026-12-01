@@ -46,6 +46,8 @@ def main():
               f">33ms {r.get('hitches_over_33ms')}  max {r.get('max_frame_ms')} ms  "
               f"load {sum(s['load_s'] or 0 for s in r.get('tour', [])):.1f} s  mem {r.get('mem_private_max_mb')} MB private, {r.get('mem_peak_ws_mb')} MB peak WS, {r.get('mem_game_heap_mb')} MB game heap", flush=True)
         print('          phase ms: ' + '  '.join(f'{k} {v}' for k, v in ph.items()), flush=True)
+        for n in r.get('notes', []):
+            print('          ' + n, flush=True)
         for k, v in r.get('steady_innermost_pct', [])[:12]:
             print(f'          {v:5.1f}%  {k[:100]}')
     json.dump(out, open(os.path.join(harness.run_dir('x64'), 'results', f'{a.label}.json'), 'w'), indent=1, default=str)

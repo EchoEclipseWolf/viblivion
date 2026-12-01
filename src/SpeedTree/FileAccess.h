@@ -318,7 +318,7 @@ class CTreeFileAccess
         int                     ParseInt(void);
         // Name & args & locals src: SpeedTreeRT 1.6.0. Body src: SpeedTreeRT (verbatim).
         // FUNCTION PC1.2.1 0x0078EB70 XB1.2.1 ? PC1.2 0x00930910 PC1.1 0x0093F220 PC1.0 0x0093F0C0 XB1.0 ?.
-        unsigned long           ParseLong(void);
+        unsigned int           ParseLong(void);
         // Name src: SpeedTreeRT 1.6.0.
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
         short                   ParseShort(void);
@@ -356,7 +356,7 @@ class CTreeFileAccess
         void                    SaveInt(int nInt);
         // Name src: SpeedTreeRT 1.6.0.
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-        void                    SaveLong(unsigned long ulLong);
+        void                    SaveLong(unsigned int ulLong);
         // Name src: SpeedTreeRT 1.6.0.
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
         void                    SaveShort(short sShort);

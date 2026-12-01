@@ -28,8 +28,17 @@
 #include "TESShared/TESScript.h"
 #ifndef XENON // no multimedia API in the XDK
 #include <mmsystem.h>
+#include <dsound.h>
+#if !defined(TES4_SDL) || defined(_WIN32) // DirectShow music
 #include <objbase.h>
 #include <uuids.h>
+#include <strmif.h>
+#include <control.h>
+#endif
+#endif
+#include "Port/Platform.h"
+#ifdef TES4_FPS_UNLOCK
+#include "FpsUnlock.h"
 #endif
 #include "Oblivion/AI/Actor.h"
 #include "Oblivion/AI/ArrowProjectile.h"
@@ -122,6 +131,11 @@
 #include <time.h>
 #include <windows.h>
 #include "xmmintrin.h"
+
+// Destructors specialized in PlayerCharacter.cpp; declared before first use so instantiations don't define the
+// primary ones.
+template <> NiTPointerMap<int, TESGameSound*>::~NiTPointerMap();
+template <> NiTPointerMap<int, NiPointer<NiAVObject> >::~NiTPointerMap();
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
 // INIT PC1.2.1 0x009FF2E0 XB1.2.1 0x82A0AFD8 PC1.2 0x009FF000 PC1.1 0x009D7990 PC1.0 0x009C6B80 XB1.0 ?.
@@ -310,8 +324,8 @@ namespace VoiceDecoder
                 }
                 Job kJob = kQueue.front();
                 kQueue.pop_front();
+                EnterCriticalSection(&kWork);   // before kLock drops, so Cancel sees the job queued or current
                 LeaveCriticalSection(&kLock);
-                EnterCriticalSection(&kWork);
                 pCurrent = kJob.pBuffer;
                 pCancelled = 0;
                 LeaveCriticalSection(&kWork);
@@ -526,7 +540,7 @@ struct VoiceMMCKInfo
     UInt32 dwFlags;  // Name src: inferred
 };
 
-#ifndef XENON // Win32 multimedia I/O (mmio); not in the XDK
+#if !defined(XENON) && defined(_WIN32) // Win32 multimedia I/O (mmio); not in the XDK or off Windows
 // Reads wave files through the archive file system for mmioOpen.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x006AAAA0 XB1.2.1 - PC1.2 0x006AA460 PC1.1 0x00691B90 PC1.0 0x00691950 XB1.0 -.
@@ -632,9 +646,61 @@ namespace SoundCache
         return k;
     }
 
+#ifdef TES4_SDL
+    // RIFF/WAVE through the archive file system (the mmio IO proc's job): 'fmt ' then 'data', chunks word aligned.
+    static bool ReadWav(BSFile* apFile, Entry& akOut)
+    {
+        UInt32 auiHeader[3];
+        if (apFile->ReadBytes(auiHeader, 12) != 12 || auiHeader[0] != 0x46464952 || auiHeader[2] != 0x45564157)
+            return false;
+        bool bFormat = false;
+        for (;;)
+        {
+            UInt32 auiChunk[2];
+            if (apFile->ReadBytes(auiChunk, 8) != 8)
+                return false;
+            UInt32 uiSize = auiChunk[1];
+            if (auiChunk[0] == 0x20746D66)
+            {
+                if (uiSize < sizeof(PCMWAVEFORMAT) || apFile->ReadBytes(&akOut.kFormat, sizeof(PCMWAVEFORMAT)) != sizeof(PCMWAVEFORMAT)
+                    || akOut.kFormat.wf.wFormatTag != WAVE_FORMAT_PCM)
+                    return false;
+                uiSize -= sizeof(PCMWAVEFORMAT);
+                bFormat = true;
+            }
+            else if (auiChunk[0] == 0x61746164 && bFormat)
+            {
+                akOut.kData.resize(uiSize);
+                return !uiSize || apFile->ReadBytes(&akOut.kData[0], uiSize) == uiSize;
+            }
+            if (uiSize + (uiSize & 1))
+                apFile->Seek(uiSize + (uiSize & 1), NiFile::ms_iSeekCur);
+        }
+    }
+#endif
+
     // Parses apFileName (or data\sound\apFileName) into akOut; false if missing or not PCM.
     static bool Load(const char* apFileName, Entry& akOut)
     {
+#ifdef TES4_SDL
+        char acPath[0x100];
+        if (FileFinder::pFinder && FileFinder::pFinder->Exist(apFileName, 0, 0, (UInt32)-1))
+            strncpy(acPath, apFileName, sizeof(acPath) - 1);
+        else
+        {
+            strcpy(acPath, "data\\sound\\");
+            strncat(acPath, apFileName, sizeof(acPath) - 12);
+            if (!FileFinder::pFinder || !FileFinder::pFinder->Exist(acPath, 0, 0, (UInt32)-1))
+                return false;
+        }
+        acPath[sizeof(acPath) - 1] = 0;
+        BSFile* pFile = FileFinder::GetBSFile(acPath, NiFile::READ_ONLY, 0x2800, 8);
+        if (!pFile)
+            return false;
+        bool bOk = *pFile && ReadWav(pFile, akOut);   // operator bool: the file opened
+        delete pFile;
+        return bOk;
+#else
         MMIOINFO kInfo;
         memset(&kInfo, 0, sizeof(kInfo));
         kInfo.fccIOProc = mmioFOURCC('W', 'A', 'V', 0);
@@ -670,6 +736,7 @@ namespace SoundCache
         }
         mmioClose(hFile, 0);
         return bOk;
+#endif
     }
 
     // Copy of the cached entry for apFileName, loading it on a miss; false if the file is missing or invalid.
@@ -735,7 +802,11 @@ typedef UInt32 (__stdcall *MmioAdvanceFn)(void*, void*, UInt32);
 UInt16 AudioManager::FillBufferFromWavFile(void** appBuffer, char* apFileName, UInt32 aiSoundType, void* apDescOut)
 {
 #ifdef TES4_FPS_UNLOCK
+#ifdef TES4_SDL
+    if (pDirectSound)   // no mmio: every WAV goes through the parser; iSoundCacheKB=0 only stops keeping them
+#else
     if (pDirectSound && iSoundCacheKB.uValue.i > 0)
+#endif
     {
         SoundCache::Entry kWav;
         if (!SoundCache::Get(apFileName, kWav))
@@ -770,7 +841,7 @@ UInt16 AudioManager::FillBufferFromWavFile(void** appBuffer, char* apFileName, U
         }
         IDirectSoundBuffer* pBuffer = *(IDirectSoundBuffer**)appBuffer;
         void* pLock1 = 0;
-        unsigned long uiLen1 = 0;
+        DWORD uiLen1 = 0;
         if (pBuffer->Lock(0, uiBytes, &pLock1, &uiLen1, 0, 0, 0) < 0)
             return 0;
         memcpy(pLock1, kWav.kData.data(), uiLen1 < uiBytes ? uiLen1 : uiBytes);
@@ -785,6 +856,7 @@ UInt16 AudioManager::FillBufferFromWavFile(void** appBuffer, char* apFileName, U
         return usDuration;
     }
 #endif
+#ifdef _WIN32   // mmio
     if (pDirectSound)
     {
         MMIOINFO kInfo;
@@ -865,7 +937,7 @@ UInt16 AudioManager::FillBufferFromWavFile(void** appBuffer, char* apFileName, U
             return 0;
         }
         void* pLock1 = 0;
-        unsigned long uiLen1 = 0;
+        DWORD uiLen1 = 0;
         if (pBuffer->Lock(0, uiBytes, &pLock1, &uiLen1, 0, 0, 0) < 0)
         {
             mmioClose(hFile, 0);
@@ -904,6 +976,7 @@ UInt16 AudioManager::FillBufferFromWavFile(void** appBuffer, char* apFileName, U
         delete kDesc.lpwfxFormat;
         return usDuration;
     }
+#endif
     return 0;
 }
 #endif
@@ -997,6 +1070,10 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
     if (strstr(dataPath, "voice"))
     {
         uiDuration = FillBufferFromMp3File(&pBuffer, dataPath, aiSoundType);
+#ifdef TES4_FPS_UNLOCK
+        if (uiDuration)
+            FpsUnlock::CountAudio(FpsUnlock::AUDIO_VOICE);
+#endif
         (*apSnd)->iDurationInMS = (UInt16)uiDuration;
         if (!(*apSnd)->iDurationInMS)
         {
@@ -1008,6 +1085,9 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
                 (*apSnd)->iDurationInMS = (UInt16)uiDuration;
                 if (!(*apSnd)->iDurationInMS)
                 {
+#ifdef TES4_FPS_UNLOCK
+                    FpsUnlock::CountAudio(FpsUnlock::AUDIO_LOAD_FAILED);
+#endif
                     delete *apSnd;
                     *apSnd = 0;
                     return 0x80004005;
@@ -1029,6 +1109,9 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
                 (*apSnd)->iDurationInMS = (UInt16)uiDuration;
                 if (!(*apSnd)->iDurationInMS)
                 {
+#ifdef TES4_FPS_UNLOCK
+                    FpsUnlock::CountAudio(FpsUnlock::AUDIO_LOAD_FAILED);
+#endif
                     delete *apSnd;
                     *apSnd = 0;
                     return 0x80004005;
@@ -1044,6 +1127,9 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
             point = strstr(point + 1, "\\");
         (*apSnd)->SetName(point);
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::CountAudio(pBuffer ? FpsUnlock::AUDIO_CREATED : FpsUnlock::AUDIO_LOAD_FAILED);
+#endif
     if (*apSnd && pBuffer)
         (*apSnd)->QueryBufferInterfaces(pBuffer);
     (*apSnd)->SetVolumeF((*apSnd)->frealVolume);
@@ -1742,6 +1828,10 @@ void AudioManager::MediaPause()
 {
     if (pGraphBuilder)
     {
+#ifdef TES4_SDL
+        port::MusicPause();
+        iMediaFlags |= 4;
+#else
         IMediaControl* pControl;
         if (pGraphBuilder->QueryInterface(IID_IMediaControl, (void**)&pControl) >= 0 && pControl)
         {
@@ -1749,6 +1839,7 @@ void AudioManager::MediaPause()
             pControl->Release();
             iMediaFlags |= 4;
         }
+#endif
     }
 }
 #endif
@@ -1765,6 +1856,10 @@ void AudioManager::MediaUnPause()
     }
     if (pGraphBuilder)
     {
+#ifdef TES4_SDL
+        port::MusicResume();
+        iMediaFlags &= ~4;
+#else
         IMediaControl* pControl;
         if (pGraphBuilder->QueryInterface(IID_IMediaControl, (void**)&pControl) >= 0)
         {
@@ -1772,6 +1867,7 @@ void AudioManager::MediaUnPause()
             pControl->Release();
             iMediaFlags &= ~4;
         }
+#endif
     }
 }
 #endif
@@ -1785,6 +1881,10 @@ void AudioManager::MediaStop()
     {
         if (pGraphBuilder)
         {
+#ifdef TES4_SDL
+            port::MusicStop();
+            iMediaFlags &= ~3;
+#else
             IMediaControl* pControl;
             if (pGraphBuilder->QueryInterface(IID_IMediaControl, (void**)&pControl) >= 0)
             {
@@ -1792,6 +1892,7 @@ void AudioManager::MediaStop()
                 pControl->Release();
                 iMediaFlags &= ~3;
             }
+#endif
         }
     }
 }
@@ -1805,8 +1906,12 @@ void AudioManager::MediaClose()
     if (iMediaFlags & 1)
     {
         MediaStop();
+#ifdef TES4_SDL
+        port::MusicClose();
+#else
         pBasicAudio->Release();
         pGraphBuilder->Release();
+#endif
         iMediaFlags &= ~1;
     }
 }
@@ -2089,8 +2194,12 @@ AudioManager::~AudioManager()
     if (iMediaFlags & 1)
     {
         MediaStop();
+#ifdef TES4_SDL
+        port::MusicClose();
+#else
         pBasicAudio->Release();
         pGraphBuilder->Release();
+#endif
         iMediaFlags &= ~1;
     }
     if (pUnderwaterSound)
@@ -2195,10 +2304,6 @@ AudioManager::~AudioManager()
     XAudioShutDown();
 }
 #endif
-
-// Destructors specialized in PlayerCharacter.cpp; declared so the instantiations below don't define the primary ones.
-template <> NiTPointerMap<int, TESGameSound*>::~NiTPointerMap();
-template <> NiTPointerMap<int, NiPointer<NiAVObject> >::~NiTPointerMap();
 
 // FUNCTION PC1.2.1 0x006ABB00 XB1.2.1 ? PC1.2 0x006AB4C0 PC1.1 0x00694A20 PC1.0 0x00694750 XB1.0 ?.
 template class NiTPointerMap<int, TESGameSound*>;
@@ -2471,10 +2576,14 @@ void AudioManager::MediaSetVolume(float volumeIn, bool abUpdate)
 #ifndef XENON // DirectShow music
     if (iMediaFlags & 1)
     {
+#ifdef TES4_SDL
+        port::MusicSetVolume(volumeIn < 0.01f ? -10000 : (SInt32)((float)log10(volumeIn) * 2000.0));
+#else
         if (volumeIn < 0.01f)
             pBasicAudio->put_Volume(-10000);
         else
             pBasicAudio->put_Volume((long)((float)log10(volumeIn) * 2000.0));
+#endif
     }
 #endif
 }
@@ -2487,6 +2596,9 @@ void AudioManager::MediaPlay()
 {
     if (!AudioManager::bMusicEnabled.uValue.b || !(iMediaFlags & 1))
         return;
+#ifdef TES4_SDL
+    long lResult = port::MusicPlay((iMediaFlags & 4) != 0) ? 0 : -1;
+#else
     IMediaControl* pControl;
     if (pGraphBuilder->QueryInterface(IID_IMediaControl, (void**)&pControl) < 0)
         return;
@@ -2498,6 +2610,7 @@ void AudioManager::MediaPlay()
     if (iMediaFlags & 4)
         pControl->Pause();
     pControl->Release();
+#endif
     if (lResult >= 0)
         iMediaFlags |= 2;
     if ((iMediaFlags & 1) && (!(iMediaFlags & 8) || !(iMediaFlags & 0x10)))
@@ -2653,14 +2766,19 @@ AudioManager::AudioManager(void* hWnd)
     pMessages = new NiTPointerList<SoundMessage*>;
     bMenuMode = false;
     AudioManager::fUnderwaterFrequencyDelta.uValue.f = 0.0f;
+#ifdef TES4_SDL
+    if (port::AudioCreateDevice(&pDirectSound))
+        return;
+#else
     if (DirectSoundCreate8(0, &pDirectSound, 0))
         return;
+#endif
     if (pDirectSound->SetCooperativeLevel((HWND)hWnd, 2) < 0)
         return;
     // The device caps are kept at 0x10; dwSize is set before asking for them.
     pGraphBuilder = 0;
     kCaps.dwSize = sizeof(DSCAPS);
-    if (pDirectSound->GetCaps(&this->kCaps) < 0)
+    if (pDirectSound->GetCaps((LPDSCAPS)&this->kCaps) < 0)
         return;
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     DSBUFFERDESC kDesc;
@@ -2674,7 +2792,7 @@ AudioManager::AudioManager(void* hWnd)
         iAudioFlags |= 1;
     // A second, unchecked caps query into a local whose dwSize is never set.
     DSCAPS kLocalCaps;
-    pDirectSound->GetCaps(&kLocalCaps);
+    pDirectSound->GetCaps((LPDSCAPS)&kLocalCaps);
 #if OBLIVION_VERSION < OBLIVION_1_1_425
     kDesc.dwFlags = ((iAudioFlags & 0x80) ? 0x40 : 0x10) | 0x81;
 #else
@@ -2687,7 +2805,7 @@ AudioManager::AudioManager(void* hWnd)
     kDesc.dwSize = sizeof(DSBUFFERDESC);
     // A second, unchecked caps query into a local whose dwSize is never set.
     DSCAPS kLocalCaps;
-    pDirectSound->GetCaps(&kLocalCaps);
+    pDirectSound->GetCaps((LPDSCAPS)&kLocalCaps);
     kDesc.dwFlags = 0x91;
 #endif
     if (pDirectSound->CreateSoundBuffer(&kDesc, &pPrimaryBuffer, 0) < 0)
@@ -3003,21 +3121,36 @@ bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
     if (iMediaType != 8 && !strcmp(mediaFilename, filename))
         return false;
     MediaClose();
+#ifdef TES4_SDL
+    // The graph pointers only flag that a track was opened; the calls go to port::Music*.
+    pGraphBuilder = (IGraphBuilder*)port::MusicHandle();
+    pBasicAudio = (IBasicAudio*)port::MusicHandle();
+    if (port::MusicOpen(filename))
+#else
     if (CoCreateInstance(CLSID_FilterGraph, 0, CLSCTX_INPROC_SERVER, IID_IGraphBuilder,
             (void**)&pGraphBuilder) < 0)
         return false;
     wchar_t awcPath[0x104];
     MultiByteToWideChar(CP_ACP, 0, filename, -1, awcPath, 0x104);
     if (((IGraphBuilder*)pGraphBuilder)->RenderFile(awcPath, 0) >= 0)
+#endif
     {
+#ifndef TES4_SDL
         pGraphBuilder->QueryInterface(IID_IBasicAudio, (void**)&pBasicAudio);
+#endif
         if (!(iMediaFlags & 0x18))
             MediaSetVolume(fCurrentMusicVolume, false);
         strcpy(mediaFilename, filename);
         iMediaFlags |= 1;
         iMediaType = aiMusicType;
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::CountAudio(FpsUnlock::AUDIO_MUSIC_OPENED);
+#endif
         return true;
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::CountAudio(FpsUnlock::AUDIO_MUSIC_FAILED);
+#endif
     return false;
 }
 #else
@@ -3163,8 +3296,10 @@ void AudioManager::MediaUpdate()
         fcurrPct = 0.0f;
     else if (fcurrPct > 1.0f)
         fcurrPct = 1.0f;
+#ifndef TES4_SDL
     if (!pBasicAudio)
         pGraphBuilder->QueryInterface(IID_IBasicAudio, (void**)&pBasicAudio);
+#endif
     if (iMediaFlags & 8)
     {
         // Fading the old track out.
@@ -3243,6 +3378,10 @@ void AudioManager::MediaUpdate()
     if (iMediaFlags & 1)
     {
         // Handles the events of the track, its end among them.
+#ifdef TES4_SDL
+        if (port::MusicTakeFinished())
+            MediaStop();
+#else
         if (pGraphBuilder->QueryInterface(IID_IMediaEvent, (void**)&pEvent) >= 0)
         {
             while (pEvent->GetEvent(&lCode, &lParam1, &lParam2, 0) >= 0)
@@ -3258,6 +3397,7 @@ void AudioManager::MediaUpdate()
             }
             pEvent->Release();
         }
+#endif
     }
     if (iMediaType == 4 && !pPlayer->IsPlayerCharacterInCombat(false))
     {
@@ -3557,7 +3697,7 @@ HRESULT AudioManager::UpdateAudio(bool abIsInMenuMode, bool abDialogMenu)
                         SendProgramFlowMessage("Voice was off by %i milliseconds, attempting to correct", iOff);
                         if (IDirectSoundBuffer* pBuffer = pSnd->GetBuffer())
                         {
-                            unsigned long icurrTime = 0;
+                            DWORD icurrTime = 0;
                             UInt32 uiFrequency = pSnd->GetSamplesPerSecond();
                             UInt8 ucBlockAlign = pSnd->GetBytesPerSample();
                             if (pBuffer->GetCurrentPosition(&icurrTime, 0) >= 0)
@@ -4753,11 +4893,11 @@ void AudioManager::DisplayDebugText(AudioManager* apManager, SInt32 aiLineHeight
         strcat(acLine, "]");
         if (pSound->GetBuffer())
         {
-            long lVolume;
+            LONG lVolume;
             pSound->GetBuffer()->GetVolume(&lVolume);
             sprintf(acType, "[%i]", lVolume);
             strcat(acLine, acType);
-            unsigned long uiStatus;
+            DWORD uiStatus;
             if (pSound->GetBuffer()->GetStatus(&uiStatus) & 2)
                 strcat(acLine, "!!!");
         }

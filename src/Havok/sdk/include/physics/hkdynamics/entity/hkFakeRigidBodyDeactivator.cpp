@@ -25,7 +25,7 @@ inline hkFakeRigidBodyDeactivator::hkFakeRigidBodyDeactivator() {}
 inline hkEntityDeactivator::~hkEntityDeactivator() {}
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-inline hkRigidBodyDeactivator::~hkRigidBodyDeactivator() {}
+hkRigidBodyDeactivator::~hkRigidBodyDeactivator() {}
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00A12E80 XB1.2.1 ? PC1.2 0x00A03B20 PC1.1 F0x009ED8E0 PC1.0 F0x009DC290 XB1.0 ?.

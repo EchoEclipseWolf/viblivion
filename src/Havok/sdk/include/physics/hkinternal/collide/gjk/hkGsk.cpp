@@ -11,7 +11,7 @@
 #include <hkcollide/agent/hkContactMgr.h>
 #include <hkcollide/agent/hkProcessCollisionInput.h>
 #include <hkcollide/agent/hkProcessCollisionOutput.h>
-#include <hkcollide/shape/convex/hkConvexShape.h>
+#include <hkcollide/shape/Convex/hkConvexShape.h>
 #include <hkinternal/collide/agent3/hkAgent3.h>
 #include <hkinternal/collide/agent3/predgskagent3/hkPredGskAgent3.h>
 #include <hkinternal/collide/gjk/penetration/hkConvexPenetrationUtil.h>

@@ -5,6 +5,7 @@
 #include <hkbase/memory/hkMemory.h>
 #include <hkbase/stream/hkOstream.h>
 #include <hkbase/stream/impl/hkBsdSocket.h>
+#ifdef _WIN32
 #ifdef XENON
 #include <winsockx.h>
 #else
@@ -278,3 +279,18 @@ void HK_CALL hkBsdNetworkInit()
 		initialized = true;
 	}
 }
+#else // no Havok visual debugger connection off Windows
+#include <hkbase/string/hkString.h>
+hkBool hkBsdSocket::isOk() const { return false; }
+void hkBsdSocket::close() { m_socket = socket_t(-1); }
+int hkBsdSocket::read(void*, int) { return 0; }
+int hkBsdSocket::write(const void*, int) { return 0; }
+hkResult hkBsdSocket::asyncSelect(void*, hkUint32, SOCKET_EVENTS) { return HK_FAILURE; }
+hkResult hkBsdSocket::createSocket() { m_socket = socket_t(-1); return HK_FAILURE; }
+hkResult hkBsdSocket::connect(const char*, int) { return HK_FAILURE; }
+hkResult hkBsdSocket::listen(int) { return HK_FAILURE; }
+hkBsdSocket::hkBsdSocket(socket_t s) : m_socket(socket_t(-1)) {}
+hkBsdSocket::~hkBsdSocket() {}
+hkSocket* hkBsdSocket::pollForNewClient() { return 0; }
+void HK_CALL hkBsdNetworkInit() {}
+#endif

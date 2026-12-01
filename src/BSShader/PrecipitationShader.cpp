@@ -490,6 +490,9 @@ bool PrecipitationShader::LoadVertexShaders()
 , 0, 0);
     }
     // The retail build falls off the end here (no return value is set).
+#ifdef TES4_PTR64
+    return true;   // retail falls off the end; callers ignore the result
+#endif
 }
 #pragma warning(pop)
 

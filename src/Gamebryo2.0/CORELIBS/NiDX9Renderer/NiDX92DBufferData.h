@@ -128,7 +128,7 @@ inline NiDX92DBufferData* NiDX92DBufferData::DynamicCast(const NiRTTI* pkRTTI,
     return pkObject->DynamicCast(pkRTTI);
 }
 
-#ifndef _WIN64
+#ifndef TES4_PTR64
 typedef char NiDX92DBufferDataSizeCheck[
     sizeof(NiDX92DBufferData) == 0x14 ? 1 : -1];
 #endif
@@ -300,27 +300,27 @@ public:
     virtual bool CanDisplayFrame();
 };
 
-#ifndef _WIN64
+#ifndef TES4_PTR64
 typedef char NiDX9DepthStencilBufferDataSizeCheck[
     sizeof(NiDX9DepthStencilBufferData) == 0x14 ? 1 : -1];
 #endif
-#ifndef _WIN64
+#ifndef TES4_PTR64
 typedef char NiDX9ImplicitDepthStencilBufferDataSizeCheck[
     sizeof(NiDX9ImplicitDepthStencilBufferData) == 0x14 ? 1 : -1];
 #endif
-#ifndef _WIN64
+#ifndef TES4_PTR64
 typedef char NiDX9AdditionalDepthStencilBufferDataSizeCheck[
     sizeof(NiDX9AdditionalDepthStencilBufferData) == 0x1C ? 1 : -1];
 #endif
-#ifndef _WIN64
+#ifndef TES4_PTR64
 typedef char NiDX9TextureBufferDataSizeCheck[
     sizeof(NiDX9TextureBufferData) == 0x18 ? 1 : -1];
 #endif
-#ifndef _WIN64
+#ifndef TES4_PTR64
 typedef char NiDX9OnscreenBufferDataSizeCheck[
     sizeof(NiDX9OnscreenBufferData) == 0x4C ? 1 : -1];
 #endif
-#ifndef _WIN64
+#ifndef TES4_PTR64
 typedef char NiDX9ImplicitBufferDataSizeCheck[
     sizeof(NiDX9ImplicitBufferData) == 0x50 ? 1 : -1];
 #endif

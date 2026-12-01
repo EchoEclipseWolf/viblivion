@@ -88,7 +88,7 @@ unsigned int NiD3DShaderDeclaration::Pack_LongToShort(PackingParameters& kParams
 {
     unsigned int uiPacked = 0;
 
-    long* plInData;
+    LONG* plInData;
     SHORT* psOutData;
     unsigned char* pucInData = (unsigned char*)(kParams.m_pvInData);
     unsigned char* pucOutData = (unsigned char*)(kParams.m_pvOutData);
@@ -1040,7 +1040,9 @@ unsigned int NiD3DShaderDeclaration::Pack_UnsignedByteToUnsignedByte(PackingPara
 typedef NiD3DShaderDeclaration::PackingParameters PackingParameters;
 #define SPTYPE_FLOAT1 0
 typedef unsigned char BYTE;
+#ifdef _WIN32
 typedef long LONG;
+#endif
 
 // Name & args src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 0x0076E800 XB1.2.1 ? PC1.2 0x008A74F0 PC1.1 0x006D3460 PC1.0 0x006D3510 XB1.0 ?.

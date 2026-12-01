@@ -117,7 +117,7 @@
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkutilities/mousespring/hkMouseSpringAction.h>
 #include <hkvisualize/hkDebugDisplay.h>

@@ -10,23 +10,43 @@
 // FUNCTION PC1.2.1 0x008B1720 XB1.2.1 ? PC1.2 0x00709B60 PC1.1 0x00758F10 PC1.0 0x00758F60 XB1.0 ?.
 int HK_CALL hkString::vsnprintf(char* buf, int len, const char* fmt, void* hkargs)
 {
+#ifdef _WIN32
     return _vsnprintf(buf, len, fmt, static_cast<char*>(hkargs));
+#else
+    return ::vsnprintf(buf, len, fmt, *static_cast<va_list*>(hkargs));   // hkargs points at a va_list
+#endif
 }
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x008B1730 XB1.2.1 0x827BDAE0 PC1.2 0x00709B70 PC1.1 0x00758F20 PC1.0 0x00758F70 XB1.0 ?.
 int HK_CALL hkString::snprintf(char* destination, int count, const char* format, ...)
 {
+#ifdef _WIN32
     return _vsnprintf(destination, count, format,
         reinterpret_cast<char*>(&format) + sizeof(format));
+#else
+    va_list args;
+    va_start(args, format);
+    int r = ::vsnprintf(destination, count, format, args);
+    va_end(args);
+    return r;
+#endif
 }
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x008B1750 XB1.2.1 ? PC1.2 0x00709B90 PC1.1 0x00758F40 PC1.0 0x00758F90 XB1.0 ?.
 int HK_CALL hkString::sprintf(char* destination, const char* format, ...)
 {
+#ifdef _WIN32
     return vsprintf(destination, format,
         reinterpret_cast<char*>(&format) + sizeof(format));
+#else
+    va_list args;
+    va_start(args, format);
+    int r = ::vsprintf(destination, format, args);
+    va_end(args);
+    return r;
+#endif
 }
 
 // Name src: OR PDB. Args src: FNV PDB.

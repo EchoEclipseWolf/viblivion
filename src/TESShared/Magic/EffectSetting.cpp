@@ -212,7 +212,7 @@ void EffectSetting::Copy(TESForm* apCopy)
 // The va_list overload;
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00415D40 XB1.2.1 ? PC1.2 0x00415D10 PC1.1 0x00415380 PC1.0 0x004155C0 XB1.0 ?.
-void EffectSetting::SetCounterEffects(UInt16 aiCount, char* aCounterEffects)
+void EffectSetting::SetCounterEffects(UInt16 aiCount, va_list aCounterEffects)
 {
     if (pCounterEffects)
     {

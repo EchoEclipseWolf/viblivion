@@ -72,7 +72,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -1035,8 +1035,10 @@ void Tile::Value::Set(const char* apString)
 }
 
 // Moves the tile under a new parent, next to a child it replaces.
+#ifndef __clang__   // folded in LinkFixes.cpp; clang instantiates the primary
 template <>
 void NiTPointerListBase<DFALL<Tile*>, Tile*>::AddHead(Tile* const& element);
+#endif
 
 // FUNCTION PC1.2.1 0x0058FAB0 XB1.2.1 0x822E7AA8 PC1.2 0x0058FA10 PC1.1 0x005822C0 PC1.0 0x00582470 XB1.0 ?.
 Tile::~Tile()

@@ -47,6 +47,9 @@
 #include "TESShared/TESModel.h"
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESTexture.h"
+// Explicit specialization defined below (declared before first use).
+template <>
+NiTStringTemplateMap<NiTPointerMap<char const *,NiObject * (*)(void)>, NiObject * (*)(void) >::~NiTStringTemplateMap();
 
 
 // FUNCTION PC1.2.1 0x007138D0 XB1.2.1 ? PC1.2 0x008DEF60 PC1.1 F0x007414F0 PC1.0 0x00856540 XB1.0 ?.

@@ -1,4 +1,5 @@
-// Win32 implementation of VkPlatform.h.
+// Win32 implementation of VkPlatform.h (builds without TES4_SDL).
+#ifndef TES4_SDL
 #include "RHI/Vulkan/VkPlatform.h"
 
 #include <algorithm>
@@ -9,6 +10,8 @@ namespace vk
 {
 namespace platform
 {
+
+PFN_vkGetInstanceProcAddr GetLoader() { return 0; }
 
 void GetSurfaceInstanceExtensions(std::vector<const char*>& kOut)
 {
@@ -93,3 +96,5 @@ void* GetPrimaryMonitor()
 }  // namespace platform
 }  // namespace vk
 }  // namespace rhi
+
+#endif

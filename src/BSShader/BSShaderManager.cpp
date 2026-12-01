@@ -111,7 +111,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -158,7 +158,7 @@
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -170,8 +170,8 @@
 #include "Oblivion/Interface/Menus/SleepWaitMenu.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiMultiTargetTransformController.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRefObject.h"
-#include <hkcollide/shape/list/hkListShape.h>
-#include <hkcollide/shape/transform/hkTransformShape.h>
+#include <hkcollide/shape/List/hkListShape.h>
+#include <hkcollide/shape/Transform/hkTransformShape.h>
 #include "BSShared/BSTPersistentList.h"
 #include "SDK/zlib/zlib121/zlib.h"
 #include "BSShader/WaterShader.h"

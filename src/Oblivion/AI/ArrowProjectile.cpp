@@ -88,7 +88,7 @@
 #include <hkcollide/shape/hkShapeRayCastInput.h>
 #include <hkcollide/shape/hkShapeRayCastOutput.h>
 #include <hkdynamics/entity/hkRigidBody.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkmath/linear/hkQuaternion.h>
 #include <hkmath/linear/hkTransform.h>

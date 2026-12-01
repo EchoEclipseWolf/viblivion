@@ -1,0 +1,1357 @@
+// Win32Compat.h on POSIX: path resolution, the file and find API, INI files and shell folders.
+// Paths: backslashes become slashes and each component is matched case-insensitively. Directory listings are
+// cached; Data is indexed once at startup and treated as read-only, other folders are re-listed when a name is
+// missing and the folder changed. Files the game creates through this layer go into the cache directly.
+#ifndef _WIN32
+
+#include "Port/Win32Compat.h"
+#include "Port/Posix/HandlePosix.h"
+#include "Port/PortLog.h"
+#include <dirent.h>
+#include <fnmatch.h>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <sys/statvfs.h>
+
+#undef fopen
+// The link wraps fopen (-Wl,--wrap=fopen): the macro in Win32Compat.h is undone by <cstdio>, so every fopen in
+// the game's objects reaches OpenFile through __wrap_fopen; __real_fopen is libc's.
+extern "C" FILE* __real_fopen(const char* apPath, const char* apMode);
+
+namespace
+{
+    struct DirCache
+    {
+        std::unordered_map<std::string, std::string> kNames;   // lower case -> on disk
+        struct timespec kMtime;
+        bool bFixed;   // Data: never re-listed
+    };
+
+    std::shared_timed_mutex g_kCacheLock;
+    std::unordered_map<std::string, DirCache>* g_pDirs;
+    std::string* g_pDataRoot;   // resolved Data folder; set once at startup
+
+    // Data is read-only while the game runs (writes through this layer update the cache): a folder listed once is
+    // never re-listed, so misses cost no stat.
+    bool UnderData(const std::string& akDir)
+    {
+        if (!g_pDataRoot)
+            return false;
+        const std::string& r = *g_pDataRoot;
+        return akDir.size() >= r.size() && !akDir.compare(0, r.size(), r) && (akDir.size() == r.size() || akDir[r.size()] == '/');
+    }
+
+    std::string Lower(const char* p, size_t n)
+    {
+        std::string s(p, n);
+        for (char& c : s)
+            c = (char)tolower((unsigned char)c);
+        return s;
+    }
+
+    bool ListDir(const std::string& akDir, DirCache& akOut)
+    {
+        DIR* d = opendir(akDir.empty() ? "." : akDir.c_str());
+        if (!d)
+            return false;
+        akOut.kNames.clear();
+        while (dirent* e = readdir(d))
+        {
+            if (e->d_name[0] == '.' && (!e->d_name[1] || (e->d_name[1] == '.' && !e->d_name[2])))
+                continue;
+            akOut.kNames.emplace(Lower(e->d_name, strlen(e->d_name)), e->d_name);
+        }
+        closedir(d);
+        struct stat s;
+        if (!stat(akDir.empty() ? "." : akDir.c_str(), &s))
+            akOut.kMtime = s.st_mtim;
+        return true;
+    }
+
+    // On-disk name of akName in akDir, or empty. Caller holds no lock.
+    std::string Lookup(const std::string& akDir, const char* apName, size_t auiLen)
+    {
+        std::string kLow = Lower(apName, auiLen);
+        {
+            std::shared_lock<std::shared_timed_mutex> l(g_kCacheLock);
+            if (g_pDirs)
+            {
+                auto it = g_pDirs->find(akDir);
+                if (it != g_pDirs->end())
+                {
+                    auto n = it->second.kNames.find(kLow);
+                    if (n != it->second.kNames.end())
+                        return n->second;
+                    if (it->second.bFixed)
+                        return std::string();
+                    struct stat s;
+                    if (stat(akDir.empty() ? "." : akDir.c_str(), &s) ||
+                        (s.st_mtim.tv_sec == it->second.kMtime.tv_sec && s.st_mtim.tv_nsec == it->second.kMtime.tv_nsec))
+                        return std::string();
+                }
+            }
+        }
+        DirCache kNew;
+        kNew.bFixed = UnderData(akDir);
+        if (!ListDir(akDir, kNew))
+            return std::string();
+        std::string kFound;
+        auto n = kNew.kNames.find(kLow);
+        if (n != kNew.kNames.end())
+            kFound = n->second;
+        std::unique_lock<std::shared_timed_mutex> l(g_kCacheLock);
+        if (!g_pDirs)
+            g_pDirs = new std::unordered_map<std::string, DirCache>;
+        (*g_pDirs)[akDir] = std::move(kNew);
+        return kFound;
+    }
+
+    void SplitParent(const std::string& akPath, std::string& akDir, std::string& akName)
+    {
+        size_t i = akPath.rfind('/');
+        if (i == std::string::npos)
+        {
+            akDir.clear();
+            akName = akPath;
+        }
+        else
+        {
+            akDir = i ? akPath.substr(0, i) : std::string("/");
+            akName = akPath.substr(i + 1);
+        }
+    }
+
+    // A file or folder appeared or went away through this layer.
+    void CacheUpdate(const char* apResolved, bool abExists)
+    {
+        std::string kDir, kName;
+        SplitParent(apResolved, kDir, kName);
+        std::unique_lock<std::shared_timed_mutex> l(g_kCacheLock);
+        if (!g_pDirs)
+            return;
+        auto it = g_pDirs->find(kDir);
+        if (it == g_pDirs->end())
+            return;
+        std::string kLow = Lower(kName.c_str(), kName.size());
+        if (abExists)
+            it->second.kNames[kLow] = kName;
+        else
+            it->second.kNames.erase(kLow);
+    }
+
+    std::string Resolve(const char* apPath)
+    {
+        std::string kIn(apPath);
+        for (char& c : kIn)
+            if (c == '\\')
+                c = '/';
+        // Drive letters ("C:/...") only reach here from data written on Windows; drop them.
+        if (kIn.size() >= 2 && kIn[1] == ':' && isalpha((unsigned char)kIn[0]))
+            kIn.erase(0, 2);
+        std::string kOut;
+        size_t i = 0;
+        if (!kIn.empty() && kIn[0] == '/')
+        {
+            kOut = "/";
+            i = 1;
+        }
+        bool bMissing = false;
+        while (i <= kIn.size())
+        {
+            size_t j = kIn.find('/', i);
+            if (j == std::string::npos)
+                j = kIn.size();
+            if (j > i)
+            {
+                const char* pName = kIn.c_str() + i;
+                size_t uiLen = j - i;
+                std::string kPart(pName, uiLen);
+                if (kPart != "." && kPart != ".." && !bMissing)
+                {
+                    std::string kDir = kOut;
+                    if (kDir.size() > 1 && kDir.back() == '/')
+                        kDir.pop_back();
+                    std::string kFound = Lookup(kDir, pName, uiLen);
+                    if (kFound.empty())
+                        bMissing = true;   // keep the rest as given
+                    else
+                        kPart = kFound;
+                }
+                if (!kOut.empty() && kOut.back() != '/')
+                    kOut += '/';
+                kOut += kPart;
+            }
+            i = j + 1;
+        }
+        if (kOut.empty())
+            kOut = ".";
+        return kOut;
+    }
+}
+
+namespace port
+{
+    const char* ResolvePathTemp(const char* apPath)
+    {
+        static __thread char s_acBuffer[4][1024];
+        static __thread int s_iNext;
+        char* p = s_acBuffer[s_iNext++ & 3];
+        if (!ResolvePath(apPath, p, sizeof(s_acBuffer[0])))
+            snprintf(p, sizeof(s_acBuffer[0]), "%s", apPath);
+        return p;
+    }
+
+    bool ResolvePath(const char* apPath, char* apOut, size_t auiSize)
+    {
+        if (!apPath)
+            return false;
+        std::string s = Resolve(apPath);
+        if (s.size() + 1 > auiSize)
+            return false;
+        memcpy(apOut, s.c_str(), s.size() + 1);
+        return true;
+    }
+
+    int MakeDirectory(const char* apPath)
+    {
+        const char* p = ResolvePathTemp(apPath);
+        int r = mkdir(p, 0755);
+        if (!r)
+            CacheUpdate(p, true);
+        return r;
+    }
+
+    // Folders under Data are listed when first used (UnderData): walking the whole tree up front stats every
+    // file, which took ~20 s over WSL's 9P mount.
+    void IndexDataFolder()
+    {
+        if (!g_pDataRoot)
+            g_pDataRoot = new std::string(Resolve("Data"));
+    }
+
+    FILE* OpenFile(const char* apPath, const char* apMode)
+    {
+        if (!apPath)
+            return 0;
+        const char* p = ResolvePathTemp(apPath);
+        FILE* f = __real_fopen(p, apMode);
+        if (f && (strchr(apMode, 'w') || strchr(apMode, 'a')))
+            CacheUpdate(p, true);
+        return f;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// File handles
+namespace
+{
+    struct File : port::Handle
+    {
+        int iFd;
+        bool bDeleteOnClose;
+        std::string kPath;
+        File(int aiFd) : iFd(aiFd), bDeleteOnClose(false) { iType = port::kFile; }
+        ~File()
+        {
+            if (iFd >= 0)
+                close(iFd);
+            if (bDeleteOnClose)
+                unlink(kPath.c_str());
+        }
+    };
+
+    File* AsFile(HANDLE h)
+    {
+        if (!h || h == INVALID_HANDLE_VALUE || ((port::Handle*)h)->iType != port::kFile)
+            return 0;
+        return (File*)h;
+    }
+
+    DWORD Attributes(const struct stat& s, const char* apName)
+    {
+        DWORD a = S_ISDIR(s.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_ARCHIVE;
+        if (!(s.st_mode & S_IWUSR))
+            a |= FILE_ATTRIBUTE_READONLY;
+        const char* b = strrchr(apName, '/');
+        b = b ? b + 1 : apName;
+        if (b[0] == '.' && b[1] && strcmp(b, ".."))
+            a |= FILE_ATTRIBUTE_HIDDEN;
+        return a;
+    }
+}
+
+HANDLE CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD, LPSECURITY_ATTRIBUTES, DWORD dwCreationDisposition,
+                   DWORD dwFlagsAndAttributes, HANDLE)
+{
+    const char* p = port::ResolvePathTemp(lpFileName);
+    int iFlags = (dwDesiredAccess & (GENERIC_WRITE | GENERIC_ALL)) ? ((dwDesiredAccess & (GENERIC_READ | GENERIC_ALL)) ? O_RDWR : O_WRONLY)
+                                                                  : O_RDONLY;
+    switch (dwCreationDisposition)
+    {
+    case CREATE_NEW: iFlags |= O_CREAT | O_EXCL; break;
+    case CREATE_ALWAYS: iFlags |= O_CREAT | O_TRUNC; break;
+    case OPEN_ALWAYS: iFlags |= O_CREAT; break;
+    case TRUNCATE_EXISTING: iFlags |= O_TRUNC; break;
+    default: break;
+    }
+    bool bExisted = !access(p, F_OK);
+    int fd = open(p, iFlags | O_CLOEXEC, 0644);
+    if (fd < 0)
+    {
+        port::SetErrorFromErrno(errno);
+        return INVALID_HANDLE_VALUE;
+    }
+    struct stat s;
+    if (!fstat(fd, &s) && S_ISDIR(s.st_mode) && !(dwFlagsAndAttributes & 0x02000000))   // FILE_FLAG_BACKUP_SEMANTICS
+    {
+        close(fd);
+        SetLastError(ERROR_ACCESS_DENIED);
+        return INVALID_HANDLE_VALUE;
+    }
+    File* f = new File(fd);
+    f->kPath = p;
+    f->bDeleteOnClose = (dwFlagsAndAttributes & FILE_FLAG_DELETE_ON_CLOSE) != 0;
+    if (!bExisted)
+        CacheUpdate(p, true);
+    // OPEN_ALWAYS and CREATE_ALWAYS report an existing file this way.
+    SetLastError(bExisted && (dwCreationDisposition == OPEN_ALWAYS || dwCreationDisposition == CREATE_ALWAYS)
+                 ? ERROR_ALREADY_EXISTS : ERROR_SUCCESS);
+    return f;
+}
+
+BOOL ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD n, LPDWORD lpRead, LPOVERLAPPED)
+{
+    File* f = AsFile(hFile);
+    if (lpRead)
+        *lpRead = 0;
+    if (!f)
+    {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+    size_t uiDone = 0;
+    while (uiDone < n)
+    {
+        ssize_t r = read(f->iFd, (char*)lpBuffer + uiDone, n - uiDone);
+        if (r < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            port::SetErrorFromErrno(errno);
+            if (lpRead)
+                *lpRead = (DWORD)uiDone;
+            return FALSE;
+        }
+        if (!r)
+            break;
+        uiDone += (size_t)r;
+    }
+    if (lpRead)
+        *lpRead = (DWORD)uiDone;
+    return TRUE;
+}
+
+BOOL WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD n, LPDWORD lpWritten, LPOVERLAPPED)
+{
+    File* f = AsFile(hFile);
+    if (lpWritten)
+        *lpWritten = 0;
+    if (!f)
+    {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+    size_t uiDone = 0;
+    while (uiDone < n)
+    {
+        ssize_t r = write(f->iFd, (const char*)lpBuffer + uiDone, n - uiDone);
+        if (r < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            port::SetErrorFromErrno(errno);
+            if (lpWritten)
+                *lpWritten = (DWORD)uiDone;
+            return FALSE;
+        }
+        uiDone += (size_t)r;
+    }
+    if (lpWritten)
+        *lpWritten = (DWORD)uiDone;
+    return TRUE;
+}
+
+static int Whence(DWORD m) { return m == FILE_CURRENT ? SEEK_CUR : m == FILE_END ? SEEK_END : SEEK_SET; }
+
+DWORD SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh, DWORD dwMoveMethod)
+{
+    File* f = AsFile(hFile);
+    if (!f)
+    {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return INVALID_SET_FILE_POINTER;
+    }
+    off_t o = lpDistanceToMoveHigh ? (off_t)(((ULONGLONG)(DWORD)*lpDistanceToMoveHigh << 32) | (DWORD)lDistanceToMove)
+                                   : (off_t)lDistanceToMove;
+    off_t r = lseek(f->iFd, o, Whence(dwMoveMethod));
+    if (r < 0)
+    {
+        port::SetErrorFromErrno(errno);
+        return INVALID_SET_FILE_POINTER;
+    }
+    if (lpDistanceToMoveHigh)
+        *lpDistanceToMoveHigh = (LONG)((ULONGLONG)r >> 32);
+    SetLastError(NO_ERROR);
+    return (DWORD)r;
+}
+
+BOOL SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, PLARGE_INTEGER lpNewFilePointer, DWORD dwMoveMethod)
+{
+    File* f = AsFile(hFile);
+    if (!f)
+        return FALSE;
+    off_t r = lseek(f->iFd, (off_t)liDistanceToMove.QuadPart, Whence(dwMoveMethod));
+    if (r < 0)
+    {
+        port::SetErrorFromErrno(errno);
+        return FALSE;
+    }
+    if (lpNewFilePointer)
+        lpNewFilePointer->QuadPart = r;
+    return TRUE;
+}
+
+DWORD GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh)
+{
+    File* f = AsFile(hFile);
+    struct stat s;
+    if (!f || fstat(f->iFd, &s))
+        return INVALID_FILE_SIZE;
+    if (lpFileSizeHigh)
+        *lpFileSizeHigh = (DWORD)((ULONGLONG)s.st_size >> 32);
+    return (DWORD)s.st_size;
+}
+
+BOOL GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)
+{
+    File* f = AsFile(hFile);
+    struct stat s;
+    if (!f || fstat(f->iFd, &s))
+        return FALSE;
+    lpFileSize->QuadPart = s.st_size;
+    return TRUE;
+}
+
+BOOL SetEndOfFile(HANDLE hFile)
+{
+    File* f = AsFile(hFile);
+    if (!f)
+        return FALSE;
+    off_t o = lseek(f->iFd, 0, SEEK_CUR);
+    return o >= 0 && !ftruncate(f->iFd, o);
+}
+
+BOOL FlushFileBuffers(HANDLE hFile)
+{
+    File* f = AsFile(hFile);
+    return f && !fsync(f->iFd);
+}
+
+DWORD GetFileType(HANDLE hFile) { return AsFile(hFile) ? FILE_TYPE_DISK : 0; }
+
+BOOL GetFileTime(HANDLE hFile, LPFILETIME c, LPFILETIME a, LPFILETIME w)
+{
+    File* f = AsFile(hFile);
+    struct stat s;
+    if (!f || fstat(f->iFd, &s))
+        return FALSE;
+    if (c)
+        port::UnixToFileTime(s.st_mtim.tv_sec, s.st_mtim.tv_nsec, c);
+    if (a)
+        port::UnixToFileTime(s.st_atim.tv_sec, s.st_atim.tv_nsec, a);
+    if (w)
+        port::UnixToFileTime(s.st_mtim.tv_sec, s.st_mtim.tv_nsec, w);
+    return TRUE;
+}
+
+BOOL SetFileTime(HANDLE hFile, const FILETIME*, const FILETIME* a, const FILETIME* w)
+{
+    File* f = AsFile(hFile);
+    if (!f)
+        return FALSE;
+    timespec t[2];
+    t[0].tv_nsec = t[1].tv_nsec = UTIME_OMIT;
+    if (a)
+        port::FileTimeToUnix(a, t[0].tv_sec, t[0].tv_nsec);
+    if (w)
+        port::FileTimeToUnix(w, t[1].tv_sec, t[1].tv_nsec);
+    return !futimens(f->iFd, t);
+}
+
+BOOL GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMATION p)
+{
+    File* f = AsFile(hFile);
+    struct stat s;
+    if (!f || fstat(f->iFd, &s))
+        return FALSE;
+    memset(p, 0, sizeof(*p));
+    p->dwFileAttributes = Attributes(s, f->kPath.c_str());
+    port::UnixToFileTime(s.st_mtim.tv_sec, s.st_mtim.tv_nsec, &p->ftCreationTime);
+    port::UnixToFileTime(s.st_atim.tv_sec, s.st_atim.tv_nsec, &p->ftLastAccessTime);
+    p->ftLastWriteTime = p->ftCreationTime;
+    p->dwVolumeSerialNumber = (DWORD)s.st_dev;
+    p->nFileSizeHigh = (DWORD)((ULONGLONG)s.st_size >> 32);
+    p->nFileSizeLow = (DWORD)s.st_size;
+    p->nNumberOfLinks = (DWORD)s.st_nlink;
+    p->nFileIndexHigh = (DWORD)((ULONGLONG)s.st_ino >> 32);
+    p->nFileIndexLow = (DWORD)s.st_ino;
+    return TRUE;
+}
+
+DWORD GetFileAttributesA(LPCSTR lpFileName)
+{
+    const char* p = port::ResolvePathTemp(lpFileName);
+    struct stat s;
+    if (stat(p, &s))
+    {
+        port::SetErrorFromErrno(errno);
+        return INVALID_FILE_ATTRIBUTES;
+    }
+    return Attributes(s, p);
+}
+
+BOOL GetFileAttributesExA(LPCSTR lpFileName, GET_FILEEX_INFO_LEVELS, LPVOID lpFileInformation)
+{
+    const char* p = port::ResolvePathTemp(lpFileName);
+    struct stat s;
+    if (stat(p, &s))
+    {
+        port::SetErrorFromErrno(errno);
+        return FALSE;
+    }
+    WIN32_FILE_ATTRIBUTE_DATA* d = (WIN32_FILE_ATTRIBUTE_DATA*)lpFileInformation;
+    d->dwFileAttributes = Attributes(s, p);
+    port::UnixToFileTime(s.st_mtim.tv_sec, s.st_mtim.tv_nsec, &d->ftCreationTime);
+    port::UnixToFileTime(s.st_atim.tv_sec, s.st_atim.tv_nsec, &d->ftLastAccessTime);
+    d->ftLastWriteTime = d->ftCreationTime;
+    d->nFileSizeHigh = (DWORD)((ULONGLONG)s.st_size >> 32);
+    d->nFileSizeLow = (DWORD)s.st_size;
+    return TRUE;
+}
+
+BOOL SetFileAttributesA(LPCSTR lpFileName, DWORD dwFileAttributes)
+{
+    const char* p = port::ResolvePathTemp(lpFileName);
+    struct stat s;
+    if (stat(p, &s))
+        return FALSE;
+    mode_t m = (dwFileAttributes & FILE_ATTRIBUTE_READONLY) ? (s.st_mode & ~(mode_t)0222) : (s.st_mode | S_IWUSR);
+    return !chmod(p, m);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Find: the folder part is resolved, the last component is a case-insensitive pattern. "." and ".." are listed
+// as Windows does.
+namespace
+{
+    struct Find : port::Handle
+    {
+        std::string kDir;
+        std::vector<std::string> kNames;
+        std::vector<unsigned char> kTypes;   // d_type of each name
+        size_t uiNext;
+        bool bBasic;   // FindExInfoBasic: name and directory flag only, no stat when d_type answers
+        Find() : uiNext(0), bBasic(false) { iType = port::kFind; }
+    };
+
+    bool FillFind(Find* f, WIN32_FIND_DATAA* d)
+    {
+        while (f->uiNext < f->kNames.size())
+        {
+            const unsigned char ucType = f->kTypes[f->uiNext];
+            const std::string& n = f->kNames[f->uiNext++];
+            if (f->bBasic && (ucType == DT_DIR || ucType == DT_REG))
+            {
+                memset(d, 0, sizeof(*d));
+                d->dwFileAttributes = ucType == DT_DIR ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_ARCHIVE;
+                snprintf(d->cFileName, sizeof(d->cFileName), "%s", n.c_str());
+                return true;
+            }
+            std::string kFull = f->kDir + "/" + n;
+            struct stat s;
+            if (stat(kFull.c_str(), &s))
+                continue;
+            memset(d, 0, sizeof(*d));
+            d->dwFileAttributes = Attributes(s, n.c_str());
+            port::UnixToFileTime(s.st_mtim.tv_sec, s.st_mtim.tv_nsec, &d->ftCreationTime);
+            port::UnixToFileTime(s.st_atim.tv_sec, s.st_atim.tv_nsec, &d->ftLastAccessTime);
+            d->ftLastWriteTime = d->ftCreationTime;
+            if (!S_ISDIR(s.st_mode))
+            {
+                d->nFileSizeHigh = (DWORD)((ULONGLONG)s.st_size >> 32);
+                d->nFileSizeLow = (DWORD)s.st_size;
+            }
+            snprintf(d->cFileName, sizeof(d->cFileName), "%s", n.c_str());
+            return true;
+        }
+        return false;
+    }
+
+    Find* StartFind(const char* apSpec)
+    {
+        std::string kSpec(apSpec);
+        for (char& c : kSpec)
+            if (c == '\\')
+                c = '/';
+        std::string kDir, kPattern;
+        SplitParent(kSpec, kDir, kPattern);
+        if (kPattern == "*.*")
+            kPattern = "*";
+        Find* f = new Find;
+        f->kDir = kDir.empty() ? std::string(".") : Resolve(kDir.c_str());
+        DIR* d = opendir(f->kDir.c_str());
+        if (!d)
+        {
+            delete f;
+            return 0;
+        }
+        bool bWild = kPattern.find_first_of("*?") != std::string::npos;
+        while (dirent* e = readdir(d))
+        {
+            if (bWild ? !fnmatch(kPattern.c_str(), e->d_name, FNM_CASEFOLD | FNM_PERIOD * 0)
+                      : !strcasecmp(kPattern.c_str(), e->d_name))
+            {
+                f->kNames.push_back(e->d_name);
+                f->kTypes.push_back(e->d_type);
+            }
+        }
+        closedir(d);
+        return f;
+    }
+}
+
+// FindExInfoBasic leaves size and times zero here (Windows fills them): its one caller, the loose-file listing,
+// reads names and the directory flag, and a stat per file is what makes listing Data slow over 9P.
+HANDLE FindFirstFileExA(LPCSTR lpFileName, FINDEX_INFO_LEVELS eLevel, LPVOID lpFindFileData, FINDEX_SEARCH_OPS, LPVOID, DWORD)
+{
+    Find* f = StartFind(lpFileName);
+    if (f)
+        f->bBasic = eLevel == FindExInfoBasic;
+    if (!f || !FillFind(f, (LPWIN32_FIND_DATAA)lpFindFileData))
+    {
+        delete f;
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return INVALID_HANDLE_VALUE;
+    }
+    return f;
+}
+
+HANDLE FindFirstFileA(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData)
+{
+    Find* f = StartFind(lpFileName);
+    if (!f || !FillFind(f, lpFindFileData))
+    {
+        delete f;
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return INVALID_HANDLE_VALUE;
+    }
+    return f;
+}
+
+BOOL FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)
+{
+    if (!hFindFile || hFindFile == INVALID_HANDLE_VALUE || ((port::Handle*)hFindFile)->iType != port::kFind)
+        return FALSE;
+    if (FillFind((Find*)hFindFile, lpFindFileData))
+        return TRUE;
+    SetLastError(ERROR_NO_MORE_FILES);
+    return FALSE;
+}
+
+BOOL FindClose(HANDLE hFindFile)
+{
+    if (!hFindFile || hFindFile == INVALID_HANDLE_VALUE)
+        return FALSE;
+    ((port::Handle*)hFindFile)->Release();
+    return TRUE;
+}
+
+intptr_t _findfirst(const char* filespec, struct _finddata_t* fileinfo)
+{
+    WIN32_FIND_DATAA d;
+    HANDLE h = FindFirstFileA(filespec, &d);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        errno = ENOENT;
+        return -1;
+    }
+    fileinfo->attrib = d.dwFileAttributes & 0x3F;
+    time_t sec;
+    long ns;
+    port::FileTimeToUnix(&d.ftLastWriteTime, sec, ns);
+    fileinfo->time_create = fileinfo->time_access = fileinfo->time_write = sec;
+    fileinfo->size = d.nFileSizeLow;
+    snprintf(fileinfo->name, sizeof(fileinfo->name), "%s", d.cFileName);
+    return (intptr_t)h;
+}
+
+int _findnext(intptr_t handle, struct _finddata_t* fileinfo)
+{
+    WIN32_FIND_DATAA d;
+    if (!FindNextFileA((HANDLE)handle, &d))
+    {
+        errno = ENOENT;
+        return -1;
+    }
+    fileinfo->attrib = d.dwFileAttributes & 0x3F;
+    time_t sec;
+    long ns;
+    port::FileTimeToUnix(&d.ftLastWriteTime, sec, ns);
+    fileinfo->time_create = fileinfo->time_access = fileinfo->time_write = sec;
+    fileinfo->size = d.nFileSizeLow;
+    snprintf(fileinfo->name, sizeof(fileinfo->name), "%s", d.cFileName);
+    return 0;
+}
+
+int _findclose(intptr_t handle) { return FindClose((HANDLE)handle) ? 0 : -1; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Folders and whole files
+BOOL CreateDirectoryA(LPCSTR lpPathName, LPSECURITY_ATTRIBUTES)
+{
+    const char* p = port::ResolvePathTemp(lpPathName);
+    if (mkdir(p, 0755))
+    {
+        port::SetErrorFromErrno(errno);
+        return FALSE;
+    }
+    CacheUpdate(p, true);
+    return TRUE;
+}
+
+BOOL RemoveDirectoryA(LPCSTR lpPathName)
+{
+    const char* p = port::ResolvePathTemp(lpPathName);
+    if (rmdir(p))
+    {
+        port::SetErrorFromErrno(errno);
+        return FALSE;
+    }
+    CacheUpdate(p, false);
+    return TRUE;
+}
+
+BOOL DeleteFileA(LPCSTR lpFileName)
+{
+    const char* p = port::ResolvePathTemp(lpFileName);
+    if (unlink(p))
+    {
+        port::SetErrorFromErrno(errno);
+        return FALSE;
+    }
+    CacheUpdate(p, false);
+    return TRUE;
+}
+
+BOOL CopyFileA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName, BOOL bFailIfExists)
+{
+    std::string kFrom = Resolve(lpExistingFileName), kTo = Resolve(lpNewFileName);
+    int in = open(kFrom.c_str(), O_RDONLY | O_CLOEXEC);
+    if (in < 0)
+    {
+        port::SetErrorFromErrno(errno);
+        return FALSE;
+    }
+    int out = open(kTo.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC | (bFailIfExists ? O_EXCL : O_TRUNC), 0644);
+    if (out < 0)
+    {
+        port::SetErrorFromErrno(errno);
+        close(in);
+        return FALSE;
+    }
+    char acBuf[65536];
+    bool bOk = true;
+    for (;;)
+    {
+        ssize_t r = read(in, acBuf, sizeof(acBuf));
+        if (r <= 0)
+        {
+            bOk = r == 0;
+            break;
+        }
+        if (write(out, acBuf, (size_t)r) != r)
+        {
+            bOk = false;
+            break;
+        }
+    }
+    close(in);
+    close(out);
+    CacheUpdate(kTo.c_str(), true);
+    return bOk;
+}
+
+BOOL MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName, DWORD dwFlags)
+{
+    std::string kFrom = Resolve(lpExistingFileName), kTo = Resolve(lpNewFileName);
+    if (!(dwFlags & MOVEFILE_REPLACE_EXISTING) && !access(kTo.c_str(), F_OK))
+    {
+        SetLastError(ERROR_ALREADY_EXISTS);
+        return FALSE;
+    }
+    if (rename(kFrom.c_str(), kTo.c_str()))
+    {
+        port::SetErrorFromErrno(errno);
+        return FALSE;
+    }
+    CacheUpdate(kFrom.c_str(), false);
+    CacheUpdate(kTo.c_str(), true);
+    return TRUE;
+}
+
+BOOL MoveFileA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName) { return MoveFileExA(lpExistingFileName, lpNewFileName, 0); }
+
+DWORD GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)
+{
+    char acCwd[4096];
+    if (!getcwd(acCwd, sizeof(acCwd)))
+        return 0;
+    DWORD n = (DWORD)strlen(acCwd);
+    if (n + 1 > nBufferLength)
+        return n + 1;
+    memcpy(lpBuffer, acCwd, n + 1);
+    return n;
+}
+
+BOOL SetCurrentDirectoryA(LPCSTR lpPathName) { return !chdir(port::ResolvePathTemp(lpPathName)); }
+
+DWORD GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength, LPSTR lpBuffer, LPSTR* lpFilePart)
+{
+    std::string p = Resolve(lpFileName);
+    if (p.empty() || p[0] != '/')
+    {
+        char acCwd[4096];
+        if (!getcwd(acCwd, sizeof(acCwd)))
+            return 0;
+        p = std::string(acCwd) + "/" + (p == "." ? std::string() : p);
+    }
+    DWORD n = (DWORD)p.size();
+    if (n + 1 > nBufferLength)
+        return n + 1;
+    memcpy(lpBuffer, p.c_str(), n + 1);
+    if (lpFilePart)
+    {
+        char* s = strrchr(lpBuffer, '/');
+        *lpFilePart = s ? s + 1 : lpBuffer;
+    }
+    return n;
+}
+
+char* _fullpath(char* absPath, const char* relPath, size_t maxLength)
+{
+    char acBuf[4096];
+    if (!GetFullPathNameA(relPath, sizeof(acBuf), acBuf, 0))
+        return 0;
+    if (!absPath)
+        return strdup(acBuf);
+    if (strlen(acBuf) + 1 > maxLength)
+        return 0;
+    strcpy(absPath, acBuf);
+    return absPath;
+}
+
+DWORD GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer)
+{
+    const char* t = getenv("TMPDIR");
+    std::string p = std::string(t && *t ? t : "/tmp") + "/";
+    if (p.size() + 1 > nBufferLength)
+        return (DWORD)p.size() + 1;
+    memcpy(lpBuffer, p.c_str(), p.size() + 1);
+    return (DWORD)p.size();
+}
+
+UINT GetTempFileNameA(LPCSTR lpPathName, LPCSTR lpPrefixString, UINT uUnique, LPSTR lpTempFileName)
+{
+    static std::atomic<unsigned> s_uiNext(1);
+    UINT u = uUnique ? uUnique : (UINT)(getpid() * 131 + s_uiNext++) & 0xFFFF;
+    sprintf(lpTempFileName, "%s/%.3s%04X.tmp", port::ResolvePathTemp(lpPathName), lpPrefixString, u);
+    if (!uUnique)
+    {
+        int fd = open(lpTempFileName, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+        if (fd >= 0)
+            close(fd);
+    }
+    return u;
+}
+
+DWORD GetModuleFileNameA(HMODULE, LPSTR lpFilename, DWORD nSize)
+{
+    ssize_t n = readlink("/proc/self/exe", lpFilename, nSize ? nSize - 1 : 0);
+    if (n < 0)
+        return 0;
+    lpFilename[n] = 0;
+    return (DWORD)n;
+}
+
+BOOL GetDiskFreeSpaceExA(LPCSTR lpDirectoryName, PULARGE_INTEGER lpFree, PULARGE_INTEGER lpTotal, PULARGE_INTEGER lpTotalFree)
+{
+    struct statvfs s;
+    if (statvfs(lpDirectoryName ? port::ResolvePathTemp(lpDirectoryName) : ".", &s))
+        return FALSE;
+    if (lpFree)
+        lpFree->QuadPart = (ULONGLONG)s.f_bavail * s.f_frsize;
+    if (lpTotal)
+        lpTotal->QuadPart = (ULONGLONG)s.f_blocks * s.f_frsize;
+    if (lpTotalFree)
+        lpTotalFree->QuadPart = (ULONGLONG)s.f_bfree * s.f_frsize;
+    return TRUE;
+}
+
+BOOL GetDiskFreeSpaceA(LPCSTR lpRootPathName, LPDWORD lpSectorsPerCluster, LPDWORD lpBytesPerSector,
+                       LPDWORD lpNumberOfFreeClusters, LPDWORD lpTotalNumberOfClusters)
+{
+    struct statvfs s;
+    if (statvfs(lpRootPathName ? port::ResolvePathTemp(lpRootPathName) : ".", &s))
+        return FALSE;
+    if (lpSectorsPerCluster)
+        *lpSectorsPerCluster = 1;
+    if (lpBytesPerSector)
+        *lpBytesPerSector = (DWORD)s.f_frsize;
+    ULONGLONG uiFree = s.f_bavail, uiTotal = s.f_blocks;
+    if (lpNumberOfFreeClusters)
+        *lpNumberOfFreeClusters = (DWORD)(uiFree > 0xFFFFFFFFull ? 0xFFFFFFFFull : uiFree);
+    if (lpTotalNumberOfClusters)
+        *lpTotalNumberOfClusters = (DWORD)(uiTotal > 0xFFFFFFFFull ? 0xFFFFFFFFull : uiTotal);
+    return TRUE;
+}
+
+UINT GetDriveTypeA(LPCSTR) { return DRIVE_FIXED; }
+DWORD GetLogicalDrives() { return 1u << 2; }
+BOOL GetVolumeInformationA(LPCSTR, LPSTR n, DWORD nn, LPDWORD serial, LPDWORD maxlen, LPDWORD flags, LPSTR fs, DWORD fsn)
+{
+    if (n && nn)
+        n[0] = 0;
+    if (serial)
+        *serial = 0;
+    if (maxlen)
+        *maxlen = 255;
+    if (flags)
+        *flags = 0;
+    if (fs && fsn)
+        snprintf(fs, fsn, "ext4");
+    return TRUE;
+}
+
+void _splitpath(const char* path, char* drive, char* dir, char* fname, char* ext)
+{
+    const char* p = path;
+    if (drive)
+        drive[0] = 0;
+    if (p[0] && p[1] == ':')
+    {
+        if (drive)
+        {
+            drive[0] = p[0];
+            drive[1] = ':';
+            drive[2] = 0;
+        }
+        p += 2;
+    }
+    const char* pSlash = 0;
+    for (const char* q = p; *q; ++q)
+        if (*q == '/' || *q == '\\')
+            pSlash = q;
+    const char* pName = pSlash ? pSlash + 1 : p;
+    if (dir)
+    {
+        size_t n = (size_t)(pName - p);
+        memcpy(dir, p, n);
+        dir[n] = 0;
+    }
+    const char* pDot = strrchr(pName, '.');
+    if (!pDot)
+        pDot = pName + strlen(pName);
+    if (fname)
+    {
+        memcpy(fname, pName, (size_t)(pDot - pName));
+        fname[pDot - pName] = 0;
+    }
+    if (ext)
+        strcpy(ext, pDot);
+}
+
+void _makepath(char* path, const char* drive, const char* dir, const char* fname, const char* ext)
+{
+    path[0] = 0;
+    if (drive && *drive)
+    {
+        path[0] = drive[0];
+        path[1] = ':';
+        path[2] = 0;
+    }
+    if (dir && *dir)
+    {
+        strcat(path, dir);
+        char c = dir[strlen(dir) - 1];
+        if (c != '/' && c != '\\')
+            strcat(path, "\\");
+    }
+    if (fname)
+        strcat(path, fname);
+    if (ext && *ext)
+    {
+        if (*ext != '.')
+            strcat(path, ".");
+        strcat(path, ext);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Shell folders. Documents and Local AppData both live in $XDG_DATA_HOME/viblivion (TES4_USER_DIR overrides), so
+// saves land in .../viblivion/My Games/Oblivion and plugins.txt in .../viblivion/Local/Oblivion.
+static void MakePath(const std::string& p)
+{
+    for (size_t i = 1; i <= p.size(); ++i)
+        if (i == p.size() || p[i] == '/')
+            mkdir(p.substr(0, i).c_str(), 0755);
+}
+
+HRESULT SHGetFolderPathA(HWND, int csidl, HANDLE, DWORD, LPSTR pszPath)
+{
+    std::string kBase;
+    if (const char* e = getenv("TES4_USER_DIR"))
+        kBase = e;
+    else if (const char* x = getenv("XDG_DATA_HOME"))
+        kBase = std::string(x) + "/viblivion";
+    else if (const char* h = getenv("HOME"))
+        kBase = std::string(h) + "/.local/share/viblivion";
+    else
+        return E_FAIL;
+    switch (csidl & 0xFF)
+    {
+    case CSIDL_PERSONAL: break;
+    case CSIDL_LOCAL_APPDATA: kBase += "/Local"; break;
+    case CSIDL_APPDATA: kBase += "/Roaming"; break;
+    case CSIDL_COMMON_APPDATA: kBase += "/Common"; break;
+    default: return E_FAIL;
+    }
+    MakePath(kBase);
+    snprintf(pszPath, MAX_PATH, "%s", kBase.c_str());
+    return S_OK;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// INI files: parsed once per file and kept until the file changes; writes go straight to disk.
+namespace
+{
+    struct IniFile
+    {
+        std::vector<std::string> kLines;
+        struct timespec kMtime;
+        off_t iSize;
+    };
+    std::mutex g_kIniLock;
+    std::unordered_map<std::string, IniFile>* g_pInis;
+
+    void Trim(std::string& s)
+    {
+        size_t a = s.find_first_not_of(" \t\r\n");
+        size_t b = s.find_last_not_of(" \t\r\n");
+        s = a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+    }
+
+    bool IsSection(const std::string& akLine, std::string* apName)
+    {
+        std::string s = akLine;
+        Trim(s);
+        if (s.size() < 2 || s[0] != '[')
+            return false;
+        size_t e = s.find(']');
+        if (e == std::string::npos)
+            return false;
+        if (apName)
+        {
+            *apName = s.substr(1, e - 1);
+            Trim(*apName);
+        }
+        return true;
+    }
+
+    bool IsKey(const std::string& akLine, std::string& akKey, std::string& akValue)
+    {
+        std::string s = akLine;
+        Trim(s);
+        if (s.empty() || s[0] == ';')
+            return false;
+        size_t e = s.find('=');
+        if (e == std::string::npos)
+            return false;
+        akKey = s.substr(0, e);
+        akValue = s.substr(e + 1);
+        Trim(akKey);
+        Trim(akValue);
+        if (akValue.size() >= 2 && ((akValue[0] == '"' && akValue.back() == '"') || (akValue[0] == '\'' && akValue.back() == '\'')))
+            akValue = akValue.substr(1, akValue.size() - 2);
+        return true;
+    }
+
+    // Caller holds g_kIniLock.
+    IniFile* LoadIni(const std::string& akPath)
+    {
+        if (!g_pInis)
+            g_pInis = new std::unordered_map<std::string, IniFile>;
+        struct stat s;
+        bool bExists = !stat(akPath.c_str(), &s);
+        auto it = g_pInis->find(akPath);
+        if (it != g_pInis->end())
+        {
+            if (!bExists)
+            {
+                it->second.kLines.clear();
+                return &it->second;
+            }
+            if (s.st_mtim.tv_sec == it->second.kMtime.tv_sec && s.st_mtim.tv_nsec == it->second.kMtime.tv_nsec &&
+                s.st_size == it->second.iSize)
+                return &it->second;
+        }
+        IniFile& f = (*g_pInis)[akPath];
+        f.kLines.clear();
+        f.iSize = -1;
+        if (bExists)
+        {
+            f.kMtime = s.st_mtim;
+            f.iSize = s.st_size;
+            if (FILE* p = __real_fopen(akPath.c_str(), "rb"))
+            {
+                std::string kLine;
+                int c;
+                while ((c = fgetc(p)) != EOF)
+                {
+                    if (c == '\n')
+                    {
+                        if (!kLine.empty() && kLine.back() == '\r')
+                            kLine.pop_back();
+                        f.kLines.push_back(kLine);
+                        kLine.clear();
+                    }
+                    else
+                        kLine += (char)c;
+                }
+                if (!kLine.empty())
+                    f.kLines.push_back(kLine);
+                fclose(p);
+            }
+        }
+        return &f;
+    }
+
+    bool SaveIni(const std::string& akPath, IniFile* f)
+    {
+        FILE* p = __real_fopen(akPath.c_str(), "wb");
+        if (!p)
+            return false;
+        for (const std::string& l : f->kLines)
+        {
+            fputs(l.c_str(), p);
+            fputs("\r\n", p);
+        }
+        fclose(p);
+        CacheUpdate(akPath.c_str(), true);
+        struct stat s;
+        if (!stat(akPath.c_str(), &s))
+        {
+            f->kMtime = s.st_mtim;
+            f->iSize = s.st_size;
+        }
+        return true;
+    }
+
+    DWORD CopyOut(const std::string& s, LPSTR d, DWORD n)
+    {
+        if (!d || !n)
+            return 0;
+        DWORD c = (DWORD)s.size() < n - 1 ? (DWORD)s.size() : n - 1;
+        memcpy(d, s.c_str(), c);
+        d[c] = 0;
+        return c;
+    }
+
+    // A list of names, each zero-terminated, the whole ending in two zeros (truncated as Windows does).
+    DWORD CopyList(const std::vector<std::string>& v, LPSTR d, DWORD n)
+    {
+        if (!d || n < 2)
+            return 0;
+        DWORD o = 0;
+        for (const std::string& s : v)
+        {
+            if (o + s.size() + 2 > n)
+            {
+                d[o] = 0;
+                if (o + 1 < n)
+                    d[o + 1] = 0;
+                return n - 2;
+            }
+            memcpy(d + o, s.c_str(), s.size() + 1);
+            o += (DWORD)s.size() + 1;
+        }
+        d[o] = 0;
+        if (!o && n > 1)
+            d[1] = 0;
+        return o;
+    }
+}
+
+DWORD GetPrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpDefault, LPSTR lpReturnedString, DWORD nSize,
+                               LPCSTR lpFileName)
+{
+    std::string kPath = Resolve(lpFileName ? lpFileName : "win.ini");
+    std::lock_guard<std::mutex> l(g_kIniLock);
+    IniFile* f = LoadIni(kPath);
+    std::vector<std::string> kList;
+    bool bInSection = false;
+    for (const std::string& line : f->kLines)
+    {
+        std::string kName, kKey, kValue;
+        if (IsSection(line, &kName))
+        {
+            if (!lpAppName)
+                kList.push_back(kName);
+            bInSection = lpAppName && !strcasecmp(kName.c_str(), lpAppName);
+            continue;
+        }
+        if (!bInSection || !IsKey(line, kKey, kValue))
+            continue;
+        if (!lpKeyName)
+            kList.push_back(kKey);
+        else if (!strcasecmp(kKey.c_str(), lpKeyName))
+            return CopyOut(kValue, lpReturnedString, nSize);
+    }
+    if (!lpAppName || !lpKeyName)
+        return CopyList(kList, lpReturnedString, nSize);
+    std::string kDefault = lpDefault ? lpDefault : "";
+    size_t e = kDefault.find_last_not_of(' ');
+    kDefault.resize(e == std::string::npos ? 0 : e + 1);
+    return CopyOut(kDefault, lpReturnedString, nSize);
+}
+
+UINT GetPrivateProfileIntA(LPCSTR lpAppName, LPCSTR lpKeyName, INT nDefault, LPCSTR lpFileName)
+{
+    char acBuf[64];
+    if (!GetPrivateProfileStringA(lpAppName, lpKeyName, "", acBuf, sizeof(acBuf), lpFileName))
+        return (UINT)nDefault;
+    const char* p = acBuf;
+    while (*p == ' ' || *p == '\t')
+        ++p;
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'))
+        return (UINT)strtoul(p + 2, 0, 16);
+    if (!isdigit((unsigned char)*p) && *p != '-' && *p != '+')
+        return 0;
+    return (UINT)strtol(p, 0, 10);
+}
+
+DWORD GetPrivateProfileSectionA(LPCSTR lpAppName, LPSTR lpReturnedString, DWORD nSize, LPCSTR lpFileName)
+{
+    std::string kPath = Resolve(lpFileName);
+    std::lock_guard<std::mutex> l(g_kIniLock);
+    IniFile* f = LoadIni(kPath);
+    std::vector<std::string> kList;
+    bool bInSection = false;
+    for (const std::string& line : f->kLines)
+    {
+        std::string kName, kKey, kValue;
+        if (IsSection(line, &kName))
+        {
+            bInSection = !strcasecmp(kName.c_str(), lpAppName);
+            continue;
+        }
+        if (bInSection && IsKey(line, kKey, kValue))
+            kList.push_back(kKey + "=" + kValue);
+    }
+    return CopyList(kList, lpReturnedString, nSize);
+}
+
+DWORD GetPrivateProfileSectionNamesA(LPSTR lpszReturnBuffer, DWORD nSize, LPCSTR lpFileName)
+{
+    return GetPrivateProfileStringA(0, 0, 0, lpszReturnBuffer, nSize, lpFileName);
+}
+
+BOOL WritePrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpString, LPCSTR lpFileName)
+{
+    if (!lpAppName)
+        return FALSE;
+    std::string kPath = Resolve(lpFileName);
+    std::lock_guard<std::mutex> l(g_kIniLock);
+    IniFile* f = LoadIni(kPath);
+    std::vector<std::string>& v = f->kLines;
+    int iSection = -1, iEnd = (int)v.size();
+    for (int i = 0; i < (int)v.size(); ++i)
+    {
+        std::string kName;
+        if (IsSection(v[i], &kName))
+        {
+            if (iSection >= 0)
+            {
+                iEnd = i;
+                break;
+            }
+            if (!strcasecmp(kName.c_str(), lpAppName))
+                iSection = i;
+        }
+    }
+    if (iSection < 0)
+    {
+        if (!lpKeyName || !lpString)
+            return TRUE;
+        v.push_back(std::string("[") + lpAppName + "]");
+        v.push_back(std::string(lpKeyName) + "=" + lpString);
+        return SaveIni(kPath, f);
+    }
+    if (!lpKeyName)
+    {
+        v.erase(v.begin() + iSection, v.begin() + iEnd);
+        return SaveIni(kPath, f);
+    }
+    int iLastKey = iSection;
+    for (int i = iSection + 1; i < iEnd; ++i)
+    {
+        std::string kKey, kValue;
+        if (!IsKey(v[i], kKey, kValue))
+            continue;
+        iLastKey = i;
+        if (!strcasecmp(kKey.c_str(), lpKeyName))
+        {
+            if (lpString)
+                v[i] = kKey + "=" + lpString;
+            else
+                v.erase(v.begin() + i);
+            return SaveIni(kPath, f);
+        }
+    }
+    if (!lpString)
+        return TRUE;
+    v.insert(v.begin() + iLastKey + 1, std::string(lpKeyName) + "=" + lpString);
+    return SaveIni(kPath, f);
+}
+
+BOOL WritePrivateProfileSectionA(LPCSTR lpAppName, LPCSTR lpString, LPCSTR lpFileName)
+{
+    WritePrivateProfileStringA(lpAppName, 0, 0, lpFileName);
+    for (const char* p = lpString; p && *p; p += strlen(p) + 1)
+    {
+        std::string kPair(p);
+        size_t e = kPair.find('=');
+        if (e != std::string::npos)
+            WritePrivateProfileStringA(lpAppName, kPair.substr(0, e).c_str(), kPair.substr(e + 1).c_str(), lpFileName);
+    }
+    return TRUE;
+}
+
+extern "C" FILE* __wrap_fopen(const char* apPath, const char* apMode)
+{
+    return port::OpenFile(apPath, apMode);
+}
+
+#endif

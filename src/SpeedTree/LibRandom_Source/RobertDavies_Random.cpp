@@ -33,7 +33,7 @@ Real Random::Buffer[128];
 Real Normal::Nxi;
 Real* Normal::Nsx;
 Real* Normal::Nsfx;
-long Normal::count = 0;
+int Normal::count = 0;
 
 // utility functions
 
@@ -51,9 +51,9 @@ inline ExtReal  square(const ExtReal& x)    { return x * x; }
 // FUNCTION PC1.2.1 0x007A6CD0 XB1.2.1 0x826BEEC8 PC1.2 0x00948C30 PC1.1 0x00953FE0 PC1.0 0x00953DD0 XB1.0 ?.
 Real Random::Raw( )
 {
-   long iseed = (long) seed;
-   long hi = iseed / 127773L;                 // integer division
-   long lo = iseed - hi * 127773L;            // modulo
+   int iseed = (int) seed;
+   int hi = iseed / 127773L;                 // integer division
+   int lo = iseed - hi * 127773L;            // modulo
    iseed = 16807 * lo - 2836 * hi;
    if (iseed <= 0)
        iseed += 2147483647L;
@@ -122,9 +122,9 @@ double Random::Get( )
 
 // Name src: SpeedTreeRT 1.6.0.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-long Random::GetSeed( )
+int Random::GetSeed( )
 {
-    return static_cast<long>(seed);
+    return static_cast<int>(seed);
 }
 
 ///////////////////////////////////////////////////////////////////////  
@@ -149,7 +149,7 @@ void Random::Set(double s)
    if (s >= 1.0 || s <= 0.0)
       throw(logic_error("Newran: seed out of range"));
 
-   seed = (long)(s*2147483648L);
+   seed = (int)(s*2147483648L);
    for (int i = 0; i < 128; i++)
        Buffer[i] = Raw();
 }
@@ -159,7 +159,7 @@ void Random::Set(double s)
 //
 // Name & args & locals src: SpeedTreeRT 1.6.0. Body src: SpeedTreeRT (verbatim).
 // FUNCTION PC1.2.1 0x007A6D30 XB1.2.1 ? PC1.2 0x00948C90 PC1.1 0x00954030 PC1.0 0x00953E20 XB1.0 ?.
-void Random::SetLong(long s)
+void Random::SetLong(int s)
 {
     seed = s;
     for (int i = 0; i < 128; i++)

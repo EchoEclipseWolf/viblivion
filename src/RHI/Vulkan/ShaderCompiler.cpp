@@ -52,7 +52,7 @@ std::string ExeDir()
     return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
 }
 #else
-const char* const kLibNames[] = {"libshaderc_shared.so", "libshaderc_shared.so.1"};
+const char* const kLibNames[] = {"libshaderc_shared.so", "libshaderc_shared.so.1", "libshaderc.so.1"};   // last: Debian/Ubuntu
 
 void* OpenLib(const char* path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
 void* LibSym(void* lib, const char* name) { return dlsym(lib, name); }

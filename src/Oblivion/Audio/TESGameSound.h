@@ -4,6 +4,9 @@
 
 class AudioManager;
 class BSCriticalSection;
+#ifdef TES4_PTR64
+#include "Port/AudioTypes.h"
+#endif
 #ifdef XENON
 struct IXAudioSourceVoice;
 #include <x3daudio.h>

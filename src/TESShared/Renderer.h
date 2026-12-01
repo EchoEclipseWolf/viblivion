@@ -479,6 +479,11 @@ public:
     static NiDX9Renderer* GetNIRenderer() { return spRenderer; }
 };
 
+// Friends above, declared for ordinary lookup (clang).
+bool IsMultiSampleTypeSupported(SInt32 aiSamples);
+void SetRendererGamma(float afValue);
+void SetMultiSamples(SInt32 aiSamples);
+
 // Clears the message buffer, then copies the text into it byte by byte.
 // Name src: inferred.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

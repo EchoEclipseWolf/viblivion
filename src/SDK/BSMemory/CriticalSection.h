@@ -2,7 +2,7 @@
 #ifndef UNSORTED_CRITICALSECTION_H
 #define UNSORTED_CRITICALSECTION_H
 
-#ifndef _WIN64
+#ifndef TES4_PTR64
 #define _WIN32_WINNT 0x0400
 #endif
 #include "SDK/BSMemory/MemoryHeap.h"
@@ -25,7 +25,11 @@ public:
     bool TryEnter(const char* apDescription);
     void Leave();
 
+#ifdef TES4_PTR64
+public:   // MemoryHeap reads the recursion count; clang does not apply the friend declaration here
+#else
 private:
+#endif
     CRITICAL_SECTION CriticalSectionO; // 0x00. Name src: OR PDB
 #ifdef XENON
     UInt8 dummyData[0x80 - sizeof(CRITICAL_SECTION)]; // pads the section to 0x80. Name src: OR PDB

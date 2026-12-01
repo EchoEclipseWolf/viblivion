@@ -109,7 +109,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -761,7 +761,7 @@ void TallGrassShaderProperty::RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY)
                 TallGrassGroup* pGroup = pgrass->pLowGrassGroupList.GetNext(pos);
                 if (pGroup && aiCellX == pGroup->iCellCoord[0] && aiCellY == pGroup->iCellCoord[1])
                 {
-                    long* plChunks = (long*)pGroup->plTerrainChunkSeed;
+                    SInt32* plChunks = (SInt32*)pGroup->plTerrainChunkSeed;   // a UInt32 array (TallGrassGroup)
                     SInt32 iCount = pGroup->iInstanceCount;
                     for (SInt32 i = 0; i < iCount; i++)
                     {

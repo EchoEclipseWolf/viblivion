@@ -2,10 +2,17 @@
 #ifndef TESSHARED_PLAYERCHARACTER_H
 #define TESSHARED_PLAYERCHARACTER_H
 
+#ifndef TES4_PTR64
 #define DIRECTINPUT_VERSION 0x0800
 #include <control.h>
 #include <dinput.h>
 #include <dsound.h>
+#else
+#include "Port/InputTypes.h"   // DirectInput, DirectSound and DirectShow stay out of shared headers
+struct DIDEVICEINSTANCEA;
+struct IDirectInput8A;
+struct IDirectInputDevice8A;
+#endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRefObject.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
@@ -19,7 +26,9 @@
 #include "Oblivion/AI/Character.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/controls.h"
+#ifndef TES4_PTR64
 #include <strmif.h>
+#endif
 #include "TESShared/ActorValue.h"
 #include "TESShared/BSSimpleList.h"
 #include "TESShared/BSString.h"
@@ -99,7 +108,11 @@ enum HAT_POSITION
 class TESQuestStageItem;
 class TESRegionSound;
 class AlchemyItem;
+#ifdef __clang__
+struct AttributeSkillCounts;   // the definition's tag: clang-cl mangles with the first declaration
+#else
 class AttributeSkillCounts;
+#endif
 class BirthSign;
 class Creature;
 class HINSTANCE__;
@@ -185,9 +198,20 @@ class Controls
     : public XInputManager
 #endif
 {
+#ifdef TES4_PTR64
+    // Member functions keep the DirectInput names; the layouts are the same.
+    typedef port::DIJoyState DIJOYSTATE;
+    typedef port::DIMouseState2 DIMOUSESTATE2;
+    typedef port::DIDevCaps DIDEVCAPS;
+    typedef port::DIDeviceInstanceA DIDEVICEINSTANCEA;
+#endif
     friend class InterfaceManager;
 #ifndef XENON // DirectInput joystick setup is PC only
+#ifdef TES4_PTR64
+    friend BOOL __stdcall InitializeJoystickProperties(const ::DIDEVICEINSTANCEA* apInstance, void* apControls);
+#else
     friend BOOL __stdcall InitializeJoystickProperties(LPCDIDEVICEINSTANCEA apInstance, LPVOID apControls);
+#endif
 #endif
     friend class ContainerMenu;
     friend class ControlsMenu;

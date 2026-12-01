@@ -4,7 +4,7 @@
 
 #include "BSHavok/bhkWorldObject.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRTTI.h"
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include "Types.h"
 
 

@@ -92,8 +92,8 @@
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
 #include <hkdynamics/entity/hkRigidBody.h>
-#include <hkdynamics/phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -310,6 +310,9 @@
 #include "Oblivion/Magic/DetectLifeEffect.h"
 #include "Oblivion/Magic/ParalysisEffect.h"
 #include "TESShared/TESEnchantableForm.h"
+
+// Specializations defined below, declared before first use (clang).
+template <> NiTPointerMap<unsigned int, TESGameSoundHandle*>::~NiTPointerMap();
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

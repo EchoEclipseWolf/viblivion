@@ -5,6 +5,8 @@
 #include <string.h>
 #include "Types.h"
 
+SInt32 Warning(const char* apMessage, ...);   // MessageHandler.h; templates below call it
+
 template <class T> class NiTArray;
 typedef NiTArray<char*> NiViewerStringsArray;
 

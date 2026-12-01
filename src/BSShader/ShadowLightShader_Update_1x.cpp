@@ -163,7 +163,7 @@ void ShadowLightShader::AddEmitToAmbient(const NiMaterialProperty* apMat)
 // Sends the HDR-scaled colour of a lighting property to shader slot 0x19.
 // Name & args & locals src: FNV PDB.
 // FUNCTION PC1.2.1 0x00848DA0 XB1.2.1 0x827584E0 PC1.2 0x008581D0 PC1.1 0x008F3160 PC1.0 0x008F2F40 XB1.0 ?.
-inline void ShadowLightShader::SetEmitConstant(const NiMaterialProperty* apMat)
+CPP_INLINE void ShadowLightShader::SetEmitConstant(const NiMaterialProperty* apMat)
 {
     NiColor kemit = apMat->GetEmittance();
     if (BSShaderManager::bHDR)

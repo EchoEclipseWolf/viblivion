@@ -77,7 +77,7 @@ bool GenericMenu::Create(const char* axXMLFilename, void (*afpResult)(), bool ab
 {
     va_list xlist;
     va_start(xlist, aeType);
-    return Create(axXMLFilename, afpResult, abQueue, apPointer, aeType, (char**)&xlist);
+    return Create(axXMLFilename, afpResult, abQueue, apPointer, aeType, (VaListPtr)&xlist);
 }
 
 // A queued generic menu: its text and the user trait values.
@@ -123,7 +123,7 @@ GenericMenu::GenericQueueItem::GenericQueueItem()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x005A3FF0 XB1.2.1 0x8230EDE8 PC1.2 0x005A3EA0 PC1.1 0x00596650 PC1.0 0x00596850 XB1.0 ?.
-bool GenericMenu::Create(const char* axXMLFilename, void (*afpResult)(), bool abQueue, void* apPointer, Interface::enumParamType aeType, char** axList)
+bool GenericMenu::Create(const char* axXMLFilename, void (*afpResult)(), bool abQueue, void* apPointer, Interface::enumParamType aeType, VaListPtr axList)
 {
     SInt32 pusers[21] = {
         0xFAE, 0xFAF, 0xFB0, 0xFB1, 0xFB2, 0xFB3, 0xFB4, 0xFB5, 0xFB6, 0xFB7, 0xFB8,

@@ -23,18 +23,21 @@ LOCK_ROOT = r'E:\OblivionHarness'
 # Correctness runs may use their own folder without the lock: TES4_HARNESS_ROOT=<dir> TES4_HARNESS_NOLOCK=1.
 HARNESS_ROOT = os.environ.get('TES4_HARNESS_ROOT', LOCK_ROOT)
 NOLOCK = os.environ.get('TES4_HARNESS_NOLOCK') == '1'
-X64_TREE = os.environ.get('HARNESS_X64_TREE', REPO)   # the checkout this script runs from, or an override
+X64_TREE = os.environ.get('TES4_X64_TREE') or os.environ.get('HARNESS_X64_TREE', REPO)   # this checkout, unless overridden
+X64_OUT = os.environ.get('TES4_X64_OUT') or os.path.join(   # exe folder; TES4_X64_OUT for a snapshot
+    X64_TREE, 'build', 'x64-win32' if os.environ.get('TES4_SDL') == '0' else 'x64')
 
 BUILDS = {
     'x86': {'exe': os.path.join(REPO, 'build', 'vs', 'Release GOG', 'Oblivion.exe'),
             'map': os.path.join(REPO, 'build', 'vs', 'Release GOG', 'Oblivion.map'),
             'debugger': os.path.join(HERE, 'crashcatch.py'),
             'copy': ['d3d9.dll', 'dxvk.conf', 'binkw32.dll']},   # 32-bit DXVK + Bink from the game folder
-    'x64': {'exe': os.path.join(X64_TREE, 'build', 'x64', 'Oblivion.exe'),
-            'map': os.path.join(X64_TREE, 'build', 'x64', 'Oblivion.map'),
+    'x64': {'exe': os.path.join(X64_OUT, 'Oblivion.exe'),
+            'map': os.path.join(X64_OUT, 'Oblivion.map'),
             'debugger': os.path.join(X64_TREE, 'toolchain', 'tools', 'crashcatch64.py'),
-            'copy': [],                                          # Vulkan only: nothing from the game folder
-            'dlls': os.path.join(X64_TREE, 'toolchain', 'ffmpeg', 'bin')},   # FFmpeg for movies (tools/build_ffmpeg.py)
+            'copy': [],                                           # Vulkan only: nothing from the game folder
+            'dlls': ['SDL2.dll', 'OpenAL32.dll'],                 # SDL builds: copied from next to the exe
+            'dll_dir': os.path.join(X64_TREE, 'toolchain', 'ffmpeg', 'bin')},   # FFmpeg for movies (tools/build_ffmpeg.py)
 }
 LOCK = os.path.join(LOCK_ROOT, 'run.lock')   # one game at a time across sessions (GPU contention, kills)
 
@@ -84,6 +87,8 @@ def acquire_lock(timeout=1800):
 
 
 def release_lock():
+    if os.environ.get('TES4_HARNESS_NOLOCK') == '1':
+        return
     try:
         if int(open(LOCK).read().strip() or 0) == os.getpid():
             os.remove(LOCK)
@@ -414,7 +419,12 @@ def refresh_exe(build, rd):
     if build == 'x64':
         sync_shaders(build, rd)
     src, dst = BUILDS[build]['exe'], os.path.join(rd, exe_name(build))
-    dlls = BUILDS[build].get('dlls')
+    for f in BUILDS[build].get('dlls', []):
+        p, q = os.path.join(os.path.dirname(src), f), os.path.join(rd, f)
+        if os.path.exists(p) and not (os.path.exists(q) and os.path.getsize(p) == os.path.getsize(q)
+                                      and int(os.path.getmtime(p)) == int(os.path.getmtime(q))):
+            shutil.copy2(p, q)
+    dlls = BUILDS[build].get('dll_dir')
     for f in sorted(os.listdir(dlls)) if dlls and os.path.isdir(dlls) else []:
         d = os.path.join(rd, f)
         if not os.path.exists(d) or os.path.getsize(d) != os.path.getsize(os.path.join(dlls, f)):
@@ -477,7 +487,9 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
               'reached_world': 'in world' in harness_log, 'clean_quit': 'quit' in harness_log, 'tour_failed': [l for l in harness_log.splitlines() if 'NOT FOUND' in l or 'timed out' in l],
               'crashed': 'EXCEPTION' in crash, 'crash': crash[max(0, crash.find('EXCEPTION') - 300):].strip()[:4000] if 'EXCEPTION' in crash else '',
               'hang_stacks': crash.split('=== stack dump on request ===', 1)[1][:6000] if 'stack dump' in crash else '',
-              'user_files_changed': changed}
+              'user_files_changed': changed,
+              'notes': [l.split(' ', 1)[1] for l in harness_log.splitlines()
+                        if l.split(' ', 1)[-1].startswith(('pump ', 'audio '))]}
     result.update(frame_stats(rd, warmup) or {})
     # load time: harness log 'load ... started' -> 'in world' (QPC seconds)
     stamps = {}

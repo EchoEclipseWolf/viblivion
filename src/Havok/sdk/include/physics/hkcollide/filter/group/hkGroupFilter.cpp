@@ -37,7 +37,7 @@ hkBool hkGroupFilter::isCollisionEnabled(
 
     unsigned int f = 0x1f;
     unsigned int layerBitsA = m_collisionLookupTable[infoA & f];
-    unsigned int layerBitsB = unsigned int(1 << (infoB & f));
+    unsigned int layerBitsB = (unsigned int)(1 << (infoB & f));
     return 0 != (layerBitsA & layerBitsB);
 }
 

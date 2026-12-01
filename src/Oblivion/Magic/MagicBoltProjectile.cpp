@@ -20,7 +20,7 @@
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiParticleSystem.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysGravityModifier.h"
 #include <hkdynamics/Phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkutilities/charactercontrol/characterproxy/hkCharacterProxy.h>
 #include <math.h>
 #include "Oblivion/AI/Actor.h"

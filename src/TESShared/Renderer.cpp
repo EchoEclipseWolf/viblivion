@@ -74,7 +74,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -361,7 +361,7 @@
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -440,13 +440,14 @@ extern bool g_abPassTypeEnabled[13];
 
 // Declarations of code that stayed in its original file.
 
-#ifndef XENON // the Xbox XTL declares it
+#if !defined(XENON) && defined(_WIN32) // the Xbox XTL declares it
 extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
 #endif
 
 #include "TESShared/BSTimer.h"
 #include "Oblivion/Misc/Main.h"
 #include "FpsUnlock.h"
+#include "Port/Platform.h"
 
 __declspec(noreturn) void ThrowVectorLengthError();
 extern SettingT<GameSettingCollection> fMagicCostScale;
@@ -578,13 +579,17 @@ void Renderer::DoResize()
 #ifndef XENON // no window to resize on Xbox
     if (success)
     {
+#ifdef TES4_SDL
+        port::SetWindowClientRect(Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i,
+            Renderer::iINIScreenWidth.uValue.u, Renderer::iINIScreenHeight.uValue.u);
+#else
         HWND hParentWndRef = appMain->GetWindow();
         RECT rect;
         rect.left = 0;
         rect.top = 0;
         rect.right = Renderer::iINIScreenWidth.uValue.u;
         rect.bottom = Renderer::iINIScreenHeight.uValue.u;
-        #ifdef _WIN64
+        #ifdef TES4_PTR64
         AdjustWindowRect(&rect, GetWindowLongA(hParentWndRef, GWL_STYLE), GetClassLongPtrA((HWND)Renderer::hRendererWnd, GCLP_MENUNAME) != 0);
 #else
         AdjustWindowRect(&rect, GetWindowLongA(hParentWndRef, GWL_STYLE), GetClassLongA((HWND)Renderer::hRendererWnd, GCL_MENUNAME));
@@ -593,6 +598,7 @@ void Renderer::DoResize()
         int uiheight = rect.bottom - rect.top;
         SetWindowPos(hParentWndRef, 0, Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i, uiwidth, uiheight,
             SWP_SHOWWINDOW);
+#endif
     }
     else
 #else
@@ -974,6 +980,12 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
         }
         else
         {
+#ifdef TES4_SDL
+            // One window: the retail child render window is not needed.
+            Renderer::hRendererWnd = Renderer::hParentWnd;
+            port::SetWindowClientRect(Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i, Renderer::iScreenWidth,
+                Renderer::iScreenHeight);
+#else
             Renderer::hRendererWnd = CreateWindowExA(0, pAppClassName, 0, WS_CHILD | WS_VISIBLE, 0, 0, Renderer::iScreenWidth,
                 Renderer::iScreenHeight, Renderer::hParentWnd, 0, Renderer::hInstance, 0);
             RECT rect;
@@ -981,7 +993,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
             rect.top = 0;
             rect.right = Renderer::iScreenWidth;
             rect.bottom = Renderer::iScreenHeight;
-            #ifdef _WIN64
+            #ifdef TES4_PTR64
             BOOL bMenu = GetClassLongPtrA(Renderer::hRendererWnd, GCLP_MENUNAME) != 0;
 #else
             BOOL bMenu = (BOOL)GetClassLongA(Renderer::hRendererWnd, GCL_MENUNAME);
@@ -991,6 +1003,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
             int iHeight = rect.bottom - rect.top;
             SetWindowPos(Renderer::hParentWnd, 0, Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i,
                 iWidth, iHeight, SWP_SHOWWINDOW);
+#endif
         }
         Renderer::eMode = (NiDX9Renderer::FramebufferMode)(Renderer::GetHighDynamicRange() ? 0 : (Renderer::iMultiSamples.uValue.i <= 1 ? 0 : Renderer::iMultiSamples.uValue.i));
         if (Renderer::bAllowScreenShot.uValue.b && !Renderer::eMode)

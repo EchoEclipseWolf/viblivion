@@ -22,7 +22,7 @@ HK_FORCE_INLINE void hkCriticalSection::leave()
 }
 
 /* NT4+ API; windows.h was already included without _WIN32_WINNT >= 0x400 */
-#ifndef XENON
+#if !defined(XENON) && defined(_WIN32)
 extern "C" __declspec(dllimport) BOOL WINAPI TryEnterCriticalSection(LPCRITICAL_SECTION);
 extern "C" __declspec(dllimport) void WINAPI EnterCriticalSection(LPCRITICAL_SECTION);
 #endif

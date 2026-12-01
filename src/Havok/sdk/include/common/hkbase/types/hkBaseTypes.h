@@ -4,7 +4,7 @@
 
 #include <stddef.h>
 #include <xmmintrin.h>
-#ifdef _WIN64
+#ifdef TES4_PTR64
 #include <intrin.h>
 #endif
 
@@ -18,7 +18,7 @@ typedef unsigned char hkUchar;
 typedef unsigned char hkUint8;
 typedef unsigned short hkUint16;
 typedef unsigned int hkUint32;
-#ifdef _WIN64
+#ifdef TES4_PTR64
 // x64 port: hkUlong/hkLong hold pointers and hk_size_t sizes new, so they must be 64-bit (LLP64 long is 32).
 typedef unsigned __int64 hkUlong;
 typedef __int64 hkLong;
@@ -27,7 +27,7 @@ typedef unsigned long hkUlong;
 typedef long hkLong;
 #endif
 // Same test as the game's Types.h.
-#if !defined(TES4_PTR64) && (defined(_WIN64) || defined(__LP64__) || defined(__x86_64__) || defined(__aarch64__))
+#if !defined(TES4_PTR64) && (defined(TES4_PTR64) || defined(__LP64__) || defined(__x86_64__) || defined(__aarch64__))
 #define TES4_PTR64 1
 #endif
 // User data fields the game stores pointers in (hkShape, hkAction, hkConstraintData, hkConstraintInstance).
@@ -40,7 +40,7 @@ typedef unsigned int hkUserDataUint;
 #endif
 typedef __int64 hkInt64;
 typedef unsigned __int64 hkUint64;
-#ifdef _WIN64
+#ifdef TES4_PTR64
 typedef size_t hk_size_t;
 #else
 typedef unsigned int hk_size_t;
@@ -56,7 +56,7 @@ typedef hkReal hkTime;
 #define HK_CLASSALIGN(DECL, ALIGNMENT) HK_ALIGN(DECL, ALIGNMENT)
 #define HK_CLASSALIGN16(DECL) HK_ALIGN16(DECL)
 #define HK_FORCE_INLINE __forceinline
-#ifdef _WIN64
+#ifdef TES4_PTR64
 #define HK_BREAKPOINT(ID) __debugbreak()
 #else
 #define HK_BREAKPOINT(ID) __asm { int 3 }
@@ -78,7 +78,7 @@ static const hkReal HK_REAL_PI = 3.14159265358979f;
 #define HK_PREPROCESSOR_JOIN_TOKEN(A,B) HK_PREPROCESSOR_JOIN_TOKEN2(A,B)
 #define HK_PREPROCESSOR_JOIN_TOKEN2(A,B) HK_PREPROCESSOR_JOIN_TOKEN3(A,B)
 #define HK_PREPROCESSOR_JOIN_TOKEN3(A,B) A##B
-#ifdef _WIN64
+#ifdef TES4_PTR64
 // x64 port: these pin the x86 retail layouts.
 #define HK_COMPILE_TIME_ASSERT(E) typedef char HK_PREPROCESSOR_JOIN_TOKEN(hkCompileTimeAssert, __LINE__)[1]
 #else

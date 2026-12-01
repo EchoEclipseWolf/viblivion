@@ -76,7 +76,7 @@
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
 #include <hkdynamics/Phantom/hkAabbPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -280,7 +280,7 @@ MagicCaster::~MagicCaster()
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x00699050 XB1.2.1 0x824532B0 PC1.2 0x006989B0 PC1.1 0x00681B40 PC1.0 0x00681E60 XB1.0 ?.
-inline Actor* MagicCaster::GetCasterAsActor()
+CPP_INLINE Actor* MagicCaster::GetCasterAsActor()
 {
     TESObjectREFR* pref = (TESObjectREFR*)GetCasterStatsObject();
     return pref && pref->IsActor() ? static_cast<Actor*>(this) : 0;
@@ -834,7 +834,7 @@ void MagicCaster::ReleaseCast(TESBoundObject* apSource)
             {
                 char* psoundFilename = (char*)pfailSound->GetFilename();
                 if (!pingredient)
-                    pcasterActor->PlaySound(psoundFilename ? psoundFilename : "", 0, 0x102);
+                    pcasterActor->PlaySound(psoundFilename ? psoundFilename : (char*)"", 0, 0x102);
             }
         }
         BSStringT<char> failureReason = GetCurrentSpell()->GetCannotCastString((MagicItem::CannotCastReason)ereason);

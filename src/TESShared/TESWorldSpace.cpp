@@ -86,7 +86,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -250,6 +250,9 @@
 #include "TESShared/TESTerrainLODManager.h"
 #include "BSHavok/bhkMouseSpringAction.h"
 #include "TESShared/GlobalFunc.h"
+
+// Specializations defined below, declared before first use (clang).
+template <> NiTPointerMap<int, TESObjectCELL*>::~NiTPointerMap();
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
@@ -2442,7 +2445,7 @@ bool TESWorldSpace::IsParentForm()
 
 // Name src: inferred.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 F0x005F7A40 PC1.0 F0x005F7B30 XB1.0 ?.
-inline TESWorldSpace* TESWorldSpace::GetParent()
+CPP_INLINE TESWorldSpace* TESWorldSpace::GetParent()
 {
     return pParentWorld;
 }

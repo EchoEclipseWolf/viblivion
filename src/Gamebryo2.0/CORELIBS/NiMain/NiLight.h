@@ -9,6 +9,8 @@
 
 // Type location src: OR PDB.
 // CLASS NiLight. Name src: EXE
+class ShadowSceneLight;
+
 class NiLight : public NiDynamicEffect
 {
     friend class BSShaderLightingProperty;

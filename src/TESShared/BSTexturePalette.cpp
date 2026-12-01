@@ -17,6 +17,9 @@
 
 #ifdef TES4_PTR64
 #include <stddef.h>
+// Explicit specialization defined below (declared before first use).
+template <>
+NiTStringTemplateMap<NiTPointerMap<char const *,NiPointer<NiTexture> >, NiPointer<NiTexture> >::~NiTStringTemplateMap();
 // NiTMapReplaceExistingKey<const char*>::IsCopy reads m_bCopy at sizeof(base map).
 static_assert(offsetof(NiTStringPointerMap<NiPointer<NiTexture> >, m_bCopy) ==
     sizeof(NiTMapBase<NiTPointerAllocator<unsigned int>, const char*, NiPointer<NiTexture> >), "m_bCopy offset");

@@ -3,7 +3,7 @@
 #define HK_SDK_PHYSICS_HKDYNAMICS_PHANTOM_HKSHAPEPHANTOM_H
 #include <hkbase/hkBase.h>
 #include <hkmath/hkMath.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 class hkCdBodyPairCollector;
 class hkCdPointCollector;
 class hkFinishLoadedObjectFlag;
@@ -66,6 +66,6 @@ inline hkShapePhantom::hkShapePhantom(hkFinishLoadedObjectFlag flag) : hkPhantom
 {
 }
 
-#include <hkdynamics/phantom/hkShapePhantom.inl>
+#include <hkdynamics/Phantom/hkShapePhantom.inl>
 
 #endif

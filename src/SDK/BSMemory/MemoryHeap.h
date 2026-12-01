@@ -3,6 +3,7 @@
 #define GAME_MEMORYHEAP_H
 
 #include "Types.h"
+#include <stdint.h>
 
 // The game's allocator. Global operator new/delete are replaced to use it.
 // Type location src: FNV PDB.

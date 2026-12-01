@@ -75,7 +75,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -232,6 +232,7 @@
 #include <vector>
 #include <windows.h>
 #include <xmmintrin.h>
+#include "Port/Platform.h"
 
 // ---- settings this TU defines (initializer order) ----
 // INIT PC1.2.1 0x009D9560 XB1.2.1 ? PC1.2 0x009D9280 PC1.1 0x00999F70 PC1.0 0x00999190 XB1.0 ?.
@@ -1043,12 +1044,16 @@ void MoviePlayer::Pause()
 bool MoviePlayer::CheckContinuePlaying(bool abAllowInterruption)
 {
 #ifndef XENON  // the Xbox has no window message pump or lost device
+#ifdef TES4_SDL
+    port::PumpEvents();
+#else
     MSG msg;
     while (PeekMessageA(&msg, 0, 0, 0, PM_REMOVE))
     {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
+#endif
     if (((rhi::Device*)((NiD3DRenderer*)NiRenderer::GetRenderer())->m_pkD3DDevice9)->TestCooperativeLevel() < 0)
         return false;
 #endif

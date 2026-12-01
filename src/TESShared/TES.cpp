@@ -105,7 +105,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkPhysicsSystem.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkmath/linear/hkVector4.h>
@@ -1515,7 +1515,7 @@ void TES::InitializeWater()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0043F6E0 XB1.2.1 0x8215AAE0 PC1.2 0x0043F980 PC1.1 0x0043B9C0 PC1.0 0x0043B9E0 XB1.0 ?.
-inline void TES::FreeWater()
+CPP_INLINE void TES::FreeWater()
 {
     delete pWaterSystem;
     delete pInteriorWater;
@@ -1924,7 +1924,7 @@ static inline bool TESCellIsAttached(TESObjectCELL* apCell)
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00442630 XB1.2.1 0x8215D6B8 PC1.2 0x004428D0 PC1.1 0x0043C4C0 PC1.0 0x0043C4E0 XB1.0 ?.
-inline void TES::ClearAllCells(bool abBufferedonly, bool abDoNotSetInterior)
+CPP_INLINE void TES::ClearAllCells(bool abBufferedonly, bool abDoNotSetInterior)
 {
     listLastLoadedExteriors.RemoveAll();
     if (!abBufferedonly || pInteriorCell)

@@ -44,8 +44,8 @@
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysModifier.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysModifierCtlr.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateTask.h"
-#include <hkcollide/shape/list/hkListShape.h>
-#include <hkcollide/shape/transform/hkTransformShape.h>
+#include <hkcollide/shape/List/hkListShape.h>
+#include <hkcollide/shape/Transform/hkTransformShape.h>
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include "Oblivion/AI/Actor.h"

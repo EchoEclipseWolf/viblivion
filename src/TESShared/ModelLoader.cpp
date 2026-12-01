@@ -3,7 +3,9 @@
 #include "BSHavok/bhkUtilFunctions.h"
 #include "TESShared/GlobalFunc.h"
 class NiObject;
+#ifndef __clang__   // MSVC still uses the primary body; clang would leave it undefined
 template <> NiPointer<NiObject>::~NiPointer();
+#endif
 #include "BSHavok/bhkBlendCollisionObjectAddRotation.h"
 #include "TESShared/Renderer.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
@@ -2889,6 +2891,7 @@ UInt32 LockFreeMap<__int64, NiPointer<BSTask<__int64 > > >::GetCount()
 }
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 F0x004943A0 XB1.2.1 ? PC1.2 F0x0060CE30 PC1.1 0x007C4820 PC1.0 0x007B5DF0 XB1.0 ?.
+template <>
 UInt32 BSTaskManager<__int64 >::GetThreadForTask(BSTask<__int64 >* apTask)
 {
     return 0;
@@ -5258,7 +5261,7 @@ Model::Model(const char* apFilename, NiNode* apObject3D)
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAlphaAccumulator.h"
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include "TESShared/RegionSystem/TESRegionDataLandscape.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiPixelFormat.h"
@@ -5971,7 +5974,7 @@ template FR2MatrixVTC<float>::FR2MatrixVTC();
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00439050 XB1.2.1 0x826A6710 PC1.2 0x00438ED0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef _WIN64
+#ifndef TES4_PTR64
 template std::vector<float, FaceGenAlloc<float> >::iterator std::vector<float, FaceGenAlloc<float> >::erase(std::vector<float, FaceGenAlloc<float> >::iterator, std::vector<float, FaceGenAlloc<float> >::iterator);
 #endif
 
@@ -6273,14 +6276,14 @@ template UInt32 IOTaskQueue::GetCount();
 // Type location src: inferred.
 struct RefCountHolder
 {
-    long* pCounted;  // Name src: inferred
+    LONG* pCounted;  // Name src: inferred
 
     // Name src: inferred.
     // FUNCTION PC1.2.1 0x00435AF0 XB1.2.1 ? PC1.2 0x004359C0 PC1.1 - PC1.0 - XB1.0 ?.
     void Release();
     // Name src: inferred.
     // FUNCTION PC1.2.1 0x00435B10 XB1.2.1 0x821560B0 PC1.2 0x004359E0 PC1.1 - PC1.0 - XB1.0 ?.
-    RefCountHolder* Set(long* apNew);
+    RefCountHolder* Set(LONG* apNew);
 };
 
 // Drops the count held at +0xC of the pointed object.
@@ -6295,7 +6298,7 @@ void RefCountHolder::Release()
 // Replaces the counted object, whose count is at +0xC.
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x00435B10 XB1.2.1 0x821560B0 PC1.2 0x004359E0 PC1.1 - PC1.0 - XB1.0 ?.
-RefCountHolder* RefCountHolder::Set(long* apNew)
+RefCountHolder* RefCountHolder::Set(LONG* apNew)
 {
     if (pCounted != apNew)
     {
@@ -7392,6 +7395,7 @@ bool TESSaveLoadGame::GetLoadingGlobalData()
 #include "TESShared/SleepManager.h"
 #include "TESShared/TESTerrainLODManager.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DDefines.h"
+#include "Port/Platform.h"
 
 void InitFlameNodeModels();
 
@@ -7436,11 +7440,15 @@ void ModelLoader::LoadQueuedPriority(UInt8 aucPriority, bool abWait)
             {
                 do
                 {
+#ifdef TES4_SDL
+                    port::PumpEvents();
+#else
                     while (PeekMessageA(&kMsg, 0, 0, 0, PM_REMOVE))
                     {
                         TranslateMessage(&kMsg);
                         DispatchMessageA(&kMsg);
                     }
+#endif
                 } while (!appMain->bGameActive && Renderer::QFullScreen());
                 if (((NiD3DRenderer*)NiRenderer::GetRenderer())->GetD3DDevice()->TestCooperativeLevel() >= 0)
                     break;
@@ -7491,11 +7499,15 @@ void ModelLoader::LoadQueuedPriority(UInt8 aucPriority, bool abWait)
             {
                 do
                 {
+#ifdef TES4_SDL
+                    port::PumpEvents();
+#else
                     while (PeekMessageA(&kMsg, 0, 0, 0, PM_REMOVE))
                     {
                         TranslateMessage(&kMsg);
                         DispatchMessageA(&kMsg);
                     }
+#endif
                 } while (!appMain->bGameActive && Renderer::QFullScreen());
                 if (((NiD3DRenderer*)NiRenderer::GetRenderer())->GetD3DDevice()->TestCooperativeLevel() >= 0)
                     break;

@@ -2138,7 +2138,7 @@ const float g_fIdvAtanTable[] =
 __forceinline int _idv_int(float fValue)
 {
     double dTemp = fValue + c_dIdvFastMathFloatConversionMagicNumber;
-    return (*((long*)&dTemp)) - 0x80000000;
+    return (*((int*)&dTemp)) - 0x80000000;
 
 //  fValue += (1 << 23);
 //  return (*((int*)&fValue)) & 0x7fffff;
@@ -2198,7 +2198,7 @@ __forceinline float _idv_cos(float fRadians)
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 __forceinline float _idv_acos(float fValue)
 {
-    return g_fIdvACosTable[unsigned int((fValue + 2.0f) * 2048.0f) & 4095];
+    return g_fIdvACosTable[(unsigned int)((fValue + 2.0f) * 2048.0f) & 4095];
 }
 
 ///////////////////////////////////////////////////////////////////////  

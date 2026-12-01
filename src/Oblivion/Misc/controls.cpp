@@ -3,6 +3,11 @@
 #include "OBSE/Hooks_Input.h"
 #endif
 #include "BSHavok/bhkBlendController.h"
+#include "Port/Platform.h"
+#if !defined(XENON) && !defined(TES4_SDL)
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
+#endif
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
 #include "BSHavok/bhkEntityListener.h"
@@ -125,7 +130,7 @@
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkutilities/mousespring/hkMouseSpringAction.h>
 #include <hkvisualize/hkDebugDisplay.h>
@@ -367,7 +372,7 @@
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -422,7 +427,7 @@ SettingT<INISettingCollection> Controls::fControlVersion("fVersion:Controls", CO
 
 #include "TESShared/BSTimer.h"
 
-#ifndef XENON  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
 // Declarations of code that stayed in its original file.
 BOOL __stdcall InitializeJoystickProperties(LPCDIDEVICEINSTANCEA apInstance, LPVOID apControls);
 #endif
@@ -901,6 +906,12 @@ SInt32 Controls::GetBufferedKeyStateChange(UInt32* pKey)
 // FUNCTION PC1.2.1 0x00403C90 XB1.2.1 - PC1.2 0x00403CA0 PC1.1 0x004030B0 PC1.0 0x00403010 XB1.0 -.
 SInt32 Controls::GetBufferedKeyStateChange(UInt32* pKey)
 {
+#ifdef TES4_SDL
+    bool bDown;
+    if (!port::InputNextKey(*pKey, bDown))
+        return 0;
+    return bDown ? 1 : 2;
+#else
     if (!pKeyboardDevice)
         return 0;
 #ifdef TES4_OBSE
@@ -913,6 +924,7 @@ SInt32 Controls::GetBufferedKeyStateChange(UInt32* pKey)
         return 0;
     *pKey = kData.dwOfs;
     return (kData.dwData & 0x80) ? 1 : 2;
+#endif
 }
 #endif
 
@@ -1026,7 +1038,7 @@ SInt32 Controls::GetKeyboardButton(SInt32 buttonNumber, SInt32 toggleFlags)
     return returnFlag;
 }
 
-#ifndef XENON  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x004035D0 XB1.2.1 - PC1.2 0x004035E0 PC1.1 0x00403620 PC1.0 0x00403580 XB1.0 -.
 BOOL __stdcall EnumJoystickObjectsCallback(LPCDIDEVICEOBJECTINSTANCEA apObject, LPVOID apFlags)
@@ -1123,6 +1135,32 @@ SInt32 Controls::TranslateKeystroke(SInt32 keystrokeValue, SInt32 shiftToggle)
 // FUNCTION PC1.2.1 0x00404010 XB1.2.1 - PC1.2 0x00404020 PC1.1 0x00403D10 PC1.0 0x00403C60 XB1.0 -.
 void Controls::EnableJoysticks(bool abEnable)
 {
+#ifdef TES4_SDL
+    if (abEnable)
+    {
+        controlFlags |= 1;
+        port::PadCaps akCaps[8];
+        joystickCount = port::InputOpenPads(akCaps, 8);
+        for (SInt32 i = 0; i < joystickCount; ++i)
+        {
+            memset(&joystickCaps[i], 0, sizeof(DIDEVCAPS));
+            joystickCaps[i].dwSize = sizeof(DIDEVCAPS);
+            joystickCaps[i].dwAxes = akCaps[i].uiAxes;
+            joystickCaps[i].dwButtons = akCaps[i].uiButtons;
+            joystickCaps[i].dwPOVs = akCaps[i].uiPOVs;
+            joystickFlags[i][0] = akCaps[i].uiAxisFlags;
+            joystickFlags[i][1] = akCaps[i].uiButtonFlags;
+            SetJoystickDeadzone(i, 0.1f);
+        }
+        if (joystickCount == 0)
+            controlFlags &= ~1;
+        return;
+    }
+    port::InputClosePads();
+    controlFlags &= ~1;
+    joystickCount = 0;
+    memset(joystickState, 0, sizeof(joystickState));
+#else
     if (abEnable)
     {
         IDirectInput8A* pInput = pDirectInput;
@@ -1140,6 +1178,7 @@ void Controls::EnableJoysticks(bool abEnable)
     controlFlags &= ~1;
     joystickCount = 0;
     memset(joystickState, 0, sizeof(joystickState));
+#endif
 }
 #endif
 
@@ -1164,7 +1203,7 @@ bool Controls::SetControl(USERACTIONS aeAction, DEVICE aeDevice, UInt8 ucControl
     return true;
 }
 
-#ifndef XENON  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
 // DirectInput EnumDevices callback: opens each joystick or gamepad, up to eight.
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x00403DD0 XB1.2.1 - PC1.2 0x00403DE0 PC1.1 0x00403B80 PC1.0 0x00403AD0 XB1.0 -.
@@ -1182,7 +1221,7 @@ BOOL __stdcall InitializeJoystickProperties(LPCDIDEVICEINSTANCEA apInstance, LPV
     pDevice->SetDataFormat(&c_dfDIJoystick);
     memset(&apInput->joystickCaps[apInput->GetJoystickCount()], 0, sizeof(DIDEVCAPS));
     apInput->joystickCaps[apInput->GetJoystickCount()].dwSize = sizeof(DIDEVCAPS);
-    pDevice->GetCapabilities(&apInput->joystickCaps[apInput->GetJoystickCount()]);
+    pDevice->GetCapabilities((LPDIDEVCAPS)&apInput->joystickCaps[apInput->GetJoystickCount()]);
     apInput->joystickFlags[apInput->GetJoystickCount()][0] = 0;
     apInput->joystickFlags[apInput->GetJoystickCount()][1] = 0;
     pDevice->EnumObjects(EnumJoystickObjectsCallback, apInput->joystickFlags[apInput->GetJoystickCount()], 0);
@@ -1358,11 +1397,15 @@ SInt32 Controls::GetMouseButtonCount()
 // FUNCTION PC1.2.1 0x00403160 XB1.2.1 - PC1.2 0x00403170 PC1.1 0x00403080 PC1.0 0x00402FE0 XB1.0 -.
 void Controls::ClearKeystrokes()
 {
+#ifdef TES4_SDL
+    port::InputClearKeys();
+#else
     if (pKeyboardDevice)
     {
         DWORD uiCount = INFINITE;
         this->pKeyboardDevice->GetDeviceData(sizeof(DIDEVICEOBJECTDATA), 0, &uiCount, 0);
     }
+#endif
 }
 #endif
 
@@ -1480,6 +1523,29 @@ Controls::Controls(HINSTANCE hInstance)
 // FUNCTION PC1.2.1 0x00404150 XB1.2.1 - PC1.2 0x00404160 PC1.1 0x00403DB0 PC1.0 0x00403D00 XB1.0 -.
 Controls::Controls(HINSTANCE hInstance)
 {
+#ifdef TES4_SDL
+    // No DirectInput devices: the device pointers stay null and controlFlags says what exists.
+    joystickCount = 0;
+    controlFlags = 0;
+    pDirectInput = 0;
+    memset(pJoystickDevices, 0, sizeof(pJoystickDevices));
+    pKeyboardDevice = 0;
+    pMouseDevice = 0;
+    if (Controls::bBackgroundMouse.uValue.b == 1)
+        controlFlags |= 8;
+    port::InputInit(!(controlFlags & 8));
+    if (Controls::bUseJoystick.uValue.b == 1)
+        EnableJoysticks(true);
+    controlFlags |= 4 | 2;
+    mouseButtonsSwapped = FALSE;   // SDL reports buttons after the system swap
+    doubleClickTime = port::InputDoubleClickMs();
+    for (SInt32 i = 0; i < 8; i++)
+        lastClickedTime[i] = 0;
+    memset(&mouseCaps, 0, sizeof(DIDEVCAPS));
+    mouseCaps.dwSize = sizeof(DIDEVCAPS);
+    mouseCaps.dwAxes = 3;
+    mouseCaps.dwButtons = 5;
+#else
     joystickCount = 0;
     controlFlags = 0;
     DirectInput8Create(hInstance, DIRECTINPUT_VERSION, IID_IDirectInput8A, (void**)&pDirectInput, 0);
@@ -1520,13 +1586,14 @@ Controls::Controls(HINSTANCE hInstance)
     {
         controlFlags |= 2;
         pMouseDevice = pCreated;
-        pCreated->GetCapabilities(pMouseCaps);
+        pCreated->GetCapabilities((LPDIDEVCAPS)pMouseCaps);
         if (controlFlags & 8)
             pMouseDevice->SetCooperativeLevel(GetActiveWindow(), DISCL_NONEXCLUSIVE | DISCL_FOREGROUND);
         else
             pMouseDevice->SetCooperativeLevel(GetActiveWindow(), DISCL_EXCLUSIVE | DISCL_FOREGROUND);
         pMouseDevice->SetDataFormat(&c_dfDIMouse2);
     }
+#endif
     memset(joystickState, 0, sizeof(joystickState));
     memset(keyboardState, 0, sizeof(keyboardState));
     memset(mouseState, 0, sizeof(mouseState));
@@ -1534,7 +1601,7 @@ Controls::Controls(HINSTANCE hInstance)
     updated = false;
     ResetControlMap(3);
 #ifdef TES4_OBSE
-    OBSEHooks::InputInit(keyboardState, mouseState, cControlMap, mouseButtonsSwapped != 0);
+    OBSEHooks::InputInit(keyboardState, (_DIMOUSESTATE2*)mouseState, cControlMap, mouseButtonsSwapped != 0);   // same layout
 #endif
 }
 #endif
@@ -1549,7 +1616,7 @@ Controls::Controls(HINSTANCE hInstance)
 // The INI settings. Declared as raw storage: INISettingCollection is abstract in our headers.
 // Version of the INI file's control section.
 
-#ifndef XENON  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
 static const GUID kGUID_Key = {0x55728220, 0xD33C, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
 static const GUID kGUID_XAxis = {0xA36D02E0, 0xC9F3, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
 static const GUID kGUID_YAxis = {0xA36D02E1, 0xC9F3, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
@@ -1613,7 +1680,7 @@ extern UInt8 g_aucKeyMapItalian[0x100];
 // GLOBAL PC1.2.1 0x00B02A98 XB1.2.1 ? PC1.2 0x00B02A98 PC1.1 0x00AC4938 PC1.0 0x00AAF3B8 XB1.0 ?. Name src: inferred
 extern UInt8 g_aucKeyMapItalianShift[0x100];
 
-#ifndef XENON  // DirectInput; the Xbox reads pads through XInput
+#if !defined(XENON) && !defined(TES4_SDL)  // DirectInput; the Xbox reads pads through XInput
 // Joystick data format.
 
 // Keyboard data format (c_dfDIKeyboard).
@@ -1709,6 +1776,9 @@ SInt32 Controls::GetHatCount(SInt32 joystickNumber)
 // FUNCTION PC1.2.1 0x004030F0 XB1.2.1 - PC1.2 0x00403100 PC1.1 - PC1.0 - XB1.0 -.
 void Controls::SetJoystickDeadzone(UInt32 joystick, float afPercent)
 {
+#ifdef TES4_SDL
+    port::InputSetPadDeadzone(joystick, afPercent);
+#else
     IDirectInputDevice8A* pDevice = pJoystickDevices[joystick];
     DIPROPDWORD kProp;
     kProp.diph.dwHow = DIPH_DEVICE;
@@ -1717,6 +1787,7 @@ void Controls::SetJoystickDeadzone(UInt32 joystick, float afPercent)
     kProp.diph.dwHeaderSize = sizeof(DIPROPHEADER);
     kProp.dwData = (UInt32)(afPercent * 10000.0);
     pDevice->SetProperty(DIPROP_DEADZONE, &kProp.diph);
+#endif
 }
 #endif
 

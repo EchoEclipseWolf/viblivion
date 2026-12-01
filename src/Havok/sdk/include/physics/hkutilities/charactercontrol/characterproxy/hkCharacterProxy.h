@@ -4,7 +4,7 @@
 #include <hkbase/hkBase.h>
 #include <hkmath/hkMath.h>
 #include <hkdynamics/entity/hkEntityListener.h>
-#include <hkdynamics/phantom/hkPhantomListener.h>
+#include <hkdynamics/Phantom/hkPhantomListener.h>
 class hkAllCdPointCollector;
 class hkCharacterProxyCinfo;
 class hkCharacterProxyListener;

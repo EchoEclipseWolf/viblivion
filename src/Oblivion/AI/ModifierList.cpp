@@ -43,7 +43,7 @@
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
 #include <hkdynamics/entity/hkRigidBody.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
 #include <intrin.h>
@@ -163,7 +163,7 @@
 #include "RHI/D3DXMath.h"
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkmath/hkMath.h>
 #include <hkmath/linear/hkVector4.h>
@@ -1002,8 +1002,8 @@ template void BSSimpleList<STAND_POINT*>::Remove(STAND_POINT* item);
 template void BSSimpleList<STRAIGHT_PATH*>::Remove(STRAIGHT_PATH* item);
 template void BSSimpleList<SpectatorEventActor*>::Remove(SpectatorEventActor* item);
 template void BSSimpleList<unsigned int>::Remove(unsigned int item);
-#ifdef XENON
-// Xbox keeps one copy per element type.
+#if defined(XENON) || defined(__clang__)
+// Xbox keeps one copy per element type; so does clang (MSVC x64 folds them in LinkFixes.cpp).
 class AttributeSkillCounts;
 template void BSSimpleList<AttributeSkillCounts*>::Remove(AttributeSkillCounts* item);
 #include "Oblivion/Interface/Menus/HUDSubtitleMenu.h"

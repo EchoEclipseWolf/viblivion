@@ -51,6 +51,13 @@ namespace FpsUnlock
     void HarnessConsoleLine(const char* apFormat, va_list aArgs);
     // Main::OnIdle phase boundary 0..8 (0 = frame start, 8 = after Swap) for FPSPhases.csv.
     void ProfMark(int aiMark);
+    // Audio events, logged to Harness.log at the harness quit to compare audio backends.
+    enum AudioEvent
+    {
+        AUDIO_CREATED, AUDIO_LOAD_FAILED, AUDIO_PLAYED, AUDIO_PLAY_FAILED, AUDIO_VOICE, AUDIO_MUSIC_OPENED,
+        AUDIO_MUSIC_FAILED, AUDIO_EVENTS
+    };
+    void CountAudio(AudioEvent aeEvent);
     // Main-thread sections inside a frame (FPSSections.csv, written for frames that used any): SubMark(SUB_START)
     // starts timing, SubMark(i) charges the time since the previous mark to section i; SubCount counts events.
     enum

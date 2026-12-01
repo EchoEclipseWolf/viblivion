@@ -152,8 +152,8 @@ class CLeafGeometry
 
         // texture information
         unsigned short          m_usNumTextures;         // number of unique textures used to render leaves. Name src: SpeedTreeRT 1.6.0
-        CVec3*                  m_pLeafDimensions;      // dimensions for each leaf type (m_nNumTexture long). Name src: SpeedTreeRT 1.6.0
-        CVec3*                  m_pLeafOrigins;         // origin for each leaf type (m_nNumTexture long). Name src: SpeedTreeRT 1.6.0
+        CVec3*                  m_pLeafDimensions;      // dimensions for each leaf type (m_nNumTexture int). Name src: SpeedTreeRT 1.6.0
+        CVec3*                  m_pLeafOrigins;         // origin for each leaf type (m_nNumTexture int). Name src: SpeedTreeRT 1.6.0
         
         // LODs
         unsigned short          m_usNumLods;            // total number of leaf LOD levels. Name src: SpeedTreeRT 1.6.0

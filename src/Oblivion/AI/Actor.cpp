@@ -101,8 +101,8 @@
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
 #include <hkdynamics/entity/hkRigidBody.h>
-#include <hkdynamics/phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -351,7 +351,7 @@ float RandomFloat(float max);
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x005E6B40 XB1.2.1 0x82389C78 PC1.2 0x005E6990 PC1.1 0x005D48F0 PC1.0 0x005D4A70 XB1.0 ?.
-inline bool Actor::IsinDialogue()
+CPP_INLINE bool Actor::IsinDialogue()
 {
     TESPackage* pbasepack = GetCurrentPackage();
     if (pbasepack && pbasepack->GetPackType() == 0x12)
@@ -666,7 +666,7 @@ extern SettingT<INISettingCollection> bHealthBarShowing;
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x005E02E0 XB1.2.1 0x82367760 PC1.2 0x005E00D0 PC1.1 0x005D1DE0 PC1.0 0x005D1F70 XB1.0 ?.
-inline TESActorBase* Actor::GetActorBase(bool abAllowTemplate)
+CPP_INLINE TESActorBase* Actor::GetActorBase(bool abAllowTemplate)
 {
     TESActorBase* pactorbase = 0;
     if (abAllowTemplate)
@@ -1433,7 +1433,7 @@ static inline void Actor_AddWornArmorWeight(Actor* apActor, UInt32 auiSlot, UInt
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x005E2670 XB1.2.1 0x82366F80 PC1.2 0x005E24D0 PC1.1 0x005D74D0 PC1.0 0x005D75F0 XB1.0 ?.
-inline void Actor::CheckSkillLevelChange(ActorValue::Index aiWhich, bool abBaseValueModified)
+CPP_INLINE void Actor::CheckSkillLevelChange(ActorValue::Index aiWhich, bool abBaseValueModified)
 {
     if (ActorValue::IsSkill(aiWhich))
     {
@@ -2391,7 +2391,7 @@ bool Actor::IsCreature()
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x005E3290 XB1.2.1 0x8236B758 PC1.2 0x005E30F0 PC1.1 0x005D21D0 PC1.0 0x005D2360 XB1.0 ?.
-inline bool Actor::IsHorse()
+CPP_INLINE bool Actor::IsHorse()
 {
     if (IsCreature())
     {
@@ -2404,7 +2404,7 @@ inline bool Actor::IsHorse()
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x005E32F0 XB1.2.1 0x8236B7D8 PC1.2 0x005E3150 PC1.1 0x005D2210 PC1.0 0x005D23A0 XB1.0 ?.
-inline TESRace* Actor::GetRace()
+CPP_INLINE TESRace* Actor::GetRace()
 {
     if (IsNPC())
     {
@@ -4777,7 +4777,7 @@ bool Actor::MovetoMiddleLow()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005E0530 XB1.2.1 0x8236BA90 PC1.2 0x005E0320 PC1.1 0x005D22C0 PC1.0 0x005D2450 XB1.0 ?.
-inline bool Actor::IsSwimming()
+CPP_INLINE bool Actor::IsSwimming()
 {
     if (pCurrentProcess && (pCurrentProcess->GetMoveMode() & 0x800))
         return true;
@@ -4786,7 +4786,7 @@ inline bool Actor::IsSwimming()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005E05B0 XB1.2.1 0x8236BC60 PC1.2 0x005E03A0 PC1.1 0x005D2350 PC1.0 0x005D24E0 XB1.0 ?.
-inline bool Actor::IsMoving()
+CPP_INLINE bool Actor::IsMoving()
 {
     if (pCurrentProcess && (pCurrentProcess->GetMoveMode() & 0xF))
         return true;
@@ -7623,7 +7623,7 @@ void Actor::HitMe(Actor* apAttacker, float afDamage, float afBlocked, const NiPo
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005E0F30 XB1.2.1 0x8238B9D0 PC1.2 0x005E0D20 PC1.1 0x005D4DD0 PC1.0 0x005D4F50 XB1.0 ?.
-inline bool Actor::IsSleeping()
+CPP_INLINE bool Actor::IsSleeping()
 {
     if (pCurrentProcess)
     {
@@ -9561,7 +9561,7 @@ bool Actor::IsNpc()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x005E4330 XB1.2.1 0x82374BA8 PC1.2 0x005E4190 PC1.1 0x005D31F0 PC1.0 0x005D3380 XB1.0 ?.
-inline ItemChange* Actor::GetArmorBeingWorn(BIPED_OBJECT aePart)
+CPP_INLINE ItemChange* Actor::GetArmorBeingWorn(BIPED_OBJECT aePart)
 {
     ItemChange* pItem = 0;
     InventoryChanges* pinventory = m_Extra.GetContainerChanges();

@@ -121,7 +121,7 @@
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkutilities/mousespring/hkMouseSpringAction.h>
 #include <hkvisualize/hkDebugDisplay.h>
@@ -340,6 +340,10 @@
 #include <vector>
 #include <windows.h>
 #include <xmmintrin.h>
+// Explicit specialization defined below (declared before first use).
+template <>
+const BSAnimGroupSequence* NiTPointerListBase<DFALL<const BSAnimGroupSequence*>, const BSAnimGroupSequence*>::Remove(
+    const BSAnimGroupSequence* const& element);
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00471230 XB1.2.1 0x821A1DC8 PC1.2 0x00471120 PC1.1 0x00469F00 PC1.0 0x00469FE0 XB1.0 ?.

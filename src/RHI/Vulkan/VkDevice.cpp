@@ -35,7 +35,7 @@ ULONG VulkanDevice::Release()
         void* apFrames[8] = {};
         USHORT n = RtlCaptureStackBackTrace(1, 8, apFrames, 0);
         char ac[512];
-        int o = sprintf(ac, "Vulkan: device Release -> %ld from", l);
+        int o = sprintf(ac, "Vulkan: device Release -> %ld from", (long)l);
         for (USHORT i = 0; i < n; i++)
             o += sprintf(ac + o, " %p", apFrames[i]);
         Log("%s (image base %p)", ac, GetModuleHandleA(0));

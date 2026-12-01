@@ -22,6 +22,11 @@
 #include "TESShared/Settings/XINISetting.h"
 #include "TESShared/Settings/Setting.h"
 
+// Specializations defined below, declared before first use (clang).
+template <>
+DebugText::DebugTextData* NiTPointerListBase<DFALL<DebugText::DebugTextData*>, DebugText::DebugTextData*>::Remove(
+    DebugText::DebugTextData* const& element);
+
 // ---- settings this TU defines (OR PDB; initializer order) ----
 // INIT PC1.2.1 0x009FACC0 XB1.2.1 ? PC1.2 0x009FA9E0 PC1.1 0x009C8A40 PC1.0 0x009B8F50 XB1.0 ?.
 // DEST PC1.2.1 0x00A242B0 XB1.2.1 ? PC1.2 0x00A23FD0 PC1.1 0x009F95A0 PC1.0 0x009E7F20 XB1.0 ?.
@@ -115,7 +120,8 @@ DebugText::~DebugText()
 // Name src: inferred.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 template <>
-inline DebugText::DebugTextData* NiTList<DebugText::DebugTextData*>::Remove(DebugText::DebugTextData* const& element)
+inline DebugText::DebugTextData* NiTPointerListBase<DFALL<DebugText::DebugTextData*>, DebugText::DebugTextData*>::Remove(
+    DebugText::DebugTextData* const& element)
 {
     NiTListIterator pos = FindPos(element);
     return pos ? RemovePos(pos) : element;

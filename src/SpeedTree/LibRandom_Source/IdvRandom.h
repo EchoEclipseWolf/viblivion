@@ -38,7 +38,7 @@ public:
         double              GetNormal(void);
         double              GetNormal(double dMin, double dMax);
         float               GetUniform(float fMin, float fMax);
-        void                Reseed(long lSeed = -1L);
+        void                Reseed(int lSeed = -1L);
 
-        long                GetSeed(void) const;
+        int                GetSeed(void) const;
 };

@@ -8,6 +8,27 @@
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiSystem.h"
 #include <string.h>
 
+#ifdef __clang__
+// MSVC folds this onto a twin NiTMapBase instance (LinkFixes.cpp); clang needs a body.
+void NiTMapBase<NiTPointerAllocator<unsigned int>, NiObject*, NiObject*>::SetAt(NiObject* key, NiObject* val)
+{
+    const UInt32 uiIndex = KeyToHashIndex(key);
+    for (NiTMapItem<NiObject*, NiObject*>* p = m_ppkHashTable[uiIndex]; p; p = p->m_pkNext)
+    {
+        if (IsKeysEqual(key, p->m_key))
+        {
+            p->m_val = val;
+            return;
+        }
+    }
+    NiTMapItem<NiObject*, NiObject*>* pkItem = NewItem();
+    SetValue(pkItem, key, val);
+    pkItem->m_pkNext = m_ppkHashTable[uiIndex];
+    m_ppkHashTable[uiIndex] = pkItem;
+    ++m_kAllocator.m_uiCount;
+}
+#endif
+
 // Name src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x00560920 XB1.2.1 0x822BBC00 PC1.2 0x005608B0 PC1.1 0x00404FD0 PC1.0 0x00554950 XB1.0 ?.
 // INIT PC1.2.1 0x00A09970 XB1.2.1 ? PC1.2 0x00A05980 PC1.1 0x009DB760 PC1.0 0x009CA110 XB1.0 ?.

@@ -18,7 +18,7 @@
 #include <hkcollide/collector/pointcollector/hkRootCdPoint.h>
 #include <hkcollide/collector/pointcollector/hkSimpleClosestContactCollector.h>
 #include <hkcollide/dispatch/hkCollisionDispatcher.h>
-#include <hkcollide/shape/convex/hkConvexShape.h>
+#include <hkcollide/shape/Convex/hkConvexShape.h>
 #include <hkcollide/shape/ConvexList/hkConvexListShape.h>
 #include <hkcollide/shape/hkCdVertex.h>
 #include <hkcollide/shape/hkShapeType.h>

@@ -129,6 +129,7 @@ void SetThreadName(DWORD dwThreadID, const char* szThreadName)
     info.szName = szThreadName;
     info.dwThreadID = dwThreadID;
     info.dwFlags = 0;
+#ifdef _WIN32   // the debugger naming exception; SEH only on Windows
     __try
     {
         RaiseException(0x406D1388, 0, sizeof(info) / sizeof(DWORD), (ULONG_PTR*)&info);
@@ -138,4 +139,5 @@ void SetThreadName(DWORD dwThreadID, const char* szThreadName)
     __except (EXCEPTION_CONTINUE_EXECUTION)
     {
     }
+#endif
 }

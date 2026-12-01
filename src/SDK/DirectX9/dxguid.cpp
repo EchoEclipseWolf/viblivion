@@ -1,5 +1,6 @@
 // File src: inferred.
 // Values are those of the DirectX 9 SDK headers.
+#ifdef _WIN32   // DirectInput only
 #include <windows.h>
 #include <initguid.h>
 #define DIRECTINPUT_VERSION 0x0800
@@ -75,3 +76,4 @@ extern "C" const DIDATAFORMAT c_dfDIJoystick = {
     sizeof(DIDATAFORMAT), sizeof(DIOBJECTDATAFORMAT), DIDF_ABSAXIS, sizeof(DIJOYSTATE),
     sizeof(c_rgodfDIJoystick) / sizeof(c_rgodfDIJoystick[0]), c_rgodfDIJoystick,
 };
+#endif

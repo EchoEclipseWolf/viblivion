@@ -64,7 +64,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -228,10 +228,20 @@ void* FormHeap_Allocate(size_t size)
     return g_formHeap.Allocate(size, 1);
 }
 
+#ifndef _WIN32
+// ELF exports these to shared libraries, whose static initialisers run before g_formHeap is built: plain malloc
+// and free until its vtable is set. Free hands blocks it does not own to free() later on.
+static inline bool FormHeapReady() { return *(void* const*)&g_formHeap != 0; }
+#define FORM_HEAP_OR(expr) if (!FormHeapReady()) return expr
+#else
+#define FORM_HEAP_OR(expr)
+#endif
+
 // Name src: EXE. Args src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 F0x00401F00 XB1.2.1 ? PC1.2 F0x00401F10 PC1.1 F0x00401FA0 PC1.0 F0x00401EA0 XB1.0 ?.
 void* operator new(size_t Size)
 {
+    FORM_HEAP_OR(malloc(Size));
     return g_formHeap.Allocate(Size, 1);
 }
 
@@ -239,6 +249,7 @@ void* operator new(size_t Size)
 // FUNCTION PC1.2.1 F0x00401F00 XB1.2.1 ? PC1.2 F0x00401F10 PC1.1 F0x00401FA0 PC1.0 F0x00401EA0 XB1.0 ?.
 void* operator new[](size_t Size)
 {
+    FORM_HEAP_OR(malloc(Size));
     return g_formHeap.Allocate(Size, 1);
 }
 
@@ -254,6 +265,7 @@ void FormHeap_Free(void* ptr)
 // FUNCTION PC1.2.1 0x00401F20 XB1.2.1 ? PC1.2 0x00401F30 PC1.1 0x00401FC0 PC1.0 0x00401EC0 XB1.0 ?.
 void operator delete(void* Ptr) throw()
 {
+    FORM_HEAP_OR(free(Ptr));
     if (Ptr)
         g_formHeap.Free(Ptr);
 }
@@ -262,6 +274,7 @@ void operator delete(void* Ptr) throw()
 // FUNCTION PC1.2.1 F0x00401F20 XB1.2.1 ? PC1.2 F0x00401F30 PC1.1 F0x00401FC0 PC1.0 F0x00401EC0 XB1.0 ?.
 void operator delete[](void* Ptr) throw()
 {
+    FORM_HEAP_OR(free(Ptr));
     if (Ptr)
         g_formHeap.Free(Ptr);
 }
@@ -445,7 +458,7 @@ void MemoryHeap::InitHeap(size_t size, bool abNoPools)
         FILE* plog = fopen("MemoryHeap.log", "a");
         if (plog)
         {
-            fprintf(plog, "heap: %u MB reservation failed (error %lu); got %u MB\n", (unsigned)(size >> 20), ierr,
+            fprintf(plog, "heap: %u MB reservation failed (error %lu); got %u MB\n", (unsigned)(size >> 20), (unsigned long)ierr,
                 pMemHeap ? (unsigned)(itry >> 20) : 0u);
             fclose(plog);
         }

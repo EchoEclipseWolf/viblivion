@@ -406,7 +406,9 @@ UInt8 TESLeveledList::GetChanceNone()
 
 template void BSSimpleList<void*>::RemoveAll();
 template bool BSSimpleList<void*>::IsEmpty() const;
+#ifndef __clang__  // defined in another unit; clang rejects instantiating it here
 template UInt32 BSSimpleList<void*>::CountItems() const;
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0046CB60 XB1.2.1 0x821702E8 PC1.2 0x004FA080 PC1.1 0x00461100 PC1.0 0x00668F40 XB1.0 ?.

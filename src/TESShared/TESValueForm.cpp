@@ -13,8 +13,8 @@
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
 #include <hkdynamics/entity/hkRigidBody.h>
-#include <hkdynamics/phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -108,7 +108,7 @@ SInt32 TESValueForm::GetFormValue(TESForm* apForm)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004703C0 XB1.2.1 0x821995F8 PC1.2 0x004702C0 PC1.1 0x004698F0 PC1.0 0x00469A00 XB1.0 ?.
-inline void TESValueForm::SetFormValue(SInt32 aiValue)
+CPP_INLINE void TESValueForm::SetFormValue(SInt32 aiValue)
 {
     iValue = aiValue;
     TESForm* pform = dynamic_cast<TESForm*>(this);

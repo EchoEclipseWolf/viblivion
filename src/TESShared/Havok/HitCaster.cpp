@@ -9,7 +9,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiPoint3.h"
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkvisualize/type/hkColor.h>
 #include "TESShared/Havok/HitCaster.h"
 

@@ -5,7 +5,7 @@
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiCriticalSection.h"
 #include <stdarg.h>
 #include <stdio.h>
-#include <windows.h>
+#include "Port/Win32.h"
 
 // Gamebryo 1.2.2.6 NiLog.h message options.
 // Type location src: FNV PDB.

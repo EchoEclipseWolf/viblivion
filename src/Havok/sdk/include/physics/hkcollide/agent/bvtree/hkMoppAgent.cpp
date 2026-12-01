@@ -13,7 +13,7 @@
 #include <hkcollide/shape/bvTree/hkBvTreeShape.h>
 #include <hkcollide/shape/collection/hkShapeCollection.h>
 #include <hkcollide/shape/hkShapeType.h>
-#include <hkcollide/shape/mopp/hkMoppBvTreeShape.h>
+#include <hkcollide/shape/Mopp/hkMoppBvTreeShape.h>
 #include <hkinternal/collide/mopp/code/hkMoppCode.h>
 #include <hkmath/basetypes/hkMotionState.h>
 #include <hkmath/linear/hkTransform.h>

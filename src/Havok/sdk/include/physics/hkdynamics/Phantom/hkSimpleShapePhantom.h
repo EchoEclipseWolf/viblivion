@@ -11,7 +11,7 @@ class hkFinishLoadedObjectFlag;
 struct hkInternalClassMember;
 struct hkLinearCastInput;
 class hkPhantom;
-#include <hkdynamics/phantom/hkPhantomType.h>
+#include <hkdynamics/Phantom/hkPhantomType.h>
 class hkShape;
 class hkStatisticsCollector;
 
@@ -73,6 +73,6 @@ protected:
 };
 
 
-#include <hkdynamics/phantom/hkSimpleShapePhantom.inl>
+#include <hkdynamics/Phantom/hkSimpleShapePhantom.inl>
 
 #endif

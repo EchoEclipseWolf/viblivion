@@ -75,10 +75,10 @@
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
-#include <hkdynamics/phantom/hkAabbPhantom.h>
+#include <hkdynamics/Phantom/hkAabbPhantom.h>
 #include <hkdynamics/Phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
-#include <hkdynamics/phantom/hkSimpleShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkSimpleShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>

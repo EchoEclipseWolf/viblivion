@@ -13,6 +13,9 @@
 #include <hkvisualize/type/hkColor.h>
 #include <hkbase/singleton/hkSingleton.h>
 #include <new>
+#ifdef __clang__   // declared before first use; MSVC reads this as a definition
+template<> hkUserShapePhantomTypeIdentifier* hkSingleton<hkUserShapePhantomTypeIdentifier>::s_instance;
+#endif
 
 // Name src: Havok.
 // FUNCTION PC1.2.1 0x00A13C40 XB1.2.1 0x82A123B8 PC1.2 0x00A03B20 PC1.1 0x009EB3D0 PC1.0 0x009D9D80 XB1.0 ?.

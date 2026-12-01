@@ -6,7 +6,7 @@
 #include "BSHavok/bhkConvert.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRTTI.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTransform.h"
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include "SDK/BSMemory/AlignedNew16.h"
 #include "Types.h"
 

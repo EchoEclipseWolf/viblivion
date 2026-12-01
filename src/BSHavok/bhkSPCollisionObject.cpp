@@ -12,7 +12,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTransform.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiViewerStrings.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiCriticalSection.h"
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 
 // INIT PC1.2.1 0x00A125E0 XB1.2.1 ? PC1.2 0x00A00760 PC1.1 0x009DEDD0 PC1.0 0x009CD7A0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00BA7FE0 XB1.2.1 0x82AEC4B4 PC1.2 0x00B9C9E0 PC1.1 0x00B63934 PC1.0 0x00B49CBC XB1.0 ?. Name src: Gamebryo 1.2.2.6

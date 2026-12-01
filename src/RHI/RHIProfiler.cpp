@@ -12,6 +12,7 @@
 #include <string>
 #include <string.h>
 
+#ifdef _WIN32   // samples thread contexts
 namespace rhi
 {
 
@@ -94,3 +95,9 @@ void StartProfilerForCurrentThread()
 }
 
 }  // namespace rhi
+#else
+namespace rhi
+{
+void StartProfilerForCurrentThread() {}
+}  // namespace rhi
+#endif

@@ -7,7 +7,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRTTI.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiStream.h"
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include "Types.h"
 

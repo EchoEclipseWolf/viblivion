@@ -67,7 +67,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -235,7 +235,9 @@
 #include <windows.h>
 #include <xmmintrin.h>
 
+#ifndef __clang__  // defined in another unit; clang rejects instantiating it here
 template void BSSimpleList<void*>::Append(void* item);
+#endif
 
 // Orders actors by the date, then the time they were last processed, oldest last.
 // Name src: OR PDB.

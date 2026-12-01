@@ -4,6 +4,8 @@
 #   python -I toolchain\build_x64.py -f TESForm         only files whose path contains "TESForm"
 #   python -I toolchain\build_x64.py --link             also archive libs and link build\x64\Oblivion.exe
 #   python -I toolchain\build_x64.py --clean            delete build\x64 first
+# Builds the SDL2/OpenAL platform layer (deps from toolchain\tools\get_deps.py) and copies SDL2.dll and
+# OpenAL32.dll next to the exe. TES4_SDL=0 builds the DirectX/Win32 platform into build\x64-win32.
 # Uses each vcproj's includes, defines, EH/RTTI and per-file settings; incremental via /sourceDependencies.
 # Results: build\x64\report.json and build\x64\<project>\log\*.log.
 # No DirectX SDK: the D3D9 vocabulary and D3DX math come from src/RHI (D3D9Defs.h, D3DXMath.h).
@@ -13,10 +15,20 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TC = os.path.join(ROOT, 'toolchain')
-OUT = os.path.join(ROOT, 'build', 'x64')
+SDL = os.environ.get('TES4_SDL') != '0'
+OUT = os.path.join(ROOT, 'build', 'x64' if SDL else 'x64-win32')
 EXTRA_DEFINES = ['TES4_FPS_UNLOCK', 'TES4_OBSE', 'TES4_X64', 'TES4_PTR64', '_WIN32_WINNT=0x0601', 'WINVER=0x0601']
 # Audit builds, e.g. TES4_X64_AUDIT_DEFINES=TES4_X64_AUDIT (rebuilds what it touches).
 EXTRA_DEFINES += [d for d in os.environ.get('TES4_X64_AUDIT_DEFINES', '').split(';') if d]
+DEPS = os.path.join(TC, 'deps')
+SDL_DIR = os.path.join(DEPS, 'SDL2-2.30.12')
+OAL_DIR = os.path.join(DEPS, 'openal-soft-1.25.2-bin')
+SDL_INCLUDES = [os.path.join(SDL_DIR, 'include'), os.path.join(OAL_DIR, 'include'), os.path.join(DEPS, 'minimp3-48e3a08')]
+SDL_LIBS = [os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.lib'), os.path.join(OAL_DIR, 'libs', 'Win64', 'OpenAL32.lib')]
+SDL_DLLS = {'SDL2.dll': os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.dll'),
+            'OpenAL32.dll': os.path.join(OAL_DIR, 'bin', 'Win64', 'soft_oal.dll')}
+if SDL:
+    EXTRA_DEFINES.append('TES4_SDL')
 # NO_STRICT: hkBsdSocket passes void* as HWND (as in build_havok.py).
 FILE_DEFINES = {'hkBsdSocket.cpp': ['NO_STRICT']}
 # Movies play through FFmpeg (minimal LGPL shared build from tools/build_ffmpeg.py); only these files see its headers.
@@ -110,7 +122,7 @@ def collect(selected, file_filter):
         pdir = os.path.dirname(vcproj)
         inc = [os.path.normpath(os.path.join(pdir, i))
                for i in filter(None, (tool.get('AdditionalIncludeDirectories') or '').split(';'))
-               if 'dxsdk_oct2005' not in i]
+               if 'dxsdk_oct2005' not in i] + (SDL_INCLUDES if SDL else [])
         for fe in root.iter('File'):
             rel = fe.get('RelativePath')
             if not rel.lower().endswith(('.cpp', '.c')):
@@ -198,6 +210,8 @@ def main():
     ap.add_argument('--link', action='store_true')
     ap.add_argument('--clean', action='store_true')
     a = ap.parse_args()
+    if SDL and not all(os.path.exists(p) for p in SDL_INCLUDES + SDL_LIBS + list(SDL_DLLS.values())):
+        sys.exit(r'TES4_SDL deps missing: run python -I toolchain\tools\get_deps.py')
     if a.clean and os.path.isdir(OUT):
         shutil.rmtree(OUT)
     env = load_env()
@@ -317,14 +331,17 @@ def link_all(units, env):
                'dxguid strmiids').split()
     rsp = os.path.join(OUT, 'link.rsp')
     open(rsp, 'w').write('\n'.join([f'"{o}"' for o in byproj.get('Oblivion', [])] + [f'"{l}"' for l in libs] +
-                                    [l + '.lib' for l in syslibs] +
+                                    [l + '.lib' for l in syslibs] + ([f'"{l}"' for l in SDL_LIBS] if SDL else []) +
                                     [f'"{os.path.join(FFMPEG, "lib", l + ".lib")}"' for l in FFMPEG_LIBS] +
                                     [f'"{os.path.join(ROOT, "build", "link", "Oblivion.res")}"']))
     code, out = run([os.path.join(bindir, 'link.exe'), '/nologo', '/MACHINE:X64', '/SUBSYSTEM:WINDOWS', '/DEBUG',
                      '/OPT:REF', '/OPT:ICF', '/MAP:' + os.path.join(OUT, 'Oblivion.map'), '/OUT:' + exe, '@' + rsp], env)
     open(os.path.join(OUT, 'link.log'), 'w').write(out)
     unresolved = len(re.findall(r'LNK2001|LNK2019', out))
-    print(f'link exit {code}; {unresolved} unresolved-symbol errors; log build\\x64\\link.log')
+    if SDL and code == 0:
+        for name, src in SDL_DLLS.items():
+            shutil.copy2(src, os.path.join(OUT, name))
+    print(f'link exit {code}; {unresolved} unresolved-symbol errors; log {os.path.relpath(OUT, ROOT)}\\link.log')
 
 
 if __name__ == '__main__':

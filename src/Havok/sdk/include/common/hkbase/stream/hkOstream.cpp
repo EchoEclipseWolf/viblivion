@@ -32,8 +32,15 @@ hkOstream::hkOstream(const char* fileName)
 void HK_CALL hkOstream::printf(const char* fmt, ...)
 {
     char buf[1024];
+#ifdef _WIN32
     char* args = reinterpret_cast<char*>(&fmt) + sizeof(fmt);  /* va_start */
     hkString::vsnprintf(buf, sizeof(buf), fmt, args);
+#else
+    va_list args;
+    va_start(args, fmt);
+    hkString::vsnprintf(buf, sizeof(buf), fmt, &args);
+    va_end(args);
+#endif
     *this << buf;
 }
 

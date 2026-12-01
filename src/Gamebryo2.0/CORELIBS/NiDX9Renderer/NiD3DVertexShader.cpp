@@ -303,7 +303,7 @@ bool NiD3DHLSLVertexShader::SetVertexShaderConstantArray(NiD3DShaderConstantMapE
         }
         else
         {
-            long status = 0x80004005;
+            HRESULT status = 0x80004005;
             if (noTranspose)
             {
                 if (static_cast<NiDX9RenderState*>(m_pkD3DRenderState)->SetVertexShaderConstantF(desc.RegisterIndex,

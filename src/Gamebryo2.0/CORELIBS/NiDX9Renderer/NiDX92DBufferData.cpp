@@ -10,6 +10,10 @@
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiCriticalSection.h"
 #include "SDK/BSMemory/MemoryHeap.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.h"
+// Explicit specialization defined below (declared before first use).
+template <>
+NiDX9AdditionalDepthStencilBufferData* NiTPointerListBase<NiTPointerAllocator<UInt32>, NiDX9AdditionalDepthStencilBufferData*>::Remove(
+    NiDX9AdditionalDepthStencilBufferData* const& element);
 
 // GLOBAL PC1.2.1 0x00B42154 XB1.2.1 ? PC1.2 0x00BA3554 PC1.1 0x00B007B0 PC1.0 0x00AE6AF8 XB1.0 ?. Name src: Gamebryo 2.3.0.1
 extern rhi::Instance* g_pkD3D9;

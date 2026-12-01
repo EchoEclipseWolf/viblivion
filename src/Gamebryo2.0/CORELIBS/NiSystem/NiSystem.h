@@ -5,7 +5,7 @@
 #include "SDK/BSMemory/MemoryHeap.h"
 #include <stddef.h>
 #include <string.h>
-#include <windows.h>
+#include "Port/Win32.h"
 
 // Oblivion's.
 // NiMalloc/NiFree resolve to the form heap.

@@ -388,9 +388,7 @@ MovieDecoder* MovieDecoder::Open(const char* apPath, MovieSinkFactory apSinkFact
 {
     std::string kPath(apPath);
 #ifndef _WIN32
-    for (size_t i = 0; i < kPath.size(); i++)
-        if (kPath[i] == '\\')
-            kPath[i] = '/';
+    kPath = port::ResolvePathTemp(apPath);   // slashes and on-disk case
 #endif
     av_log_set_level(AV_LOG_ERROR);
     Impl* p = new Impl;

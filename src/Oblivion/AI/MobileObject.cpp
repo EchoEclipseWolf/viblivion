@@ -18,7 +18,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiMatrix3.h"
 #include <hkbase/memory/hkMemory.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkmath/hkMath.h>
 #include <hkutilities/charactercontrol/characterproxy/hkCharacterProxy.h>

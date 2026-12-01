@@ -2,7 +2,7 @@
 
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/shape/Box/hkBoxShape.h>
-#include <hkcollide/shape/bvtree/hkBvTreeShape.h>
+#include <hkcollide/shape/bvTree/hkBvTreeShape.h>
 #include <hkcollide/shape/Capsule/hkCapsuleShape.h>
 #include <hkcollide/shape/collection/hkShapeCollection.h>
 #include <hkcollide/shape/convextranslate/hkConvexTranslateShape.h>

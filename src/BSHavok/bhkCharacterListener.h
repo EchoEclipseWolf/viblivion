@@ -14,7 +14,7 @@
 
 // Enum src: OR PDB
 // Type location src: inferred.
-enum MATERIAL_TYPE
+enum MATERIAL_TYPE : int   // fixed type: Actor.h and ImpactMixer.h declare it opaquely
 {
     MT_STONE = 0,
     MT_CLOTH = 1,

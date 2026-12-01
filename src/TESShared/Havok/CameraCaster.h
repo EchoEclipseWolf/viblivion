@@ -2,9 +2,11 @@
 #ifndef TESSHARED_HAVOK_CAMERACASTER_H
 #define TESSHARED_HAVOK_CAMERACASTER_H
 
+#ifndef TES4_PTR64
 #include <control.h>
 #include <dinput.h>
 #include <dsound.h>
+#endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRefObject.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
@@ -15,7 +17,9 @@
 #include "Oblivion/AI/Character.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/controls.h"
+#ifndef TES4_PTR64
 #include <strmif.h>
+#endif
 #include "TESShared/ActorValue.h"
 #include "TESShared/BSSimpleList.h"
 #include "TESShared/BSString.h"

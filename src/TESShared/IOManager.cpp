@@ -28,6 +28,7 @@ typedef LockFreeMap<TESObjectREFR *, NiPointer<QueuedReference > > RefMap;
 typedef RefMap::HashListNode RefMapNode;
 
 // FUNCTION PC1.2.1 0x00434230 XB1.2.1 0x8214A1B0 PC1.2 0x00434130 PC1.1 - PC1.0 - XB1.0 ?.
+template <>
 BSTaskManager<__int64 >::BSTaskManager(UInt32 auiMaxThreads, UInt32 auiNumTaskThreads, UInt32 auiNumBuckets)
     : BSTaskMap(auiMaxThreads + auiNumTaskThreads, auiNumBuckets, 12),
       iNumThreadsPaused(0), iPauseCount(0), iNumTaskThreads(auiNumTaskThreads)
@@ -43,6 +44,7 @@ BSTaskManager<__int64 >::BSTaskManager(UInt32 auiMaxThreads, UInt32 auiNumTaskTh
 }
 
 // FUNCTION PC1.2.1 0x004343C0 XB1.2.1 0x8214A2E0 PC1.2 0x004342C0 PC1.1 - PC1.0 - XB1.0 ?.
+template <>
 BSTaskManager<__int64 >::~BSTaskManager()
 {
     for (UInt32 i = 0; i < iNumTaskThreads; i++)
@@ -843,6 +845,7 @@ void IOManager::CancelAllTasks()
 // Stores a new key in a task and requeues it if it is waiting.
 // Name src: OR PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x00432220 XB1.2.1 0x8214A600 PC1.2 0x00431F20 PC1.1 - PC1.0 - XB1.0 ?.
+template <>
 bool BSTaskManager<__int64 >::RequeueTask(BSTask<__int64 >* apTask, __int64 aNewKey)
 {
     BS_TASK_STATE eState = apTask->GetState();
@@ -880,6 +883,7 @@ void BSTaskThread::Pause()
 
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 0x004322B0 XB1.2.1 0x8214A718 PC1.2 0x00431FB0 PC1.1 - PC1.0 - XB1.0 ?.
+template <>
 bool BSTaskManager<__int64 >::Pause()
 {
     if (InterlockedIncrement(&iPauseCount) == 1)
@@ -899,6 +903,7 @@ bool BSTaskManager<__int64 >::Pause()
 
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 0x00432350 XB1.2.1 0x8214A830 PC1.2 0x00432050 PC1.1 - PC1.0 - XB1.0 ?.
+template <>
 bool BSTaskManager<__int64 >::Resume()
 {
     if (iPauseCount && !InterlockedDecrement(&iPauseCount))
@@ -1166,7 +1171,7 @@ template void IOTaskQueueInterface::DeleteNode(IOTaskNode* apNode);
 // Name src: EXE.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 template <>
-NiPointer<QueuedReference>& NiPointer<QueuedReference>::operator=(const NiPointer<QueuedReference>& arOther)
+inline NiPointer<QueuedReference>& NiPointer<QueuedReference>::operator=(const NiPointer<QueuedReference>& arOther)
 {
     if (m_pObject != arOther.m_pObject)
     {

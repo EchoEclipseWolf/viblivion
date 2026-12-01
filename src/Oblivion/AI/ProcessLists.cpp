@@ -68,7 +68,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -4085,7 +4085,7 @@ struct SCRIPT_REFERENCED_OBJECT;
 struct ScriptVariable;
 template void BSSimpleList<DialogueItem*>::Append(DialogueItem* item);
 template void BSSimpleList<DialogueResponse*>::Append(DialogueResponse* item);
-#ifdef _WIN64  // x64 port: char* lists no longer fold into void* ones at link time
+#ifdef TES4_PTR64  // x64 port: char* lists no longer fold into void* ones at link time
 template void BSSimpleList<char*>::Append(char* item);
 template void BSSimpleList<const char*>::Append(const char* item);
 #endif
@@ -4131,11 +4131,15 @@ template void BSSimpleList<SCRIPT_LINE*>::Append(SCRIPT_LINE* item);
 template void BSSimpleList<SCRIPT_REFERENCED_OBJECT*>::Append(SCRIPT_REFERENCED_OBJECT* item);
 template void BSSimpleList<ScriptVariable*>::Append(ScriptVariable* item);
 template void BSSimpleList<GenericMenu::GenericQueueItem*>::Append(GenericMenu::GenericQueueItem* item);
+#ifdef __clang__   // MSVC x64 folds it in LinkFixes.cpp
+#include "TESShared/RegionSystem/TESRegionDataSound.h"   // struct, as callers mangle it
+template void BSSimpleList<TESRegionSound*>::Append(TESRegionSound* item);
+#endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
 template <>
-NiPointer<QueuedReference>& NiPointer<QueuedReference>::operator=(const NiPointer<QueuedReference>& arOther)
+inline NiPointer<QueuedReference>& NiPointer<QueuedReference>::operator=(const NiPointer<QueuedReference>& arOther)
 {
     if (m_pObject != arOther.m_pObject)
     {

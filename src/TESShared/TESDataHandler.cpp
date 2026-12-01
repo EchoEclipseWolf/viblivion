@@ -79,7 +79,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -3534,7 +3534,7 @@ UInt8 g_aucModelTestFormTypes[0x24] = { 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 
 // reports its textures and logs its collision statistics to "TestModels - Collision Info.xls".
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0042BDE0 XB1.2.1 ? PC1.2 0x0042BB80 PC1.1 0x0042A3A0 PC1.0 0x0042A4F0 XB1.0 ?.
-inline FileFinder::FILE_LOCATION FileFinder::Locate(const char* apName, char* apFilePath, UInt32 aiFlags, UInt32 aiArchiveType)
+CPP_INLINE FileFinder::FILE_LOCATION FileFinder::Locate(const char* apName, char* apFilePath, UInt32 aiFlags, UInt32 aiArchiveType)
 {
     if (FileFinder::pFinder)
     {

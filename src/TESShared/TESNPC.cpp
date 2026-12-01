@@ -78,7 +78,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -474,7 +474,7 @@ NiPointer<NiTexture> TESNPC::GetHeadPartModTexture(RACE_HEAD_PART aePart)
         return BSFaceGenManager::GetDefaultBaseModulationTexture();
     char filename[0x104];
     sprintf(filename, "data\\Textures\\Faces\\%s\\%08X_%i.dds", pmaster->GetFilename(), GetFormID(), aePart);
-    NiPointer<NiTexture> spTexture = tes->CreateTextureImage(filename, 1, 1);
+    NiPointer<NiTexture> spTexture(tes->CreateTextureImage(filename, 1, 1));
     return spTexture;
 }
 
@@ -631,7 +631,7 @@ void TESNPC::InitializeData()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00521A10 XB1.2.1 0x822724D0 PC1.2 0x00521C40 PC1.1 0x00516900 PC1.0 0x00516E90 XB1.0 ?.
-inline FaceGenData* TESNPC::GetOffsetFaceCoord()
+CPP_INLINE FaceGenData* TESNPC::GetOffsetFaceCoord()
 {
     return (FaceGenData*)(GetActorValue(ActorValue::VAMPIRISM) ? VampireFaceOffsetCoord : RaceFaceOffsetCoord);
 }
@@ -1838,7 +1838,12 @@ void TESNPC::LinearFaceGenHeadLoad(TESObjectREFR* apRef, BipedAnim* apBipedAnim)
             pfaceSkinned->SetAnimationUpdate(!pfaceBiped);
             pfaceSkinned->SetApplyRotToParent(!pfaceBiped);
             pfaceSkinned->SetTranslate(NiPoint3::ZERO);
+#ifdef TES4_PTR64
+            NiMatrix3 kBaseRot = apRef->MultipleMatrixByRace(matrot, true);   // non-const reference parameter
+            pfaceSkinned->SetBaseRotation(kBaseRot);
+#else
             pfaceSkinned->SetBaseRotation(apRef->MultipleMatrixByRace(matrot, true));
+#endif
             pnodeBase->AttachChild(pfaceSkinned, true);
             pfaceSkinned->pActor = (Actor*)apRef;
             RecurseAndAddObjectsToPalette(pfaceSkinned, ptmpPal);
@@ -1915,7 +1920,12 @@ void TESNPC::AttachHead(TESObjectREFR* apRef, BipedAnim* apBipedAnim, BSFaceGenN
             apOutNodeSkinned->SetAnimationUpdate(!apOutNodeBiped);
             apOutNodeSkinned->SetApplyRotToParent(!apOutNodeBiped);
             apOutNodeSkinned->SetTranslate(NiPoint3::ZERO);
+#ifdef TES4_PTR64
+            NiMatrix3 kBaseRot = apRef->MultipleMatrixByRace(matrot, true);   // non-const reference parameter
+            apOutNodeSkinned->SetBaseRotation(kBaseRot);
+#else
             apOutNodeSkinned->SetBaseRotation(apRef->MultipleMatrixByRace(matrot, true));
+#endif
             pnodeBase->AttachChild(apOutNodeSkinned, true);
             RecurseAndAddObjectsToPalette(apOutNodeSkinned, ptmpPal);
             apOutNodeSkinned->FixSkinInstances(pnodeBase, true);
@@ -3028,7 +3038,7 @@ void TESNPC::InitParts(TESObjectREFR* apRef, class BipedAnim* apBipedAnim)
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00527160 XB1.2.1 0x8227AF58 PC1.2 0x00937160 PC1.1 0x0051BF60 PC1.0 0x0051C380 XB1.0 ?.
-#ifndef _WIN64
+#ifndef TES4_PTR64
 template void std::vector<float, FaceGenAlloc<float> >::resize(size_t, float);
 #endif
 
@@ -3041,7 +3051,7 @@ template void NiTArray<TESPathGridPoint*>::Compact();
 // Instantiated here: TESNPC is the adjacent caller.
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00523AF0 XB1.2.1 0x8227B078 PC1.2 0x00523D20 PC1.1 0x00944020 PC1.0 0x0084F6C0 XB1.0 ?.
-#ifndef _WIN64
+#ifndef TES4_PTR64
 template void std::vector<float, FaceGenAlloc<float> >::_Insert_n(std::vector<float, FaceGenAlloc<float> >::iterator, size_t, const float&);
 #endif
 

@@ -129,7 +129,11 @@ public:
 
     // GLOBAL PC1.2.1 0x00B3F600 XB1.2.1 ? PC1.2 0x00BA4500 PC1.1 - PC1.0 - XB1.0 ?. Name src: OR PDB
     static NiCriticalSection ExtraDataCrit;
+#ifdef TES4_PTR64
+public:   // TES sets the copy type directly
+#else
 protected:
+#endif
     // Default copy type and name suffix of the cloning process.
     // GLOBAL PC1.2.1 0x00B3F580 XB1.2.1 ? PC1.2 0x00BA4480 PC1.1 0x00B019C0 PC1.0 0x00AE7D40 XB1.0 ?. Name src: Gamebryo 1.2.2.6
     static CopyType ms_eCopyType;

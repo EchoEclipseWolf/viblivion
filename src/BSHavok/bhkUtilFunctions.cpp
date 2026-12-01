@@ -47,7 +47,7 @@
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/hkMotion.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/util/hkWorldOperationUtil.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -72,7 +72,7 @@
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
 #include <hkcollide/util/hkAabbUtil.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/hkMath.h>
 #include <hkutilities/charactercontrol/characterproxy/hkCharacterProxy.h>
 #include <mbstring.h>
@@ -94,7 +94,7 @@
 #include <time.h>
 #include <vector>
 #include <windows.h>
-#include <hkcollide/shape/bvtree/hkBvTreeShape.h>
+#include <hkcollide/shape/bvTree/hkBvTreeShape.h>
 #include <hkcollide/shape/collection/hkShapeCollection.h>
 #include <hkcollide/shape/ConvexVertices/hkConvexVerticesShape.h>
 #include <hkcollide/shape/Mopp/hkMoppBvTreeShape.h>
@@ -219,7 +219,7 @@ bool bhkUtilFunctions::GetClosestBodyRec(NiAVObject* apObject, hkSphere& arSpher
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00539850 XB1.2.1 ? PC1.2 0x005398A0 PC1.1 0x0052E220 PC1.0 0x0052E7B0 XB1.0 ?.
-inline hkRotation* NI2HK(hkRotation* apOut, const NiMatrix3* apIn)
+CPP_INLINE hkRotation* NI2HK(hkRotation* apOut, const NiMatrix3* apIn)
 {
     NiPoint3 kCol;
     apIn->GetCol(0, kCol);

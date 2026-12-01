@@ -175,6 +175,8 @@ public:
     static float GetMinBeginKeyTime(NiAVObject* pkScene);
 };
 
+void ResetAllParticleSystems(NiNode* apObject);   // the friend above, for ordinary lookup (clang)
+
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiParticleSystem.inl"
 
 // Name src: OR PDB. Body: Gamebryo 2.3 donor.

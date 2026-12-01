@@ -78,6 +78,6 @@ protected:
     hkTransform m_transform;  // x64 +0x30. Name src: OR PDB
 };
 
-#include <hkcollide/shape/convextransform/hkConvexTransformShape.inl>
+#include <hkcollide/shape/ConvexTransform/hkConvexTransformShape.inl>
 
 #endif

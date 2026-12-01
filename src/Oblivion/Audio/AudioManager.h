@@ -3,6 +3,9 @@
 #define OBLIVION_AUDIO_AUDIOMANAGER_H
 
 #include "OblivionVersion.h"
+#ifdef TES4_PTR64
+#include "Port/AudioTypes.h"
+#endif
 #ifdef XENON
 #include <x3daudio.h>
 #endif
@@ -101,6 +104,9 @@ class AudioManager
 {
 #ifdef TES4_OBSE
     friend struct OBSEAccess;
+#endif
+#ifdef TES4_PTR64
+    typedef port::DSCaps DSCAPS;
 #endif
     friend class ImpactMixer;
     friend int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd);
@@ -525,7 +531,7 @@ private:
     float fVoiceVolume;             // 0B4. Name src: OR PDB
     float fEffectsVolume;           // 0B8. Name src: OR PDB
     bool bIsUnderwater;             // 0BC. Name src: OR PDB
-    unsigned long iLastRegionUpdate; // 0C0. Name src: OR PDB
+    UInt32 iLastRegionUpdate; // 0C0. Name src: OR PDB
     UInt32 iMediaFlags;             // 0C4. Name src: OR PDB
     char mediaQueuedFilename[260];  // 0C8. Name src: OR PDB
     char mediaFilename[260];        // 1CC. Name src: OR PDB
@@ -574,7 +580,7 @@ private:
     float fFootVolume;              // 138. Name src: OR PDB
     float fVoiceVolume;             // 13C. Name src: OR PDB
     float fEffectsVolume;           // 140. Name src: OR PDB
-    unsigned long iLastRegionUpdate; // 144. Name src: OR PDB
+    UInt32 iLastRegionUpdate; // 144. Name src: OR PDB
     UInt32 uiLastUpdateTime;        // 148. Name src: OR PDB
     UInt32 uiLastPositionUpdate;    // 14C. Name src: OR PDB
     void* m_hAudioStreamThread;     // 150. Name src: OR PDB
@@ -624,7 +630,7 @@ private:
     float fFootVolume;              // 0BC. Name src: OR PDB
     float fVoiceVolume;             // 0C0. Name src: OR PDB
     float fEffectsVolume;           // 0C4. Name src: OR PDB
-    unsigned long iLastRegionUpdate; // 0C8. Name src: OR PDB
+    UInt32 iLastRegionUpdate; // 0C8. Name src: OR PDB
     UInt32 uiLastUpdateTime;        // 0CC. Name src: OR PDB
     UInt32 uiLastPositionUpdate;    // 0D0. Name src: OR PDB
     void* m_hAudioStreamThread;     // 0D4. Name src: OR PDB

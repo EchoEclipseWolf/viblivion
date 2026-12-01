@@ -123,7 +123,7 @@
 #include "Havok/sdk/include/common/hkvisualize/type/hkColor.h"
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -1528,7 +1528,7 @@ bool TESObjectCELL::GetInterior()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004C9B10 XB1.2.1 0x82203530 PC1.2 0x004C9B20 PC1.1 0x004C1050 PC1.0 0x004C0F50 XB1.0 ?.
-inline void TESObjectCELL::SetPathGrid(TESPathGrid* apGrid)
+CPP_INLINE void TESObjectCELL::SetPathGrid(TESPathGrid* apGrid)
 {
     if (pCellGrid != apGrid)
     {

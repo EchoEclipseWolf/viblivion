@@ -23,7 +23,9 @@ SInt32 Warning(const char* fmt, ...);
 
 void __cdecl ReportFileError(int error, std::string fileName);
 
+#ifdef _MSC_VER   // the MSVC library's out-of-line member
 template <> std::string& std::string::assign(const char*, std::string::size_type);
+#endif
 
 // Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x006F5ED0 XB1.2.1 0x8259FE40 PC1.2 0x00953A20 PC1.1 0x0095D310 PC1.0 0x0095D180 XB1.0 ?.

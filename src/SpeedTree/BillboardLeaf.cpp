@@ -126,7 +126,7 @@ CBillboardLeaf* CBillboardLeaf::Clone(void) const
 ///////////////////////////////////////////////////////////////////////  
 //  CBillboardLeaf::GetColor definition
 //
-//  Converts from the internal long representation to a 3-float RGB value.
+//  Converts from the internal int representation to a 3-float RGB value.
 // Name & args src: SpeedTreeRT 1.6.0. Body src: SpeedTreeRT (verbatim).
 // FUNCTION PC1.2.1 0x007A7EC0 XB1.2.1 0x826C03A8 PC1.2 0x00949E20 PC1.1 0x00955070 PC1.0 0x00954E60 XB1.0 ?.
 CVec3 CBillboardLeaf::GetColor(void) const

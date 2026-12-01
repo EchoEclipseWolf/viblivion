@@ -12,7 +12,7 @@
 #include <hkcollide/agent/hkShapeCollectionFilter.h>
 #include <hkcollide/dispatch/hkCollisionDispatcher.h>
 #include <hkcollide/shape/collection/hkShapeCollection.h>
-#include <hkcollide/shape/convex/hkConvexShape.h>
+#include <hkcollide/shape/Convex/hkConvexShape.h>
 #include <hkinternal/collide/agent3/hkAgent3.h>
 #include <hkinternal/collide/agent3/machine/1n/hkAgent1nTrack.h>
 #include <hkmath/basetypes/hkMotionState.h>

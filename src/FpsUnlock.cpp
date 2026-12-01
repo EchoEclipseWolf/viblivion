@@ -35,6 +35,7 @@ namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
 #include <string.h>
 #include <stdlib.h>
 #include <intrin.h>
+#include "Port/Platform.h"
 
 SettingT<INISettingCollection> iMaxFPS("iMaxFPS:Display", 0);
 SettingT<INISettingCollection> bPhysicsInterpolation("bPhysicsInterpolation:HAVOK", true);
@@ -53,6 +54,9 @@ SettingT<INISettingCollection> bHarnessGodMode("bHarnessGodMode:General", false)
 SettingT<INISettingCollection> sHarnessTour("sHarnessTour:General", "");
 SettingT<INISettingCollection> fHarnessTourDwell("fHarnessTourDwell:General", 15.0f);
 SettingT<INISettingCollection> fHarnessGameHour("fHarnessGameHour:General", -1.0f);
+#ifdef TES4_SDL
+SettingT<INISettingCollection> bHarnessPadTest("bHarnessPadTest:General", false);
+#endif
 // Screenshot times (s, comma-separated) after the harness is running; iHarnessShotMethod 0 = game .bmp, 1 = RHI .png.
 SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 // "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
@@ -99,6 +103,9 @@ UInt32 FpsUnlock::QRefreshRate(UInt32 auiWidth, UInt32 auiHeight)
     UInt32 uiwanted = iRefreshRateSetting.uValue.u;
     if (!uiwanted)
         return 0;
+#ifdef TES4_SDL
+    return port::HasDisplayMode(auiWidth, auiHeight, uiwanted) ? uiwanted : 0;
+#else
     DEVMODEA kmode;
     memset(&kmode, 0, sizeof(kmode));
     kmode.dmSize = sizeof(kmode);
@@ -108,6 +115,7 @@ UInt32 FpsUnlock::QRefreshRate(UInt32 auiWidth, UInt32 auiHeight)
             return uiwanted;
     }
     return 0;
+#endif
 }
 
 void FpsUnlock::LimitFrame()
@@ -315,6 +323,40 @@ static void HarnessRunScriptFile(const char* apPath, bool abEach = false, bool a
         pLast->Run(pPlayer, 0, 0, false);
 }
 
+static volatile LONG s_aiAudio[FpsUnlock::AUDIO_EVENTS];
+
+void FpsUnlock::CountAudio(AudioEvent aeEvent)
+{
+    InterlockedIncrement(&s_aiAudio[aeEvent]);
+}
+
+// Quits as the window's close button does; the window's handler sets Main::bQuitGame.
+static void HarnessQuit()
+{
+    char acAudio[200];
+#ifdef TES4_SDL
+    UInt32 uiBackendErrors = port::AudioErrorCount();
+#else
+    UInt32 uiBackendErrors = 0;
+#endif
+    sprintf(acAudio, "audio created %d loadfail %d played %d playfail %d voices %d music %d musicfail %d backenderr %u",
+        (int)s_aiAudio[FpsUnlock::AUDIO_CREATED], (int)s_aiAudio[FpsUnlock::AUDIO_LOAD_FAILED], (int)s_aiAudio[FpsUnlock::AUDIO_PLAYED],
+        (int)s_aiAudio[FpsUnlock::AUDIO_PLAY_FAILED], (int)s_aiAudio[FpsUnlock::AUDIO_VOICE], (int)s_aiAudio[FpsUnlock::AUDIO_MUSIC_OPENED],
+        (int)s_aiAudio[FpsUnlock::AUDIO_MUSIC_FAILED], uiBackendErrors);
+    HarnessLog(acAudio);
+#ifdef TES4_SDL
+    double fAvg, fMax;
+    UInt32 uiCalls;
+    port::PumpStats(fAvg, fMax, uiCalls);
+    char acMsg[128];
+    sprintf(acMsg, "pump avg %.1f us max %.1f us calls %u", fAvg, fMax, uiCalls);
+    HarnessLog(acMsg);
+    port::RequestQuit();
+#else
+    PostMessageA((HWND)appMain->GetWindow(), WM_CLOSE, 0, 0);  // WM_DESTROY sets Main::bQuitGame
+#endif
+}
+
 static LONGLONG s_aiSub[FpsUnlock::SUB_COUNT], s_iSubLast;
 static UInt32 s_auiSubCount[FpsUnlock::SUBC_COUNTERS];
 static bool s_bSubUsed;
@@ -494,7 +536,7 @@ void FpsUnlock::HarnessTick()
             if (fsince > 300.0)
             {
                 HarnessLog("timed out waiting for the world");
-                PostMessageA((HWND)appMain->GetWindow(), WM_CLOSE, 0, 0);  // WM_DESTROY sets Main::bQuitGame
+                HarnessQuit();
                 s_iState = DONE;
             }
             return;
@@ -662,6 +704,32 @@ void FpsUnlock::HarnessTick()
             }
             s_iLastTurn = inow;
         }
+#ifdef TES4_SDL
+        // Attaches a virtual game controller mid-game and reads it back through Controls.
+        if (s_bHarnessInWorld && bHarnessPadTest.uValue.b)
+        {
+            static int s_iPadStep;
+            if (s_iPadStep == 0 && fsince > 2.0)
+            {
+                HarnessLog(port::InputTestVirtualPad() ? "pad test: attached" : "pad test: attach failed");
+                s_iPadStep = 1;
+            }
+            else if (s_iPadStep == 1 && fsince > 4.0)
+            {
+                Controls* pControls = appMain->GetControls();
+                char acMsg[200];
+                SInt32 iPads = pControls->GetJoystickCount();
+                sprintf(acMsg, "pad test: pads %d buttons %d hats %d A %d LB %d X %d Y %d Z %d Rx %d hat 0x%X", iPads,
+                    iPads ? pControls->GetButtonCount(0) : 0, iPads ? pControls->GetHatCount(0) : 0,
+                    iPads ? pControls->GetJoystickButton(0, 0, 0) : 0, iPads ? pControls->GetJoystickButton(0, 4, 0) : 0,
+                    iPads ? pControls->GetJoystickAxis(0, 1) : 0, iPads ? pControls->GetJoystickAxis(0, 2) : 0,
+                    iPads ? pControls->GetJoystickAxis(0, 3) : 0, iPads ? pControls->GetJoystickAxis(0, 4) : 0,
+                    iPads ? (UInt32)pControls->GetJoystickHat(0, 0) : 0);
+                HarnessLog(acMsg);
+                s_iPadStep = 2;
+            }
+        }
+#endif
         if (s_bHarnessInWorld && fHarnessMoveSpeed.uValue.f != 0.0f && !Interface::GetMenuMode())
         {
             static LONGLONG s_iLastMove;
@@ -699,7 +767,7 @@ void FpsUnlock::HarnessTick()
                 acHeap[sizeof(acHeap) - 1] = 0;
                 HarnessLog(acHeap);
                 HarnessLog("tour done; quit");
-                PostMessageA((HWND)appMain->GetWindow(), WM_CLOSE, 0, 0);
+                HarnessQuit();
                 s_iState = DONE;
                 return;
             }
@@ -725,7 +793,7 @@ void FpsUnlock::HarnessTick()
         {
             HarnessLogPos();
             HarnessLog("quit");
-            PostMessageA((HWND)appMain->GetWindow(), WM_CLOSE, 0, 0);  // WM_DESTROY sets Main::bQuitGame
+            HarnessQuit();
             s_iState = DONE;
         }
         return;
@@ -764,7 +832,7 @@ void FpsUnlock::HarnessTick()
             if (fload > 300.0)
             {
                 HarnessLog("tour: timed out loading");
-                PostMessageA((HWND)appMain->GetWindow(), WM_CLOSE, 0, 0);
+                HarnessQuit();
                 s_iState = DONE;
             }
             return;

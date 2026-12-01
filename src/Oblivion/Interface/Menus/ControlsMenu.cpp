@@ -510,10 +510,16 @@ static inline UInt32 IsSchemeAvailable(Controls* apInput, SInt32 aiScheme)
 {
     switch (aiScheme)
     {
+#ifdef TES4_SDL
+    case 0:
+    case 1:
+        return 1;   // SDL always has a keyboard and mouse
+#else
     case 0:
         return apInput->pKeyboardDevice != 0;
     case 1:
         return apInput->pMouseDevice != 0;
+#endif
     case 2:
         return apInput->GetJoystickCount();
     }

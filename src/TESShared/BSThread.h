@@ -2,11 +2,11 @@
 #ifndef GAMEBRYO_SUPPORT_BSTHREAD_H
 #define GAMEBRYO_SUPPORT_BSTHREAD_H
 
-#ifndef _WIN64
+#ifndef TES4_PTR64
 #define _WIN32_WINNT 0x0400
 #endif
 #include "Types.h"
-#include <windows.h>
+#include "Port/Win32.h"
 
 class BSCriticalSection;
 

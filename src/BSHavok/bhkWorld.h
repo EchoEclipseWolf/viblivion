@@ -9,7 +9,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRTTI.h"
 #include <hkbase/htl/hkArray.h>
 #include <hkdynamics/motion/hkMotion.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 class hkMultithreadingUtil;
 #include "Types.h"

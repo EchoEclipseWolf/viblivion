@@ -3,7 +3,7 @@
 #define GAMEBRYO_NISYSTEMDESC_H
 
 #include "Types.h"
-#include <windows.h>
+#include "Port/Win32.h"
 
 // Host system description; the 2.0 version only records the processor count.
 // Type location src: OR PDB.

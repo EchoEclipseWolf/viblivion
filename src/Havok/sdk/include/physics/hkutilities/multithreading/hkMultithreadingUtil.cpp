@@ -9,7 +9,7 @@
 #include <hkutilities/multithreading/hkMultithreadingUtil.h>
 #include <new>
 
-#ifndef XENON
+#if !defined(XENON) && defined(_WIN32)
 extern "C" __declspec(dllimport) void* __stdcall CreateThread(void*, unsigned long, unsigned long (__stdcall*)(void*), void*, unsigned long, unsigned long*);
 #endif
 
@@ -110,7 +110,11 @@ hkMultithreadingUtil::~hkMultithreadingUtil()
 // body of one worker thread.
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 0x008BADF0 XB1.2.1 0x827CAE80 PC1.2 0x00713180 PC1.1 0x0078C450 PC1.0 0x0078C6B0 XB1.0 ?.
+#ifdef _WIN32
 static unsigned long __stdcall hkWorkerThreadFunc(void* arg)
+#else
+static DWORD hkWorkerThreadFunc(void* arg)   // LPTHREAD_START_ROUTINE: DWORD is 32-bit, unsigned long is not
+#endif
 {
 	hkMultithreadingUtil::WorkerThreadData& data = *static_cast<hkMultithreadingUtil::WorkerThreadData*>(arg);
 	hkMultithreadingUtil::State& state = *data.m_state;

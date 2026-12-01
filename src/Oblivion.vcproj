@@ -2137,6 +2137,46 @@
 				>
 			</File>
 		</Filter>
+		<Filter
+			Name="Port"
+			>
+			<File
+				RelativePath="Port\Platform.h"
+				>
+			</File>
+			<File
+				RelativePath="Port\SDL\AudioOpenAL.cpp"
+				>
+			</File>
+			<File
+				RelativePath="Port\SDL\InputSDL.cpp"
+				>
+			</File>
+			<File
+				RelativePath="Port\SDL\MusicMp3.cpp"
+				>
+			</File>
+			<File
+				RelativePath="Port\SDL\PlatformSDL.cpp"
+				>
+			</File>
+			<File
+				RelativePath="Port\Posix\FilesPosix.cpp"
+				>
+			</File>
+			<File
+				RelativePath="Port\Posix\MainPosix.cpp"
+				>
+			</File>
+			<File
+				RelativePath="Port\Posix\Win32Posix.cpp"
+				>
+			</File>
+			<File
+				RelativePath="Port\SDL\PortSDL.h"
+				>
+			</File>
+		</Filter>
 		<File
 			RelativePath="FpsUnlock.cpp"
 			>

@@ -75,7 +75,8 @@ static HK_FORCE_INLINE void hkGskAgentUtil_processCollisionNoTim(const hkAgent3I
 					}
 					else
 					{
-						const hkContactPointId id = input.m_contactMgr->addContactPoint(*input.m_bodyA, *input.m_bodyB, *input.m_input, newPoint->m_contact);
+						hkContactPointId id;   // assigned, not initialised: the goto above jumps past it
+						id = input.m_contactMgr->addContactPoint(*input.m_bodyA, *input.m_bodyB, *input.m_input, newPoint->m_contact);
 						newPoint->m_contactPointId = id;
 						if (id == HK_INVALID_CONTACT_POINT)
 						{

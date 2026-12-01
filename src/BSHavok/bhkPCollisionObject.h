@@ -7,7 +7,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRTTI.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiStream.h"
 #include <hkdynamics/motion/hkMotion.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include "Types.h"
 
 template <class T> class NiTArray;

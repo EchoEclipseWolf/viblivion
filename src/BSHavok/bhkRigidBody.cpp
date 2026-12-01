@@ -45,7 +45,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiMaterialProperty.h"
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/agent/hkCollidable.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include "BSHavok/bhkSerializable.h"
 

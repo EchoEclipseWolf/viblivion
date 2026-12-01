@@ -295,7 +295,7 @@ void CBranchGeometry::SetNumVertices(unsigned short nNumVertexes)
 
 #ifdef SPEEDTREE_DATA_FORMAT_OPENGL
     if (m_bManualLighting)
-        m_nVertexSize = (2 + 3) * sizeof(float) + 4;    // texcoords(s,t) + coords(x,y,z) + unsigned long color 
+        m_nVertexSize = (2 + 3) * sizeof(float) + 4;    // texcoords(s,t) + coords(x,y,z) + unsigned int color 
     else
         m_nVertexSize = (2 + 3 + 3) * sizeof(float);    // texcoords(s,t) + normal(nx,ny,nz) + coords(x,y,z)
 
@@ -312,7 +312,7 @@ void CBranchGeometry::SetNumVertices(unsigned short nNumVertexes)
 
 #ifdef SPEEDTREE_DATA_FORMAT_DIRECTX
     if (m_bManualLighting)
-        m_nVertexSize = (2 + 3) * sizeof(float) + 4;    // texcoords(s,t) + coords(x,y,z) + unsigned long color
+        m_nVertexSize = (2 + 3) * sizeof(float) + 4;    // texcoords(s,t) + coords(x,y,z) + unsigned int color
     else
         m_nVertexSize = (3 + 3 + 2) * sizeof(float);    // coords(x,y,z) + normal(nx,ny,nz) + texcoords(s,t)
 
@@ -355,17 +355,17 @@ void CBranchGeometry::AddVertexColor(const float* pColor)
 
 #ifdef SPEEDTREE_DATA_FORMAT_OPENGL
     st_assert(m_pInterleavedVertexes);
-    unsigned long lColor = ColorFloatsToLong(pColor);
-    memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 2 * sizeof(float), &lColor, sizeof(unsigned long));
+    unsigned int lColor = ColorFloatsToLong(pColor);
+    memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 2 * sizeof(float), &lColor, sizeof(unsigned int));
 #endif
 
 #ifdef SPEEDTREE_DATA_FORMAT_DIRECTX
     st_assert(m_pInterleavedVertexes);
-    unsigned long lColor = ColorFloatsToLong(pColor);
+    unsigned int lColor = ColorFloatsToLong(pColor);
     if (m_bVertexWeighting && m_pWindEngine->GetBranchWindMethod( ) == CSpeedTreeRT::WIND_GPU)
-        memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 3 * sizeof(float) + 8, &lColor, sizeof(unsigned long));
+        memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 3 * sizeof(float) + 8, &lColor, sizeof(unsigned int));
     else
-        memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 3 * sizeof(float), &lColor, sizeof(unsigned long));
+        memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 3 * sizeof(float), &lColor, sizeof(unsigned int));
 #endif
 
 #ifdef SPEEDTREE_DATA_FORMAT_NETIMMERSE
@@ -530,8 +530,8 @@ void CBranchGeometry::AddVertexWind(float fWeight, unsigned char chGroup)
     {
         st_assert(m_pInterleavedVertexes);
         memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 3 * sizeof(float), &fWeight, sizeof(float));
-        unsigned long nWindGroup = chGroup + 1;
-        memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 3 * sizeof(float) + 4, &nWindGroup, sizeof(unsigned long));
+        unsigned int nWindGroup = chGroup + 1;
+        memcpy(m_pInterleavedVertexes + m_nVertexCounter * m_nVertexSize + 3 * sizeof(float) + 4, &nWindGroup, sizeof(unsigned int));
     }
     else if (m_pWindEngine->GetBranchWindMethod( ) == CSpeedTreeRT::WIND_CPU)
     {

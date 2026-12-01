@@ -431,7 +431,11 @@ BSShaderProperty::RenderPass::RenderPass(NiGeometry* apGeometry, UInt16 ausPassE
         va_list kArgs;
         va_start(kArgs, aucMaxNumLights);
         for (int i = 0; i < iCount; i++)
+#ifdef TES4_PTR64   // va_list is not a pointer to the stack slots everywhere
+            ppSceneLights[i] = va_arg(kArgs, ShadowSceneLight*);
+#else
             ppSceneLights[i] = ((ShadowSceneLight**)kArgs)[i];
+#endif
         va_end(kArgs);
     }
     ucNumLights = 0;

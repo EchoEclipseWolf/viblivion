@@ -447,22 +447,22 @@ void NiAdditionalGeometryData::NiAGDDataStream::FillInByteSizeArray(UInt32* paui
        case AGD_NITYPE_ULONG4:
        case AGD_NITYPE_LONG4:
             assert(uiIndex < uiArraySize);
-            pauiDataArray[uiIndex] = sizeof(long);
+            pauiDataArray[uiIndex] = sizeof(SInt32);   // AGD LONG is 32-bit
             uiIndex++;
        case AGD_NITYPE_ULONG3:
        case AGD_NITYPE_LONG3:
             assert(uiIndex < uiArraySize);
-            pauiDataArray[uiIndex] = sizeof(long);
+            pauiDataArray[uiIndex] = sizeof(SInt32);   // AGD LONG is 32-bit
             uiIndex++;
        case AGD_NITYPE_ULONG2:
        case AGD_NITYPE_LONG2:
             assert(uiIndex < uiArraySize);
-            pauiDataArray[uiIndex] = sizeof(long);
+            pauiDataArray[uiIndex] = sizeof(SInt32);   // AGD LONG is 32-bit
             uiIndex++;
        case AGD_NITYPE_ULONG1:
        case AGD_NITYPE_LONG1:
             assert(uiIndex < uiArraySize);
-            pauiDataArray[uiIndex] = sizeof(long);
+            pauiDataArray[uiIndex] = sizeof(SInt32);   // AGD LONG is 32-bit
             uiIndex++;
             break;   
 

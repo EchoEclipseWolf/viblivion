@@ -4,7 +4,7 @@
 
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiSystem.h"
 #include "Types.h"
-#include <windows.h>
+#include "Port/Win32.h"
 
 // Gamebryo's counted Win32 semaphore (NiSystem).
 // Type location src: OR PDB.

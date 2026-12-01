@@ -110,6 +110,10 @@
 #include "TESShared/TESWorldSpace.h"
 #include <time.h>
 #include <windows.h>
+#ifndef XENON
+#include <mmsystem.h>
+#include <dsound.h>
+#endif
 #include "xmmintrin.h"
 #include "TESShared/GlobalFunc.h"
 
@@ -508,7 +512,7 @@ HRESULT TESGameSound::Stop()
 {
     if (pDSBuffer)
     {
-        long result = pDSBuffer->Stop();
+        HRESULT result = pDSBuffer->Stop();
         pDSBuffer->SetCurrentPosition(0);
         return result;
     }
@@ -1529,14 +1533,31 @@ void TESGameSound::SetSilent(bool abSilent)
     }
 }
 
+#ifdef TES4_FPS_UNLOCK
+#include "FpsUnlock.h"
+// Counts each start for Harness.log: played if the buffer reports playing afterwards.
+struct PlayCount
+{
+    TESGameSound* pSound;
+    ~PlayCount()
+    {
+        if (pSound->GetBuffer())
+            FpsUnlock::CountAudio(pSound->IsPlaying() ? FpsUnlock::AUDIO_PLAYED : FpsUnlock::AUDIO_PLAY_FAILED);
+    }
+};
+#endif
+
 #ifndef XENON // DirectSound; the Xbox plays through XAudio
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x006B6A50 XB1.2.1 - PC1.2 0x006B6430 PC1.1 0x0069D970 PC1.0 0x0069D8F0 XB1.0 -.
 HRESULT TESGameSound::Play(SInt32 aiPlayFlags)
 {
+#ifdef TES4_FPS_UNLOCK
+    PlayCount kCount = { this };
+#endif
     if (pDSBuffer)
     {
-        long result = pDSBuffer->Play(0, 0, aiPlayFlags | 8);
+        HRESULT result = pDSBuffer->Play(0, 0, aiPlayFlags | 8);
         if (result == 0x80070057)
             result = pDSBuffer->Play(0, 0, aiPlayFlags | 4);
         return result;
@@ -1550,7 +1571,7 @@ HRESULT TESGameSound::Play(SInt32 aiPlayFlags)
 // FUNCTION PC1.2.1 0x006B6B90 XB1.2.1 - PC1.2 0x006B6570 PC1.1 0x0069DB80 PC1.0 0x0069DB00 XB1.0 -.
 float TESGameSound::GetFrequency()
 {
-    unsigned long freq = 0;
+    DWORD freq = 0;
     if (pDSBuffer)
         pDSBuffer->GetFrequency(&freq);
     return (float)freq / (float)iSamplesPerSecond;
@@ -1607,7 +1628,7 @@ bool TESGameSound::IsPlaying()
 {
     if (pDSBuffer)
     {
-        unsigned long dwStatus;
+        DWORD dwStatus;
         pDSBuffer->GetStatus(&dwStatus);
         UInt8 cStatus = (UInt8)dwStatus;
         cStatus &= 1;
@@ -1623,6 +1644,9 @@ bool TESGameSound::IsPlaying()
 // FUNCTION PC1.2.1 0x006B6E60 XB1.2.1 - PC1.2 0x006B6840 PC1.1 0x0069D8B0 PC1.0 0x0069D830 XB1.0 -.
 HRESULT TESGameSound::Play(bool abLoopPlayback)
 {
+#ifdef TES4_FPS_UNLOCK
+    PlayCount kCount = { this };
+#endif
     bool bSoftware = (uiSoundType >> 2) & 1;
     UInt32 uiPlayFlags = bSoftware ? 4 : 8;
     if (pDSBuffer)
@@ -1632,13 +1656,13 @@ HRESULT TESGameSound::Play(bool abLoopPlayback)
             uiSoundType |= 0x10;
             if (dwBufferSize)
                 pDSBuffer->SetCurrentPosition((UInt32)Random() % dwBufferSize);
-            long result = pDSBuffer->Play(0, 0, uiPlayFlags | 1);
+            HRESULT result = pDSBuffer->Play(0, 0, uiPlayFlags | 1);
             if (result != 0x80070057)
                 return result;
             return pDSBuffer->Play(0, 0, 1);
         }
         uiSoundType &= ~0x10;
-        long result = pDSBuffer->Play(0, 0, uiPlayFlags);
+        HRESULT result = pDSBuffer->Play(0, 0, uiPlayFlags);
         if (result != 0x80070057)
             return result;
         return pDSBuffer->Play(0, 0, 0);

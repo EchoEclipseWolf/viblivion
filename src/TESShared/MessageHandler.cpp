@@ -67,7 +67,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -225,6 +225,7 @@
 #include <windows.h>
 #include <xmmintrin.h>
 #include "BSShared/BSUtilities.h"
+#include "Port/Platform.h"
 
 // GLOBAL PC1.2.1 0x00B34D88 XB1.2.1 ? PC1.2 0x00B34D88 PC1.1 0x00AEFD08 PC1.0 0x00AD8F08 XB1.0 ?. Name src: OR PDB
 SInt32 MessageHandler::iWarningCount;
@@ -565,6 +566,10 @@ SInt32 MessageHandler::DoMessageBox(const char* apText, const char* apCaption, U
             pFaderManager->RemoveFader(FADER_TO_BLACK, true);
             do
             {
+#ifdef TES4_SDL
+                port::PumpEvents();
+                if (port::IsWindowActive())
+#else
                 MSG msg;
                 memset(&msg, 0, sizeof(msg));
                 while (PeekMessageA(&msg, 0, 0, 0, PM_REMOVE))
@@ -574,6 +579,7 @@ SInt32 MessageHandler::DoMessageBox(const char* apText, const char* apCaption, U
                 }
                 HWND__* pWnd;
                 if ((pWnd = appMain->GetWindow(), GetActiveWindow() == pWnd))
+#endif
                 {
                     pcontrols->Poll();
                     switch (cType)

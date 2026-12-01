@@ -5,12 +5,12 @@
 #include <hkmath/hkMath.h>
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkdynamics/world/hkWorldObject.h>
-#include <hkdynamics/phantom/hkPhantomOverlapListener.h>
+#include <hkdynamics/Phantom/hkPhantomOverlapListener.h>
 class hkCollidable;
 class hkFinishLoadedObjectFlag;
 struct hkInternalClassMember;
 class hkPhantomListener;
-#include <hkdynamics/phantom/hkPhantomType.h>
+#include <hkdynamics/Phantom/hkPhantomType.h>
 class hkShape;
 class hkStatisticsCollector;
 

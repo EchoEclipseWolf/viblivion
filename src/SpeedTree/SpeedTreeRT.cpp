@@ -98,6 +98,11 @@
 #include "TESShared/FileIO/BSFile.h"
 #include "TESShared/SpeedTree/BSTreeModel.h"
 #include <time.h>
+#ifndef _WIN32
+#include <stdexcept>
+// MSVC's std::exception takes a message; libstdc++'s does not.
+#define exception(x) std::runtime_error(x)
+#endif
 #define FULL_VERSION
 //#include "SpeedTree/EvalCode.h"
 
@@ -3079,7 +3084,7 @@ unsigned char* CSpeedTreeRT::GetFrondGeometryMapIndexes(int nLodLevel) const
 
 // Name src: EXE. Args & locals src: SpeedTreeRT. Body src: SpeedTreeRT (verbatim).
 // FUNCTION PC1.2.1 0x0078C6F0 XB1.2.1 0x826A18F8 PC1.2 0x0092DDF0 PC1.1 0x0093CCF0 PC1.0 0x0093CB90 XB1.0 ?.
-void CSpeedTreeRT::GetGeometry(SGeometry& sGeometry, unsigned long ulBitVector, short sOverrideBranchLodValue, short sOverrideFrondLodValue, short sOverrideLeafLodValue)
+void CSpeedTreeRT::GetGeometry(SGeometry& sGeometry, unsigned int ulBitVector, short sOverrideBranchLodValue, short sOverrideFrondLodValue, short sOverrideLeafLodValue)
 {
     st_assert(m_pEngine);
 
@@ -3316,7 +3321,7 @@ void CSpeedTreeRT::GetLeafGeometry(SGeometry& sGeometry, short sOverrideLeafLodV
 //  CSpeedTreeRT::Get360BillboardGeometry definition
 // Name & args & locals src: SpeedTreeRT 1.6.0.
 // FUNCTION PC1.2.1 0x007887A0 XB1.2.1 0x8269BD40 PC1.2 0x00929B50 PC1.1 0x00938F70 PC1.0 0x00938DD0 XB1.0 ?.
-void CSpeedTreeRT::Get360BillboardGeometry(SGeometry& sGeometry, unsigned long ulBitVector)
+void CSpeedTreeRT::Get360BillboardGeometry(SGeometry& sGeometry, unsigned int ulBitVector)
 {
     GetSimpleBillboardGeometry(sGeometry);
 

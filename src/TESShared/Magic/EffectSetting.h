@@ -75,7 +75,7 @@ private:
     void SetCounterEffects(UInt16 count, MagicSystem::EffectID* effects);
 public:
     // Name + args src: OR PDB
-    void SetCounterEffects(UInt16 aiCount, char* aCounterEffects);
+    void SetCounterEffects(UInt16 aiCount, va_list aCounterEffects);   // char* in retail (MSVC va_list)
 private:
 public:
     virtual void InitItem();                         // 1B

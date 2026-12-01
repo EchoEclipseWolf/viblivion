@@ -2,7 +2,7 @@
 #ifndef TESSHARED_XSETTINGSFILE_H
 #define TESSHARED_XSETTINGSFILE_H
 
-#include <windows.h>
+#include "Port/Win32.h"
 
 #ifdef XENON
 // The XTL has no profile API; the Xbox build reads INI files through its own cache behind these Win32-style entry points.

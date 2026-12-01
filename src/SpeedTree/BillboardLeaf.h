@@ -46,7 +46,7 @@ class CBillboardLeaf : public CIdvCamera
         CVec3               GetColor(void) const;
         // Name src: SpeedTreeRT 1.6.0.
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-        unsigned long       GetColorLong(void) const                            { return m_lColor; }
+        unsigned int       GetColorLong(void) const                            { return m_lColor; }
         // Name src: SpeedTreeRT 1.6.0.
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
         const CVec3&        GetNormal(void) const                               { return m_cNormal; }
@@ -106,7 +106,7 @@ static  CBillboardLeaf*     Parse(CTreeFileAccess& cFile);
         CBillboardLeaf( );                      // internal - used by Clone() and Parse() only
 
         unsigned char       m_ucAngleIndex;     // which leaf angle group this leaf belongs to. Name src: SpeedTreeRT 1.6.0
-        unsigned long       m_lColor;           // leaf color in 0xrrggbbaa format. Name src: SpeedTreeRT 1.6.0
+        unsigned int       m_lColor;           // leaf color in 0xrrggbbaa format. Name src: SpeedTreeRT 1.6.0
         unsigned char       m_ucColorScale;     // 0 - 255 (dark to light). Name src: SpeedTreeRT 1.6.0
         CVec3               m_cNormal;          // geometrical surface normal. Name src: SpeedTreeRT 1.6.0
         CVec3               m_cTangent;         // tangent values, used for bump mapping. Name src: SpeedTreeRT 1.6.0

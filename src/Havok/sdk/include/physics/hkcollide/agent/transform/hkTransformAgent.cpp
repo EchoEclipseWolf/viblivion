@@ -14,7 +14,7 @@
 #include <hkcollide/agent/transform/hkTransformAgent.h>
 #include <hkcollide/agent/symmetric/hkSymmetricAgent.h>
 #include <hkcollide/dispatch/hkCollisionDispatcher.h>
-#include <hkcollide/shape/transform/hkTransformShape.h>
+#include <hkcollide/shape/Transform/hkTransformShape.h>
 #include <hkmath/basetypes/hkMotionState.h>
 
 // Name src: OR PDB.

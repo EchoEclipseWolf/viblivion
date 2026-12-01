@@ -53,7 +53,7 @@ float CTreeFileAccess::ParseFloat(void)
     float* pReturn = reinterpret_cast<float*>(&m_vMemory[m_nIndex]);
     m_nIndex += 4;
 #ifdef ST_BIG_ENDIAN
-    unsigned long ulRawValue = *reinterpret_cast<long*>(pReturn);
+    unsigned int ulRawValue = *reinterpret_cast<int*>(pReturn);
     ulRawValue = EndianSwap32(ulRawValue);
     pReturn = reinterpret_cast<float*>(&ulRawValue);
 #endif
@@ -84,15 +84,15 @@ int CTreeFileAccess::ParseInt(void)
 //  CTreeFileAccess::ParseLong definition
 // Name & args & locals src: SpeedTreeRT 1.6.0. Body src: SpeedTreeRT (verbatim).
 // FUNCTION PC1.2.1 0x0078EB70 XB1.2.1 ? PC1.2 0x00930910 PC1.1 0x0093F220 PC1.0 0x0093F0C0 XB1.0 ?.
-unsigned long CTreeFileAccess::ParseLong(void)
+unsigned int CTreeFileAccess::ParseLong(void)
 {
     st_assert(!EndOfFile( ));
 
     // 4-byte longs are written little-endian directly in file
-    unsigned long* pReturn = reinterpret_cast<unsigned long*>(&m_vMemory[m_nIndex]);
+    unsigned int* pReturn = reinterpret_cast<unsigned int*>(&m_vMemory[m_nIndex]);
     m_nIndex += 4;
 #ifdef ST_BIG_ENDIAN
-    unsigned long ulSwapValue = EndianSwap32(*pReturn);
+    unsigned int ulSwapValue = EndianSwap32(*pReturn);
     pReturn = &ulSwapValue;
 #endif
 
@@ -206,7 +206,7 @@ void CTreeFileAccess::SaveInt(int nInt)
 
 // Name src: SpeedTreeRT 1.6.0.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-void CTreeFileAccess::SaveLong(unsigned long ulLong)
+void CTreeFileAccess::SaveLong(unsigned int ulLong)
 {
     unsigned char* pLongBytes = reinterpret_cast<unsigned char*>(&ulLong);
 

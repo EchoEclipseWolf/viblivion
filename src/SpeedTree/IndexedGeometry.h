@@ -172,7 +172,7 @@ class CIndexedGeometry
         // tables
         // Name src: SpeedTreeRT 1.6.0.
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-        const unsigned long*    GetVertexColors(void) const                         { return m_vColors.empty( ) ? NULL : &(m_vColors[0]); }
+        const unsigned int*    GetVertexColors(void) const                         { return m_vColors.empty( ) ? NULL : &(m_vColors[0]); }
         // Name src: SpeedTreeRT 1.6.0.
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
         const float*            GetVertexCoords(void) const                         { return m_vCoords.empty( ) ? NULL : &(m_vCoords[0]); }
@@ -250,7 +250,7 @@ class CIndexedGeometry
         // utility functions
         // Name src: SpeedTreeRT 1.6.0.
         // FUNCTION PC1.2.1 0x007944C0 XB1.2.1 ? PC1.2 0x00935D40 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-        unsigned long           ColorFloatsToLong(const float* pColor) const        { return (int(pColor[0] * 255.0f) << 0) + (int(pColor[1] * 255.0f) << 8) + (int(pColor[2] * 255.0f) << 16) + 0xff000000; }
+        unsigned int           ColorFloatsToLong(const float* pColor) const        { return (int(pColor[0] * 255.0f) << 0) + (int(pColor[1] * 255.0f) << 8) + (int(pColor[2] * 255.0f) << 16) + 0xff000000; }
         // Name & args & locals src: SpeedTreeRT 1.6.0. Body src: SpeedTreeRT (verbatim).
         // FUNCTION PC1.2.1 0x007969B0 XB1.2.1 0x826AD420 PC1.2 0x009385C0 PC1.1 0x00946370 PC1.0 0x00946100 XB1.0 ?.
         void                    DeleteIndexData(void);
@@ -280,7 +280,7 @@ class CIndexedGeometry
         std::vector<std::vector<unsigned short*> > m_vStrips;       // each LOD level has multiple strips, pointers to those strips are stored in m_vStrips[nLod#][nStrip#]. Name src: SpeedTreeRT 1.6.0
 
         // new geometry storage
-        std::vector<unsigned long> m_vColors;                       // table of RGBA colors, one color per entry. Name src: SpeedTreeRT 1.6.0
+        std::vector<unsigned int> m_vColors;                       // table of RGBA colors, one color per entry. Name src: SpeedTreeRT 1.6.0
         std::vector<float, FaceGenAlloc<float> > m_vCoords;                          // table of xyz values, three floats per coordinate. Name src: SpeedTreeRT 1.6.0
         std::vector<float, FaceGenAlloc<float> > m_vOrigCoords;                      // table of xyz values used as a basis for CPU wind. Name src: SpeedTreeRT 1.6.0
         std::vector<float, FaceGenAlloc<float> > m_vNormals;                         // table of 3D normal values, three floats per normal. Name src: SpeedTreeRT 1.6.0

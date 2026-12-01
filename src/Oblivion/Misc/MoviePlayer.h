@@ -6,7 +6,7 @@
 #include "SDK/BinkSDK/bink.h"
 #include "TESShared/Settings/Setting.h"
 #include "Types.h"
-#include <windows.h>
+#include "Port/Win32.h"
 
 // Plays Bink movies: the intro sequence thread and single full-screen movies. Static only; the movie being played is a
 // Movie.
@@ -126,7 +126,7 @@ public:
     static void Pause();
 };
 
-struct rhi::Device;
+namespace rhi { class Device; }
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x00410310 XB1.2.1 INLINEE PC1.2 0x004102E0 PC1.1 0x0040FBB0 PC1.0 0x0040FD10 XB1.0 ?.
 void InitBinkSound();

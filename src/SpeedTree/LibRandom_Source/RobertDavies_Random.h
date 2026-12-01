@@ -55,10 +55,10 @@ static  void            Set(double s);          // set seed (0 < seed < 1)
 static  double          Get( );                 // get seed
 // Name & args & locals src: SpeedTreeRT 1.6.0. Body src: SpeedTreeRT (verbatim).
 // FUNCTION PC1.2.1 0x007A6D30 XB1.2.1 ? PC1.2 0x00948C90 PC1.1 0x00954030 PC1.0 0x00953E20 XB1.0 ?.
-static  void            SetLong(long s);        // set seed (0 < seed < 1)
+static  void            SetLong(int s);        // set seed (0 < seed < 1)
 // Name src: SpeedTreeRT 1.6.0.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-static  long            GetSeed( );             // get seed
+static  int            GetSeed( );             // get seed
 // Name & args & locals src: SpeedTreeRT 1.6.0. Body src: SpeedTreeRT (verbatim).
 // FUNCTION PC1.2.1 0x007A6FD0 XB1.2.1 0x826BF260 PC1.2 0x00948F30 PC1.1 0x00954240 PC1.0 0x00954030 XB1.0 ?.
 virtual Real            Next( );                // get new value
@@ -213,6 +213,6 @@ class Normal : public SymGen
 private:
 //        void            operator=(const Normal&) { }                // private so can't access
 static  Real            Nxi, *Nsx, *Nsfx;       // so we need initialise only once
-static  long            count;                  // assume initialised to 0
+static  int            count;                  // assume initialised to 0
 
 };

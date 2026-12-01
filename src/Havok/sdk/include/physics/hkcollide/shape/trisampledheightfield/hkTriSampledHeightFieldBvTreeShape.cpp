@@ -87,34 +87,34 @@ void hkTriSampledHeightFieldBvTreeShape::queryAabb(const hkAabb& input, hkArray<
     unsigned int maxX = out.u16[0];
     unsigned int maxZ = out.u16[2];
 
-    if ((minX >= unsigned int(hf->m_xRes - 1)) && (maxX >= unsigned int(hf->m_xRes - 1)))
+    if ((minX >= (unsigned int)(hf->m_xRes - 1)) && (maxX >= (unsigned int)(hf->m_xRes - 1)))
     {
         return;
     }
 
-    if ((minZ >= unsigned int(hf->m_zRes - 1)) && (maxZ >= unsigned int(hf->m_zRes - 1)))
+    if ((minZ >= (unsigned int)(hf->m_zRes - 1)) && (maxZ >= (unsigned int)(hf->m_zRes - 1)))
     {
         return;
     }
 
-    if (minX >= unsigned int(hf->m_xRes - 1))
+    if (minX >= (unsigned int)(hf->m_xRes - 1))
     {
         minX = 0;
     }
 
-    if (minZ >= unsigned int(hf->m_zRes - 1))
+    if (minZ >= (unsigned int)(hf->m_zRes - 1))
     {
         minZ = 0;
     }
 
-    if (maxX >= unsigned int(hf->m_xRes - 1))
+    if (maxX >= (unsigned int)(hf->m_xRes - 1))
     {
-        maxX = unsigned int(hf->m_xRes - 2);
+        maxX = (unsigned int)(hf->m_xRes - 2);
     }
 
-    if (maxZ >= unsigned int(hf->m_zRes - 1))
+    if (maxZ >= (unsigned int)(hf->m_zRes - 1))
     {
-        maxZ = unsigned int(hf->m_zRes - 2);
+        maxZ = (unsigned int)(hf->m_zRes - 2);
     }
 
     int initialSize = hits.getSize();

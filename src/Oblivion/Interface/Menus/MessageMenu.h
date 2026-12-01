@@ -74,10 +74,10 @@ public:
     // Opens the message box.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x005BC8B0 XB1.2.1 0x82333EE8 PC1.2 0x005BC6C0 PC1.1 0x005ADC60 PC1.0 0x005ADF70 XB1.0 ?.
-    static bool Create(const char* axText, void (*afpResult)(), SInt32 aiFirstButtonResult, const char* axFirst, char** axList);
+    static bool Create(const char* axText, void (*afpResult)(), SInt32 aiFirstButtonResult, const char* axFirst, VaListPtr axList);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x005BCC00 XB1.2.1 0x82334470 PC1.2 0x005BCA10 PC1.1 0x005ADFB0 PC1.0 0x005AE2C0 XB1.0 ?.
-    static bool CreateVisible(const char* axText, void (*afpResult)(), SInt32 aiFirstButtonResult, const char* axFirst, char** axList);
+    static bool CreateVisible(const char* axText, void (*afpResult)(), SInt32 aiFirstButtonResult, const char* axFirst, VaListPtr axList);
 
 private:
     Tile* pBackground; // 28. Name src: OR PDB

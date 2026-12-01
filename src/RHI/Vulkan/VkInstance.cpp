@@ -171,7 +171,10 @@ VulkanInstance::~VulkanInstance()
 
 bool VulkanInstance::Init(std::string& error)
 {
-    if (volkInitialize() != VK_SUCCESS)
+    PFN_vkGetInstanceProcAddr pfnLoader = platform::GetLoader();
+    if (pfnLoader)
+        volkInitializeCustom(pfnLoader);
+    if (!pfnLoader && volkInitialize() != VK_SUCCESS)
     {
         error = "no Vulkan loader (vulkan-1)";
         return false;
@@ -347,15 +350,12 @@ HRESULT VulkanInstance::GetAdapterIdentifier(UINT Adapter, DWORD, D3DADAPTER_IDE
     if (Adapter != 0 || !p)
         return D3DERR_INVALIDCALL;
     memset(p, 0, sizeof(*p));
-    // The game picks its shader path from the D3D9 driver DLL name ("nv..." / "ati..."), so report the name the
-    // vendor's D3D9 driver has.
-    const char* pDriver = "vulkan-1.dll";
-    if (m_kProps.vendorID == 0x10DE)
-        pDriver = "nvldumdx.dll";
-    else if (m_kProps.vendorID == 0x1002)
+    // The game picks its shader path from the D3D9 driver DLL name ("nv..." / "ati..."); any other name gets the
+    // SM2 package without the HDR shaders. AMD keeps its path; every other device (Intel, Mesa, Apple, Mali) takes
+    // the NVIDIA one, which this backend runs everywhere.
+    const char* pDriver = "nvldumdx.dll";
+    if (m_kProps.vendorID == 0x1002)
         pDriver = "aticfx64.dll";
-    else if (m_kProps.vendorID == 0x8086)
-        pDriver = "igdumdim64.dll";
     strncpy(p->Driver, pDriver, sizeof(p->Driver) - 1);
     strncpy(p->Description, m_kProps.deviceName, sizeof(p->Description) - 1);
     strncpy(p->DeviceName, "\\\\.\\DISPLAY1", sizeof(p->DeviceName) - 1);

@@ -554,7 +554,7 @@ void NiGeometryData::GetViewerStrings(NiViewerStringsArray* pkStrings)
     if (m_spAdditionalGeomData)
         m_spAdditionalGeomData->GetViewerStrings(pkStrings);
     else
-        pkStrings->Add(NiGetViewerString("m_spAdditionalGeomData", NULL));
+        pkStrings->Add(NiGetViewerString("m_spAdditionalGeomData", 0));
 }
 
 UInt16 NiGeometryData::ms_usNextID = 1;

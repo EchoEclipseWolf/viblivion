@@ -47,6 +47,7 @@ enum ACTION_FLAGS
     ACTION_START = 1,
 };
 
+enum MATERIAL_TYPE : int;
 class TESSkill;
 class TESClass;
 class ArrowProjectile;

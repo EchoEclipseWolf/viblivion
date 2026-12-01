@@ -115,7 +115,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -502,7 +502,7 @@ void BSShaderAccumulator::RenderPassList(UInt32 aiPassEnum, bool abAlphaPass)
 #endif
 }
 
-struct rhi::Query;
+namespace rhi { class Query; }
 // Occlusion query entry. Name src: EXE
 // Type location src: FNV PDB.
 struct ReferenceVolume

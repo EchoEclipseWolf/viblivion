@@ -107,6 +107,8 @@ public:
     static Tile* Create(ItemChange* apItem);
 };
 
+Tile* CreateRechargeMenu(Actor* actor);
+
 // Whether every required tile was found.
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 0x0058A760 PC1.0 0x0058A940 XB1.0 ?.

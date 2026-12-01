@@ -1,6 +1,10 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/ExteriorCellLoader.cpp).
 // GLOBAL PC1.2.1 0x00B35B94 XB1.2.1 ? PC1.2 0x00B35B94 PC1.1 0x00AF31CC PC1.0 0x00ADB01C XB1.0 ?. Name src: inferred
+#ifdef _WIN32
 volatile long g_iExteriorCellLoaderTaskCount;
+#else
+volatile LONG g_iExteriorCellLoaderTaskCount;   // LONG is 32-bit here (Win32Compat.h); long is 64
+#endif
 #define BSTASK_TOTAL_COUNT g_iExteriorCellLoaderTaskCount
 #include "Oblivion/Interface/DebugText.h"
 #include "Oblivion/Interface/Interface.h"

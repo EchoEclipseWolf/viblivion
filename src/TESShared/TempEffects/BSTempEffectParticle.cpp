@@ -18,7 +18,7 @@
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysGravityModifier.h"
 #include <hkdynamics/Phantom/hkPhantom.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkutilities/charactercontrol/characterproxy/hkCharacterProxy.h>
 #include "BSHavok/bhkRefObject.h"
 #include "Oblivion/Magic/ActiveEffect.h"

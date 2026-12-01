@@ -2,7 +2,7 @@
 #ifndef BSHAVOK_BHKPHANTOMOVERLAPLISTENER_H
 #define BSHAVOK_BHKPHANTOMOVERLAPLISTENER_H
 
-#include <hkdynamics/phantom/hkPhantomOverlapListener.h>
+#include <hkdynamics/Phantom/hkPhantomOverlapListener.h>
 #include "Types.h"
 
 // Type location src: OR PDB.

@@ -71,6 +71,6 @@ protected:
     hkVector4 m_spheres[8];  // x64 +0x20. Name src: OR PDB
 };
 
-#include <hkcollide/shape/multisphere/hkMultiSphereShape.inl>
+#include <hkcollide/shape/MultiSphere/hkMultiSphereShape.inl>
 
 #endif

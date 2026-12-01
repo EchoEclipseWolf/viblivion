@@ -355,6 +355,9 @@ bool SkinShader::LoadVertexShaders()
 , 0, 0);
         }
     }
+#ifdef TES4_PTR64
+    return true;   // retail falls off the end; callers ignore the result
+#endif
 }
 
 // Name src: FNV PDB.

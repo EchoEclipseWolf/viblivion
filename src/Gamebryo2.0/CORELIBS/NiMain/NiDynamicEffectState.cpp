@@ -17,7 +17,7 @@ NiDynamicEffectState::~NiDynamicEffectState()
 
 // Args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
 // FUNCTION PC1.2.1 0x00709E60 XB1.2.1 ? PC1.2 0x008D55B0 PC1.1 0x00700420 PC1.0 0x00700680 XB1.0 ?.
-NiDynamicEffectState::NiDynamicEffectState()
+NiDynamicEffectState::NiDynamicEffectState() throw()
 { 
     m_bMultiTexture = false;
     m_pLightList = NULL; 

@@ -184,4 +184,12 @@ public:
     std::vector<T, FaceGenAlloc<T> > data;      // 08. Name src: OR PDB
 };
 
+// float members specialised in FanControls.cpp and BSFaceGenManager.cpp.
+template <> FR2MatrixVTC<float> FR2MatrixVTC<float>::operator/(float afDivisor) const;
+template <> FR2MatrixVTC<float> FR2MatrixVTC<float>::operator*(const FR2MatrixVTC<float>& m) const;
+template <> FR2MatrixVTC<float> FR2MatrixVTC<float>::transpose() const;
+template <> FR2MatrixVTC<float>& FR2MatrixVTC<float>::operator*=(float afScale);
+template <> FR2MatrixVTC<float>& FR2MatrixVTC<float>::operator+=(const FR2MatrixVTC<float>& m);
+template <> FR2MatrixVTC<float> FR2MatrixVTC<float>::operator*(float afScale) const;
+
 #endif

@@ -3,7 +3,7 @@
 
 #include <hkbase/multithreaded/hkSemaphore.h>
 
-#ifndef XENON
+#if !defined(XENON) && defined(_WIN32)
 extern "C" __declspec(dllimport) void* __stdcall CreateSemaphoreA(void*, long, long, const char*);
 extern "C" __declspec(dllimport) int __stdcall CloseHandle(void*);
 extern "C" __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void*, unsigned long);

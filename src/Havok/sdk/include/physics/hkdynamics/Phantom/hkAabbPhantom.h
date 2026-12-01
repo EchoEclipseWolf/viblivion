@@ -3,11 +3,11 @@
 #define HK_SDK_PHYSICS_HKDYNAMICS_PHANTOM_HKAABBPHANTOM_H
 #include <hkbase/hkBase.h>
 #include <hkmath/hkMath.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 class hkCollidable;
 class hkFinishLoadedObjectFlag;
 struct hkInternalClassMember;
-#include <hkdynamics/phantom/hkPhantomType.h>
+#include <hkdynamics/Phantom/hkPhantomType.h>
 class hkRayHitCollector;
 class hkStatisticsCollector;
 struct hkWorldRayCastInput;
@@ -75,6 +75,6 @@ protected:
 };
 
 
-#include <hkdynamics/phantom/hkAabbPhantom.inl>
+#include <hkdynamics/Phantom/hkAabbPhantom.inl>
 
 #endif

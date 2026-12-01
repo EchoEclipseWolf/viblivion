@@ -132,7 +132,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -372,7 +372,7 @@
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -776,6 +776,7 @@ class NiAVObject;
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/TESTerrainLODManager.h"
 #include "TESShared/MenuGameSettings.h"
+#include "Port/Platform.h"
 
 // Frame counter, incremented once per Main::OnIdle.
 // GLOBAL PC1.2.1 0x00B02C54 XB1.2.1 ? PC1.2 0x00B02C54 PC1.1 0x00AC4ACC PC1.0 0x00AAF4D8 XB1.0 ?. Name src: OR PDB
@@ -900,7 +901,11 @@ void Main::InitRenderer()
 // FUNCTION PC1.2.1 0x00405370 XB1.2.1 - PC1.2 0x00405330 PC1.1 0x00404D00 PC1.0 0x00404CE0 XB1.0 -.
 bool Main::WmMouseMove(SInt32 aiX, SInt32 aiY)
 {
+#ifdef TES4_SDL
+    if (port::IsWindowActive() && Interface::GetMenuMode() && pControls && (*(UInt32*)pControls & 8)
+#else
     if (GetActiveWindow() == hWnd && Interface::GetMenuMode() && pControls && (*(UInt32*)pControls & 8)
+#endif
         && !Renderer::QFullScreen())
     {
         Interface::SetCursorPos((float)aiX / Renderer::GetScreenWidth(), (float)aiY / Renderer::GetScreenHeight());
@@ -4093,6 +4098,43 @@ LRESULT CALLBACK WinProc(HWND ahWnd, UINT aiMsg, WPARAM awParam, LPARAM alParam)
 }
 #endif // !XENON
 
+#ifdef TES4_SDL
+// WinProc's cases as SDL window events. Cursor hiding and WM_ERASEBKGND are SDL's.
+struct PortMainEvents
+{
+    static void Activate(bool abActive)
+    {
+        if (!appMain)
+            return;
+        if (abActive)
+            appMain->SetActive(true);
+        else
+        {
+            g_bWindowDeactivated = true;
+            if (!spcameraPath)
+                appMain->SetActive(false);
+        }
+    }
+
+    static void Moved(SInt32 aiX, SInt32 aiY)
+    {
+        if (Renderer::GetNIRenderer())
+            Renderer::Reposition(aiX, aiY);
+    }
+
+    static void Quit()
+    {
+        if (appMain)
+            appMain->bQuitGame = 1;
+    }
+
+    static bool MouseMove(SInt32 aiX, SInt32 aiY)
+    {
+        return appMain && appMain->WmMouseMove(aiX, aiY);
+    }
+};
+#endif
+
 // GLOBAL PC1.2.1 0x00B07D28 XB1.2.1 ? PC1.2 0x00B07D28 PC1.1 0x00AF1A08 PC1.0 0x00AD9ED8 XB1.0 ?. Name src: inferred
 extern RegSettingCollection g_kRegSettingCollection;
 // Releases the root of a 3D model when its last reference goes.
@@ -4276,6 +4318,11 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
 #endif
     ArchiveManager::OpenMasterArchives();
 
+#ifdef TES4_SDL
+    port::WindowCallbacks kCallbacks = { PortMainEvents::Activate, PortMainEvents::Moved, PortMainEvents::Quit,
+        PortMainEvents::MouseMove };
+    HWND hWnd = (HWND)port::CreateMainWindow(pAppClassName, hInInstance, kCallbacks);
+#else
     WNDCLASSA kClass;
     kClass.style = CS_HREDRAW | CS_VREDRAW;
     kClass.lpfnWndProc = WinProc;
@@ -4297,6 +4344,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     HWND hWnd = CreateWindowExA(0, pAppClassName, pAppClassName,
         WS_VISIBLE | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0, 0, kRect.right - kRect.left,
         kRect.bottom - kRect.top, 0, 0, hInInstance, 0);
+#endif
     appMain = new Main(hWnd, hInInstance);
     pFaderManager = new FaderManager;
 
@@ -4541,17 +4589,24 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
         MoviePlayer::WaitForSequenceToEnd();
 
     SendInitFlowMessage("Begin Idle loop...");
+#ifndef TES4_SDL
     MSG kMsg;
     memset(&kMsg, 0, sizeof(kMsg));
     HWND hMainWnd = (HWND)appMain->GetWindow();
+#endif
     for (;;)
     {
+#ifdef TES4_SDL
+        port::PumpEvents();
+        if (!port::IsWindowActive() && !tes->bRunningCellTests && !tes->bRunningCellTests2
+#else
         while (PeekMessageA(&kMsg, 0, 0, 0, PM_REMOVE))
         {
             TranslateMessage(&kMsg);
             DispatchMessageA(&kMsg);
         }
         if (GetActiveWindow() != hMainWnd && !tes->bRunningCellTests && !tes->bRunningCellTests2
+#endif
             && !spcameraPath
 #ifdef TES4_FPS_UNLOCK
             && !FpsUnlock::QAlwaysActive()

@@ -47,7 +47,7 @@ public:
     // Defined in GenericMenu.cpp.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x005A3FF0 XB1.2.1 0x8230EDE8 PC1.2 0x005A3EA0 PC1.1 0x00596650 PC1.0 0x00596850 XB1.0 ?.
-    static bool Create(const char* axXMLFilename, void (*afpResult)(), bool abQueue, void* apPointer, Interface::enumParamType aeType, char** axList);
+    static bool Create(const char* axXMLFilename, void (*afpResult)(), bool abQueue, void* apPointer, Interface::enumParamType aeType, VaListPtr axList);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x005A44E0 XB1.2.1 0x8230EDA8 PC1.2 0x005A4390 PC1.1 0x00596B40 PC1.0 0x00596D40 XB1.0 ?.
     static bool Create(const char* axXMLFilename, void (*afpResult)(), bool abQueue, void* apPointer, Interface::enumParamType aeType, ...);

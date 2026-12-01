@@ -68,6 +68,6 @@ protected:
 };
 
 
-#include <hkcollide/shape/box/hkBoxShape.inl>
+#include <hkcollide/shape/Box/hkBoxShape.inl>
 
 #endif

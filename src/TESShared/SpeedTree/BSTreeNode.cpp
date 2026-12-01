@@ -27,7 +27,7 @@
 #include <hkcollide/shape/hkShape.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include "Oblivion/AI/MobileObject.h"
 #include "Oblivion/Audio/ImpactMixer.h"
 #include "TESShared/MessageHandler.h"

@@ -3,7 +3,7 @@
 #include <hkbase/debugutil/hkMonitorStream.h>
 #include <hkbase/debugutil/hkStatisticsCollector.h>
 #include <hkbase/memory/hkStackTracer.h>
-
+#ifdef _WIN32
 /* Win32 imagehlp entry points, loaded once and shared by all tracers (hkStackTracer.cpp file statics) */
 typedef void* HMODULE_;
 typedef int (__stdcall *SymInitializeFunc)(void*, const char*, int);
@@ -147,3 +147,9 @@ void hkStackTracer::dumpStackTrace(const hkUlong* trace, int numtrace, PrintFunc
     }
     pfunc("-------------------------------------------------------------------\n\n", context);
 }
+#else // no imagehlp: traces are empty
+hkStackTracer::hkStackTracer() {}
+hkStackTracer::~hkStackTracer() {}
+int hkStackTracer::getStackTrace(hkUlong*, int) { return 0; }
+void hkStackTracer::dumpStackTrace(const hkUlong*, int, PrintFunction, void*) {}
+#endif

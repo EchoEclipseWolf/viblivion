@@ -70,6 +70,6 @@ protected:
 };
 
 
-#include <hkcollide/shape/transform/hkTransformShape.inl>
+#include <hkcollide/shape/Transform/hkTransformShape.inl>
 
 #endif

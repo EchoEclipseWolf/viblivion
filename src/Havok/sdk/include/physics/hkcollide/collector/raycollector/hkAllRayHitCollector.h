@@ -4,7 +4,7 @@
 #include <hkbase/hkBase.h>
 #include <hkmath/hkMath.h>
 #include <hkcollide/shape/hkRayHitCollector.h>
-#include <hkCollide/castutil/hkWorldRayCastOutput.h>
+#include <hkcollide/castutil/hkWorldRayCastOutput.h>
 class hkCdBody;
 struct hkShapeRayCastOutput;
 

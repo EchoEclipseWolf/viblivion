@@ -6,7 +6,7 @@
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiFilename.h"
 
 // Release builds compile NILOG out.
-#define NILOG(eLevel, pcFormat, kArg) ((void)0)
+#define NILOG(eLevel, ...) ((void)0)
 
 const NiActorManager::SequenceID NiActorManager::ANY_SEQUENCE_ID =
     (unsigned int) -1;

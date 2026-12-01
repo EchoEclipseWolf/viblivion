@@ -113,7 +113,7 @@
 #include <hkdynamics/entity/hkEntity.h>
 #include <hkdynamics/entity/hkRigidBody.h>
 #include <hkdynamics/motion/rigid/hkRigidMotion.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkutilities/charactercontrol/characterproxy/hkCharacterProxy.h>
 #include <hkutilities/mousespring/hkMouseSpringAction.h>
@@ -572,8 +572,10 @@ extern Main* appMain;
 
 // First-person model path.
 
+#ifndef __clang__   // folded in LinkFixes.cpp; clang instantiates the primary
 template <>
 void BSSimpleList<void*>::AddHead(void* item);
+#endif
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x00662EE0 XB1.2.1 ? PC1.2 0x00662990 PC1.1 0x0064A490 PC1.0 0x0064A700 XB1.0 ?.
@@ -10064,7 +10066,7 @@ extern SettingT<GameSettingCollection> sContinue;
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/util/hkAabbUtil.h>
 #include <hkdynamics/common/hkProperty.h>
-#include <hkdynamics/phantom/hkPhantom.h>
+#include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>

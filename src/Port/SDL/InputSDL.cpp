@@ -1,0 +1,360 @@
+// SDL2 keyboard, mouse and game controllers in DirectInput shapes (see Port/Platform.h).
+#ifdef TES4_SDL
+
+#include "Port/Platform.h"
+#include "Port/SDL/PortSDL.h"
+#include <SDL.h>
+#include <math.h>
+#include <string.h>
+#ifdef _WIN32
+extern "C" __declspec(dllimport) unsigned int __stdcall GetDoubleClickTime(void);
+#endif
+
+namespace port
+{
+    // SDL scancode -> DIK code (PC set 1; 0x80 marks extended keys).
+    static const struct { UInt16 usScancode; UInt8 ucDik; } s_akKeyMap[] = {
+        { SDL_SCANCODE_ESCAPE, 0x01 }, { SDL_SCANCODE_1, 0x02 }, { SDL_SCANCODE_2, 0x03 }, { SDL_SCANCODE_3, 0x04 },
+        { SDL_SCANCODE_4, 0x05 }, { SDL_SCANCODE_5, 0x06 }, { SDL_SCANCODE_6, 0x07 }, { SDL_SCANCODE_7, 0x08 },
+        { SDL_SCANCODE_8, 0x09 }, { SDL_SCANCODE_9, 0x0A }, { SDL_SCANCODE_0, 0x0B }, { SDL_SCANCODE_MINUS, 0x0C },
+        { SDL_SCANCODE_EQUALS, 0x0D }, { SDL_SCANCODE_BACKSPACE, 0x0E }, { SDL_SCANCODE_TAB, 0x0F },
+        { SDL_SCANCODE_Q, 0x10 }, { SDL_SCANCODE_W, 0x11 }, { SDL_SCANCODE_E, 0x12 }, { SDL_SCANCODE_R, 0x13 },
+        { SDL_SCANCODE_T, 0x14 }, { SDL_SCANCODE_Y, 0x15 }, { SDL_SCANCODE_U, 0x16 }, { SDL_SCANCODE_I, 0x17 },
+        { SDL_SCANCODE_O, 0x18 }, { SDL_SCANCODE_P, 0x19 }, { SDL_SCANCODE_LEFTBRACKET, 0x1A },
+        { SDL_SCANCODE_RIGHTBRACKET, 0x1B }, { SDL_SCANCODE_RETURN, 0x1C }, { SDL_SCANCODE_LCTRL, 0x1D },
+        { SDL_SCANCODE_A, 0x1E }, { SDL_SCANCODE_S, 0x1F }, { SDL_SCANCODE_D, 0x20 }, { SDL_SCANCODE_F, 0x21 },
+        { SDL_SCANCODE_G, 0x22 }, { SDL_SCANCODE_H, 0x23 }, { SDL_SCANCODE_J, 0x24 }, { SDL_SCANCODE_K, 0x25 },
+        { SDL_SCANCODE_L, 0x26 }, { SDL_SCANCODE_SEMICOLON, 0x27 }, { SDL_SCANCODE_APOSTROPHE, 0x28 },
+        { SDL_SCANCODE_GRAVE, 0x29 }, { SDL_SCANCODE_LSHIFT, 0x2A }, { SDL_SCANCODE_BACKSLASH, 0x2B },
+        { SDL_SCANCODE_NONUSHASH, 0x2B }, { SDL_SCANCODE_Z, 0x2C }, { SDL_SCANCODE_X, 0x2D },
+        { SDL_SCANCODE_C, 0x2E }, { SDL_SCANCODE_V, 0x2F }, { SDL_SCANCODE_B, 0x30 }, { SDL_SCANCODE_N, 0x31 },
+        { SDL_SCANCODE_M, 0x32 }, { SDL_SCANCODE_COMMA, 0x33 }, { SDL_SCANCODE_PERIOD, 0x34 },
+        { SDL_SCANCODE_SLASH, 0x35 }, { SDL_SCANCODE_RSHIFT, 0x36 }, { SDL_SCANCODE_KP_MULTIPLY, 0x37 },
+        { SDL_SCANCODE_LALT, 0x38 }, { SDL_SCANCODE_SPACE, 0x39 }, { SDL_SCANCODE_CAPSLOCK, 0x3A },
+        { SDL_SCANCODE_F1, 0x3B }, { SDL_SCANCODE_F2, 0x3C }, { SDL_SCANCODE_F3, 0x3D }, { SDL_SCANCODE_F4, 0x3E },
+        { SDL_SCANCODE_F5, 0x3F }, { SDL_SCANCODE_F6, 0x40 }, { SDL_SCANCODE_F7, 0x41 }, { SDL_SCANCODE_F8, 0x42 },
+        { SDL_SCANCODE_F9, 0x43 }, { SDL_SCANCODE_F10, 0x44 }, { SDL_SCANCODE_NUMLOCKCLEAR, 0x45 },
+        { SDL_SCANCODE_SCROLLLOCK, 0x46 }, { SDL_SCANCODE_KP_7, 0x47 }, { SDL_SCANCODE_KP_8, 0x48 },
+        { SDL_SCANCODE_KP_9, 0x49 }, { SDL_SCANCODE_KP_MINUS, 0x4A }, { SDL_SCANCODE_KP_4, 0x4B },
+        { SDL_SCANCODE_KP_5, 0x4C }, { SDL_SCANCODE_KP_6, 0x4D }, { SDL_SCANCODE_KP_PLUS, 0x4E },
+        { SDL_SCANCODE_KP_1, 0x4F }, { SDL_SCANCODE_KP_2, 0x50 }, { SDL_SCANCODE_KP_3, 0x51 },
+        { SDL_SCANCODE_KP_0, 0x52 }, { SDL_SCANCODE_KP_PERIOD, 0x53 }, { SDL_SCANCODE_NONUSBACKSLASH, 0x56 },
+        { SDL_SCANCODE_F11, 0x57 }, { SDL_SCANCODE_F12, 0x58 }, { SDL_SCANCODE_F13, 0x64 },
+        { SDL_SCANCODE_F14, 0x65 }, { SDL_SCANCODE_F15, 0x66 }, { SDL_SCANCODE_INTERNATIONAL2, 0x70 },
+        { SDL_SCANCODE_INTERNATIONAL1, 0x73 }, { SDL_SCANCODE_INTERNATIONAL4, 0x79 },
+        { SDL_SCANCODE_INTERNATIONAL5, 0x7B }, { SDL_SCANCODE_INTERNATIONAL3, 0x7D },
+        { SDL_SCANCODE_KP_EQUALS, 0x8D }, { SDL_SCANCODE_AUDIOPREV, 0x90 }, { SDL_SCANCODE_AUDIONEXT, 0x99 },
+        { SDL_SCANCODE_KP_ENTER, 0x9C }, { SDL_SCANCODE_RCTRL, 0x9D }, { SDL_SCANCODE_MUTE, 0xA0 },
+        { SDL_SCANCODE_AUDIOPLAY, 0xA2 }, { SDL_SCANCODE_AUDIOSTOP, 0xA4 }, { SDL_SCANCODE_VOLUMEDOWN, 0xAE },
+        { SDL_SCANCODE_VOLUMEUP, 0xB0 }, { SDL_SCANCODE_KP_COMMA, 0xB3 }, { SDL_SCANCODE_KP_DIVIDE, 0xB5 },
+        { SDL_SCANCODE_PRINTSCREEN, 0xB7 }, { SDL_SCANCODE_RALT, 0xB8 }, { SDL_SCANCODE_PAUSE, 0xC5 },
+        { SDL_SCANCODE_HOME, 0xC7 }, { SDL_SCANCODE_UP, 0xC8 }, { SDL_SCANCODE_PAGEUP, 0xC9 },
+        { SDL_SCANCODE_LEFT, 0xCB }, { SDL_SCANCODE_RIGHT, 0xCD }, { SDL_SCANCODE_END, 0xCF },
+        { SDL_SCANCODE_DOWN, 0xD0 }, { SDL_SCANCODE_PAGEDOWN, 0xD1 }, { SDL_SCANCODE_INSERT, 0xD2 },
+        { SDL_SCANCODE_DELETE, 0xD3 }, { SDL_SCANCODE_LGUI, 0xDB }, { SDL_SCANCODE_RGUI, 0xDC },
+        { SDL_SCANCODE_APPLICATION, 0xDD }, { SDL_SCANCODE_POWER, 0xDE }, { SDL_SCANCODE_SLEEP, 0xDF },
+    };
+    static UInt8 s_aucDik[SDL_NUM_SCANCODES];
+
+    struct KeyEvent { UInt8 ucKey; bool bDown; };
+    static KeyEvent s_akKeys[32];
+    static UInt32 s_uiKeyHead, s_uiKeyCount;
+    static UInt8 s_aucKeyLatch[256];   // pressed since the last poll, so a tap between two frames still counts
+    static UInt32 s_uiButtonLatch;
+    static SInt32 s_iWheel;
+
+    struct Pad { SDL_GameController* pController; SDL_Joystick* pJoystick; float fDeadzone; };
+    static Pad s_akPads[8];
+    static UInt32 s_uiPadCount;
+    static bool s_bPadsChanged;
+    static bool s_bPadsInBackground;   // harness test only
+
+    void InputInit(bool abExclusiveMouse)
+    {
+        for (UInt32 i = 0; i < sizeof(s_akKeyMap) / sizeof(s_akKeyMap[0]); ++i)
+            s_aucDik[s_akKeyMap[i].usScancode] = s_akKeyMap[i].ucDik;
+        if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) < 0)
+            SDL_Log("SDL game controllers: %s", SDL_GetError());
+        if (abExclusiveMouse)
+            SDL_SetRelativeMouseMode(SDL_TRUE);
+    }
+
+    void InputEvent(const SDL_Event& e)
+    {
+        switch (e.type)
+        {
+        case SDL_KEYDOWN:
+        case SDL_KEYUP:
+        {
+            if (e.key.repeat || (UInt32)e.key.keysym.scancode >= SDL_NUM_SCANCODES)
+                break;
+            UInt8 ucKey = s_aucDik[e.key.keysym.scancode];
+            if (!ucKey)
+                break;
+            bool bDown = e.type == SDL_KEYDOWN;
+            if (bDown)
+                s_aucKeyLatch[ucKey] = 1;
+            if (s_uiKeyCount < 32)   // a full DirectInput buffer drops new data too
+            {
+                KeyEvent& k = s_akKeys[(s_uiKeyHead + s_uiKeyCount++) & 31];
+                k.ucKey = ucKey;
+                k.bDown = bDown;
+            }
+            break;
+        }
+        case SDL_MOUSEWHEEL:
+            s_iWheel += (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y) * 120;   // WHEEL_DELTA
+            break;
+        case SDL_MOUSEBUTTONDOWN:
+            s_uiButtonLatch |= SDL_BUTTON(e.button.button);
+            break;
+        case SDL_JOYDEVICEADDED:
+        case SDL_JOYDEVICEREMOVED:
+            s_bPadsChanged = true;
+            break;
+        }
+    }
+
+    void InputPollKeyboard(UInt8 aucKeys[256])
+    {
+        memset(aucKeys, 0, 256);
+        if (IsWindowActive())
+        {
+            int iCount = 0;
+            const Uint8* pState = SDL_GetKeyboardState(&iCount);
+            for (int i = 0; i < iCount; ++i)
+            {
+                if (pState[i] && s_aucDik[i])
+                    aucKeys[s_aucDik[i]] = 0x80;
+            }
+            for (int i = 0; i < 256; ++i)
+            {
+                if (s_aucKeyLatch[i])
+                    aucKeys[i] = 0x80;
+            }
+        }
+        memset(s_aucKeyLatch, 0, sizeof(s_aucKeyLatch));
+    }
+
+    void InputPollMouse(MouseState& akState)
+    {
+        memset(&akState, 0, sizeof(akState));
+        int iX = 0, iY = 0;
+        UInt32 uiButtons = SDL_GetRelativeMouseState(&iX, &iY) | s_uiButtonLatch;
+        SInt32 iWheel = s_iWheel;
+        s_uiButtonLatch = 0;
+        s_iWheel = 0;
+        if (!IsWindowActive())
+            return;
+        akState.lX = iX;
+        akState.lY = iY;
+        akState.lZ = iWheel;
+        static const int aiButton[5] = { SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE, SDL_BUTTON_X1, SDL_BUTTON_X2 };
+        for (int i = 0; i < 5; ++i)
+        {
+            if (uiButtons & SDL_BUTTON(aiButton[i]))
+                akState.aucButtons[i] = 0x80;
+        }
+    }
+
+    bool InputNextKey(UInt32& auiKey, bool& abDown)
+    {
+        if (!s_uiKeyCount)
+            return false;
+        const KeyEvent& k = s_akKeys[s_uiKeyHead];
+        auiKey = k.ucKey;
+        abDown = k.bDown;
+        s_uiKeyHead = (s_uiKeyHead + 1) & 31;
+        --s_uiKeyCount;
+        return true;
+    }
+
+    void InputClearKeys()
+    {
+        s_uiKeyHead = s_uiKeyCount = 0;
+    }
+
+    UInt32 InputDoubleClickMs()
+    {
+#ifdef _WIN32
+        return GetDoubleClickTime();
+#else
+        return 500;
+#endif
+    }
+
+    UInt32 InputOpenPads(PadCaps* apCaps, UInt32 auiMax)
+    {
+        InputClosePads();
+        if (auiMax > 8)
+            auiMax = 8;
+        int iCount = SDL_NumJoysticks();
+        for (int i = 0; i < iCount && s_uiPadCount < auiMax; ++i)
+        {
+            Pad& kPad = s_akPads[s_uiPadCount];
+            PadCaps& kCaps = apCaps[s_uiPadCount];
+            memset(&kCaps, 0, sizeof(kCaps));
+            if (SDL_IsGameController(i))
+            {
+                if (!(kPad.pController = SDL_GameControllerOpen(i)))
+                    continue;
+                // What DirectInput reports for an Xbox pad: X, Y, Z (both triggers), Rx, Ry; 10 buttons; the d-pad hat.
+                kCaps.uiAxes = 5;
+                kCaps.uiButtons = 10;
+                kCaps.uiPOVs = 1;
+                kCaps.uiAxisFlags = 0x1F;
+                kCaps.uiButtonFlags = 0x3FF;
+            }
+            else
+            {
+                if (!(kPad.pJoystick = SDL_JoystickOpen(i)))
+                    continue;
+                int iAxes = SDL_JoystickNumAxes(kPad.pJoystick), iButtons = SDL_JoystickNumButtons(kPad.pJoystick);
+                int iHats = SDL_JoystickNumHats(kPad.pJoystick);
+                kCaps.uiAxes = iAxes < 6 ? (iAxes > 0 ? iAxes : 0) : 6;
+                kCaps.uiButtons = iButtons < 32 ? (iButtons > 0 ? iButtons : 0) : 32;
+                kCaps.uiPOVs = iHats < 4 ? (iHats > 0 ? iHats : 0) : 4;
+                kCaps.uiAxisFlags = (1u << kCaps.uiAxes) - 1;
+                kCaps.uiButtonFlags = kCaps.uiButtons == 32 ? 0xFFFFFFFFu : (1u << kCaps.uiButtons) - 1;
+            }
+            kPad.fDeadzone = 0.0f;
+            ++s_uiPadCount;
+        }
+        return s_uiPadCount;
+    }
+
+    void InputClosePads()
+    {
+        for (UInt32 i = 0; i < s_uiPadCount; ++i)
+        {
+            if (s_akPads[i].pController)
+                SDL_GameControllerClose(s_akPads[i].pController);
+            if (s_akPads[i].pJoystick)
+                SDL_JoystickClose(s_akPads[i].pJoystick);
+        }
+        memset(s_akPads, 0, sizeof(s_akPads));
+        s_uiPadCount = 0;
+    }
+
+    bool InputPadsChanged()
+    {
+        bool bChanged = s_bPadsChanged;
+        s_bPadsChanged = false;
+        return bChanged;
+    }
+
+    bool InputTestVirtualPad()
+    {
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+        s_bPadsInBackground = true;
+        SDL_VirtualJoystickDesc kDesc;
+        SDL_zero(kDesc);
+        kDesc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+        kDesc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+        kDesc.naxes = SDL_CONTROLLER_AXIS_MAX;
+        kDesc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+        kDesc.name = "Harness virtual pad";
+        int iIndex = SDL_JoystickAttachVirtualEx(&kDesc);
+        SDL_Joystick* pStick = iIndex >= 0 ? SDL_JoystickOpen(iIndex) : 0;   // kept open to hold the state
+        if (!pStick)
+            return false;
+        SDL_JoystickSetVirtualButton(pStick, SDL_CONTROLLER_BUTTON_A, 1);
+        SDL_JoystickSetVirtualButton(pStick, SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 1);
+        SDL_JoystickSetVirtualButton(pStick, SDL_CONTROLLER_BUTTON_DPAD_UP, 1);
+        SDL_JoystickSetVirtualAxis(pStick, SDL_CONTROLLER_AXIS_LEFTX, 32767);
+        SDL_JoystickSetVirtualAxis(pStick, SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767);
+        SDL_JoystickSetVirtualAxis(pStick, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);   // raw axes span both signs
+        return true;
+    }
+
+    void InputSetPadDeadzone(UInt32 auiPad, float afFraction)
+    {
+        if (auiPad < s_uiPadCount)
+            s_akPads[auiPad].fDeadzone = afFraction;
+    }
+
+    // -1..1 to DIPROP_RANGE -100..100 with DIPROP_DEADZONE: zero inside, the rest rescaled to the full range.
+    static SInt32 Axis(float afValue, float afDeadzone)
+    {
+        float fAbs = fabsf(afValue);
+        if (fAbs <= afDeadzone)
+            return 0;
+        fAbs = (fAbs - afDeadzone) / (1.0f - afDeadzone);
+        if (fAbs > 1.0f)
+            fAbs = 1.0f;
+        SInt32 iValue = (SInt32)(fAbs * 100.0f + 0.5f);
+        return afValue < 0.0f ? -iValue : iValue;
+    }
+
+    static float Unit(Sint16 asValue)
+    {
+        return asValue < -32767 ? -1.0f : asValue / 32767.0f;
+    }
+
+    // DirectInput POV: hundredths of a degree clockwise from up, 0xFFFFFFFF centred.
+    static UInt32 Hat(bool abUp, bool abRight, bool abDown, bool abLeft)
+    {
+        static const UInt32 auiPOV[16] = { 0xFFFFFFFF, 0, 9000, 4500, 18000, 0xFFFFFFFF, 13500, 9000,
+                                           27000, 31500, 0xFFFFFFFF, 0, 22500, 27000, 18000, 0xFFFFFFFF };
+        return auiPOV[(abUp ? 1 : 0) | (abRight ? 2 : 0) | (abDown ? 4 : 0) | (abLeft ? 8 : 0)];
+    }
+
+    bool InputPollPad(UInt32 auiPad, PadState& akState)
+    {
+        memset(&akState, 0, sizeof(akState));
+        for (int i = 0; i < 4; ++i)
+            akState.auiPOV[i] = 0xFFFFFFFF;
+        if (auiPad >= s_uiPadCount || (!IsWindowActive() && !s_bPadsInBackground))
+            return false;
+        const Pad& kPad = s_akPads[auiPad];
+        const float fDz = kPad.fDeadzone;
+        if (SDL_GameController* pPad = kPad.pController)
+        {
+            if (!SDL_GameControllerGetAttached(pPad))
+                return false;
+            akState.lX = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTX)), fDz);
+            akState.lY = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTY)), fDz);
+            akState.lRx = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTX)), fDz);
+            akState.lRy = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTY)), fDz);
+            // One shared Z axis: the left trigger pushes it up, the right one down.
+            akState.lZ = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERLEFT))
+                - Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT)), fDz);
+            static const SDL_GameControllerButton aeButton[10] = {
+                SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+                SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_BACK,
+                SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK };
+            for (int i = 0; i < 10; ++i)
+            {
+                if (SDL_GameControllerGetButton(pPad, aeButton[i]))
+                    akState.aucButtons[i] = 0x80;
+            }
+            akState.auiPOV[0] = Hat(SDL_GameControllerGetButton(pPad, SDL_CONTROLLER_BUTTON_DPAD_UP) != 0,
+                SDL_GameControllerGetButton(pPad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) != 0,
+                SDL_GameControllerGetButton(pPad, SDL_CONTROLLER_BUTTON_DPAD_DOWN) != 0,
+                SDL_GameControllerGetButton(pPad, SDL_CONTROLLER_BUTTON_DPAD_LEFT) != 0);
+            return true;
+        }
+        SDL_Joystick* pStick = kPad.pJoystick;
+        if (!pStick || !SDL_JoystickGetAttached(pStick))
+            return false;
+        SInt32* apiAxes[6] = { &akState.lX, &akState.lY, &akState.lZ, &akState.lRx, &akState.lRy, &akState.lRz };
+        int iAxes = SDL_JoystickNumAxes(pStick), iButtons = SDL_JoystickNumButtons(pStick);
+        int iHats = SDL_JoystickNumHats(pStick);
+        for (int i = 0; i < iAxes && i < 6; ++i)
+            *apiAxes[i] = Axis(Unit(SDL_JoystickGetAxis(pStick, i)), fDz);
+        for (int i = 0; i < iButtons && i < 32; ++i)
+        {
+            if (SDL_JoystickGetButton(pStick, i))
+                akState.aucButtons[i] = 0x80;
+        }
+        for (int i = 0; i < iHats && i < 4; ++i)
+        {
+            Uint8 ucHat = SDL_JoystickGetHat(pStick, i);
+            akState.auiPOV[i] = Hat((ucHat & SDL_HAT_UP) != 0, (ucHat & SDL_HAT_RIGHT) != 0, (ucHat & SDL_HAT_DOWN) != 0,
+                (ucHat & SDL_HAT_LEFT) != 0);
+        }
+        return true;
+    }
+}
+
+#endif

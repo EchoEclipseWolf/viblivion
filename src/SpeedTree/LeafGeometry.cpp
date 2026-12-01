@@ -48,7 +48,7 @@ CLeafGeometry::SLodGeometry::~SLodGeometry( )
     delete[] const_cast<unsigned char*>(m_pLeafMapIndices);
     delete[] const_cast<unsigned char*>(m_pLeafClusterIndices);
     delete[] const_cast<float*>(m_pCenterCoords);
-    delete[] const_cast<unsigned long*>(m_pColors);
+    delete[] const_cast<unsigned int*>(m_pColors);
     delete[] const_cast<float*>(m_pNormals);
     delete[] const_cast<float*>(m_pBinormals);
     delete[] const_cast<float*>(m_pTangents);
@@ -450,7 +450,7 @@ void CLeafGeometry::FreeLODDataArrays(void)
             delete[] const_cast<unsigned char*>(m_pLods[i].m_pLeafMapIndices);
             delete[] const_cast<unsigned char*>(m_pLods[i].m_pLeafClusterIndices);
             delete[] const_cast<float*>(m_pLods[i].m_pCenterCoords);
-            delete[] const_cast<unsigned long*>(m_pLods[i].m_pColors);
+            delete[] const_cast<unsigned int*>(m_pLods[i].m_pColors);
             delete[] const_cast<float*>(m_pLods[i].m_pNormals);
             delete[] const_cast<float*>(m_pLods[i].m_pBinormals);
             delete[] const_cast<float*>(m_pLods[i].m_pTangents);
@@ -594,9 +594,9 @@ void CLeafGeometry::InitLods(unsigned short usNumLeafLods, const vector<CBillboa
                 pLod->m_pLeafMapTexCoords[i] = m_pLeafTexCoords + pvLeafLods[usLod][i]->GetAltTextureIndex( ) * 8;
 
             // colors
-            pLod->m_pColors = new unsigned long[pLod->m_usLeafCount];
+            pLod->m_pColors = new unsigned int[pLod->m_usLeafCount];
             for (unsigned int i = 0; i < pLod->m_usLeafCount; ++i)
-                (const_cast<unsigned long*>(pLod->m_pColors))[i] = EndianSwap32(pvLeafLods[usLod][i]->GetColorLong( ));
+                (const_cast<unsigned int*>(pLod->m_pColors))[i] = EndianSwap32(pvLeafLods[usLod][i]->GetColorLong( ));
 
             // normals
             if (!m_bManualLighting)

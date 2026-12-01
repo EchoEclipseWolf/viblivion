@@ -1514,8 +1514,8 @@ hkBool HK_CALL hkGeomConvexHullBuilder::PlaneAndPoints::findPair(hkGeomEdge* edg
 	{
 		return shared;
 	}
-	hkBool valid2 = ((!((p11 != p22 && p11->m_vertex == p22->m_vertex) ? hkBool(p11->getMirror(edgeBase)->m_vertex != p22->getMirror(edgeBase)->m_vertex) : hkBool(true)) || ((p12 != p22 && p12->m_vertex == p22->m_vertex) ? hkBool(p12->getMirror(edgeBase)->m_vertex != p22->getMirror(edgeBase)->m_vertex) : hkBool(true))) && !((p11->getMirror(edgeBase)->m_vertex == p22->m_vertex && p22->getMirror(edgeBase)->m_vertex == p11->m_vertex) ? (p11->getMirror(edgeBase) == p22) : (true))) ? hkBool(true) : ((p12->getMirror(edgeBase)->m_vertex == p22->m_vertex && p22->getMirror(edgeBase)->m_vertex == p12->m_vertex) ? (p12->getMirror(edgeBase) == p22) : (true));
-	hkBool valid1 = ((!((p11 != p21 && p11->m_vertex == p21->m_vertex) ? hkBool(p11->getMirror(edgeBase)->m_vertex != p21->getMirror(edgeBase)->m_vertex) : hkBool(true)) || ((p12 != p21 && p12->m_vertex == p21->m_vertex) ? hkBool(p12->getMirror(edgeBase)->m_vertex != p21->getMirror(edgeBase)->m_vertex) : hkBool(true))) && !((p11->getMirror(edgeBase)->m_vertex == p21->m_vertex && p21->getMirror(edgeBase)->m_vertex == p11->m_vertex) ? (p11->getMirror(edgeBase) == p21) : (true))) ? hkBool(true) : ((p12->getMirror(edgeBase)->m_vertex == p21->m_vertex && p21->getMirror(edgeBase)->m_vertex == p12->m_vertex) ? (p12->getMirror(edgeBase) == p21) : (true));
+	hkBool valid2 = ((!((p11 != p22 && p11->m_vertex == p22->m_vertex) ? hkBool(p11->getMirror(edgeBase)->m_vertex != p22->getMirror(edgeBase)->m_vertex) : hkBool(true)) || ((p12 != p22 && p12->m_vertex == p22->m_vertex) ? hkBool(p12->getMirror(edgeBase)->m_vertex != p22->getMirror(edgeBase)->m_vertex) : hkBool(true))) && !((p11->getMirror(edgeBase)->m_vertex == p22->m_vertex && p22->getMirror(edgeBase)->m_vertex == p11->m_vertex) ? (p11->getMirror(edgeBase) == p22) : (true))) ? hkBool(true) : hkBool((p12->getMirror(edgeBase)->m_vertex == p22->m_vertex && p22->getMirror(edgeBase)->m_vertex == p12->m_vertex) ? (p12->getMirror(edgeBase) == p22) : (true));
+	hkBool valid1 = ((!((p11 != p21 && p11->m_vertex == p21->m_vertex) ? hkBool(p11->getMirror(edgeBase)->m_vertex != p21->getMirror(edgeBase)->m_vertex) : hkBool(true)) || ((p12 != p21 && p12->m_vertex == p21->m_vertex) ? hkBool(p12->getMirror(edgeBase)->m_vertex != p21->getMirror(edgeBase)->m_vertex) : hkBool(true))) && !((p11->getMirror(edgeBase)->m_vertex == p21->m_vertex && p21->getMirror(edgeBase)->m_vertex == p11->m_vertex) ? (p11->getMirror(edgeBase) == p21) : (true))) ? hkBool(true) : hkBool((p12->getMirror(edgeBase)->m_vertex == p21->m_vertex && p21->getMirror(edgeBase)->m_vertex == p12->m_vertex) ? (p12->getMirror(edgeBase) == p21) : (true));
 	if (valid2 && valid1)
 	{
 		return true;
@@ -1944,7 +1944,8 @@ void HK_CALL hkGeomConvexHullBuilder::weldXsortedVertices(hkReal weldTolerance, 
 			}
 			check--;
 		}
-		hkVector4* d = destination++;
+		hkVector4* d;   // assigned, not initialised: goto weld jumps past it
+		d = destination++;
 		lastKept++;
 		*d = *source;
 		continue;

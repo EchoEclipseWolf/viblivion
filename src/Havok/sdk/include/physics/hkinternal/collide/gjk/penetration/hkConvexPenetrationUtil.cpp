@@ -3,7 +3,7 @@
 
 #include <hkbase/debugutil/hkMonitorStream.h>
 #include <hkbase/memory/hkThreadMemory.h>
-#include <hkcollide/shape/convex/hkConvexShape.h>
+#include <hkcollide/shape/Convex/hkConvexShape.h>
 #include <hkinternal/collide/gjk/penetration/hkConvexPenetrationUtil.h>
 #include <hkinternal/collide/gjk/penetration/hkWingedEdge.h>
 #include <hkinternal/collide/util/hkCollideTriangleUtil.h>

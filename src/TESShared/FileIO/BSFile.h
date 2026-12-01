@@ -4,7 +4,7 @@
 
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiFile.h"
 #include <io.h>
-#include <windows.h>
+#include "Port/Win32.h"
 #ifdef XENON
 struct _XCONTENT_DATA;
 #endif

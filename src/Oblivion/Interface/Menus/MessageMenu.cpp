@@ -132,7 +132,7 @@ MessageMenu::~MessageMenu()
 // Opens the message box and shows it at once, without the fade in.
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x005BCC00 XB1.2.1 0x82334470 PC1.2 0x005BCA10 PC1.1 0x005ADFB0 PC1.0 0x005AE2C0 XB1.0 ?.
-bool MessageMenu::CreateVisible(const char* axText, void (*afpResult)(), SInt32 aiFirstButtonResult, const char* axFirst, char** axList)
+bool MessageMenu::CreateVisible(const char* axText, void (*afpResult)(), SInt32 aiFirstButtonResult, const char* axFirst, VaListPtr axList)
 {
     bool bresult = Create(axText, afpResult, aiFirstButtonResult, axFirst, axList);
     Tile* ptile = (Tile*)Tile::GetMenuByClass(Interface::eMessageMenu);
@@ -227,7 +227,7 @@ void (Error)(const char* format, ...);
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x005BC8B0 XB1.2.1 0x82333EE8 PC1.2 0x005BC6C0 PC1.1 0x005ADC60 PC1.0 0x005ADF70 XB1.0 ?.
-bool MessageMenu::Create(const char* axText, void (*afpResult)(), SInt32 aiFirstButtonResult, const char* axFirst, char** axList)
+bool MessageMenu::Create(const char* axText, void (*afpResult)(), SInt32 aiFirstButtonResult, const char* axFirst, VaListPtr axList)
 {
     Tile* pold_menu_tile = Tile::GetMenuByClass(Interface::eMessageMenu);
     if (pold_menu_tile)

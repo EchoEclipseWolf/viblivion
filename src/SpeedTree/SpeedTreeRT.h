@@ -152,7 +152,7 @@ public:
 
                 // these values are shared across all discete LOD levels
                 unsigned short          m_usVertexCount;        // total vertex count in tables, referenced by all LOD levels. Name src: SpeedTreeRT 1.6.0
-                const unsigned long*    m_pColors;              // RGBA values for each leaf - static lighting only (m_usVertexCount in length). Name src: SpeedTreeRT 1.6.0
+                const unsigned int*    m_pColors;              // RGBA values for each leaf - static lighting only (m_usVertexCount in length). Name src: SpeedTreeRT 1.6.0
                 const float*            m_pNormals;             // normals for each vertex (3 * m_usVertexCount in length). Name src: SpeedTreeRT 1.6.0
                 const float*            m_pBinormals;           // binormals (bump mapping) for each vertex (3 * m_usVertexCount in length). Name src: SpeedTreeRT 1.6.0
                 const float*            m_pTangents;            // tangents (bump mapping) for each vertex (3 * m_usVertexCount in length). Name src: SpeedTreeRT 1.6.0
@@ -186,7 +186,7 @@ public:
                 const float**           m_pLeafMapCoords;       // table of unique leaf cluster coordinates (m_usLeafCount in length) - each entry. Name src: SpeedTreeRT 1.6.0
                                                                 // points to 4 sets of (x,y,z,0) coordinates stored in one contiguous array
                 // remaining vertex attributes
-                const unsigned long*    m_pColors;              // RGBA values for each leaf (m_usLeafCount in length). Name src: SpeedTreeRT 1.6.0
+                const unsigned int*    m_pColors;              // RGBA values for each leaf (m_usLeafCount in length). Name src: SpeedTreeRT 1.6.0
                 const float*            m_pNormals;             // normals for each leaf (3 * m_usLeafCount in length). Name src: SpeedTreeRT 1.6.0
                 const float*            m_pBinormals;           // binormals (bump mapping) for each leaf (3 * m_usLeafCount in length). Name src: SpeedTreeRT 1.6.0
                 const float*            m_pTangents;            // tangents (bump mapping) for each leaf (3 * m_usLeafCount in length). Name src: SpeedTreeRT 1.6.0
@@ -408,7 +408,7 @@ static  void EXP_ST_RT          GetHorzBillboardFadeAngles(float& fStart, float&
         unsigned char*          GetFrondGeometryMapIndexes(int nLodLevel) const;
         const float*            GetLeafBillboardTable(unsigned int& nEntryCount) const;
         const float*            GetLeafLodSizeAdjustments(void);
-        void                    GetGeometry(SGeometry& sGeometry, unsigned long ulBitVector = SpeedTree_AllGeometry, short sOverrideBranchLodValue = -1, short sOverrideFrondLodValue = -1, short sOverrideLeafLodValue = -1);
+        void                    GetGeometry(SGeometry& sGeometry, unsigned int ulBitVector = SpeedTree_AllGeometry, short sOverrideBranchLodValue = -1, short sOverrideFrondLodValue = -1, short sOverrideLeafLodValue = -1);
 
         ///////////////////////////////////////////////////////////////////////  
         //  Textures
@@ -477,7 +477,7 @@ static  char* EXP_ST_RT         CopyUserData(const char* pData);
         void                    GetBranchGeometry(SGeometry& sGeometry, short sOverrideLodValue = -1);
         void                    GetFrondGeometry(SGeometry& sGeometry, short sOverrideLodValue = -1);
         void                    GetLeafGeometry(SGeometry& sGeometry, short sOverrideLodValue = -1);
-        void                    Get360BillboardGeometry(SGeometry& sGeometry, unsigned long ulBitVector);
+        void                    Get360BillboardGeometry(SGeometry& sGeometry, unsigned int ulBitVector);
         void                    GetSimpleBillboardGeometry(SGeometry& sGeometry);
 static  void EXP_ST_RT          GetTransitionValues(float fLodLevel, unsigned short usLodCount, float fOverlapRadius,
                                                     float fTransitionFactor, float fCurveExponent, float fTargetAlphaValue,

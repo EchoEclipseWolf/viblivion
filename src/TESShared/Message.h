@@ -3,7 +3,7 @@
 #ifndef TESSHARED_MESSAGE_H
 #define TESSHARED_MESSAGE_H
 
-#include <windows.h>
+#include "Port/Win32.h"
 
 // Type location src: FNV PDB.
 // CLASS Message. Name src: OR PDB

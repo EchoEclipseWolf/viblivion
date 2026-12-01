@@ -81,7 +81,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -282,6 +282,45 @@
 #include "TESShared/GlobalFunc.h"
 #ifdef TES4_OBSE
 #include "OBSE/Hooks.h"
+#endif
+
+#ifdef __clang__
+// MSVC folds these onto a twin NiTMapBase instance (LinkFixes.cpp); clang needs bodies.
+template <class M, class V> static void FoldedSetAt(M* apMap, UInt32 key, V val)
+{
+    NiTMapItem<UInt32, V>** ppkTable = (NiTMapItem<UInt32, V>**)apMap->m_ppkHashTable;
+    const UInt32 uiIndex = apMap->KeyToHashIndex(key);
+    for (NiTMapItem<UInt32, V>* p = ppkTable[uiIndex]; p; p = p->m_pkNext)
+    {
+        if (apMap->IsKeysEqual(key, p->m_key))
+        {
+            p->m_val = val;
+            return;
+        }
+    }
+    NiTMapItem<UInt32, V>* pkItem = (NiTMapItem<UInt32, V>*)apMap->NewItem();
+    apMap->SetValue(pkItem, key, val);
+    pkItem->m_pkNext = ppkTable[uiIndex];
+    ppkTable[uiIndex] = pkItem;
+    ++apMap->m_uiCount;
+}
+
+void NiTMapBase<NiTPointerAllocator<UInt32>, UInt32, void*>::SetAt(UInt32 key, void* value)
+{
+    FoldedSetAt(this, key, value);
+}
+
+void NiTMapBase<NiTPointerAllocator<UInt32>, UInt32, BSSimpleList<ExteriorCellReferenceData*>*>::SetAt(UInt32 key,
+    BSSimpleList<ExteriorCellReferenceData*>* value)
+{
+    FoldedSetAt(this, key, value);
+}
+
+bool NiTMapBase<NiTPointerAllocator<UInt32>, UInt32, BSSimpleList<UInt32>*>::SetAt(UInt32 key, BSSimpleList<UInt32>* value)
+{
+    FoldedSetAt(this, key, value);
+    return true;   // the folded twin returns void; callers ignore it
+}
 #endif
 
 // The allow-changes flag: per thread from 1.2, a TESSaveLoadGame member before (only usable in member functions).
@@ -2100,7 +2139,7 @@ template class NiTPointerMap<unsigned char, BSSimpleList<LoadFormHeader * > * >;
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004606D0 XB1.2.1 0x8217D478 PC1.2 0x00460710 PC1.1 0x0045A990 PC1.0 0x0045A960 XB1.0 ?.
-inline void TESSaveLoadGame::ClearFormID(UInt32 aiFormID)
+CPP_INLINE void TESSaveLoadGame::ClearFormID(UInt32 aiFormID)
 {
     TESForm* pform = TESForm::GetFormByNumericID(aiFormID);
     if (pform)
@@ -6776,7 +6815,7 @@ void TESSaveLoadGame::SaveHeader(BSFile* apFile, const char* apFileName)
 {
     ResetVersions();
     m_cCurrentVersion = SAVE_GAME_VERSION;
-    WriteFile(apFile, "TES4SAVEGAME", 12);
+    WriteFile(apFile, (void*)"TES4SAVEGAME", 12);
     WriteFile(apFile, &m_cMajorVersion, 1);
     WriteFile(apFile, &m_cMinorVersion, 1);
     UInt32* puiCreatorVersion = &m_iOriginalSaveVersion;
@@ -8651,7 +8690,9 @@ UInt32 TESSaveLoadGame::PurgeSavedDataForLocation(UInt32 aiLocationID, bool abIn
 }
 
 template bool BSSimpleList<void*>::IsEmpty() const;
+#ifndef __clang__  // defined in another unit; clang rejects instantiating it here
 template UInt32 BSSimpleList<void*>::CountItems() const;
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004526E0 XB1.2.1 0x82140F38 PC1.2 0x004F5EE0 PC1.1 0x00534DA0 PC1.0 0x004E5720 XB1.0 ?.

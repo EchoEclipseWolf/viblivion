@@ -226,7 +226,7 @@ NiPixelData* NiSGIReader::ReadFile(NiFile& kIst, NiPixelData* pkOptDest)
     }
 
     unsigned int uiDataSize;
-    unsigned long* pulSGIStartTable = NULL;
+    UInt32* pulSGIStartTable = NULL;   // 32-bit file offsets
 
     if (m_bRLE) 
     {
@@ -234,7 +234,7 @@ NiPixelData* NiSGIReader::ReadFile(NiFile& kIst, NiPixelData* pkOptDest)
         
         unsigned int uiTableSize = m_usHeight * m_usDepth;
 
-        pulSGIStartTable = new unsigned long[uiTableSize];
+        pulSGIStartTable = new UInt32[uiTableSize];
         
         if (pulSGIStartTable == NULL)
         {

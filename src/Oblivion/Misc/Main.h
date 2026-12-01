@@ -2,9 +2,11 @@
 #ifndef OBLIVION_MISC_MAIN_H
 #define OBLIVION_MISC_MAIN_H
 
+#ifndef TES4_PTR64
 #include <control.h>
 #include <dinput.h>
 #include <dsound.h>
+#endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRefObject.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTList.h"
@@ -15,7 +17,9 @@
 #include "Oblivion/AI/Character.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/controls.h"
+#ifndef TES4_PTR64
 #include <strmif.h>
+#endif
 #include "TESShared/ActorValue.h"
 #include "TESShared/BSSimpleList.h"
 #include "TESShared/BSString.h"
@@ -42,6 +46,9 @@ class Main
 #endif
     friend int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd);
     friend LRESULT CALLBACK WinProc(HWND ahWnd, UINT auiMsg, WPARAM awParam, LPARAM alParam);
+#ifdef TES4_SDL
+    friend struct PortMainEvents;   // WinProc's work for SDL window events
+#endif
     friend void ResetGameCallback();
     friend class TESObjectCELL;
 #ifdef XENON

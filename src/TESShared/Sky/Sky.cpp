@@ -78,7 +78,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -1556,7 +1556,7 @@ void Sky::SetCurrentClimate(TESClimate* apClimate, bool abForce)
     spRoot->Update(0.0f, true);
 }
 
-#ifndef XENON
+#if !defined(XENON) && defined(_WIN32)
 extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
 #endif
 

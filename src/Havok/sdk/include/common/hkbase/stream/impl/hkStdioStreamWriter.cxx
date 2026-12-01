@@ -37,7 +37,7 @@ public:
 	// FUNCTION PC1.2.1 0x008BB3A0 XB1.2.1 ? PC1.2 0x00713770 PC1.1 0x0078CA00 PC1.0 0x0078CC60 XB1.0 ?.
 	virtual int tell() const;
 protected:
-	_iobuf* m_handle;  // +0x8. Name src: OR PDB
+	FILE* m_handle;  // +0x8. Name src: OR PDB
 	hkBool m_owned;  // +0xC. Name src: OR PDB
 };
 
@@ -46,7 +46,7 @@ protected:
 // FUNCTION PC1.2.1 0x008BB320 XB1.2.1 0x827CB638 PC1.2 0x007136E0 PC1.1 0x0078C980 PC1.0 0x0078CBE0 XB1.0 ?.
 void hkStdioStreamWriter::close()
 {
-	if (m_handle > 0 && m_owned)
+	if (m_handle != 0 && m_owned)
 	{
 		fclose(m_handle);
 	}

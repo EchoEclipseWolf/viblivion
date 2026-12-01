@@ -87,7 +87,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkinternal/collide/mopp/code/hkMoppCode.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
@@ -1135,7 +1135,7 @@ NiGeometry* TESObjectLAND::GetGeometry(const NiPoint3& coord)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004C5B50 XB1.2.1 0x821FDB38 PC1.2 0x004C5B60 PC1.1 0x004BBDB0 PC1.0 0x004BBF80 XB1.0 ?.
-inline bool TESObjectLAND::GetLandHeight(const NiPoint3& coord, float& height)
+CPP_INLINE bool TESObjectLAND::GetLandHeight(const NiPoint3& coord, float& height)
 {
     COORD_DATA cdata;
     if (!GetCoordData(&cdata, coord, false))

@@ -1,0 +1,195 @@
+# Clang build of the game and Havok: clang-cl on Windows, clang on Linux. Units come from the .vcproj files
+# (toolchain/cmake_sources.py), as in toolchain/build_x64.py, which stays the MSVC build.
+#   Windows: cmake -G Ninja -B build/clang -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+#            -DCMAKE_LINKER=lld-link (SDL2/OpenAL from toolchain/get_deps.py)
+#   Linux:   cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+#            (SDL2 and OpenAL Soft from the system; minimp3 from toolchain/deps; Vulkan headers, volk and VMA vendored)
+cmake_minimum_required(VERSION 3.20)
+project(Oblivion C CXX)
+
+set(CMAKE_CXX_STANDARD 14)   # as MSVC's default; 17 adds std::byte, which clashes with the code's byte
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(TES4_SOURCES_CMAKE ${CMAKE_BINARY_DIR}/sources.cmake)
+execute_process(COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/toolchain/cmake_sources.py ${TES4_SOURCES_CMAKE}
+                RESULT_VARIABLE TES4_GEN_RESULT)
+if(NOT TES4_GEN_RESULT EQUAL 0)
+    message(FATAL_ERROR "toolchain/cmake_sources.py failed")
+endif()
+include(${TES4_SOURCES_CMAKE})
+file(GLOB_RECURSE TES4_VCPROJS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.vcproj)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             ${CMAKE_SOURCE_DIR}/Oblivion.sln ${CMAKE_SOURCE_DIR}/Havok.sln ${TES4_VCPROJS})
+
+set(SRC ${CMAKE_SOURCE_DIR}/src)
+set(DEPS ${CMAKE_SOURCE_DIR}/toolchain/deps)
+set(TES4_DEFINES TES4_FPS_UNLOCK TES4_X64 TES4_PTR64 TES4_SDL)
+set(TES4_INCLUDES ${SRC} ${DEPS}/minimp3-48e3a08)
+
+if(WIN32)
+    set(SDL_DIR ${DEPS}/SDL2-2.30.12)
+    set(OAL_DIR ${DEPS}/openal-soft-1.25.2-bin)
+    # __PRFCHWINTRIN_H: SDL_endian.h would redefine clang-cl's _m_prefetch builtin.
+    list(APPEND TES4_DEFINES WIN32 _WINDOWS _WIN32_WINNT=0x0601 WINVER=0x0601 __PRFCHWINTRIN_H)
+    list(APPEND TES4_INCLUDES ${SDL_DIR}/include ${OAL_DIR}/include)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+    # hkBsdSocket passes void* as HWND (as in build_x64.py).
+    set_property(SOURCE ${SRC}/Havok/sdk/include/common/hkbase/stream/impl/hkBsdSocket.cpp APPEND PROPERTY
+                 COMPILE_DEFINITIONS NO_STRICT)
+    # As build_x64.py; -fno-delayed-template-parsing shows two-phase lookup errors here before Linux does.
+    set(TES4_OPTIONS /Zc:threadSafeInit- /Zc:wchar_t /Zc:forScope /GF /Gy /Oi /bigobj
+        -fno-delayed-template-parsing -fno-strict-aliasing -Wno-everything)
+else()
+    find_package(SDL2 REQUIRED)
+    find_package(OpenAL REQUIRED)
+    # The vcprojs' WIN32 (cmake_sources.py drops it with _WIN32): Gamebryo then takes its Windows paths, which
+    # Win32Compat.h covers; its other branches were never built. _WIN32 stays undefined.
+    list(APPEND TES4_DEFINES WIN32)
+    list(APPEND TES4_INCLUDES ${SDL2_INCLUDE_DIRS} ${OPENAL_INCLUDE_DIR})
+    # Win32Compat.h stands in for the Win32 API (Port/Posix/include for the system header names).
+    list(PREPEND TES4_INCLUDES ${SRC}/Port/Posix/include)
+    # MS compatibility as clang-cl has it (dependent-base lookup, false as a null pointer, duplicate explicit
+    # instantiations); this version keeps char16_t and defines no _MSC_VER, and the GNU version keeps glibc working.
+    # C units (zlib, volk) take only the MS extensions: MS compatibility drops __STDC__, which glibc needs.
+    set(TES4_OPTIONS -include ${SRC}/Port/Win32Compat.h
+        "$<IF:$<COMPILE_LANGUAGE:CXX>,-fms-compatibility;-fms-compatibility-version=19.40,-fms-extensions>"
+        -fgnuc-version=4.2.1 -fsigned-char -fno-strict-aliasing -fwrapv
+        -fno-delete-null-pointer-checks -Wno-everything -Werror=return-type)
+endif()
+
+function(tes4_target name)
+    # C files under .cpp names (zlib).
+    if(${name}_C_SOURCES)
+        set_source_files_properties(${${name}_C_SOURCES} PROPERTIES LANGUAGE C
+                                    COMPILE_OPTIONS "$<IF:$<BOOL:${WIN32}>,/TC,-xc>")
+    endif()
+    target_compile_definitions(${name} PRIVATE ${TES4_DEFINES} ${${name}_DEFINES})
+    target_include_directories(${name} PRIVATE ${${name}_INCLUDES} ${TES4_INCLUDES})
+    target_compile_options(${name} PRIVATE ${TES4_OPTIONS})
+    if(WIN32)
+        target_compile_options(${name} PRIVATE $<IF:$<BOOL:${${name}_EH}>,/EHsc,/EHs-c->)
+        if(NOT ${name}_RTTI)
+            target_compile_options(${name} PRIVATE /GR-)
+        endif()
+    else()
+        if(NOT ${name}_EH)
+            target_compile_options(${name} PRIVATE -fno-exceptions)
+        endif()
+        # RTTI everywhere: units built with it take typeinfo of Havok classes, which Itanium emits only with RTTI.
+    endif()
+endfunction()
+
+set(TES4_LIBS "")
+foreach(p ${TES4_PROJECTS})
+    if(p STREQUAL "Oblivion")
+        continue()
+    endif()
+    add_library(${p} STATIC ${${p}_SOURCES})
+    tes4_target(${p})
+    list(APPEND TES4_LIBS ${p})
+endforeach()
+
+# Movies play through the minimal LGPL FFmpeg (Bink only): toolchain/ffmpeg from tools/build_ffmpeg.py on Windows,
+# toolchain/ffmpeg-linux-<arch> from tools/build_ffmpeg.sh elsewhere. Only these units see its headers.
+set(TES4_FFMPEG_FILES ${SRC}/BinkFFmpeg.cpp ${SRC}/Port/MovieDecoder.cpp)
+if(WIN32)
+    set(FFMPEG_DIR ${CMAKE_SOURCE_DIR}/toolchain/ffmpeg)
+    set(FFMPEG_INCLUDE_DIRS ${FFMPEG_DIR}/include)
+    set(FFMPEG_LIBRARIES ${FFMPEG_DIR}/lib/avformat.lib ${FFMPEG_DIR}/lib/avcodec.lib ${FFMPEG_DIR}/lib/avutil.lib
+        ${FFMPEG_DIR}/lib/swscale.lib)
+else()
+    set(FFMPEG_DIR ${CMAKE_SOURCE_DIR}/toolchain/ffmpeg-linux-${CMAKE_SYSTEM_PROCESSOR} CACHE PATH "build_ffmpeg.sh prefix")
+    if(NOT EXISTS ${FFMPEG_DIR}/include/libavcodec/avcodec.h)
+        message(FATAL_ERROR "no FFmpeg in ${FFMPEG_DIR}: run toolchain/tools/build_ffmpeg.sh linux-${CMAKE_SYSTEM_PROCESSOR} ${FFMPEG_DIR}")
+    endif()
+    set(FFMPEG_INCLUDE_DIRS ${FFMPEG_DIR}/include)
+    set(FFMPEG_LIBRARIES ${FFMPEG_DIR}/lib/libavformat.so ${FFMPEG_DIR}/lib/libavcodec.so ${FFMPEG_DIR}/lib/libavutil.so
+        ${FFMPEG_DIR}/lib/libswscale.so)
+endif()
+set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY COMPILE_DEFINITIONS TES4_FFMPEG)
+set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY INCLUDE_DIRECTORIES ${FFMPEG_INCLUDE_DIRS})
+
+# src/RHI and its Vulkan backend are not in the vcprojs: C++17 with the vendored Vulkan headers, volk and VMA, as in
+# build_x64.py. Vulkan entry points come through volk (SDL's loader in TES4_SDL builds); nothing links libvulkan.
+set(TP ${SRC}/ThirdParty)
+file(GLOB_RECURSE RHI_SOURCES CONFIGURE_DEPENDS ${SRC}/RHI/*.cpp)
+add_library(RHI STATIC ${RHI_SOURCES} ${TP}/volk/volk.c)
+set_target_properties(RHI PROPERTIES CXX_STANDARD 17)
+target_compile_definitions(RHI PRIVATE ${TES4_DEFINES} ${Oblivion_DEFINES} VK_NO_PROTOTYPES NOMINMAX
+                           $<$<BOOL:${WIN32}>:VK_USE_PLATFORM_WIN32_KHR>)
+target_include_directories(RHI PRIVATE ${Oblivion_INCLUDES} ${TES4_INCLUDES} ${TP}/vulkan-headers/include ${TP}/volk
+                           ${TP}/vma ${TP}/shaderc/include)
+target_compile_options(RHI PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${TES4_OPTIONS}>" $<$<BOOL:${WIN32}>:/EHsc>)
+list(APPEND TES4_LIBS RHI)
+
+if(NOT WIN32)
+    # #pragma init_seg(lib) in these (MSVC only): their objects go first, as ELF runs initialisers in link order.
+    set(TES4_INIT_FIRST ${SRC}/TESShared/Settings/XGameSetting.cpp ${SRC}/TESShared/Settings/XINISetting.cpp
+        ${SRC}/TESShared/Settings/XRegSetting.cpp)
+    list(REMOVE_ITEM Oblivion_SOURCES ${TES4_INIT_FIRST})
+    list(PREPEND Oblivion_SOURCES ${TES4_INIT_FIRST})
+endif()
+
+if(WIN32)
+    add_executable(Oblivion WIN32 ${Oblivion_SOURCES} ${CMAKE_SOURCE_DIR}/build/link/Oblivion.res)
+else()
+    add_executable(Oblivion ${Oblivion_SOURCES})
+endif()
+tes4_target(Oblivion)
+
+if(WIN32)
+    target_link_libraries(Oblivion PRIVATE ${TES4_LIBS}
+        kernel32 user32 gdi32 advapi32 shell32 ole32 version winmm comctl32 wsock32 uuid dinput8 dsound dxguid
+        strmiids ${SDL_DIR}/lib/x64/SDL2.lib ${OAL_DIR}/libs/Win64/OpenAL32.lib ${FFMPEG_LIBRARIES})
+    target_link_options(Oblivion PRIVATE /OPT:REF /OPT:ICF /MAP /ERRORLIMIT:0)
+    add_custom_command(TARGET Oblivion POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SDL_DIR}/lib/x64/SDL2.dll $<TARGET_FILE_DIR:Oblivion>/SDL2.dll
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OAL_DIR}/bin/Win64/soft_oal.dll
+                $<TARGET_FILE_DIR:Oblivion>/OpenAL32.dll
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${FFMPEG_DIR}/bin $<TARGET_FILE_DIR:Oblivion>)
+else()
+    # Libraries reference each other in both directions (the vcproj build links them as one set).
+    target_link_libraries(Oblivion PRIVATE -Wl,--start-group ${TES4_LIBS} -Wl,--end-group
+        ${SDL2_LIBRARIES} ${OPENAL_LIBRARY} ${FFMPEG_LIBRARIES} pthread dl)
+    # LinkFixes.cpp's folds as --defsym lines (toolchain/tools/gen_elf_aliases.py).
+    target_link_options(Oblivion PRIVATE -fuse-ld=lld -Wl,--error-limit=0 -Wl,--wrap=fopen -Wl,@${SRC}/Port/Posix/elf_aliases.rsp
+        -Wl,--disable-new-dtags)   # DT_RPATH: $ORIGIN also serves FFmpeg's libraries loading each other
+    # FFmpeg's shared libraries go next to the binary, found through $ORIGIN.
+    set_target_properties(Oblivion PROPERTIES INSTALL_RPATH "$ORIGIN" BUILD_WITH_INSTALL_RPATH ON)
+    file(GLOB TES4_FFMPEG_SOS ${FFMPEG_DIR}/lib/*.so.*)
+    add_custom_command(TARGET Oblivion POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TES4_FFMPEG_SOS} $<TARGET_FILE_DIR:Oblivion>)
+endif()
+
+# Build-time SPIR-V of the game's shader packages into VkShaders next to the binary, as build_x64.py does, so a first
+# launch compiles nothing. Needs the game data (TES4_GAME_DIR, default $OBLIVION_DIR); skipped without it.
+set(TES4_GAME_DIR "$ENV{OBLIVION_DIR}" CACHE PATH "game folder for the shader precompile")
+add_executable(shader_precompile ${CMAKE_SOURCE_DIR}/toolchain/tools/shader_precompile/shader_precompile.cpp
+    ${SRC}/RHI/Vulkan/DxsoTranslator.cpp ${SRC}/RHI/Vulkan/ShaderCompiler.cpp)
+set_target_properties(shader_precompile PROPERTIES CXX_STANDARD 17)
+target_include_directories(shader_precompile PRIVATE ${SRC}/RHI/Vulkan ${TP}/shaderc/include)
+target_compile_definitions(shader_precompile PRIVATE NOMINMAX)
+if(WIN32)
+    target_compile_options(shader_precompile PRIVATE /EHsc)
+else()
+    target_link_libraries(shader_precompile PRIVATE dl pthread)
+    target_link_options(shader_precompile PRIVATE -fuse-ld=lld)
+endif()
+if(TES4_GAME_DIR AND EXISTS "${TES4_GAME_DIR}/Data/Shaders")
+    file(GLOB TES4_SHADER_PACKAGES CONFIGURE_DEPENDS "${TES4_GAME_DIR}/Data/Shaders/*.sdp")
+    set(TES4_VKSHADERS ${CMAKE_BINARY_DIR}/VkShaders)
+    add_custom_command(OUTPUT ${TES4_VKSHADERS}/stamp.txt
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${TES4_VKSHADERS}
+        COMMAND $<TARGET_FILE:shader_precompile> "${TES4_GAME_DIR}/Data/Shaders" ${TES4_VKSHADERS}
+        COMMAND ${CMAKE_COMMAND} -E touch ${TES4_VKSHADERS}/stamp.txt
+        DEPENDS shader_precompile ${TES4_SHADER_PACKAGES}
+        COMMENT "Precompiling the game's shaders to SPIR-V")
+    add_custom_target(VkShaders ALL DEPENDS ${TES4_VKSHADERS}/stamp.txt)
+else()
+    message(STATUS "shader precompile skipped (set OBLIVION_DIR or TES4_GAME_DIR to the game folder)")
+endif()

@@ -5,6 +5,14 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
 #include "Types.h"
 
+// Itanium emits a vtable with its key function. These classes' key functions are folded (LinkFixes.cpp,
+// elf_aliases.rsp), so as inline the vtable comes with every unit that needs it.
+#if defined(__clang__) && !defined(_WIN32)
+#define FOLDED_KEY inline
+#else
+#define FOLDED_KEY
+#endif
+
 // Type location src: OR PDB.
 // CLASS InterfacedClass. Name src: OR PDB
 class InterfacedClass
@@ -17,7 +25,7 @@ public:
 // Per-thread interfaces of a lock-free container, found through a TLS slot.
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-inline bool CompareAndSwapEx(volatile long* apDest, long aiExchange, long aiComparand)
+inline bool CompareAndSwapEx(volatile LONG* apDest, LONG aiExchange, LONG aiComparand)
 {
     return InterlockedCompareExchange(apDest, aiExchange, aiComparand) == aiComparand;
 }
@@ -58,9 +66,9 @@ struct ThreadSpecificInterfaceManager
     void* AddInterface(InterfacedClass* apOwner);
 
     UInt32 uiMaxThreads;        // 00. Name src: inferred
-    unsigned long dwTlsIndex;         // 04. Name src: inferred
+    DWORD dwTlsIndex;         // 04. Name src: inferred
     ThreadSpecificInterface* pEntries; // 08. Name src: inferred
-    volatile long iCount;       // 0C. Name src: inferred
+    volatile LONG iCount;       // 0C. Name src: inferred
 };
 
 class AnimIdle;
@@ -192,7 +200,7 @@ public:
     void RemoveAll(bool abCalledByDestructor);
 
     // Folded with LockFreeMap<char const *, Model *>::AllocateInterface.
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     virtual bool GetAt(__int64 aKey, NiPointer<BSTask<__int64 > >& arData);
     virtual bool SetAt(__int64 aKey, NiPointer<BSTask<__int64 > > aValue, bool abReplace);
     virtual bool SetAt(UInt32 aiBucket, __int64 aKey, NiPointer<BSTask<__int64 > > aValue, bool abReplace);
@@ -218,7 +226,7 @@ public:
     MarkedPointer<HashListNode>* pBuckets;      // 0C. Name src: OR PDB
     UInt32 iDeleteBatchSize;                    // 10. Name src: OR PDB
     void* pInterfaceManager;                    // 14. Name src: OR PDB
-    volatile long iCount;               // 18. Name src: OR PDB
+    volatile LONG iCount;               // 18. Name src: OR PDB
 };
 
 // The iterator GetNext walks the map with. Only the layout is known.
@@ -354,7 +362,7 @@ public:
         UInt8 cFlags;                  // 0C 1 = started bucket, 2 = done. Name src: OR PDB
     };
 
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 F0x0043C580 XB1.2.1 0x82159770 PC1.2 F0x0043C5B0 PC1.1 - PC1.0 - XB1.0 ?.
     virtual bool GetAt(const char* aKey, KFModel*& arData);
@@ -514,7 +522,7 @@ public:
         // Releases the node the iterator points at.
         // Name & args src: OR PDB.
         // FUNCTION PC1.2.1 F0x0068F970 XB1.2.1 0x822E32F0 PC1.2 F0x0060CEB0 PC1.1 - PC1.0 - XB1.0 -.
-        virtual void DeleteKey(unsigned int aKey);
+        FOLDED_KEY virtual void DeleteKey(unsigned int aKey);
 
         UInt32 iBucket;                    // 04. Name src: OR PDB
         unsigned int LastKey;               // 08. Name src: OR PDB
@@ -528,7 +536,7 @@ public:
     // Name src: OR PDB
     void RemoveAll(bool abCalledByDestructor);
 
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     // Slot 1 of the map interface.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 F0x0043E3E0 XB1.2.1 0x821584C0 PC1.2 F0x0043E730 PC1.1 - PC1.0 - XB1.0 -.
@@ -570,7 +578,7 @@ public:
     MarkedPointer<HashListNode>* pBuckets;      // 0C. Name src: OR PDB
     UInt32 iDeleteBatchSize;            // 10. Name src: OR PDB
     void* pInterfaceManager;            // 14. Name src: OR PDB
-    volatile long iCount;               // 18. Name src: OR PDB
+    volatile LONG iCount;               // 18. Name src: OR PDB
 };
 
 // Type location src: OR PDB.
@@ -707,7 +715,7 @@ public:
     // Interface of the calling thread, registered on first use. Name src: OR PDB
     LockFreeMapInterface* GetInterface();
 
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     // Slot 1 of the map interface.
     virtual bool GetAt(unsigned int aKey, NiPointer<DistantLODLoaderTask>& arData);
     virtual bool SetAt(unsigned int aKey, NiPointer<DistantLODLoaderTask> aValue, bool abReplace);
@@ -739,7 +747,7 @@ public:
     MarkedPointer<HashListNode>* pBuckets;      // 0C. Name src: OR PDB
     UInt32 iDeleteBatchSize;            // 10. Name src: OR PDB
     void* pInterfaceManager;            // 14. Name src: OR PDB
-    volatile long iCount;               // 18. Name src: OR PDB
+    volatile LONG iCount;               // 18. Name src: OR PDB
 };
 
 // Type location src: OR PDB.
@@ -878,7 +886,7 @@ public:
     };
 
     // Folded with LockFreeMap<char const *, Model *>::AllocateInterface.
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     virtual bool GetAt(TESObjectREFR* aKey, NiPointer<QueuedReference>& arData);
     virtual bool SetAt(TESObjectREFR* aKey, NiPointer<QueuedReference> aValue, bool abReplace);
     virtual bool SetAt(UInt32 aiBucket, TESObjectREFR* aKey, NiPointer<QueuedReference> aValue, bool abReplace);
@@ -997,7 +1005,7 @@ public:
     UInt32 GetMaxThreads();
     Bucket* GetBucket(UInt32 aiBucket) const;
     LockFreeMap(UInt32 auiMaxThreads, UInt32 auiNumBuckets, UInt32 auiDeleteBatchSize);
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 F0x0043E3E0 XB1.2.1 0x821584C0 PC1.2 F0x0043E730 PC1.1 - PC1.0 - XB1.0 ?.
     virtual bool GetAt(TESObjectREFR* aKey, NiPointer<QueuedHelmet>& arData);
@@ -1033,7 +1041,7 @@ public:
     void* pBuckets;                     // 0C. Name src: OR PDB
     UInt32 iDeleteBatchSize;            // 10. Name src: OR PDB
     void* pInterfaceManager;            // 14. Name src: OR PDB
-    volatile long iCount;               // 18. Name src: OR PDB
+    volatile LONG iCount;               // 18. Name src: OR PDB
 };
 
 // Type location src: OR PDB.
@@ -1088,7 +1096,7 @@ public:
     UInt32 GetMaxThreads();
     Bucket* GetBucket(UInt32 aiBucket) const;
     LockFreeMap(UInt32 auiMaxThreads, UInt32 auiNumBuckets, UInt32 auiDeleteBatchSize);
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     // Slots 1-14.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 F0x0043C580 XB1.2.1 0x82159770 PC1.2 F0x0043C5B0 PC1.1 - PC1.0 - XB1.0 ?.
@@ -1123,7 +1131,7 @@ public:
     void* pBuckets;                     // 0C. Name src: OR PDB
     UInt32 iDeleteBatchSize;            // 10. Name src: OR PDB
     void* pInterfaceManager;            // 14. Name src: OR PDB
-    volatile long iCount;               // 18. Name src: OR PDB
+    volatile LONG iCount;               // 18. Name src: OR PDB
 };
 
 // Type location src: OR PDB.
@@ -1209,7 +1217,7 @@ public:
     UInt32 GetMaxThreads();
     Bucket* GetBucket(UInt32 aiBucket) const;
     LockFreeMap(UInt32 auiMaxThreads, UInt32 auiNumBuckets, UInt32 auiDeleteBatchSize);
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 F0x0043E3E0 XB1.2.1 0x821584C0 PC1.2 F0x0043E730 PC1.1 - PC1.0 - XB1.0 ?.
     virtual bool GetAt(AnimIdle* aKey, NiPointer<QueuedAnimIdle>& arData);
@@ -1257,7 +1265,7 @@ public:
     void* pBuckets;                     // 0C. Name src: OR PDB
     UInt32 iDeleteBatchSize;            // 10. Name src: OR PDB
     void* pInterfaceManager;            // 14. Name src: OR PDB
-    volatile long iCount;               // 18. Name src: OR PDB
+    volatile LONG iCount;               // 18. Name src: OR PDB
 };
 
 // Type location src: OR PDB.
@@ -1389,7 +1397,7 @@ public:
     };
 
     // Folded with LockFreeMap<char const *, Model *>::AllocateInterface.
-    virtual void* AllocateInterface(UInt32 auiThread);
+    FOLDED_KEY virtual void* AllocateInterface(UInt32 auiThread);
     // Name src: FNV PDB. Args src: OR PDB.
     // FUNCTION PC1.2.1 F0x0043E3E0 XB1.2.1 0x821584C0 PC1.2 F0x0043E730 PC1.1 - PC1.0 - XB1.0 -.
     virtual bool GetAt(Actor* aKey, NiPointer<LipTask>& arData);
@@ -1665,7 +1673,7 @@ public:
     public:
         // Name & args src: OR PDB.
         // FUNCTION PC1.2.1 0x004348A0 XB1.2.1 0x821585C8 PC1.2 0x004347A0 PC1.1 0x006C8B00 PC1.0 0x0057AFA0 XB1.0 ?.
-        virtual void DeleteKey(const char* apKey);
+        FOLDED_KEY virtual void DeleteKey(const char* apKey);
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
         virtual ~LockFreeStringMapIterator()
         {
@@ -1812,7 +1820,7 @@ public:
     UInt32 iDeleteBatchSize;                    // 0C. Name src: OR PDB
     LockFreeQueueNode** volatile pReferencedNodes;   // 10 two hazard cells per thread. Name src: OR PDB
     void* pInterfaceManager;                     // 14. Name src: OR PDB
-    volatile long iCount;                        // 18. Name src: OR PDB
+    volatile LONG iCount;                        // 18. Name src: OR PDB
 };
 
 // Deletion-mark helpers of the lock-free list nodes: bit 0 of a next pointer marks the node as removed.

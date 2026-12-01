@@ -88,7 +88,7 @@
 #include <hkbase/memory/hkThreadMemory.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>
@@ -1604,7 +1604,7 @@ __declspec(noreturn) void ThrowVectorLengthError();
 // FUNCTION PC1.2.1 0x00790B90 XB1.2.1 0x826B2650 PC1.2 0x005573C0 PC1.1 0x00949AF0 PC1.0 0x009498B0 XB1.0 ?.
 __declspec(noreturn) void ThrowVectorLengthError()
 {
-    throw std::length_error("vector<T> too long");
+    throw std::length_error("vector<T> too int");
 }
 
 // Name src: SpeedTreeRT 1.6.0.

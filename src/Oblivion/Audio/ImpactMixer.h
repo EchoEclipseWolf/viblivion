@@ -8,6 +8,7 @@
 #include "Types.h"
 
 class bhkRigidBody;
+enum MATERIAL_TYPE : int;
 class TESForm;
 class TESSound;
 class AudioManager;

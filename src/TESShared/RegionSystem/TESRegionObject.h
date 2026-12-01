@@ -48,7 +48,7 @@ public:
         SInt16 sXAngleVariance;         // 20. Name src: OR PDB
         SInt16 sYAngleVariance;         // 22. Name src: OR PDB
         SInt16 sZAngleVariance;         // 24. Name src: OR PDB
-        unsigned long dVertexColor;     // 28. Name src: OR PDB
+        UInt32 dVertexColor;     // 28. Name src: OR PDB
     };
 
 protected:

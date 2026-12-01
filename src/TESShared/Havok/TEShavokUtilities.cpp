@@ -117,13 +117,13 @@
 #include <hkcollide/agent/hkCollidable.h>
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
-#include <hkcollide/shape/bvtree/hkBvTreeShape.h>
+#include <hkcollide/shape/bvTree/hkBvTreeShape.h>
 #include <hkcollide/shape/collection/hkShapeCollection.h>
 #include <hkcollide/shape/ConvexVertices/hkConvexVerticesShape.h>
 #include <hkcollide/shape/hkShape.h>
 #include <hkcollide/shape/Mopp/hkMoppBvTreeShape.h>
 #include <hkdynamics/entity/hkRigidBody.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkmath/linear/hkVector4.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <intrin.h>

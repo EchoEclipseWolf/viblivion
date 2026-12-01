@@ -21,7 +21,7 @@
 #include <hkcollide/shape/hkShape.h>
 #include <hkdynamics/common/hkProperty.h>
 #include <hkdynamics/entity/hkRigidBody.h>
-#include <hkdynamics/phantom/hkShapePhantom.h>
+#include <hkdynamics/Phantom/hkShapePhantom.h>
 #include <hkdynamics/world/hkWorldObject.h>
 #include <intrin.h>
 #include "Oblivion/AI/MobileObject.h"
