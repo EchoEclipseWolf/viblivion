@@ -41,7 +41,7 @@
 #include "BSShared/BSStream.h"
 #include "BSShared/BSWindModifier.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
@@ -786,7 +786,7 @@ void TallGrassShaderProperty::RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY)
 
 // Whether the renderer supports an antialiasing sample count.
 // GLOBAL PC1.2.1 0x00B42154 XB1.2.1 ? PC1.2 0x00BA3554 PC1.1 0x00B007B0 PC1.0 0x00AE6AF8 XB1.0 ?. Name src: inferred
-extern IDirect3D9* g_pkD3D9;
+extern rhi::Instance* g_pkD3D9;
 // Maps a Gamebryo pixel format to a D3DFORMAT.
 
 // Applies the water resolution settings and drops the height and normal map targets.

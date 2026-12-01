@@ -1,6 +1,6 @@
 // File src: Gamebryo 1.2.2.6 (CoreLibs/NiDX9Renderer/NiD3DShaderProgramCreatorAsm.cpp).
 #include <assert.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRendererPCH.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShader.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShaderProgramCreator.h"
@@ -247,6 +247,11 @@ NiD3DPixelShader* NiD3DShaderProgramCreatorAsm::CreatePixelShaderFromBuffer(cons
 // FUNCTION PC1.2.1 0x00782080 XB1.2.1 0x825E6BC0 PC1.2 0x008C3130 PC1.1 0x006E68D0 PC1.0 0x006E6A30 XB1.0 ?.
 bool NiD3DShaderProgramCreatorAsm::LoadShaderCodeFromFile(const char* pcFileName, void*& pvCode, unsigned int& uiCodeSize, void*& pvConstantData, unsigned int& uiConstantSize)
 {
+#ifdef TES4_PTR64
+    pvCode = pvConstantData = 0;
+    uiCodeSize = uiConstantSize = 0;
+    return false;  // no run-time assembler: shaders come precompiled
+#else
     pvCode = NULL;
     uiCodeSize = 0;
     pvConstantData = NULL;
@@ -325,12 +330,18 @@ bool NiD3DShaderProgramCreatorAsm::LoadShaderCodeFromFile(const char* pcFileName
         pkErrors->Release();
 
     return true;
+#endif
 }
 
 // Name & args src: Gamebryo 1.2.2.6. Locals src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 0x00782250 XB1.2.1 0x825E6DF0 PC1.2 0x008C3300 PC1.1 0x006E6AA0 PC1.0 0x006E6C00 XB1.0 ?.
 bool NiD3DShaderProgramCreatorAsm::LoadShaderCodeFromBuffer(const void* pvBuffer, unsigned int uiBufferSize, void*& pvCode, unsigned int& uiCodeSize, void*& pvConstantData, unsigned int& uiConstantSize)
 {
+#ifdef TES4_PTR64
+    pvCode = pvConstantData = 0;
+    uiCodeSize = uiConstantSize = 0;
+    return false;  // no run-time assembler: shaders come precompiled
+#else
     pvCode = NULL;
     uiCodeSize = 0;
     pvConstantData = NULL;
@@ -398,6 +409,7 @@ bool NiD3DShaderProgramCreatorAsm::LoadShaderCodeFromBuffer(const void* pvBuffer
         pkErrors->Release();
 
     return true;
+#endif
 }
 
 // FUNCTION PC1.2.1 0x0077BD50 XB1.2.1 0x825D9960 PC1.2 0x008BB520 PC1.1 0x006E0A90 PC1.0 0x006E0AE0 XB1.0 ?.

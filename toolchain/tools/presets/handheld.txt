@@ -36,3 +36,13 @@ Grass:fGrassEndDistance=1500.0000
 Grass:fGrassStartFadeDistance=1000.0000
 Grass:iMinGrassSize=120
 Audio:iSoundCacheKB=4096
+# Vulkan RHI memory caps (ignored by the D3D9 backend)
+Display:iRHIUploadRingMB=2
+Display:iRHIUploadRingMaxMB=4
+Display:iRHIStagingMB=8
+Display:iRHIStagingMaxMB=16
+Display:iRHIHeapBlockMB=16
+Display:iRHIHeapKeepMB=32
+Display:iRHIShaderCacheMB=16
+Display:iRHIPipelineCacheMB=8
+Display:iRHIMaxPipelines=1024

@@ -91,7 +91,7 @@ const NiPixelFormat* NiDX9DynamicTextureData::CreateSurf(const NiDynamicTexture*
 
     D3DFORMAT eD3DFmt = (D3DFORMAT)pkFmt->GetRendererHint();
 
-    LPDIRECT3DDEVICE9 pkD3DDevice9 = m_pkRenderer->GetD3DDevice();
+    rhi::Device* pkD3DDevice9 = m_pkRenderer->GetD3DDevice();
     D3DTexturePtr pkD3DTexture = NULL;
 
     if (bDynTexturesCap)
@@ -118,7 +118,7 @@ const NiPixelFormat* NiDX9DynamicTextureData::CreateSurf(const NiDynamicTexture*
         // memory.
         // (Later, the system memory texture may be locked and modified; then
         // the video memory texture may be updated via
-        // IDirect3DDevice9::UpdateTexture().)
+        // rhi::Device::UpdateTexture().)
 
         // Allocate the video memory.
         HRESULT eD3DRet = pkD3DDevice9->CreateTexture(m_uiWidth, m_uiHeight, 1,

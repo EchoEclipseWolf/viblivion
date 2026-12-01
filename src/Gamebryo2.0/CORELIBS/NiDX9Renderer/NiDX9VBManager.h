@@ -29,7 +29,7 @@ public:
         UInt32 m_uiLength;                   // 14. Name src: Gamebryo 1.2.2.6
         UInt32 m_uiFVF;                      // 18. Name src: Gamebryo 1.2.2.6
         UInt32 m_uiRevID;                    // 1C. Name src: Gamebryo 1.2.2.6
-        LPDIRECT3DVERTEXBUFFER9 m_pkVB;      // 20. Name src: Gamebryo 1.2.2.6
+        rhi::VertexBuffer* m_pkVB;      // 20. Name src: Gamebryo 1.2.2.6
     };
     // Type location src: inferred.
     class NiDX9VBInfo
@@ -114,7 +114,7 @@ public:
     unsigned int GetFrameID() const;
     NiDX9VBInfo* GetVBInfo(unsigned int uiUsage, unsigned int uiFVF, D3DPOOL ePool);
     NiDX9VBInfo* CreateVBInfo();
-    LPDIRECT3DVERTEXBUFFER9 CreateVertexBuffer(unsigned int uiLength, unsigned int uiUsage, unsigned int uiFVF, D3DPOOL ePool, D3DVERTEXBUFFER_DESC* pkDesc = 0);
+    rhi::VertexBuffer* CreateVertexBuffer(unsigned int uiLength, unsigned int uiUsage, unsigned int uiFVF, D3DPOOL ePool, D3DVERTEXBUFFER_DESC* pkDesc = 0);
     NiVBChip* PackScreenPolyVB(NiScreenPolygon* pkScreenPoly, float fDepthMin, float fDepthRange, unsigned short usDirtyFlags, NiVBChip* pkOldVBChip, void* pvLockedBuff = 0);
 };
 

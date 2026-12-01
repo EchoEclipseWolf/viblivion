@@ -142,7 +142,7 @@ public:
     {
         // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
         SunQuery() : pQuery(0), bActive(false), fVisible(0.0f), uiSamples(0), uiFrames(0) {}
-        struct IDirect3DQuery9* pQuery; // 00
+        struct rhi::Query* pQuery; // 00
         bool bActive;       // 04. Name src: inferred
         UInt8 pad05[3];     // 05. Name src: inferred
         float fVisible;     // 08. Name src: inferred
@@ -250,7 +250,7 @@ public:
     bool bRenderEffects;  // 21E3. Name src: inferred
     UInt16 usQueryCount;               // 21E4. Name src: FNV PDB
     UInt16 usQuerySize;                 // 21E6. Name src: FNV PDB
-    struct IDirect3DQuery9** ppOcclusionQuery; // 21E8. Name src: FNV PDB
+    struct rhi::Query** ppOcclusionQuery; // 21E8. Name src: FNV PDB
     BSTPersistentList<NiTPointerAllocator<unsigned int >, NiGeometry * > pVolumetricFogGeometry; // 21EC. Name src: FNV PDB
     BSTPersistentList<NiTPointerAllocator<unsigned int >, NiGeometry * > pRenderedGeometryCache; // 2200. Name src: FNV PDB
     BSTPersistentList<NiTPointerAllocator<unsigned int >, NiGeometry * > pRendered1stPersonGeometryCache; // 2214. Name src: FNV PDB

@@ -74,10 +74,10 @@ void NiD3DShaderProgramFactory::SetD3DRenderer(NiD3DRenderer* pkD3DRenderer)
     ms_pkD3DRenderer = pkD3DRenderer;
     if (ms_pkD3DRenderer)
     {
-        IDirect3DDevice9* device =
-            static_cast<IDirect3DDevice9*>(pkD3DRenderer->m_pkD3DDevice);
+        rhi::Device* device =
+            static_cast<rhi::Device*>(pkD3DRenderer->m_pkD3DDevice);
         if (ms_pkD3DDevice)
-            static_cast<IDirect3DDevice9*>(ms_pkD3DDevice)->Release();
+            static_cast<rhi::Device*>(ms_pkD3DDevice)->Release();
         ms_pkD3DDevice = device;
         if (device)
             device->AddRef();
@@ -87,7 +87,7 @@ void NiD3DShaderProgramFactory::SetD3DRenderer(NiD3DRenderer* pkD3DRenderer)
     {
         ms_pkD3DRenderState = 0;
         if (ms_pkD3DDevice)
-            static_cast<IDirect3DDevice9*>(ms_pkD3DDevice)->Release();
+            static_cast<rhi::Device*>(ms_pkD3DDevice)->Release();
         ms_pkD3DDevice = 0;
     }
 }

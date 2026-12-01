@@ -533,6 +533,8 @@ NiExtraData* NiObjectNET::GetExtraData(const char* pcKey) const
 {
     if (!pcKey)
         return 0;
+    if (!m_usExtraDataSize)
+        return 0;  // fast path: the draw path asks every geometry for "__NDL_SCMData", most have no extra data
     EXTRA_DATA_CRIT.Lock();
     SInt16 sBottom = 0;
     SInt16 sTop = m_usExtraDataSize - 1;

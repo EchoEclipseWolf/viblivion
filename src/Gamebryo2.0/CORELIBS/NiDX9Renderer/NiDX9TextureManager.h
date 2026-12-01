@@ -40,7 +40,7 @@ public:
     // FUNCTION PC1.2.1 0x0077AEE0 XB1.2.1 ? PC1.2 0x008BA690 PC1.1 0x006DFCE0 PC1.0 0x006DFD20 XB1.0 ?.
     virtual UInt32 GetFormatFromTexture(NiTexture* texture);
 
-    IDirect3DDevice9* m_pkD3DDevice9;  // 08. Name src: Gamebryo 1.2.2.6
+    rhi::Device* m_pkD3DDevice9;  // 08. Name src: Gamebryo 1.2.2.6
     NiDX9Renderer* m_pkRenderer;      // 0C. Name src: Gamebryo 1.2.2.6
 };
 

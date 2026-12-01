@@ -523,7 +523,7 @@ NiVBChip* NiDX9ShaderDeclaration::PackUntransformedVB(NiGeometryData* data,
             data->GetConsistency() != NiGeometryData::VOLATILE)
         {
             D3DVERTEXBUFFER_DESC kVBDesc;
-            static_cast<LPDIRECT3DVERTEXBUFFER9>(oldChip->GetVB())->GetDesc(
+            static_cast<rhi::VertexBuffer*>(oldChip->GetVB())->GetDesc(
                 &kVBDesc);
             if (kVBDesc.Format == D3DFMT_VERTEXDATA &&
                 kVBDesc.Size >= vertices * GetVertexStride(streamIndex))

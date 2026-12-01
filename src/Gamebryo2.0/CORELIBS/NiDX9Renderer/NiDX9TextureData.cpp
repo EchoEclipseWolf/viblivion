@@ -396,7 +396,7 @@ bool NiDX9TextureData::InitializeFromD3DTexture(D3DBaseTexturePtr pkD3DTexture)
     }
     else if (eType == D3DRTYPE_CUBETEXTURE)
     {
-        LPDIRECT3DCUBETEXTURE9 pkTex = (LPDIRECT3DCUBETEXTURE9)pkD3DTexture;
+        rhi::CubeTexture* pkTex = (rhi::CubeTexture*)pkD3DTexture;
 
         D3DSURFACE_DESC kDesc;
         HRESULT hr = pkTex->GetLevelDesc(0, &kDesc);
@@ -415,7 +415,7 @@ bool NiDX9TextureData::InitializeFromD3DTexture(D3DBaseTexturePtr pkD3DTexture)
     }
     else if (eType == D3DRTYPE_VOLUMETEXTURE)
     {
-        LPDIRECT3DVOLUMETEXTURE9 pkTex = (LPDIRECT3DVOLUMETEXTURE9)pkD3DTexture;
+        rhi::VolumeTexture* pkTex = (rhi::VolumeTexture*)pkD3DTexture;
 
         D3DVOLUME_DESC kDesc;
         HRESULT hr = pkTex->GetLevelDesc(0, &kDesc);

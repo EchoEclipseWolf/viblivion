@@ -1506,7 +1506,7 @@ UInt32 Lighting30Shader::SetupTransformations(NiGeometry* apGeometry, const NiSk
         D3DXMatrixTranspose(&kProjection, &kProjection);
         *(D3DXMATRIX*)&Lighting30Shader::pVSConstant[27] = kProjection;
     }
-    IDirect3DDevice9* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
+    rhi::Device* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
     if (iPassType < BSSM_3XLIGHTING_SIMPLESHADOW || iPassType > BSSM_3XLIGHTING_SIMPLESHADOW_VcS)
         return 0;
     ShadowSceneLight* pFrustum = *ppLights;

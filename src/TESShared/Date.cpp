@@ -1,7 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Date.cpp).
 #include <assert.h>
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include <hkbase/memory/hkMemory.h>
 #include <hkbase/memory/hkThreadMemory.h>

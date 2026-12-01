@@ -37,7 +37,7 @@
 #include "BSShared/BSWindModifier.h"
 #include "BSShared/BSXFlags.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiBoneLODController.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
@@ -2528,7 +2528,7 @@ SInt32 TESObjectCELL::CreateCanopyShadowMaskForCell(TESObjectCELL* apCell, NiRen
     g_ucRenderedTextureDefaultFormat = 1;
     apCell->ExtraData.SetCanopyShadowMask(1, apOutTex, apOutRect);
     SetDeviceThreadMode(3);
-    LPDIRECT3DTEXTURE9 d3dTexture = (LPDIRECT3DTEXTURE9)((NiDX9TextureData*)apOutTex->GetRendererData())->GetD3DTexture();
+    rhi::Texture* d3dTexture = (rhi::Texture*)((NiDX9TextureData*)apOutTex->GetRendererData())->GetD3DTexture();
     d3dTexture->LockRect(0, apOutRect, 0, 0);
     memset(apOutRect->pBits, 0, apOutTex->GetHeight() * apOutRect->Pitch);
     SetDeviceThreadMode(2);
@@ -2557,7 +2557,7 @@ void TESObjectCELL::PlaceCanopyShadowInAdjacentCell(SInt32 aiX, SInt32 aiY, _D3D
     if (!apRect->pBits)
     {
         SetDeviceThreadMode(3);
-        LPDIRECT3DTEXTURE9 pD3DTexture = (LPDIRECT3DTEXTURE9)((NiDX9TextureData*)ptex->GetRendererData())->GetD3DTexture();
+        rhi::Texture* pD3DTexture = (rhi::Texture*)((NiDX9TextureData*)ptex->GetRendererData())->GetD3DTexture();
         pD3DTexture->LockRect(0, apRect, 0, 0);
         SetDeviceThreadMode(2);
     }
@@ -2631,7 +2631,7 @@ void TESObjectCELL::PlaceCanopyShadow(NiPoint3 aLocation, UInt32 aiRadius, float
     if (!pRect->pBits)
     {
         SetDeviceThreadMode(3);
-        LPDIRECT3DTEXTURE9 pD3DTexture = (LPDIRECT3DTEXTURE9)((NiDX9TextureData*)ptex->GetRendererData())->GetD3DTexture();
+        rhi::Texture* pD3DTexture = (rhi::Texture*)((NiDX9TextureData*)ptex->GetRendererData())->GetD3DTexture();
         pD3DTexture->LockRect(0, pRect, 0, 0);
         SetDeviceThreadMode(2);
     }
@@ -4667,9 +4667,11 @@ void TESObjectCELL::WriteInteriorLocalMapTextureToFile(BSRenderedTexture* apText
 {
     if (!apTexture)
         return;
-    LPDIRECT3DTEXTURE9 pTexture = 0;
-    IDirect3DDevice9* pDevice = BSShaderManager::pRenderer->GetD3DDevice();
-    HRESULT hr = D3DXCreateTexture(pDevice, 256, 256, 1, 0, D3DFMT_R8G8B8, D3DPOOL_SYSTEMMEM, &pTexture);
+    rhi::Texture* pTexture = 0;
+    rhi::Device* pDevice = BSShaderManager::pRenderer->GetD3DDevice();
+    // RHI: was D3DXCreateTexture(.., D3DFMT_R8G8B8, ..), which D3DX turns into X8R8G8B8 (no device takes R8G8B8
+    // textures, and SaveTextureToDDS writes 4 bytes per pixel).
+    HRESULT hr = pDevice->CreateTexture(256, 256, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &pTexture, 0);
     if (FAILED(hr) || !pTexture)
         return;
     BSStringT<char> kPath;
@@ -6367,9 +6369,11 @@ void TESObjectCELL::WriteExteriorLocalMapTextureToFile(BSRenderedTexture* apText
 {
     if (!apTexture)
         return;
-    LPDIRECT3DTEXTURE9 pTexture = 0;
-    IDirect3DDevice9* pDevice = BSShaderManager::pRenderer->GetD3DDevice();
-    HRESULT hr = D3DXCreateTexture(pDevice, 256, 256, 1, 0, D3DFMT_R8G8B8, D3DPOOL_SYSTEMMEM, &pTexture);
+    rhi::Texture* pTexture = 0;
+    rhi::Device* pDevice = BSShaderManager::pRenderer->GetD3DDevice();
+    // RHI: was D3DXCreateTexture(.., D3DFMT_R8G8B8, ..), which D3DX turns into X8R8G8B8 (no device takes R8G8B8
+    // textures, and SaveTextureToDDS writes 4 bytes per pixel).
+    HRESULT hr = pDevice->CreateTexture(256, 256, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &pTexture, 0);
     if (FAILED(hr) || !pTexture)
         return;
     BSStringT<char> kPath;

@@ -40,8 +40,8 @@
 #include "BSShared/BSXFlags.h"
 #include "BSShared/NiObjectGarbage.h"
 #include <ctype.h>
-#include <d3dx9.h>
-#include <d3dx9tex.h>
+#include "RHI/D3DXMath.h"
+
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiBoneLODController.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"

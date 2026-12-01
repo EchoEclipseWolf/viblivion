@@ -88,11 +88,11 @@ NiTriShape* MakeTriPoint(float afDrawSize, const NiColorA& aColor);
 // FUNCTION PC1.2.1 0x0047EA60 XB1.2.1 0x821A9D78 PC1.2 0x0047E880 PC1.1 0x00477310 PC1.0 0x00477400 XB1.0 ?.
 NiTriShape* MakeTriBox(float afDrawSizeX, float afDrawSizeY, float afDrawSizeZ, const NiColorA& aColor);
 class NiTexture;
-struct IDirect3DTexture9;
+namespace rhi { class Texture; }
 // Copies a rendered texture into a texture and saves it to a file.
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x004816E0 XB1.2.1 ? PC1.2 0x00481500 PC1.1 0x0047A200 PC1.0 0x0047A350 XB1.0 ?.
-bool SaveTextureToDDS(NiTexture* apTexture, SInt32 aiSize, IDirect3DTexture9* apTarget, const char* apPath);
+bool SaveTextureToDDS(NiTexture* apTexture, SInt32 aiSize, rhi::Texture* apTarget, const char* apPath);
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0047F070 XB1.2.1 0x821AA4C0 PC1.2 0x0047EE90 PC1.1 0x00477990 PC1.0 0x00477A80 XB1.0 ?.
 NiLines* MakeLine(const NiPoint3& aStart, const NiColorA& aStartColor, const NiPoint3& aEnd, const NiColorA& aEndColor);

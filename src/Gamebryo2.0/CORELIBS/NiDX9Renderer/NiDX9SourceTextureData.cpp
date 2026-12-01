@@ -1,6 +1,6 @@
 // File src: Gamebryo 2.3.0.1 (CoreLibs/NiDX9Renderer/NiDX9SourceTextureData.cpp).
 #include <assert.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRendererPCH.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9PixelFormat.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9SourceTextureData.h"
@@ -128,7 +128,7 @@ bool NiDX9SourceTextureData::InitializeFromD3DTexture(D3DBaseTexturePtr pkD3DTex
     }
     else if (eType == D3DRTYPE_CUBETEXTURE)
     {
-        LPDIRECT3DCUBETEXTURE9 pkTex = (LPDIRECT3DCUBETEXTURE9)pkD3DTexture;
+        rhi::CubeTexture* pkTex = (rhi::CubeTexture*)pkD3DTexture;
 
         D3DSURFACE_DESC kDesc;
         for (i = 0; i < m_uiLevels; i++)
@@ -161,7 +161,7 @@ bool NiDX9SourceTextureData::InitializeFromD3DTexture(D3DBaseTexturePtr pkD3DTex
     }
     else if (eType == D3DRTYPE_VOLUMETEXTURE)
     {
-        LPDIRECT3DVOLUMETEXTURE9 pkTex = (LPDIRECT3DVOLUMETEXTURE9)pkD3DTexture;
+        rhi::VolumeTexture* pkTex = (rhi::VolumeTexture*)pkD3DTexture;
 
         D3DVOLUME_DESC kDesc;
         for (i = 0; i < m_uiLevels; i++)
@@ -407,8 +407,8 @@ bool NiDX9SourceTextureData::LoadTextureFile(const char* path,
             file->NiBinaryStream::Read(image, size);
             delete file;
 
-            D3DXIMAGE_INFO info;
-            if (D3DXGetImageInfoFromFileInMemory(image, size, &info) < 0)
+            rhi::ImageInfo info;
+            if (((rhi::Device*)(device))->GetImageInfoFromFileInMemory(image, size, &info) < 0)
             {
                 operator delete(image);
                 return false;
@@ -429,8 +429,8 @@ bool NiDX9SourceTextureData::LoadTextureFile(const char* path,
             HRESULT result;
             if (info.ResourceType == D3DRTYPE_TEXTURE)
             {
-                LPDIRECT3DTEXTURE9 pkTexture = NULL;
-                if (info.ImageFileFormat == D3DXIFF_DDS)
+                rhi::Texture* pkTexture = NULL;
+                if (info.ImageFileFormat == 4 /* D3DXIFF_DDS */)
                 {
                     UInt32 lower = static_cast<UInt32>(g_iTexMipMapSkip);
                     UInt32 upper = static_cast<UInt32>(g_iTexMipMapMinimum);
@@ -488,21 +488,21 @@ bool NiDX9SourceTextureData::LoadTextureFile(const char* path,
                     }
                     }
                 }
-                result = D3DXCreateTextureFromFileInMemory((LPDIRECT3DDEVICE9)(device),
+                result = ((rhi::Device*)(device))->CreateTextureFromFileInMemory(
                     image, size, &pkTexture);
                 texture = pkTexture;
             }
             else if (info.ResourceType == D3DRTYPE_CUBETEXTURE)
             {
-                LPDIRECT3DCUBETEXTURE9 pkCubeTexture = NULL;
-                result = D3DXCreateCubeTextureFromFileInMemory((LPDIRECT3DDEVICE9)(device),
+                rhi::CubeTexture* pkCubeTexture = NULL;
+                result = ((rhi::Device*)(device))->CreateCubeTextureFromFileInMemory(
                     image, size, &pkCubeTexture);
                 texture = pkCubeTexture;
             }
             else if (info.ResourceType == D3DRTYPE_VOLUMETEXTURE)
             {
-                LPDIRECT3DVOLUMETEXTURE9 pkVolumeTexture = NULL;
-                result = D3DXCreateVolumeTextureFromFileInMemory((LPDIRECT3DDEVICE9)(device),
+                rhi::VolumeTexture* pkVolumeTexture = NULL;
+                result = ((rhi::Device*)(device))->CreateVolumeTextureFromFileInMemory(
                     image, size, &pkVolumeTexture);
                 texture = pkVolumeTexture;
             }
@@ -604,8 +604,8 @@ bool NiDX9SourceTextureData::CreateSurf(const NiPixelData& kPixels)
     }
     m_uiLevelsSkipped = uiSkipLevels;
 
-    LPDIRECT3DDEVICE9 pD3DDevice9 = m_pkRenderer->m_pkD3DDevice9;
-    LPDIRECT3DTEXTURE9 pkD3DTexture = NULL;
+    rhi::Device* pD3DDevice9 = m_pkRenderer->m_pkD3DDevice9;
+    rhi::Texture* pkD3DTexture = NULL;
     HRESULT eD3DRet = pD3DDevice9->CreateTexture(m_uiWidth,
         m_uiHeight, m_uiLevels - m_uiLevelsSkipped, 0, eD3DFmt,
         D3DPOOL_MANAGED, &pkD3DTexture, NULL);

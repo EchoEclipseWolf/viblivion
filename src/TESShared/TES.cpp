@@ -35,7 +35,7 @@
 #include "BSShared/BSWindModifier.h"
 #include "BSShared/NiObjectGarbage.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
@@ -2675,12 +2675,18 @@ void TES::LoadGridCell(SInt32 aiGridX, SInt32 aiGridY, SInt32 aiCellX, SInt32 ai
     char pmessage[0x104];
     if (GetWorldSpace())
     {
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LOADCELL);
+#endif
         TESObjectCELL* pcell = GetWorldSpace()->LoadCell(aiCellX, aiCellY);
         if (!pcell)
         {
             pcell = pDataHandler->GetCellFromCellCoord(aiCellX, aiCellY, GetWorldSpace(), 1);
             pcell->SetHasTempData(true);
         }
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::SubMark(FpsUnlock::SUB_GRID_CELLDATA);
+#endif
         if (pGridCellA->GetAttached(aiGridX, aiGridY))
         {
             AddToBuffer(pcell);
@@ -2690,6 +2696,9 @@ void TES::LoadGridCell(SInt32 aiGridX, SInt32 aiGridY, SInt32 aiCellX, SInt32 ai
             sprintf(pmessage, "Loading cell...%s (%i, %i) (%08X)", "", pcell->GetDataX(), pcell->GetDataY(), pcell->GetFormID());
             pGridCellA->Set(aiGridX, aiGridY, pcell);
             pGridCellA->AttachToWorld(pObjRoot, aiGridX, aiGridY);
+#ifdef TES4_FPS_UNLOCK
+            FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LOADCELL);
+#endif
             TESObjectLAND* pLand = pcell->GetLand();
             if (!pLand->LoadVertices(true))
                 pLand->UpdateMesh(0, 0);
@@ -2698,9 +2707,15 @@ void TES::LoadGridCell(SInt32 aiGridX, SInt32 aiGridY, SInt32 aiCellX, SInt32 ai
             if (!pcell->HasWater())
                 pGridCellA->Get(aiGridX, aiGridY)->pWater->Hide();
             pLand->DrawLandBorder(bShowLANDborders);
+#ifdef TES4_FPS_UNLOCK
+            FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LAND);
+#endif
             TESPathGrid* pGrid = pcell->GetPathGrid();
             if (pGrid)
                 pGrid->LoadGrid();
+#ifdef TES4_FPS_UNLOCK
+            FpsUnlock::SubMark(FpsUnlock::SUB_GRID_PATHGRID);
+#endif
         }
     }
 }
@@ -3357,6 +3372,9 @@ void TES::GridArrayLoad()
     bool bshowLoadingBar = Interface::GetLoadingMenuVisible();
     if (TESTerrainLODManager::IsLandLODEnabled())
         pGridDistantA->UpdateDistant3DForWorld(GetWorldSpace());
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_GRID_DISTANT);
+#endif
     pSaveLoadGame->SetDeferInitForms(true);
     if (TESObjectCELL::ExteriorWorld())
         ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StartBatchingAdds();
@@ -3364,6 +3382,15 @@ void TES::GridArrayLoad()
     {
         for (SInt32 y = 0; y < uGridsToLoad.UInt(); y++)
         {
+#ifdef TES4_FPS_UNLOCK
+            if (!pGridCellA->GetAttached(x, y))
+            {
+                TESObjectCELL* pold = GetWorldSpace() ? pDataHandler->GetCellFromCellCoord(icellX + x, icellY + y, GetWorldSpace(), 0) : 0;
+                FpsUnlock::SubCount(FpsUnlock::SUBC_CELL_ATTACH);
+                if (!pold || pold->GetState() < TESObjectCELL::CS_LOADED)
+                    FpsUnlock::SubCount(FpsUnlock::SUBC_CELL_SYNC);
+            }
+#endif
             LoadGridCell(x, y, icellX + x, icellY + y);
             TESObjectCELL* pcell = pDataHandler->GetCellFromCellCoord(icellX + x, icellY + y, GetWorldSpace(), 0);
             if (tes->IsBuffered(pcell))
@@ -3379,9 +3406,15 @@ void TES::GridArrayLoad()
             }
         }
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LOADCELL);
+#endif
     if (TESObjectCELL::ExteriorWorld())
         ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StopBatchingAdds(false);
     pSaveLoadGame->SetDeferInitForms(false);
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_GRID_HAVOK);
+#endif
     if (pSaveLoadGame->GetInitArrayExists())
     {
         bool bLoading = pSaveLoadGame->GetLoading();
@@ -3421,12 +3454,19 @@ void TES::GridArrayLoad()
     }
     if (TESObjectCELL::ExteriorWorld())
         ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StopBatchingAdds(false);
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_GRID_ATTACH);
+#endif
     g_spCanopyShadowMaskTexture = 0;
     GridCellArray::SetRecreateCanopyShadowMaskTexture(true);
 }
 
 extern SettingT<INISettingCollection> uGridsToLoad;
 extern SettingT<INISettingCollection> bBackgroundCellLoads;
+
+#ifdef TES4_FPS_UNLOCK
+static bool s_bQuestUpdateNextFrame;  // a grid step left the quest target update to the next frame
+#endif
 
 // Follows the player across the exterior grid.
 // Name & args src: OR PDB.
@@ -3436,6 +3476,14 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
     listLastLoadedExteriors.RemoveAll();
     if (!pDataHandler)
         return false;
+#ifdef TES4_FPS_UNLOCK
+    if (s_bQuestUpdateNextFrame)
+    {
+        s_bQuestUpdateNextFrame = false;
+        if (!pSaveLoadGame->GetLoading())
+            pPlayer->CheckForQuestTargetUpdate(pPlayer);
+    }
+#endif
     if (iCurrentGridX == 0x7FFFFFFF || iCurrentGridY == 0x7FFFFFFF)
     {
         if (apPos)
@@ -3513,8 +3561,14 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
         ShowLoadingMenu();
         bmenudisplayed = true;
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_START);
+#endif
     pIOManager->Pause();
     pExteriorCellLoader->PostProcessFinishedTasks();
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_GRID_POSTPROCESS);
+#endif
     SInt32 icellx = ix >> 12;
     SInt32 icelly = iy >> 12;
     if (pSaveLoadGame->GetSaveGameLoading() && (((pSaveLoadGame->m_iSaveLoadStates & 0x80000) ? true : false)))
@@ -3577,7 +3631,13 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
             else
                 ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StopBatchingRemovals(abAllowPartialRemovals);
         }
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::SubMark(FpsUnlock::SUB_GRID_DETACH);
+#endif
         ((GridArray*)pGridDistantA)->SetCenter(icellx, icelly);
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::SubMark(FpsUnlock::SUB_GRID_DISTANT);
+#endif
         if (!bmenudisplayed && !AllCellsInGridLoaded())
             ShowLoadingMenu();
         if (abs(ideltax) > 1 || abs(ideltay) > 1)
@@ -3593,18 +3653,45 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
             else
                 ((bhkWorld*)TESObjectCELL::ExteriorWorld())->StopBatchingAdds(abAllowPartialRemovals);
         }
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::SubMark(FpsUnlock::SUB_GRID_HAVOK);
+#endif
         CheckForExteriorWater();
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::SubMark(FpsUnlock::SUB_GRID_EXTWATER);
+        // A normal grid step leaves the quest target paths (A* to the map markers) to the next frame.
+        if (!pSaveLoadGame->GetLoading())
+        {
+            if (abAllowPartialRemovals && !bmoveImmediate)
+                s_bQuestUpdateNextFrame = true;
+            else
+                pPlayer->CheckForQuestTargetUpdate(pPlayer);
+        }
+#else
         if (!pSaveLoadGame->GetLoading())
             pPlayer->CheckForQuestTargetUpdate(pPlayer);
+#endif
+#ifdef TES4_FPS_UNLOCK
+        FpsUnlock::SubMark(FpsUnlock::SUB_GRID_QUEST);
+#endif
     }
     CleanUpUnusedTextures(false);
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_GRID_TEXTURES);
+#endif
     MoveWater();
     if (!pInteriorCell)
         TESWaterSystem::UpdateLODWater();
     if (!pSaveLoadGame->GetLoading())
         pWaterSystem->UpdateWaterDepth();
     TESWaterListener::RefreshExteriorWaterHeights();
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_GRID_WATER);
+#endif
     TESTerrainLODManager::UpdateLODTerrain(pPlayer->GetLocationOnReference(), false);
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LODTERRAIN);
+#endif
     pIOManager->Resume();
     return true;
 }

@@ -62,7 +62,7 @@ bool NiD3DShaderProgramFactory::RecreatePixelShader(NiD3DPixelShader* pkPixelSha
     return pkCreator->RecreatePixelShader(pkPixelShader);
 }
 
-// Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (m_pkRenderState -> if(m_pkD3DRenderState)m_pkD3DRenderState; +,false; LPDIRECT3DPIXELSHADER9 -> NiD3DPixelShaderHandle).
+// Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (m_pkRenderState -> if(m_pkD3DRenderState)m_pkD3DRenderState; +,false; rhi::PixelShader* -> NiD3DPixelShaderHandle).
 // FUNCTION PC1.2.1 0x007630E0 XB1.2.1 0x825B5CE0 PC1.2 0x0089BFE0 PC1.1 0x006C7D80 PC1.0 0x006C7C60 XB1.0 ?.
 void NiDX9Renderer::PurgePixelShader(NiD3DPixelShader* pkShader)
 {
@@ -137,6 +137,9 @@ bool NiD3DPixelShader::SetPixelShaderConstantArray(NiD3DShaderConstantMapEntry* 
 bool NiD3DHLSLPixelShader::SetPixelShaderConstant(NiD3DShaderConstantMapEntry* entry,
     const void* dataSource, UInt32)
 {
+#ifdef TES4_PTR64
+    return false;  // no D3DX constant table: HLSL shaders are not compiled at run time
+#else
     if (m_pkConstantTable == NULL || m_pkD3DDevice == NULL)
         return false;
 
@@ -219,6 +222,7 @@ bool NiD3DHLSLPixelShader::SetPixelShaderConstant(NiD3DShaderConstantMapEntry* e
     NiD3DRendererWarning("NiD3DHLSLPixelShader::SetPixelShaderConstant - %s - variable %s not found\n", m_pszName,
         variableName);
     return false;
+#endif
 }
 
 // Name src: EXE.
@@ -227,6 +231,9 @@ bool NiD3DHLSLPixelShader::SetPixelShaderConstantArray(NiD3DShaderConstantMapEnt
     const void* dataSource, UInt32 numEntries, UInt32 registersPerEntry,
     UInt16* reorderArray)
 {
+#ifdef TES4_PTR64
+    return false;  // no D3DX constant table: HLSL shaders are not compiled at run time
+#else
     if (m_pkConstantTable == NULL || m_pkD3DDevice == NULL)
         return false;
 
@@ -275,12 +282,13 @@ bool NiD3DHLSLPixelShader::SetPixelShaderConstantArray(NiD3DShaderConstantMapEnt
             }
             return true;
         }
-        return static_cast<ID3DXConstantTable*>(m_pkConstantTable)->SetMatrixArray((LPDIRECT3DDEVICE9)(m_pkD3DDevice), variable,
+        return static_cast<ID3DXConstantTable*>(m_pkConstantTable)->SetMatrixArray(((rhi::Device*)(m_pkD3DDevice))->GetNativeD3D9(), variable,
             static_cast<const D3DXMATRIX*>(dataSource), numEntries) >= 0;
     }
     NiD3DRendererWarning("NiD3DHLSLPixelShader::SetPixelShaderConstantArray - %s - variable %s not found\n", m_pszName,
         variableName);
     return false;
+#endif
 }
 
 // FUNCTION PC1.2.1 0x0077EB90 XB1.2.1 ? PC1.2 0x008BCAE0 PC1.1 0x006E3A30 PC1.0 0x006E3C20 XB1.0 ?.

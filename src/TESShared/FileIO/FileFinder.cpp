@@ -51,11 +51,93 @@
 #ifdef TES4_FPS_UNLOCK
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <io.h>
 // Caches _access for relative asset paths (dir\file, not Saves): archive misses probed the disk on every lookup.
 // File scope, not function-local: the build has /Zc:threadSafeInit-, and loader threads call this at startup.
 static std::unordered_map<std::string, int> g_kAccessCache;
 static SRWLOCK g_kAccessLock = SRWLOCK_INIT;
+// Loose files under Data, listed once (they do not change while the game runs): a first lookup of a file that is
+// not loose needs no disk probe either. 1 = exists, 0 = missing, -1 = not covered (ask the file system).
+static INIT_ONCE s_kLooseOnce = INIT_ONCE_STATIC_INIT;
+static std::unordered_set<std::string>* s_pLoose;      // "data/..." files and folders, lower case
+static std::unordered_set<std::string>* s_pLooseRoot;  // folders in the working folder
+
+static void LooseList(std::string& arPath)
+{
+    WIN32_FIND_DATAA kFind;
+    size_t uiLen = arPath.size();
+    arPath += "\\*";
+    HANDLE h = FindFirstFileExA(arPath.c_str(), FindExInfoBasic, &kFind, FindExSearchNameMatch, 0, FIND_FIRST_EX_LARGE_FETCH);
+    arPath.resize(uiLen);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if (!strcmp(kFind.cFileName, ".") || !strcmp(kFind.cFileName, ".."))
+            continue;
+        arPath += '\\';
+        arPath += _strlwr(kFind.cFileName);
+        s_pLoose->insert(arPath);
+        if (kFind.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            LooseList(arPath);
+        arPath.resize(uiLen);
+    } while (FindNextFileA(h, &kFind));
+    FindClose(h);
+}
+
+static BOOL CALLBACK LooseBuild(PINIT_ONCE, PVOID, PVOID*)
+{
+    s_pLoose = new std::unordered_set<std::string>();
+    s_pLooseRoot = new std::unordered_set<std::string>();
+    WIN32_FIND_DATAA kFind;
+    HANDLE h = FindFirstFileExA("*", FindExInfoBasic, &kFind, FindExSearchNameMatch, 0, 0);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+            if (kFind.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                s_pLooseRoot->insert(_strlwr(kFind.cFileName));
+        while (FindNextFileA(h, &kFind));
+        FindClose(h);
+    }
+    std::string kPath = "data";
+    if (s_pLooseRoot->count(kPath))
+    {
+        s_pLoose->insert(kPath);
+        LooseList(kPath);
+    }
+    return TRUE;
+}
+
+int LooseFileExists(const char* apPath)
+{
+    char ac[MAX_PATH];
+    if (apPath[0] == '.' && (apPath[1] == '\\' || apPath[1] == '/'))
+        apPath += 2;
+    size_t n = strlen(apPath);
+    if (n >= sizeof(ac))
+        return -1;
+    size_t uiSlash = 0;
+    for (size_t i = 0; i <= n; i++)
+    {
+        char c = apPath[i] == '/' ? '\\' : apPath[i];
+        if (c == ':' || (c == '\\' && (i == 0 || ac[i - 1] == '\\')) || (c == '.' && i && ac[i - 1] == '.'))
+            return -1;
+        if (c == '\\' && !uiSlash)
+            uiSlash = i;
+        ac[i] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+    }
+    if (!uiSlash)
+        return -1;  // the working folder itself: the game writes files there
+    InitOnceExecuteOnce(&s_kLooseOnce, LooseBuild, 0, 0);
+    std::string kFirst(ac, uiSlash);
+    if (kFirst != "data")
+        return s_pLooseRoot->count(kFirst) ? -1 : 0;
+    if (uiSlash == n - 1)
+        ac[uiSlash] = 0;  // "data/" is the folder
+    return s_pLoose->count(ac) ? 1 : 0;
+}
+
 static int CachedAccess(const char* apPath)
 {
     if (!strchr(apPath, '\\') || strchr(apPath, ':') || apPath[0] == '\\' || !_strnicmp(apPath, "saves", 5))
@@ -69,7 +151,7 @@ static int CachedAccess(const char* apPath)
     ReleaseSRWLockShared(&g_kAccessLock);
     if (iResult != 1)
         return iResult;
-    iResult = _access(apPath, 0);
+    iResult = LooseFileExists(apPath) ? _access(apPath, 0) : -1;
     AcquireSRWLockExclusive(&g_kAccessLock);
     if (g_kAccessCache.size() < 200000)
         g_kAccessCache[k] = iResult;

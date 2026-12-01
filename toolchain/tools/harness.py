@@ -19,7 +19,10 @@ from test_ini import set_key  # noqa: E402
 GAME = os.environ.get('OBLIVION_DIR', r'C:\Program Files (x86)\Steam\steamapps\common\Oblivion')
 MYGAMES = os.path.join(os.environ['USERPROFILE'], 'Documents', 'My Games', 'Oblivion')
 LOCALAPP = os.path.join(os.environ['LOCALAPPDATA'], 'Oblivion')
-HARNESS_ROOT = os.environ.get('TES4_HARNESS_ROOT', r'E:\OblivionHarness')
+LOCK_ROOT = r'E:\OblivionHarness'
+# Correctness runs may use their own folder without the lock: TES4_HARNESS_ROOT=<dir> TES4_HARNESS_NOLOCK=1.
+HARNESS_ROOT = os.environ.get('TES4_HARNESS_ROOT', LOCK_ROOT)
+NOLOCK = os.environ.get('TES4_HARNESS_NOLOCK') == '1'
 X64_TREE = os.environ.get('HARNESS_X64_TREE', REPO)   # the checkout this script runs from, or an override
 
 BUILDS = {
@@ -30,10 +33,10 @@ BUILDS = {
     'x64': {'exe': os.path.join(X64_TREE, 'build', 'x64', 'Oblivion.exe'),
             'map': os.path.join(X64_TREE, 'build', 'x64', 'Oblivion.map'),
             'debugger': os.path.join(X64_TREE, 'toolchain', 'tools', 'crashcatch64.py'),
-            'copy': ['dxvk.conf'],                                # system d3d9 (the game's DXVK is 32-bit)
+            'copy': [],                                          # Vulkan only: nothing from the game folder
             'dlls': os.path.join(X64_TREE, 'toolchain', 'ffmpeg', 'bin')},   # FFmpeg for movies (tools/build_ffmpeg.py)
 }
-LOCK = os.path.join(HARNESS_ROOT, 'run.lock')   # one game at a time across sessions (GPU contention, kills)
+LOCK = os.path.join(LOCK_ROOT, 'run.lock')   # one game at a time across sessions (GPU contention, kills)
 
 
 def exe_name(build):
@@ -52,8 +55,8 @@ def games_running():
 
 
 def acquire_lock(timeout=1800):
-    """Wait for the shared run lock (HARNESS_ROOT/run.lock holds the owner's pid)."""
-    if os.environ.get('TES4_HARNESS_NOLOCK') == '1':   # a private HARNESS_ROOT: no shared lock
+    """Wait for the shared run lock (LOCK_ROOT/run.lock holds the owner's pid)."""
+    if NOLOCK:
         return
     t0 = time.time()
     while True:
@@ -394,9 +397,22 @@ def fps_log_stats(rd):
             'mem_private_max_mb': max(priv) if priv else None, 'mem_peak_ws_mb': max(peak) if peak else None, 'mem_game_heap_mb': max(heap) if heap else None}
 
 
+def sync_shaders(build, rd):
+    """Build-time SPIR-V (build/x64/VkShaders) goes next to the exe; a build without it removes a stale copy."""
+    src, dst = os.path.join(os.path.dirname(BUILDS[build]['exe']), 'VkShaders'), os.path.join(rd, 'VkShaders')
+    stamp = lambda d: open(os.path.join(d, 'stamp.txt')).read() if os.path.exists(os.path.join(d, 'stamp.txt')) else None
+    if stamp(src) == stamp(dst) and os.path.isdir(src) == os.path.isdir(dst):
+        return
+    shutil.rmtree(dst, ignore_errors=True)
+    if os.path.isdir(src):
+        shutil.copytree(src, dst)
+
+
 def refresh_exe(build, rd):
     """Copy the latest build in, unless unchanged. A previous run's process can still hold the file for a moment,
     so make sure no harness game is left running and retry briefly."""
+    if build == 'x64':
+        sync_shaders(build, rd)
     src, dst = BUILDS[build]['exe'], os.path.join(rd, exe_name(build))
     dlls = BUILDS[build].get('dlls')
     for f in sorted(os.listdir(dlls)) if dlls and os.path.isdir(dlls) else []:
@@ -422,8 +438,8 @@ def run(build, save, seconds, turn, res, overrides, label, warmup=5.0, timeout=N
     if not os.path.exists(os.path.join(rd, exe_name(build))):
         sys.exit(f'run "harness.py setup --build {build}" first')
     refresh_exe(build, rd)
-    for _ in range(0 if os.environ.get('TES4_HARNESS_NOLOCK') == '1' else 60):   # a game still exiting holds its logs
-        if not games_running():
+    for _ in range(60):   # a game that is still exiting keeps its logs open
+        if NOLOCK or not games_running():
             break
         time.sleep(1)
     for f in ('samples.jsonl', 'FPSFrames.csv', 'FPSPhases.csv', 'FPSUnlock.log', 'Harness.log', 'crash.log', 'dump_stacks.trigger'):

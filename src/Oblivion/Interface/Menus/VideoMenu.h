@@ -2,7 +2,7 @@
 #ifndef OBLIVION_VIDEOMENU_H
 #define OBLIVION_VIDEOMENU_H
 
-#include <d3d9.h>
+#include "RHI/D3DXMath.h"
 #include "Oblivion/Interface/Menu.h"
 #include "Types.h"
 

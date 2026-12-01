@@ -2,7 +2,7 @@
 #ifndef GAMEBRYO_NIDX9PIXELFORMAT_H
 #define GAMEBRYO_NIDX9PIXELFORMAT_H
 
-#include <d3d9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiPixelFormat.h"
 
 // Type location src: Gamebryo 2.3.0.1.

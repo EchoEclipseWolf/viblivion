@@ -26,7 +26,7 @@
 #include "BSShared/BSCullingProcess.h"
 #include "BSShared/BSWindModifier.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
@@ -239,7 +239,7 @@
 #include <windows.h>
 #include <xmmintrin.h>
 #include "BSShared/BSArchive.h"
-#include <d3dx9tex.h>
+
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DDefines.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DTextureStage.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiDepthStencilBuffer.h"
@@ -709,7 +709,7 @@ bool Renderer::QCurrentThreadOwnsRenderer()
 
 // ---- moved from VideoMenu.cpp: exe layout puts these renderer setting helpers in this TU ----
 // GLOBAL PC1.2.1 0x00B42154 XB1.2.1 ? PC1.2 0x00BA3554 PC1.1 0x00B007B0 PC1.0 0x00AE6AF8 XB1.0 ?. Name src: Gamebryo 2.3.0.1
-extern IDirect3D9* g_pkD3D9;
+extern rhi::Instance* g_pkD3D9;
 // Maps a Gamebryo pixel format to a D3DFORMAT.
 
 // Name src: inferred.
@@ -853,7 +853,7 @@ bool IsMultiSampleTypeSupported(SInt32 aiSamples)
     NiDX9Renderer* pRenderer = Renderer::spRenderer.m_pObject;
     if (pRenderer && !Renderer::bHighDynamicRange.uValue.b)
     {
-        IDirect3D9* pD3D = g_pkD3D9;
+        rhi::Instance* pD3D = g_pkD3D9;
         bool bWindowed = !Renderer::bFullScreen.uValue.b;
         D3DDEVTYPE eDeviceType = pRenderer->m_eDevType;
         if (pD3D->CheckDeviceMultiSampleType(Renderer::iAdapter.uValue.u, eDeviceType, (D3DFORMAT)FrameBufferFormatToD3D(Renderer::eFrameBufferFormat), bWindowed, (D3DMULTISAMPLE_TYPE)aiSamples, 0) >= 0)
@@ -1013,7 +1013,7 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
 #ifndef XENON
         if (Renderer::bNPatch)
         {
-            LPDIRECT3DDEVICE9 pDevice = ((NiD3DRenderer*)Renderer::spRenderer.m_pObject)->m_pkD3DDevice9;
+            rhi::Device* pDevice = ((NiD3DRenderer*)Renderer::spRenderer.m_pObject)->m_pkD3DDevice9;
             if (pDevice)
                 pDevice->SetNPatchMode((float)Renderer::GetNPatchSegments());
         }

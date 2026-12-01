@@ -212,7 +212,7 @@ NiDX9LightManager::NiDX9LightManager(NiDX9RenderState* pkRenderState,
     m_pkRenderState = pkRenderState;
     m_pkInvalidState = reinterpret_cast<const NiDynamicEffectState*>(-1);
     m_pkD3DDevice9 = static_cast<D3DDevicePtr>(device);
-    (*reinterpret_cast<UInt32 (__stdcall ***)(void*)>(device))[1](device);
+    m_pkD3DDevice9->AddRef();  // was a raw COM vtable call (slot 1 = IUnknown::AddRef); the RHI vtable differs
     m_uiNextAvailableIndex = 0;
     memset((void*)m_auiValidIndices, 0, 
         LIGHTINDEXARRAYSIZE * sizeof(unsigned int));

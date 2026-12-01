@@ -38,10 +38,10 @@ void ScreenShot::TakeScreenShot(const char* apFilename)
     const char* pFilename = apFilename;
     NiDX9Renderer* pRenderer = Renderer::spRenderer.m_pObject;
     NiPixelFormat kFormat;
-    LPDIRECT3DDEVICE9 pDevice = pRenderer->GetD3DDevice();
+    rhi::Device* pDevice = pRenderer->GetD3DDevice();
     kFormat = *pRenderer->GetDefaultBackBuffer()->GetPixelFormat();
     NiDX9PixelFormat::DetermineD3DFormat(kFormat);
-    IDirect3DSurface9* pSurface;
+    rhi::Surface* pSurface;
     if (pDevice->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pSurface))
     {
         Warning("ScreenShot: Unable to get back buffer.");

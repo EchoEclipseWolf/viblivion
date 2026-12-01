@@ -26,7 +26,7 @@ public:
     Type m_eType;                     // 04. Name src: Gamebryo 1.2.2.6
     UInt32 m_ePool;                   // 08 (D3DPOOL). Name src: Gamebryo 1.2.2.6
     UInt32 m_uiUsage;                 // 0C. Name src: Gamebryo 1.2.2.6
-    LPDIRECT3DRESOURCE9 m_pkD3DResource; // 10. Name src: Gamebryo 1.2.2.6
+    rhi::Resource* m_pkD3DResource; // 10. Name src: Gamebryo 1.2.2.6
 };
 
 #endif

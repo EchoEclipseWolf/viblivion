@@ -108,7 +108,7 @@ public:
 private:
     UInt32 m_uiIndex;                     // 00. Name src: Gamebryo 1.2.2.6
     NiVBBlock* m_pkBlock;                 // 04. Name src: Gamebryo 1.2.2.6
-    LPDIRECT3DVERTEXBUFFER9 m_pkVB;                         // 08. Name src: Gamebryo 1.2.2.6
+    rhi::VertexBuffer* m_pkVB;                         // 08. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiOffset;                    // 0C. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiLockFlags;                 // 10. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiSize;                      // 14. Name src: Gamebryo 1.2.2.6

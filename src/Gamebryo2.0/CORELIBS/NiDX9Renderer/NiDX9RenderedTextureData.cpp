@@ -60,8 +60,8 @@ const NiPixelFormat* NiDX9RenderedTextureData::CreateSurf(
     if (texture->m_ucUnrecovered34)
         d3dFormat = texture->m_uiUnrecovered38;
 
-    LPDIRECT3DDEVICE9 pkD3DDevice9 = GetRenderer()->m_pkD3DDevice9;
-    LPDIRECT3DTEXTURE9 pkD3DTexture = NULL;
+    rhi::Device* pkD3DDevice9 = GetRenderer()->m_pkD3DDevice9;
+    rhi::Texture* pkD3DTexture = NULL;
     HRESULT eD3DRet = pkD3DDevice9->CreateTexture(m_uiWidth, m_uiHeight, 1,
         usage, (D3DFORMAT)d3dFormat, (D3DPOOL)pool, &pkD3DTexture, NULL);
     if (FAILED(eD3DRet))
@@ -128,7 +128,7 @@ NiDX9RenderedTextureData* NiDX9RenderedTextureData::Create(NiRenderedTexture* pk
 
     D3DBaseTexturePtr pkD3DBaseTex = pkThis->GetD3DTexture();
     assert(pkD3DBaseTex != NULL);
-    LPDIRECT3DSURFACE9 pkSurf = NULL;
+    rhi::Surface* pkSurf = NULL;
     
     // Grab the Ni2DBuffer from the NiRenderedTexture. This will
     // hold the DX9 Surface that we are rendering to.
@@ -139,8 +139,14 @@ NiDX9RenderedTextureData* NiDX9RenderedTextureData::Create(NiRenderedTexture* pk
     // To get the 1st mip surface of the texture, we must have a 
     // Direct3DTexture9. Note that the QueryInterface method bumps the 
     // refcount up one.
-    HRESULT hr = pkD3DBaseTex->QueryInterface(IID_IDirect3DTexture9, 
-        (LPVOID *)&pkD3DTex);
+    // RHI: QueryInterface(IID_IDirect3DTexture9) becomes a resource type check.
+    HRESULT hr = D3DERR_INVALIDCALL;
+    if (pkD3DBaseTex->GetType() == D3DRTYPE_TEXTURE)
+    {
+        pkD3DTex = static_cast<D3DTexturePtr>(pkD3DBaseTex);
+        pkD3DTex->AddRef();
+        hr = D3D_OK;
+    }
 
     if (FAILED(hr))
     {

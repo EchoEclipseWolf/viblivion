@@ -7,7 +7,7 @@
 #include "BSShared/BSArchive.h"
 #include "BSShared/NiObjectGarbage.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiQuatTransform.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.h"

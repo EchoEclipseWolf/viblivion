@@ -6,8 +6,7 @@
 #   python -I toolchain\build_x64.py --clean            delete build\x64 first
 # Uses each vcproj's includes, defines, EH/RTTI and per-file settings; incremental via /sourceDependencies.
 # Results: build\x64\report.json and build\x64\<project>\log\*.log.
-# The 2005 DirectX SDK goes last on the include path, so only d3dx9*.h comes from it (avoids the HMONITOR
-# redefinition).
+# No DirectX SDK: the D3D9 vocabulary and D3DX math come from src/RHI (D3D9Defs.h, D3DXMath.h).
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +14,6 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TC = os.path.join(ROOT, 'toolchain')
 OUT = os.path.join(ROOT, 'build', 'x64')
-DXSDK = os.path.join(TC, 'dxsdk_oct2005')
 EXTRA_DEFINES = ['TES4_FPS_UNLOCK', 'TES4_OBSE', 'TES4_X64', 'TES4_PTR64', '_WIN32_WINNT=0x0601', 'WINVER=0x0601']
 # Audit builds, e.g. TES4_X64_AUDIT_DEFINES=TES4_X64_AUDIT (rebuilds what it touches).
 EXTRA_DEFINES += [d for d in os.environ.get('TES4_X64_AUDIT_DEFINES', '').split(';') if d]
@@ -35,8 +33,6 @@ def load_env():
     env = dict(l.split('=', 1) for l in out.splitlines() if '=' in l and not l.startswith('='))
     if 'VCToolsInstallDir' not in env:
         sys.exit('vcvarsall x64 failed')
-    env['INCLUDE'] = env['INCLUDE'].rstrip(';') + ';' + os.path.join(DXSDK, 'Include')
-    env['LIB'] = env['LIB'].rstrip(';') + ';' + os.path.join(DXSDK, 'Lib', 'x64')
     os.makedirs(OUT, exist_ok=True)
     json.dump(env, open(cache, 'w'), indent=0)
     return env
@@ -105,7 +101,8 @@ class Unit:
 def collect(selected, file_filter):
     units = []
     for name, vcproj, cfgname in projects():
-        if selected and name not in selected:
+        rhi = name == 'Oblivion' and (not selected or 'RHI' in selected)
+        if selected and name not in selected and not rhi:
             continue
         root = ET.parse(vcproj).getroot()
         cfg = next(c for c in root.iter('Configuration') if c.get('Name') == cfgname)
@@ -127,7 +124,7 @@ def collect(selected, file_filter):
                         if t.get('Name') == 'VCCLCompilerTool':
                             attrs.update(t.attrib)
             src = os.path.normpath(os.path.join(pdir, rel))
-            if excluded or (file_filter and file_filter.lower() not in src.lower()):
+            if excluded or (selected and name not in selected) or (file_filter and file_filter.lower() not in src.lower()):
                 continue
             flags = cl_flags(attrs) + ['/D' + d for d in FILE_DEFINES.get(os.path.basename(src), [])]
             finc = inc
@@ -135,7 +132,34 @@ def collect(selected, file_filter):
                 flags.append('/DTES4_FFMPEG')
                 finc = inc + [os.path.join(FFMPEG, 'include')]
             units.append(Unit(name, pdir, src, flags, finc))
+        if rhi:
+            units += rhi_units(flags_base=cl_flags(dict(tool.attrib)), inc=inc, file_filter=file_filter)
     return units
+
+
+# The render hardware interface (src\RHI) and its backends are not in the VS2005 projects (the Vulkan backend
+# needs a modern compiler): they build as project "RHI" with the Oblivion project's settings plus C++17 and the
+# vendored Vulkan headers, volk and VMA.
+RHI_DIR = os.path.join(ROOT, 'src', 'RHI')
+THIRD_PARTY = os.path.join(ROOT, 'src', 'ThirdParty')
+
+
+def rhi_units(flags_base, inc, file_filter):
+    extra_inc = [os.path.join(THIRD_PARTY, 'vulkan-headers', 'include'), os.path.join(THIRD_PARTY, 'volk'),
+                 os.path.join(THIRD_PARTY, 'vma'), os.path.join(THIRD_PARTY, 'shaderc', 'include')]
+    srcs = []
+    for d, _, fs in os.walk(RHI_DIR):
+        srcs += [os.path.join(d, f) for f in fs if f.endswith(('.cpp', '.c'))]
+    srcs.append(os.path.join(THIRD_PARTY, 'volk', 'volk.c'))
+    res = []
+    for src in sorted(srcs):
+        if file_filter and file_filter.lower() not in src.lower():
+            continue
+        flags = [f for f in flags_base if f not in ('/TC', '/TP')]
+        flags += ['/TC'] if src.endswith('.c') else ['/std:c++17', '/Zc:__cplusplus']
+        flags += ['/DVK_NO_PROTOTYPES', '/DVK_USE_PLATFORM_WIN32_KHR', '/DNOMINMAX']
+        res.append(Unit('RHI', os.path.dirname(src), src, flags, inc + extra_inc))
+    return res
 
 
 ERR = re.compile(r'(?:error|fatal error) (C\d+|LNK\d+):')
@@ -224,6 +248,50 @@ def main():
         if fails:
             sys.exit(f'{len(fails)} units failed; not linking')
         link_all(units, env)
+        precompile_shaders(env)
+
+
+# Build-time SPIR-V of the game's shader packages (build/x64/VkShaders, installed next to the exe) so a first launch
+# compiles nothing. Needs the game data: OBLIVION_DIR (skipped without it).
+def precompile_shaders(env):
+    game = os.environ.get('OBLIVION_DIR', '')
+    shaders = os.path.join(game, 'Data', 'Shaders')
+    if not game or not os.path.isdir(shaders):
+        print('shader precompile skipped (set OBLIVION_DIR to the game folder)')
+        return
+    tool_dir = os.path.join(TC, 'tools', 'shader_precompile')
+    srcs = [os.path.join(tool_dir, 'shader_precompile.cpp'), os.path.join(RHI_DIR, 'Vulkan', 'DxsoTranslator.cpp'),
+            os.path.join(RHI_DIR, 'Vulkan', 'ShaderCompiler.cpp')]
+    deps = srcs + [os.path.join(RHI_DIR, 'Vulkan', h) for h in ('DxsoTranslator.h', 'ShaderCompiler.h')]
+    obj = os.path.join(OUT, 'shader_precompile')
+    exe = os.path.join(obj, 'shader_precompile.exe')
+    newest = max(os.path.getmtime(f) for f in deps)
+    if not os.path.exists(exe) or os.path.getmtime(exe) < newest:
+        os.makedirs(obj, exist_ok=True)
+        cl = os.path.join(env['VCToolsInstallDir'], 'bin', 'Hostx64', 'x64', 'cl.exe')
+        code, out = run([cl, '/nologo', '/std:c++17', '/O2', '/EHsc', '/MT', '/DNOMINMAX', '/I' + os.path.join(RHI_DIR, 'Vulkan'),
+                         '/I' + os.path.join(THIRD_PARTY, 'shaderc', 'include'), '/Fo' + obj + os.sep, '/Fe' + exe] + srcs, env)
+        if code:
+            sys.exit(f'shader_precompile build failed: {out[-3000:]}')
+    dst = os.path.join(OUT, 'VkShaders')
+    stamp = os.path.join(dst, 'stamp.txt')
+    key = f'{os.path.getmtime(exe)}|' + '|'.join(f'{f}:{os.path.getsize(os.path.join(shaders, f))}'
+                                                  for f in sorted(os.listdir(shaders)) if f.endswith('.sdp'))
+    # Pipeline manifest seeded from a suite run (suite.py --seed-pipelines); the game prewarms its entries.
+    manifest = os.path.join(OUT, 'pipelines.manifest')
+    if os.path.exists(manifest):
+        key += f'|manifest:{os.path.getsize(manifest)}:{os.path.getmtime(manifest)}'
+    if os.path.exists(stamp) and open(stamp).read() == key:
+        return
+    shutil.rmtree(dst, ignore_errors=True)
+    t0 = time.time()
+    code, out = run([exe, shaders, dst], env)
+    print(out.strip().splitlines()[-1] if out.strip() else 'shader_precompile: no output', f'({time.time() - t0:.0f}s)')
+    if code:
+        sys.exit('shader precompile failed')
+    if os.path.exists(manifest):
+        shutil.copy2(manifest, os.path.join(dst, 'pipelines.manifest'))
+    open(stamp, 'w').write(key)
 
 
 def link_all(units, env):
@@ -246,7 +314,7 @@ def link_all(units, env):
         libs.append(lib)
     exe = os.path.join(OUT, 'Oblivion.exe')
     syslibs = ('kernel32 user32 gdi32 advapi32 shell32 ole32 version winmm comctl32 wsock32 uuid dinput8 dsound '
-               'dxguid d3d9 d3dx9 strmiids').split()
+               'dxguid strmiids').split()
     rsp = os.path.join(OUT, 'link.rsp')
     open(rsp, 'w').write('\n'.join([f'"{o}"' for o in byproj.get('Oblivion', [])] + [f'"{l}"' for l in libs] +
                                     [l + '.lib' for l in syslibs] +

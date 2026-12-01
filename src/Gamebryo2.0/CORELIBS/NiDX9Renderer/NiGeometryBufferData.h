@@ -90,7 +90,7 @@ public:
     UInt32 GetIBSize() const { return m_uiIBSize; }
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    LPDIRECT3DINDEXBUFFER9 GetIB() const { return m_pkIB; }
+    rhi::IndexBuffer* GetIB() const { return m_pkIB; }
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     UInt32 GetBaseVertexIndex() const { return m_uiBaseVertexIndex; }
@@ -156,7 +156,7 @@ public:
     }
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    void SetIB(LPDIRECT3DINDEXBUFFER9 pkIB, unsigned int uiIndexCount,
+    void SetIB(rhi::IndexBuffer* pkIB, unsigned int uiIndexCount,
         unsigned int uiIBSize)
     { m_pkIB = pkIB; m_uiIndexCount = uiIndexCount; m_uiIBSize = uiIBSize; }
     // Name src: Gamebryo 1.2.2.6.
@@ -174,7 +174,7 @@ protected:
     UInt32 m_uiFlags;  // Name src: Gamebryo 1.2.2.6
     NiGeometryGroup* m_pkGeometryGroup;  // Name src: Gamebryo 1.2.2.6
     UInt32 m_uiFVF;  // Name src: Gamebryo 1.2.2.6
-    LPDIRECT3DVERTEXDECLARATION9 m_hDeclaration;  // Name src: Gamebryo 1.2.2.6
+    rhi::VertexDeclaration* m_hDeclaration;  // Name src: Gamebryo 1.2.2.6
     bool m_bSoftwareVP;  // Name src: Gamebryo 1.2.2.6
     // This is the number of verts to be drawn, and the maximum number of
     // verts that will ever be drawn, while each NiVBChip holds the number of
@@ -188,7 +188,7 @@ protected:
     // m_uiIBSize holds the total number of indices allocated in the IB.
     UInt32 m_uiIndexCount;  // Name src: Gamebryo 1.2.2.6
     UInt32 m_uiIBSize;  // Name src: Gamebryo 1.2.2.6
-    LPDIRECT3DINDEXBUFFER9 m_pkIB;  // Name src: Gamebryo 1.2.2.6
+    rhi::IndexBuffer* m_pkIB;  // Name src: Gamebryo 1.2.2.6
     UInt32 m_uiBaseVertexIndex;  // Name src: Gamebryo 1.2.2.6
     D3DPRIMITIVETYPE m_eType;  // Name src: Gamebryo 1.2.2.6
     // Number of triangles drawn versus the maximum that will ever be drawn.

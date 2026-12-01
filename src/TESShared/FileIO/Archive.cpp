@@ -283,6 +283,10 @@ ArchiveFile* Archive::GetFileByFileEntry(BSFileEntry* apFileEntry, UInt32 aiBuff
     return result;
 }
 
+#ifdef TES4_FPS_UNLOCK
+int LooseFileExists(const char* apPath);  // FileFinder.cpp
+#endif
+
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0042C1D0 XB1.2.1 0x82144CB8 PC1.2 0x0042BF70 PC1.1 0x0042A690 PC1.0 0x0042A7E0 XB1.0 ?.
 bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
@@ -303,8 +307,13 @@ bool Archive::CheckInvalidateFile(BSFileEntry* apFile, const char* apFileName)
 #else
             LARGE_INTEGER archiveTime;
             archiveTime.QuadPart = ArchiveFileTime;
+#ifdef TES4_FPS_UNLOCK
+            if (LooseFileExists(pfilename) && _stat(pfilename, &stats) != -1 &&
+                stats.st_mtime > archiveTime.QuadPart)
+#else
             if (_stat(pfilename, &stats) != -1 &&
                 stats.st_mtime > archiveTime.QuadPart)
+#endif
 #endif
             {
                 apFile->iOffset &= 0x80000000;

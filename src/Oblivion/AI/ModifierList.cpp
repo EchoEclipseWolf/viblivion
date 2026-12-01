@@ -160,7 +160,7 @@
 #include <xmmintrin.h>
 #include "BSHavok/bhkRigidBody.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
 #include <hkdynamics/phantom/hkShapePhantom.h>

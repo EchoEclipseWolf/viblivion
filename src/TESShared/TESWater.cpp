@@ -31,7 +31,7 @@
 #include "BSShared/BSCullingProcess.h"
 #include "BSShared/BSWindModifier.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
@@ -1342,7 +1342,7 @@ void TESWaterSystem::RenderWaterGroupStencil(NiCamera* apCamera, NiNode* apScene
     pSky->Cull(kCuller);
 
     // Clip the scene at the water plane.
-    IDirect3DDevice9* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
+    rhi::Device* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
     ((NiD3DRenderer*)NiRenderer::GetRenderer())->SetCameraData(spCamera);
     kCuller.SetFrustum(spCamera->GetViewFrustum());
     D3DXMATRIXA16 kView = *(D3DXMATRIX*)&((NiD3DRenderer*)BSShaderManager::pRenderer)->m_kD3DView;

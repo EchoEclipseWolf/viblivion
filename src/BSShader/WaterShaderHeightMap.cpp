@@ -279,12 +279,12 @@ void WaterShaderHeightMap::CreateConstantMaps()
 // FUNCTION PC1.2.1 0x007E06B0 XB1.2.1 0x826FBE60 PC1.2 0x007EF6B0 PC1.1 0x008803C0 PC1.0 0x00881F50 XB1.0 ?.
 void WaterShaderHeightMap::FillWaterUtilityTextures(bool* abFirstTimeThrough)
 {
-    IDirect3DTexture9* pTexture;
+    rhi::Texture* pTexture;
     D3DLOCKED_RECT kRect;
     if (*abFirstTimeThrough)
     {
         NiRenderedTexture* pFirst = spTexture0->GetTexture();
-        pTexture = (IDirect3DTexture9*)((NiDX9TextureData*)pFirst->GetRendererData())->GetD3DTexture();
+        pTexture = (rhi::Texture*)((NiDX9TextureData*)pFirst->GetRendererData())->GetD3DTexture();
         pTexture->LockRect(0, &kRect, 0, 0);
         float* pDst = (float*)kRect.pBits;
         for (SInt32 i = 0; i < WaterShaderHeightMap::iGridResolution; ++i)
@@ -296,7 +296,7 @@ void WaterShaderHeightMap::FillWaterUtilityTextures(bool* abFirstTimeThrough)
         *abFirstTimeThrough = false;
     }
     NiRenderedTexture* pRendered = spTexture1 ? spTexture1->m_spRenderedTexture : NiPointer<NiRenderedTexture>();
-    pTexture = (IDirect3DTexture9*)((NiDX9TextureData*)pRendered->GetRendererData())->GetD3DTexture();
+    pTexture = (rhi::Texture*)((NiDX9TextureData*)pRendered->GetRendererData())->GetD3DTexture();
     pTexture->LockRect(0, &kRect, 0, 0);
     float* pDst = (float*)kRect.pBits;
     for (SInt32 i = 0; i < WaterShaderHeightMap::iGridResolution; ++i)
@@ -321,7 +321,7 @@ void WaterShaderHeightMap::FillFFTUtilityTextures(SInt32 iResolution, SInt32 iLo
     float* pfTable = new float[iResolution];
     UInt16* pusIndices = new UInt16[iResolution];
     memset(pfTable, 0, iResolution * 4);
-    IDirect3DTexture9* pTexture = (IDirect3DTexture9*)((NiDX9TextureData*)spTexture3->GetTexture()->GetRendererData())->GetD3DTexture();
+    rhi::Texture* pTexture = (rhi::Texture*)((NiDX9TextureData*)spTexture3->GetTexture()->GetRendererData())->GetD3DTexture();
     D3DLOCKED_RECT kRect;
     for (SInt32 i = 0; i < iResolution; ++i)
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
@@ -357,7 +357,7 @@ void WaterShaderHeightMap::FillFFTUtilityTextures(SInt32 iResolution, SInt32 iLo
     delete pfTable;
     delete pusIndices;
     NiRenderedTexture* pRendered = spTexture2 ? spTexture2->m_spRenderedTexture : NiPointer<NiRenderedTexture>();
-    pTexture = (IDirect3DTexture9*)((NiDX9TextureData*)pRendered->GetRendererData())->GetD3DTexture();
+    pTexture = (rhi::Texture*)((NiDX9TextureData*)pRendered->GetRendererData())->GetD3DTexture();
     float* pfButterfly = new float[iResolution * 64];
     SInt32 iBytes = iResolution << 8;
     memset(pfButterfly, 0, iBytes);

@@ -649,8 +649,8 @@ NiD3DVertexShader* BSShader::CompileVertexShaderHLSL(const char* apPath, const D
         }
         else
         {
-            IDirect3DVertexShader9* pHandle = 0;
-            IDirect3DDevice9* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
+            rhi::VertexShader* pHandle = 0;
+            rhi::Device* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
             if (pDevice->CreateVertexShader((const DWORD*)pCode, &pHandle))
             {
                 char perror[260];
@@ -855,8 +855,8 @@ NiD3DPixelShader* BSShader::CompilePixelShaderHLSL(const char* apPath, const D3D
         }
         else
         {
-            IDirect3DPixelShader9* pHandle = 0;
-            IDirect3DDevice9* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
+            rhi::PixelShader* pHandle = 0;
+            rhi::Device* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
             if (pDevice->CreatePixelShader((const DWORD*)pCode, &pHandle))
             {
                 char perror[260];

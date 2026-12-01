@@ -2,7 +2,7 @@
 #ifndef GAMEBRYO_NID3DSHADERPROGRAMCREATORHLSL_H
 #define GAMEBRYO_NID3DSHADERPROGRAMCREATORHLSL_H
 
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShaderProgramCreator.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShaderProgramFactory.h"
 #include "Types.h"

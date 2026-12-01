@@ -2,6 +2,6 @@
 #ifndef GAMEBRYO_D3DX9CONSTANTTABLE_H
 #define GAMEBRYO_D3DX9CONSTANTTABLE_H
 
-#include <d3dx9shader.h>
+#include "RHI/D3DXMath.h"
 
 #endif

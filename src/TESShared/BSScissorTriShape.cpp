@@ -60,7 +60,7 @@ void BSScissorTriShape::RenderImmediate(NiRenderer* pkRenderer)
         if ((kRect.left < 0 && kRect.right < 0) || (kRect.left > 1 && kRect.right > 1)
             || (kRect.top < 0 && kRect.bottom < 0) || (kRect.top > 1 && kRect.bottom > 1))
         {
-            LPDIRECT3DDEVICE9 pDevice = ((NiDX9Renderer*)pkRenderer)->m_pkD3DDevice9;
+            rhi::Device* pDevice = ((NiDX9Renderer*)pkRenderer)->m_pkD3DDevice9;
             pDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
             ((NiDX9Renderer*)pkRenderer)->m_pkD3DDevice9->SetScissorRect((const RECT*)&kRect.left);
             bScissor = true;

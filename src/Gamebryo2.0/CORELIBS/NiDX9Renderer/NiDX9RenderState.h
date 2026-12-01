@@ -182,7 +182,7 @@ public:
 inline bool NiDX9RenderState::SetPixelShaderConstantB(UInt32 startRegister,
     const int* pbConstantData, UInt32 count, bool bSave)
 {
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(m_pkD3DDevice);
+    rhi::Device* device = static_cast<rhi::Device*>(m_pkD3DDevice);
     return device->SetPixelShaderConstantB(startRegister, pbConstantData,
         count) >= 0;
 }
@@ -192,7 +192,7 @@ inline bool NiDX9RenderState::SetPixelShaderConstantB(UInt32 startRegister,
 inline bool NiDX9RenderState::SetPixelShaderConstantF(UInt32 startRegister,
     const float* pfConstantData, UInt32 count, bool bSave)
 {
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(m_pkD3DDevice);
+    rhi::Device* device = static_cast<rhi::Device*>(m_pkD3DDevice);
     return device->SetPixelShaderConstantF(startRegister, pfConstantData,
         count) >= 0;
 }
@@ -202,7 +202,7 @@ inline bool NiDX9RenderState::SetPixelShaderConstantF(UInt32 startRegister,
 inline bool NiDX9RenderState::SetPixelShaderConstantI(UInt32 startRegister,
     const int* piConstantData, UInt32 count, bool bSave)
 {
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(m_pkD3DDevice);
+    rhi::Device* device = static_cast<rhi::Device*>(m_pkD3DDevice);
     return device->SetPixelShaderConstantI(startRegister, piConstantData,
         count) >= 0;
 }
@@ -212,7 +212,7 @@ inline bool NiDX9RenderState::SetPixelShaderConstantI(UInt32 startRegister,
 inline bool NiDX9RenderState::SetVertexShaderConstantB(UInt32 startRegister,
     const int* pbConstantData, UInt32 count, bool bSave)
 {
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(m_pkD3DDevice);
+    rhi::Device* device = static_cast<rhi::Device*>(m_pkD3DDevice);
     return device->SetVertexShaderConstantB(startRegister, pbConstantData,
         count) >= 0;
 }
@@ -222,7 +222,7 @@ inline bool NiDX9RenderState::SetVertexShaderConstantB(UInt32 startRegister,
 inline bool NiDX9RenderState::SetVertexShaderConstantF(UInt32 startRegister,
     const float* pfConstantData, UInt32 count, bool bSave)
 {
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(m_pkD3DDevice);
+    rhi::Device* device = static_cast<rhi::Device*>(m_pkD3DDevice);
     return device->SetVertexShaderConstantF(startRegister, pfConstantData,
         count) >= 0;
 }
@@ -232,7 +232,7 @@ inline bool NiDX9RenderState::SetVertexShaderConstantF(UInt32 startRegister,
 inline bool NiDX9RenderState::SetVertexShaderConstantI(UInt32 startRegister,
     const int* piConstantData, UInt32 count, bool bSave)
 {
-    IDirect3DDevice9* device = static_cast<IDirect3DDevice9*>(m_pkD3DDevice);
+    rhi::Device* device = static_cast<rhi::Device*>(m_pkD3DDevice);
     return device->SetVertexShaderConstantI(startRegister, piConstantData,
         count) >= 0;
 }

@@ -6,7 +6,7 @@
 #include "BSShader/BSShaderManager.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShader.h"
 
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Types.h"
 
 // CLASS ID3DXInclude. Name src: FNV PDB

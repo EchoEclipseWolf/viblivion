@@ -81,7 +81,7 @@
 #include "BSShader/ShadowSceneNode.h"
 #include "BSShared/BSCullingProcess.h"
 #include "BSShared/BSWindModifier.h"
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiInterpolator.h"

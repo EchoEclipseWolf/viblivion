@@ -25,8 +25,8 @@
 #include "BSShared/BSCullingProcess.h"
 #include "BSShared/BSWindModifier.h"
 #include <ctype.h>
-#include <d3dx9.h>
-#include <d3dx9tex.h>
+#include "RHI/D3DXMath.h"
+
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
@@ -272,7 +272,7 @@ SettingT<INISettingCollection> MoviePlayer::iPreloadSizeLimit("iPreloadSizeLimit
 SettingT<INISettingCollection> MoviePlayer::iIntroSequencePriority("iIntroSequencePriority:General", 3);
 
 // Declarations of code that stayed in its original file.
-IDirect3DTexture9* CreateTileTexture(IDirect3DDevice9* apDevice, D3DFORMAT aeFormat, UInt32 auiPitch, UInt32 auiBytesPerPixel, UInt32 auiWidth, UInt32 auiHeight);
+rhi::Texture* CreateTileTexture(rhi::Device* apDevice, D3DFORMAT aeFormat, UInt32 auiPitch, UInt32 auiBytesPerPixel, UInt32 auiWidth, UInt32 auiHeight);
 void Draw_Bink_textures(BinkTextures* apTextures, float afX, float afY, float afScaleX, float afScaleY);
 
 // Whether movie frames are held.
@@ -283,8 +283,8 @@ bool g_bMovieFramesHeld;
 // The preloaded movie.
 
 static UInt32 RoundUpTileSize(UInt32 auiSize);
-static void DrawTile(IDirect3DDevice9* apDevice, float afX, float afY, float afScaleX, float afScaleY, SInt32 aiWidth, SInt32 aiHeight);
-static void SetTileRenderStates(IDirect3DDevice9* apDevice);
+static void DrawTile(rhi::Device* apDevice, float afX, float afY, float afScaleX, float afScaleY, SInt32 aiWidth, SInt32 aiHeight);
+static void SetTileRenderStates(rhi::Device* apDevice);
 #ifdef XENON
 // Bink YUV-to-RGB shader sources. Name src: RAD Bink SDK
 static const char StrPositionAndTexCoordPassThrough[] =
@@ -321,11 +321,11 @@ static const char StrYCrCbAToRGBA[] =
     "                               ";
 
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82AF1130 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: RAD Bink SDK
-static IDirect3DPixelShader9* YCrCbToRGBNoPixelAlpha;
+static rhi::PixelShader* YCrCbToRGBNoPixelAlpha;
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82AF1134 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: RAD Bink SDK
-static IDirect3DPixelShader9* YCrCbAToRGBA;
+static rhi::PixelShader* YCrCbAToRGBA;
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82AF1138 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: RAD Bink SDK
-static IDirect3DVertexShader9* PositionAndTexCoordPassThrough;
+static rhi::VertexShader* PositionAndTexCoordPassThrough;
 
 // Name src: RAD Bink SDK.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211B9D0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
@@ -350,7 +350,7 @@ void Free_Bink_shaders()
 
 // Name src: RAD Bink SDK.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211BA48 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
-SInt32 Create_Bink_shaders(IDirect3DDevice9* apDevice)
+SInt32 Create_Bink_shaders(rhi::Device* apDevice)
 {
     HRESULT hr;
     ID3DXBuffer* pBuffer = 0;
@@ -437,9 +437,9 @@ static UInt32 RoundUpTileSize(UInt32 auiSize)
 #ifndef XENON // no Xbox counterpart (PC-only API)
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x0040F6A0 XB1.2.1 - PC1.2 0x0040F670 PC1.1 0x0040F150 PC1.0 0x0040F280 XB1.0 -.
-IDirect3DTexture9* CreateTileTexture(IDirect3DDevice9* apDevice, D3DFORMAT aeFormat, UInt32 auiPitch, UInt32 auiBytesPerPixel, UInt32 auiWidth, UInt32 auiHeight)
+rhi::Texture* CreateTileTexture(rhi::Device* apDevice, D3DFORMAT aeFormat, UInt32 auiPitch, UInt32 auiBytesPerPixel, UInt32 auiWidth, UInt32 auiHeight)
 {
-    IDirect3DTexture9* texture = 0;
+    rhi::Texture* texture = 0;
     D3DLOCKED_RECT rect;
     if ((apDevice->CreateTexture(auiWidth, auiHeight, 1, D3DUSAGE_DYNAMIC, aeFormat, D3DPOOL_DEFAULT, &texture, 0) >= 0
         || apDevice->CreateTexture(auiWidth, auiHeight, 1, 0, aeFormat, D3DPOOL_MANAGED, &texture, 0) >= 0)
@@ -462,7 +462,7 @@ IDirect3DTexture9* CreateTileTexture(IDirect3DDevice9* apDevice, D3DFORMAT aeFor
 #ifndef XENON // no Xbox counterpart (PC-only API)
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x0040F760 XB1.2.1 - PC1.2 0x0040F730 PC1.1 0x0040F210 PC1.0 0x0040F340 XB1.0 -.
-static void DrawTile(IDirect3DDevice9* apDevice, float afX, float afY, float afScaleX, float afScaleY, SInt32 aiWidth, SInt32 aiHeight)
+static void DrawTile(rhi::Device* apDevice, float afX, float afY, float afScaleX, float afScaleY, SInt32 aiWidth, SInt32 aiHeight)
 {
     BinkVertex vertices[4];
     vertices[0].x = afX;
@@ -490,7 +490,7 @@ static void DrawTile(IDirect3DDevice9* apDevice, float afX, float afY, float afS
 // Sets the states for drawing movie tiles.
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x0040F970 XB1.2.1 - PC1.2 0x0040F940 PC1.1 0x0040F6B0 PC1.0 0x0040F7E0 XB1.0 -.
-static void SetTileRenderStates(IDirect3DDevice9* apDevice)
+static void SetTileRenderStates(rhi::Device* apDevice)
 {
     apDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
 #ifndef XENON // Xenon has no fixed-function texture stages
@@ -516,7 +516,7 @@ void Draw_Bink_textures(BinkTextures* apTextures, float afX, float afY, float af
     apTextures->pDevice->SetRenderState(D3DRS_ZENABLE, FALSE);
     apTextures->pDevice->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
     apTextures->pDevice->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
-    IDirect3DTexture9** texture = apTextures->ppTextures;
+    rhi::Texture** texture = apTextures->ppTextures;
     float tile = (float)apTextures->uiTileSize;
     float stepX = tile * afScaleX;
     float stepY = tile * afScaleY;
@@ -661,7 +661,7 @@ void MoviePlayer::WaitForSequenceToEnd()
 // Creates the textures a movie is decoded into.
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 0x0040FEE0 XB1.2.1 - PC1.2 0x0040FEB0 PC1.1 0x0040F330 PC1.0 0x0040F460 XB1.0 -.
-BinkTextures* Create_Bink_textures(IDirect3DDevice9* apDevice, UInt32 auiWidth, UInt32 auiHeight, UInt32 auiBytesPerPixel, UInt32 auiTileSize, D3DFORMAT aeFormat)
+BinkTextures* Create_Bink_textures(rhi::Device* apDevice, UInt32 auiWidth, UInt32 auiHeight, UInt32 auiBytesPerPixel, UInt32 auiTileSize, D3DFORMAT aeFormat)
 {
     UInt32 tilesX = auiWidth / auiTileSize;
     UInt32 remWidth = auiWidth % auiTileSize;
@@ -672,7 +672,7 @@ BinkTextures* Create_Bink_textures(IDirect3DDevice9* apDevice, UInt32 auiWidth, 
     UInt32 lastHeight = RoundUpTileSize(remHeight);
     UInt32 count = (auiWidth + auiTileSize - 1) / auiTileSize * ((auiHeight + auiTileSize - 1) / auiTileSize);
 #ifdef TES4_PTR64  // pointer array: 8 bytes per texture
-    BinkTextures* textures = (BinkTextures*)g_formHeap.AllocateMemory(count * sizeof(IDirect3DTexture9*) + sizeof(BinkTextures), 1);
+    BinkTextures* textures = (BinkTextures*)g_formHeap.AllocateMemory(count * sizeof(rhi::Texture*) + sizeof(BinkTextures), 1);
 #else
     BinkTextures* textures = (BinkTextures*)g_formHeap.AllocateMemory(count * 4 + sizeof(BinkTextures), 1);
 #endif
@@ -690,11 +690,11 @@ BinkTextures* Create_Bink_textures(IDirect3DDevice9* apDevice, UInt32 auiWidth, 
     textures->uiCount = count;
     textures->uiRemHeight = remHeight;
     textures->uiPitch = pitch;
-    textures->ppTextures = (IDirect3DTexture9**)(textures + 1);
+    textures->ppTextures = (rhi::Texture**)(textures + 1);
     textures->uiTilesY = tilesY;
     textures->uiTileSize = auiTileSize;
     textures->eFormat = aeFormat;
-    IDirect3DTexture9** texture = textures->ppTextures;
+    rhi::Texture** texture = textures->ppTextures;
     for (UInt32 y = 0; y < textures->uiTilesY; y++)
     {
         for (UInt32 x = 0; x < textures->uiTilesX; x++)
@@ -806,7 +806,7 @@ void* PhysicalAllocRetry(SIZE_T auiSize, ULONG_PTR auiMaxAddress, ULONG_PTR auiA
 // Releases a Bink texture set's textures and their physical memory (RAD's Xenon sample code).
 // Name src: RAD Bink SDK.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211BC38 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
-void Free_Bink_textures(IDirect3DDevice9* apDevice, BINKTEXTURESET* apSet)
+void Free_Bink_textures(rhi::Device* apDevice, BINKTEXTURESET* apSet)
 {
     for (S32 i = 0; i < apSet->bink_buffers.TotalFrames; i++)
     {
@@ -838,10 +838,10 @@ void Free_Bink_textures(IDirect3DDevice9* apDevice, BINKTEXTURESET* apSet)
 // Creates one linear 8-bit plane texture over its own physical memory.
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211BD28 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
-static S32 Create_Bink_texture(U32 auiWidth, U32 auiHeight, D3DFORMAT aeFormat, IDirect3DTexture9** appTexture, void** appBuffer,
+static S32 Create_Bink_texture(U32 auiWidth, U32 auiHeight, D3DFORMAT aeFormat, rhi::Texture** appTexture, void** appBuffer,
     U32* apPitch, U32* apSize)
 {
-    IDirect3DTexture9* texture = (IDirect3DTexture9*)g_formHeap.Allocate(sizeof(IDirect3DTexture9), true);
+    rhi::Texture* texture = (rhi::Texture*)g_formHeap.Allocate(sizeof(rhi::Texture), true);
     if (!texture)
         return 0;
     UINT size = XGSetTextureHeader(auiWidth, auiHeight, 1, D3DUSAGE_CPU_CACHED_MEMORY, aeFormat, (D3DPOOL)0, 0,
@@ -868,7 +868,7 @@ static S32 Create_Bink_texture(U32 auiWidth, U32 auiHeight, D3DFORMAT aeFormat, 
 // Creates the plane textures for each Bink frame buffer (RAD's Xenon sample code).
 // Name src: RAD Bink SDK.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211BE48 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
-S32 Create_Bink_textures(IDirect3DDevice9* apDevice, BINKTEXTURESET* apSet)
+S32 Create_Bink_textures(rhi::Device* apDevice, BINKTEXTURESET* apSet)
 {
     BINKFRAMEBUFFERS* bb = &apSet->bink_buffers;
     for (S32 i = 0; i < bb->TotalFrames; i++)
@@ -907,10 +907,10 @@ void Movie::ClearData()
     {
         NiXenonRenderer* pRenderer = (NiXenonRenderer*)((NiRenderer*)Renderer::spRenderer.m_pObject);
         pRenderer->LockCriticalSection();
-        Free_Bink_textures((IDirect3DDevice9*)dxDevice, pTextureSet);
+        Free_Bink_textures((rhi::Device*)dxDevice, pTextureSet);
         g_formHeap.FreeIfNotNull(pTextureSet);
-        ((IDirect3DDevice9*)dxDevice)->SetPixelShader(0);
-        ((IDirect3DDevice9*)dxDevice)->SetVertexShader(0);
+        ((rhi::Device*)dxDevice)->SetPixelShader(0);
+        ((rhi::Device*)dxDevice)->SetVertexShader(0);
         pRenderer->UnlockCriticalSection();
     }
 #else
@@ -950,14 +950,14 @@ bool Movie::LoadBink(const char* apFileName, bool abSkipWarning, bool abPreloadB
     BinkGetFrameBuffersInfo(pBink, &pTextureSet->bink_buffers);
     if (pTextureSet->bink_buffers.cRcBBufferHeight == 304)
         pTextureSet->bink_buffers.cRcBBufferHeight = 300;
-    if (!Create_Bink_textures((IDirect3DDevice9*)dxDevice, pTextureSet))
+    if (!Create_Bink_textures((rhi::Device*)dxDevice, pTextureSet))
     {
         ePlayingState = MOVIE_NOT_PLAYING;
         return false;
     }
     BinkRegisterFrameBuffers(pBink, &pTextureSet->bink_buffers);
 #else
-    pTextureSet = Create_Bink_textures((IDirect3DDevice9*)this->dxDevice, pBink->Width, pBink->Height, 4, 0x100, D3DFMT_X8R8G8B8);
+    pTextureSet = Create_Bink_textures((rhi::Device*)this->dxDevice, pBink->Width, pBink->Height, 4, 0x100, D3DFMT_X8R8G8B8);
     if (!this->pTextureSet)
     {
         if (!abSkipWarning)
@@ -987,7 +987,7 @@ bool Movie::PlayBackground(const char* apPath, bool abAsync)
         fScale = scale;
         fXCoordOffset = (Renderer::GetScreenWidth() - pBink->Width * scale) * 0.5f;
         fYCoordOffset = 0.0f;
-        pTextureSet = Create_Bink_textures((IDirect3DDevice9*)this->dxDevice, pBink->Width, pBink->Height, 4, 0x100, D3DFMT_X8R8G8B8);
+        pTextureSet = Create_Bink_textures((rhi::Device*)this->dxDevice, pBink->Width, pBink->Height, 4, 0x100, D3DFMT_X8R8G8B8);
         if (!this->pTextureSet)
             this->ePlayingState = MOVIE_NOT_PLAYING;
         else
@@ -1049,7 +1049,7 @@ bool MoviePlayer::CheckContinuePlaying(bool abAllowInterruption)
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
-    if (((IDirect3DDevice9*)((NiD3DRenderer*)NiRenderer::GetRenderer())->m_pkD3DDevice9)->TestCooperativeLevel() < 0)
+    if (((rhi::Device*)((NiD3DRenderer*)NiRenderer::GetRenderer())->m_pkD3DDevice9)->TestCooperativeLevel() < 0)
         return false;
 #endif
     if (MoviePlayer::bStopSequence)
@@ -1096,16 +1096,16 @@ bool Movie::Pass(bool abSkippable, bool abLoop)
             return true;
         }
     }
-    IDirect3DDevice9* device = (IDirect3DDevice9*)dxDevice;
+    rhi::Device* device = (rhi::Device*)dxDevice;
     NiD3DRenderer* renderer = ((NiD3DRenderer*)Renderer::spRenderer.m_pObject);
     device->Clear(0, 0, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);
     if (renderer->m_eFrameState != 1)
-        ((IDirect3DDevice9*)this->dxDevice)->BeginScene();
+        ((rhi::Device*)this->dxDevice)->BeginScene();
     Draw_Bink_textures(this->pTextureSet, fXCoordOffset, fYCoordOffset, fScale, fScale);
     if (renderer->m_eFrameState != 1)
-        ((IDirect3DDevice9*)dxDevice)->EndScene();
+        ((rhi::Device*)dxDevice)->EndScene();
     if (this->ePlayingState != MOVIE_PLAYING_BACKGROUND)
-        ((IDirect3DDevice9*)dxDevice)->Present(0, 0, 0, 0);
+        ((rhi::Device*)dxDevice)->Present(0, 0, 0, 0);
     renderer->SetVertexFormat(D3DFVF_XYZRHW | D3DFVF_TEX1);
     if (iFrameCount < pBink->Frames || abLoop)
         return true;
@@ -1169,7 +1169,7 @@ static F32 afYCrCbToRGB[16] = {
 // Draws the current Bink frame through the YCrCb pixel shaders (RAD's Xenon sample code).
 // Name src: RAD Bink SDK. Locals src: FNV PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211BFA8 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
-void Draw_Bink_textures(IDirect3DDevice9* apDevice, BINKTEXTURESET* apSet, U32 auiWidth, U32 auiHeight, F32 afX, F32 afY,
+void Draw_Bink_textures(rhi::Device* apDevice, BINKTEXTURESET* apSet, U32 auiWidth, U32 auiHeight, F32 afX, F32 afY,
     F32 afScaleX, F32 afScaleY, F32 afAlpha)
 {
     POS_TC_VERTEX vertices[4];
@@ -1320,10 +1320,24 @@ void MoviePlayer::ShowStaticScreen(char* apPath)
     char path[MAX_PATH];
     strcpy(path, "Data\\Video\\");
     strcat(path, apPath);
-    IDirect3DTexture9* texture = 0;
-    IDirect3DDevice9* device = (IDirect3DDevice9*)((NiD3DRenderer*)Renderer::spRenderer.m_pObject)->m_pkD3DDevice9;
-    if (D3DXCreateTextureFromFileA(device, path, &texture))
-        return;
+    rhi::Texture* texture = 0;
+    rhi::Device* device = (rhi::Device*)((NiD3DRenderer*)Renderer::spRenderer.m_pObject)->m_pkD3DDevice9;
+    // RHI: was D3DXCreateTextureFromFileA; read the file and use the backend's loader.
+    {
+        FILE* pFile = fopen(path, "rb");
+        if (!pFile)
+            return;
+        fseek(pFile, 0, SEEK_END);
+        long iSize = ftell(pFile);
+        fseek(pFile, 0, SEEK_SET);
+        void* pData = malloc(iSize > 0 ? iSize : 1);
+        size_t iRead = fread(pData, 1, iSize, pFile);
+        fclose(pFile);
+        HRESULT hr = (iSize > 0 && iRead == (size_t)iSize) ? device->CreateTextureFromFileInMemory(pData, (UINT)iSize, &texture) : E_FAIL;
+        free(pData);
+        if (FAILED(hr))
+            return;
+    }
     device->Clear(0, 0, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);
 #ifndef XENON  // the Xbox only clears and presents; the image is never drawn
     device->BeginScene();

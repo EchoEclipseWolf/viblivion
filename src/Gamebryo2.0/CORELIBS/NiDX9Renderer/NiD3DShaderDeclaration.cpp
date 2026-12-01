@@ -2516,7 +2516,7 @@ bool NiD3DShaderDeclaration::Initialize(NiD3DRenderer* pkRenderer, UInt32 uiMaxS
     m_pkRenderer = pkRenderer;
     m_pkVBManager = pkRenderer->m_pkVBManager;
     m_pkD3DDevice = static_cast<D3DDevicePtr>(pkRenderer->m_pkD3DDevice);
-    static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->AddRef();
+    static_cast<rhi::Device*>(m_pkD3DDevice)->AddRef();
     m_uiEntryCount = uiMaxStreamEntryCount;
     m_uiStreamCount = uiStreamCount;
     m_pkStreamEntries = new Stream[m_uiStreamCount];

@@ -926,9 +926,9 @@ void NiD3DRenderState::SetTexture(UInt32 sampler, void* texture)
     if (m_apkTextureStageTextures[sampler] != texture)
     {
         m_apkTextureStageTextures[sampler] = static_cast<D3DBaseTexturePtr>(texture);
-        static_cast<IDirect3DDevice9*>(
+        static_cast<rhi::Device*>(
             static_cast<NiDX9RenderState*>(this)->m_pkD3DDevice)->SetTexture(
-            sampler, (IDirect3DBaseTexture9 *)(texture));
+            sampler, (rhi::BaseTexture *)(texture));
     }
 }
 
@@ -951,7 +951,7 @@ void NiD3DRenderState::ClearTexture(void* texture)
         if (m_apkTextureStageTextures[sampler] == texture)
         {
             m_apkTextureStageTextures[sampler] = 0;
-            static_cast<IDirect3DDevice9*>(
+            static_cast<rhi::Device*>(
                 static_cast<NiDX9RenderState*>(this)->m_pkD3DDevice)->
                 SetTexture(sampler, 0);
         }

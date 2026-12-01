@@ -3,7 +3,7 @@
 #ifndef TESSHARED_EXTRACELL3D_H
 #define TESSHARED_EXTRACELL3D_H
 
-#include <d3d9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
 #include "TESShared/ExtraDataList.h"
 

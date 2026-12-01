@@ -22,7 +22,7 @@
 #include "BSHavok/bhkRigidBody.h"
 #include "BSShared/BSArchive.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTArrayImpl.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.h"

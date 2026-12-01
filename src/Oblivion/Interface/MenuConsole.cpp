@@ -22,7 +22,7 @@
 #include "BSHavok/bhkRigidBody.h"
 #include "BSShared/BSXFlags.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiVBDynamicSet.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAVObject.h"

@@ -2,7 +2,7 @@
 #ifndef GAMEBRYO_NID3DUTILITY_H
 #define GAMEBRYO_NID3DUTILITY_H
 
-#include <d3d9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiPoint3.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTransform.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiMatrix3.h"

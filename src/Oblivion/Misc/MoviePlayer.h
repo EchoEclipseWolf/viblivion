@@ -2,7 +2,7 @@
 #ifndef OBLIVION_MISC_MOVIEPLAYER_H
 #define OBLIVION_MISC_MOVIEPLAYER_H
 
-#include <d3d9.h>
+#include "RHI/D3DXMath.h"
 #include "SDK/BinkSDK/bink.h"
 #include "TESShared/Settings/Setting.h"
 #include "Types.h"
@@ -126,13 +126,13 @@ public:
     static void Pause();
 };
 
-struct IDirect3DDevice9;
+struct rhi::Device;
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x00410310 XB1.2.1 INLINEE PC1.2 0x004102E0 PC1.1 0x0040FBB0 PC1.0 0x0040FD10 XB1.0 ?.
 void InitBinkSound();
 // Name src: RAD Bink SDK.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211BA48 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
-SInt32 Create_Bink_shaders(IDirect3DDevice9* apDevice);
+SInt32 Create_Bink_shaders(rhi::Device* apDevice);
 // Name src: RAD Bink SDK.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211B9D0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void Free_Bink_shaders();
@@ -151,7 +151,7 @@ enum PLAYING_STATE
 // CLASS BinkTextures. Name src: inferred
 struct BinkTextures
 {
-    IDirect3DDevice9* pDevice;      // 00. Name src: inferred
+    rhi::Device* pDevice;      // 00. Name src: inferred
     D3DFORMAT eFormat;              // 04. Name src: inferred
     UInt32 uiBytesPerPixel;         // 08. Name src: inferred
     UInt32 uiWidth;                 // 0C. Name src: inferred
@@ -167,7 +167,7 @@ struct BinkTextures
     UInt32 uiRemWidth;              // 34. Name src: inferred
     UInt32 uiRemHeight;             // 38. Name src: inferred
     UInt32 uiTileSize;              // 3C. Name src: inferred
-    IDirect3DTexture9** ppTextures; // 40. Name src: inferred
+    rhi::Texture** ppTextures; // 40. Name src: inferred
     UInt32 pad44;                   // 44. Name src: inferred
 };
 
@@ -177,10 +177,10 @@ struct BinkTextures
 // CLASS BINKFRAMETEXTURES. Name src: RAD Bink SDK
 struct BINKFRAMETEXTURES
 {
-    IDirect3DTexture9* Ytexture;  // 00. Name src: RAD Bink SDK
-    IDirect3DTexture9* cRtexture; // 04. Name src: RAD Bink SDK
-    IDirect3DTexture9* cBtexture; // 08. Name src: RAD Bink SDK
-    IDirect3DTexture9* Atexture;  // 0C. Name src: RAD Bink SDK
+    rhi::Texture* Ytexture;  // 00. Name src: RAD Bink SDK
+    rhi::Texture* cRtexture; // 04. Name src: RAD Bink SDK
+    rhi::Texture* cBtexture; // 08. Name src: RAD Bink SDK
+    rhi::Texture* Atexture;  // 0C. Name src: RAD Bink SDK
     U32 Ysize;                    // 10. Name src: RAD Bink SDK
     U32 cRsize;                   // 14. Name src: RAD Bink SDK
     U32 cBsize;                   // 18. Name src: RAD Bink SDK
@@ -253,7 +253,7 @@ public:
 private:
     HBINK pBink;                    // 00. Name src: OR PDB
 public:
-    IDirect3DDevice9* dxDevice;      // 04. Name src: FNV PDB
+    rhi::Device* dxDevice;      // 04. Name src: FNV PDB
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     bool GetPlaying() { return ePlayingState != MOVIE_NOT_PLAYING; }

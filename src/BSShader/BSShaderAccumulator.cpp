@@ -38,7 +38,7 @@
 #include "BSShared/BSStream.h"
 #include "BSShared/BSWindModifier.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerSequence.h"
@@ -502,7 +502,7 @@ void BSShaderAccumulator::RenderPassList(UInt32 aiPassEnum, bool abAlphaPass)
 #endif
 }
 
-struct IDirect3DQuery9;
+struct rhi::Query;
 // Occlusion query entry. Name src: EXE
 // Type location src: FNV PDB.
 struct ReferenceVolume
@@ -530,7 +530,7 @@ struct ReferenceVolume
 
     NiBound m_kBound;            // 00. Name src: inferred
     UInt32 m_uiKey;              // 10. Name src: inferred
-    IDirect3DQuery9* m_pQuery;   // 14. Name src: inferred
+    rhi::Query* m_pQuery;   // 14. Name src: inferred
     bool m_bVisible;             // 18. Name src: inferred
     bool m_bPending;             // 19. Name src: inferred
     bool bRunTest;               // 1A. Name src: inferred
@@ -850,7 +850,7 @@ void BSShaderAccumulator::EvaluateSunOcclusionResults(UInt32 aiTestNumber)
         return;
     if (!pSunTests[aiTestNumber].bActive)
         return;
-    IDirect3DQuery9** ppQuery = &pSunTests[aiTestNumber].pQuery;
+    rhi::Query** ppQuery = &pSunTests[aiTestNumber].pQuery;
     if (!*ppQuery)
         return;
     DWORD ddata;
@@ -1432,7 +1432,7 @@ BSShaderAccumulator::BSShaderAccumulator()
 #endif
         akPassLists[i].RemoveAll();
     kShadowVolumeLists.RemoveAll();
-    ppOcclusionQuery = (IDirect3DQuery9**)FormHeap_Allocate(0x32 * sizeof(IDirect3DQuery9*));
+    ppOcclusionQuery = (rhi::Query**)FormHeap_Allocate(0x32 * sizeof(rhi::Query*));
     usQueryCount = 0;
     usQuerySize = 0x32;
     for (SInt32 i = 0; i < 0x32; ++i)
@@ -1949,8 +1949,8 @@ void BSShaderAccumulator::FinishAccumulating()
         SortObjectsByDepth(0, i - 1);
         if (usQueryCount > usQuerySize)
         {
-            IDirect3DQuery9** ppkOld = ppOcclusionQuery;
-            ppOcclusionQuery = new IDirect3DQuery9*[usQueryCount];
+            rhi::Query** ppkOld = ppOcclusionQuery;
+            ppOcclusionQuery = new rhi::Query*[usQueryCount];
             SInt32 j = 0;
             for (; j < usQuerySize; j++)
                 ppOcclusionQuery[j] = ppkOld[j];
@@ -1965,7 +1965,7 @@ void BSShaderAccumulator::FinishAccumulating()
         ShadowLightShader::EnableConstantsForPass(3, 0);
         pDefaultShader->m_spVertexConstantMap->SortByEnabled();
         pDefaultShader->m_spPixelConstantMap->SortByEnabled();
-        IDirect3DDevice9* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
+        rhi::Device* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
         BSShaderProperty::RenderPass* pkPass = new BSShaderProperty::RenderPass(0, 0, 1, 0, 0);
         pkPass->usPassEnum = 3;
         pkPass->ucMaxNumLights = 0;
@@ -2123,7 +2123,7 @@ void BSShaderAccumulator::FinishAccumulating()
                     pkBoundGeometry->SetWorldTranslate(pkEntry->m_kBound.m_kCenter);
                     float fRadius = pkEntry->m_kBound.m_fRadius;
                     pkBoundGeometry->SetWorldScale(fRadius);
-                    IDirect3DQuery9** ppkQuery = &pkEntry->m_pQuery;
+                    rhi::Query** ppkQuery = &pkEntry->m_pQuery;
                     if (!*ppkQuery)
                         ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9->CreateQuery(D3DQUERYTYPE_OCCLUSION, ppkQuery);
                     if (!*ppkQuery)
@@ -2385,7 +2385,7 @@ void BSShaderAccumulator::DoSunOcclusionQueury(NiGeometry* apSunGeometry, UInt32
         return;
     if (!pSunTests[aiTestNumber].pQuery)
     {
-        IDirect3DDevice9* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->GetD3DDevice();
+        rhi::Device* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->GetD3DDevice();
         pDevice->CreateQuery(D3DQUERYTYPE_OCCLUSION, &pSunTests[aiTestNumber].pQuery);
     }
     if (pSunTests[aiTestNumber].pQuery)

@@ -65,7 +65,7 @@ public:
         // FUNCTION PC1.2.1 0x007756F0 XB1.2.1 ? PC1.2 0x008B6910 PC1.1 0x006DA200 PC1.0 0x006DA250 XB1.0 ?.
         ~DisplayFormatInfo() throw();
         // FUNCTION PC1.2.1 0x007753F0 XB1.2.1 ? PC1.2 0x008B6610 PC1.1 0x006DA320 PC1.0 0x006DA370 XB1.0 ?.
-        DisplayFormatInfo(IDirect3D9* d3d, UInt32 adapter, UInt32 deviceType,
+        DisplayFormatInfo(rhi::Instance* d3d, UInt32 adapter, UInt32 deviceType,
             _D3DFORMAT format, bool fullscreen, bool windowed) throw();
         // Name src: inferred.
         // FUNCTION PC1.2.1 0x007750F0 XB1.2.1 ? PC1.2 0x008B6310 PC1.1 0x006D9F20 PC1.0 0x006D9F70 XB1.0 ?.
@@ -96,7 +96,7 @@ public:
     // FUNCTION PC1.2.1 0x00775DA0 XB1.2.1 ? PC1.2 0x008B6FC0 PC1.1 0x006DA830 PC1.0 0x006DA880 XB1.0 ?.
     ~NiDX9DeviceDesc() throw();
     // FUNCTION PC1.2.1 0x00775780 XB1.2.1 ? PC1.2 0x008B69A0 PC1.1 0x006DA620 PC1.0 0x006DA670 XB1.0 ?.
-    NiDX9DeviceDesc(IDirect3D9* d3d, UInt32 adapter, UInt32 deviceType,
+    NiDX9DeviceDesc(rhi::Instance* d3d, UInt32 adapter, UInt32 deviceType,
         UInt32 renderFormat, NiTPointerList<UInt32>* formats) throw();
 
     // Name src: inferred.
@@ -165,7 +165,7 @@ public:
     ~NiDX9AdapterDesc() throw();
     // Locals src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 0x00775A20 XB1.2.1 0x825CF0A8 PC1.2 0x008B6C40 PC1.1 0x006DA900 PC1.0 0x006DA950 XB1.0 ?.
-    NiDX9AdapterDesc(IDirect3D9* d3d, UInt32 adapter,
+    NiDX9AdapterDesc(rhi::Instance* d3d, UInt32 adapter,
         NiTPointerList<UInt32>* formats) throw();
 
     // Name src: inferred.
@@ -205,13 +205,13 @@ class NiDX9SystemDesc
 public:
     // Args src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 0x00775DF0 XB1.2.1 ? PC1.2 0x008B7010 PC1.1 0x006DAD20 PC1.0 0x006DAD70 XB1.0 ?.
-    NiDX9SystemDesc(IDirect3D9* d3d, NiTPointerList<UInt32>* formats) throw();
+    NiDX9SystemDesc(rhi::Instance* d3d, NiTPointerList<UInt32>* formats) throw();
     // Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
     // FUNCTION PC1.2.1 0x00775F10 XB1.2.1 ? PC1.2 0x008B7130 PC1.1 0x006DAD60 PC1.0 0x006DADB0 XB1.0 ?.
     ~NiDX9SystemDesc() throw();
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 0x00775CC0 XB1.2.1 0x825CF2B8 PC1.2 0x008B6EE0 PC1.1 0x006DABA0 PC1.0 0x006DABF0 XB1.0 ?.
-    void Enumerate(IDirect3D9* d3d, NiTPointerList<UInt32>* formats);
+    void Enumerate(rhi::Instance* d3d, NiTPointerList<UInt32>* formats);
 
     UInt32 m_uiAdapterCount;                                   // 00. Name src: Gamebryo 1.2.2.6
     NiTArray<NiDX9AdapterDesc*> m_kAdapterList;                // 04. Name src: Gamebryo 1.2.2.6
@@ -234,7 +234,7 @@ public:
     // Name src: Gamebryo 1.2. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
     // FUNCTION PC1.2.1 F0x00774EE0 XB1.2.1 ? PC1.2 F0x008B6100 PC1.1 F0x006D9CE0 PC1.0 F0x006D9D30 XB1.0 ?.
     static unsigned int GetBPPFromFormat(D3DFORMAT eD3DFormat);
-    void FillAdapterInformation(LPDIRECT3D9 pkD3D9, NiTPointerList<unsigned int>& kFormats);
+    void FillAdapterInformation(rhi::Instance* pkD3D9, NiTPointerList<unsigned int>& kFormats);
     void Dump();
 };
 

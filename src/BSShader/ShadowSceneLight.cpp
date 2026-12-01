@@ -25,7 +25,7 @@
 #include "BSShared/BSBound.h"
 #include "BSShared/BSCullingProcess.h"
 #include "BSShared/BSStream.h"
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DDefines.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRendererPCH.h"

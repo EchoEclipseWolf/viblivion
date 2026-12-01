@@ -442,7 +442,7 @@ void GridCellArray::RecreateCanopyShadowMaskTexture()
                 SInt32 estate = pcell->GetCanopyShadowMask(ptexCell, prect);
                 if (ptexCell && prect && prect->pBits)
                 {
-                    ((LPDIRECT3DTEXTURE9)((NiDX9TextureData*)ptexCell->GetRendererData())->GetD3DTexture())
+                    ((rhi::Texture*)((NiDX9TextureData*)ptexCell->GetRendererData())->GetD3DTexture())
                         ->UnlockRect(0);
                     prect->pBits = 0;
                 }

@@ -29,7 +29,7 @@ public:
 
     // Name src: Gamebryo 2.3.0.1. Args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
     // FUNCTION PC1.2.1 0x00780940 XB1.2.1 ? PC1.2 0x008C1CB0 PC1.1 0x006E57D0 PC1.0 0x006E5960 XB1.0 ?.
-    void UpdateToDevice(LPDIRECT3DDEVICE9 pkD3DDevice9);
+    void UpdateToDevice(rhi::Device* pkD3DDevice9);
     // Name src: Gamebryo 2.3.0.1. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
     // FUNCTION PC1.2.1 0x00780960 XB1.2.1 ? PC1.2 0x008C1CD0 PC1.1 0x006E57F0 PC1.0 0x006E5980 XB1.0 ?.
     void PurgeMaterial(NiMaterialProperty* pkMaterial);

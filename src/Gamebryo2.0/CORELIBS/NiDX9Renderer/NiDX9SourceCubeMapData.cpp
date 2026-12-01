@@ -20,7 +20,7 @@ void NiDX9SourceCubeMapData::CopyDataToCubeMapFace(
     const unsigned char* pucPixels = kPixels.GetPixels(0, uiFace);
 
     assert(m_pkD3DTexture);
-    LPDIRECT3DCUBETEXTURE9 pkCubeMap = (LPDIRECT3DCUBETEXTURE9)m_pkD3DTexture;
+    rhi::CubeTexture* pkCubeMap = (rhi::CubeTexture*)m_pkD3DTexture;
 
     for (UInt32 i = 0; i < m_uiLevels; i++)
     {
@@ -108,9 +108,9 @@ void NiDX9SourceCubeMapData::Update()
 bool NiDX9SourceCubeMapData::CreateCubeMap()
 {
     UInt32 format = m_kPixelFormat.GetRendererHint();
-    LPDIRECT3DCUBETEXTURE9 cubeTexture;
+    rhi::CubeTexture* cubeTexture;
     m_uiMemorySize = 0;
-    LPDIRECT3DDEVICE9 pkD3DDevice9 = m_pkRenderer->m_pkD3DDevice9;
+    rhi::Device* pkD3DDevice9 = m_pkRenderer->m_pkD3DDevice9;
     cubeTexture = 0;
     HRESULT eD3DRet = pkD3DDevice9->CreateCubeTexture(m_uiWidth, m_uiLevels, 0,
         (D3DFORMAT)format, D3DPOOL_MANAGED, &cubeTexture, NULL);

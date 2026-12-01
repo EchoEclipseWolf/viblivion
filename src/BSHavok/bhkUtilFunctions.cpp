@@ -64,7 +64,7 @@
 #include <string.h>
 #include "BSHavok/bhkShapeCollection.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiMain/NiObject.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.h"

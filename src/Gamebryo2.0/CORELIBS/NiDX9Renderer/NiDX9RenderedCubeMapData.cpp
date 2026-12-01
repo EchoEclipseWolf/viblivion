@@ -41,8 +41,8 @@ const NiPixelFormat* NiDX9RenderedCubeMapData::CreateSurf(
     if (texture->m_ucUnrecovered34)
         eD3DFmt = (D3DFORMAT)texture->m_uiUnrecovered38;
 
-    LPDIRECT3DDEVICE9 pkD3DDevice9 = GetRenderer()->m_pkD3DDevice9;
-    LPDIRECT3DCUBETEXTURE9 pkD3DCubeMap = NULL;
+    rhi::Device* pkD3DDevice9 = GetRenderer()->m_pkD3DDevice9;
+    rhi::CubeTexture* pkD3DCubeMap = NULL;
 
     HRESULT eD3DRet = pkD3DDevice9->CreateCubeTexture(m_uiWidth, 1,
         D3DUSAGE_RENDERTARGET, eD3DFmt, D3DPOOL_DEFAULT, &pkD3DCubeMap,
@@ -85,10 +85,10 @@ NiDX9RenderedCubeMapData* NiDX9RenderedCubeMapData::Create(
     {
         data->GetD3DTexture();
         Ni2DBuffer* pkBuffer = pkTexture->m_aspFaceBuffers[face];
-        LPDIRECT3DDEVICE9 device = renderer->m_pkD3DDevice9;
+        rhi::Device* device = renderer->m_pkD3DDevice9;
         NiDX9TextureBufferData* pkBuffData =
             NiDX9TextureBufferData::CreateCubeFace(
-            (LPDIRECT3DCUBETEXTURE9)data->GetD3DTexture(), (D3DCUBEMAP_FACES)face,
+            (rhi::CubeTexture*)data->GetD3DTexture(), (D3DCUBEMAP_FACES)face,
             pkFirstBuffData, device, pkBuffer);
         if (!pkBuffData)
         {

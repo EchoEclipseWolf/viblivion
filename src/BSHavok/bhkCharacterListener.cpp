@@ -6,7 +6,7 @@
 #include <math.h>
 #include "BSHavok/bhkCollisionFilter.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.h"
 #include <hkbase/debugutil/hkMonitorStream.h>
 #include <hkbase/basesystem/hkbaseSystem.h>

@@ -5164,7 +5164,7 @@ Model::Model(const char* apFilename, NiNode* apObject3D)
 #include "Gamebryo2.0/CORELIBS/NiMain/NiObjectNET.h"
 #include "Oblivion/AI/ProcessLists.h"
 #include "TESShared/TESScriptCompiler.h"
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "TESShared/TESObjectCELL.h"
 #include "BSShader/BSRenderedTexture.h"
 #include "TESShared/TESTopic.h"

@@ -62,7 +62,7 @@ bool NiD3DShaderProgramFactory::RecreateVertexShader(NiD3DVertexShader* pkVertex
     return pkCreator->RecreateVertexShader(pkVertexShader);
 }
 
-// Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (m_pkRenderState -> if(m_pkD3DRenderState)m_pkD3DRenderState; +,false; LPDIRECT3DVERTEXSHADER9 -> NiD3DVertexShaderHandle).
+// Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (m_pkRenderState -> if(m_pkD3DRenderState)m_pkD3DRenderState; +,false; rhi::VertexShader* -> NiD3DVertexShaderHandle).
 // FUNCTION PC1.2.1 0x00763090 XB1.2.1 0x825B5C48 PC1.2 0x0089BF90 PC1.1 0x006C7D40 PC1.0 0x006C7C20 XB1.0 ?.
 void NiDX9Renderer::PurgeVertexShader(NiD3DVertexShader* pkShader)
 {
@@ -137,6 +137,9 @@ bool NiD3DVertexShader::SetVertexShaderConstantArray(NiD3DShaderConstantMapEntry
 bool NiD3DHLSLVertexShader::SetVertexShaderConstant(NiD3DShaderConstantMapEntry* entry,
     const void* dataSource, UInt32)
 {
+#ifdef TES4_PTR64
+    return false;  // no D3DX constant table: HLSL shaders are not compiled at run time
+#else
     if (m_pkConstantTable == NULL || m_pkD3DDevice == NULL)
         return false;
 
@@ -219,6 +222,7 @@ bool NiD3DHLSLVertexShader::SetVertexShaderConstant(NiD3DShaderConstantMapEntry*
     NiD3DRendererWarning("NiD3DHLSLVertexShader::SetVertexShaderConstant - %s - variable %s not found\n", m_pszName,
         variableName);
     return false;
+#endif
 }
 
 // Name src: EXE.
@@ -227,6 +231,9 @@ bool NiD3DHLSLVertexShader::SetVertexShaderConstantArray(NiD3DShaderConstantMapE
     const void* dataSource, UInt32 numEntries, UInt32 registersPerEntry,
     UInt16* reorderArray)
 {
+#ifdef TES4_PTR64
+    return false;  // no D3DX constant table: HLSL shaders are not compiled at run time
+#else
     if (m_pkConstantTable == NULL || m_pkD3DDevice == NULL)
         return false;
 
@@ -284,8 +291,8 @@ bool NiD3DHLSLVertexShader::SetVertexShaderConstantArray(NiD3DShaderConstantMapE
                     D3DXMatrixTranspose(&transposed, reinterpret_cast<const D3DXMATRIX*>(pkSrc));
                     source = &transposed.m[0][0];
                 }
-                IDirect3DDevice9* device =
-                    static_cast<IDirect3DDevice9*>(static_cast<NiDX9RenderState*>(m_pkD3DRenderState)->m_pkD3DDevice);
+                rhi::Device* device =
+                    static_cast<rhi::Device*>(static_cast<NiDX9RenderState*>(m_pkD3DRenderState)->m_pkD3DDevice);
                 if (device->SetVertexShaderConstantF(desc.RegisterIndex, source,
                     desc.RegisterCount) < 0)
                 {
@@ -307,7 +314,7 @@ bool NiD3DHLSLVertexShader::SetVertexShaderConstantArray(NiD3DShaderConstantMapE
             }
             else
             {
-                status = m_pkConstantTable->SetMatrixArray((LPDIRECT3DDEVICE9)(m_pkD3DDevice), variable,
+                status = m_pkConstantTable->SetMatrixArray(((rhi::Device*)(m_pkD3DDevice))->GetNativeD3D9(), variable,
                     static_cast<const D3DXMATRIX*>(dataSource), numEntries);
             }
             return status >= 0;
@@ -317,4 +324,5 @@ bool NiD3DHLSLVertexShader::SetVertexShaderConstantArray(NiD3DShaderConstantMapE
     NiD3DRendererWarning("NiD3DHLSLVertexShader::SetVertexShaderConstantArray - %s - variable %s not found\n", m_pszName,
         variableName);
     return false;
+#endif
 }

@@ -23,6 +23,8 @@ def main():
     ap.add_argument('--set', action='append', default=[])
     ap.add_argument('--preset', default='', help='presets/<name>.txt (window-mode keys are skipped: the harness runs windowed)')
     ap.add_argument('--label', default='suite')
+    ap.add_argument('--seed-pipelines', action='store_true',
+                    help='record the Vulkan pipeline manifest from scratch and keep it as build/x64/pipelines.manifest')
     a = ap.parse_args()
     if a.preset:
         lines = open(os.path.join(HERE, 'presets', a.preset + '.txt')).read().splitlines()
@@ -30,6 +32,9 @@ def main():
                  and not l.split('=')[0].endswith(('bFull Screen', 'iSize W', 'iSize H'))] + a.set
     save = a.save or os.path.splitext(sorted(os.listdir(os.path.join(harness.run_dir('x64'), 'Saves')))[0])[0]
     out = {}
+    manifest = os.path.join(harness.run_dir('x64'), 'VkShaderCache', 'pipelines.manifest')
+    if a.seed_pipelines and os.path.exists(manifest):
+        os.remove(manifest)
     for name in a.only.split(','):
         sc = SCENARIOS[name]
         seconds = sc['seconds'] or sc['dwell'] * (sc['stops'] + 1) + 30 * sc['stops']
@@ -44,6 +49,11 @@ def main():
         for k, v in r.get('steady_innermost_pct', [])[:12]:
             print(f'          {v:5.1f}%  {k[:100]}')
     json.dump(out, open(os.path.join(harness.run_dir('x64'), 'results', f'{a.label}.json'), 'w'), indent=1, default=str)
+    if a.seed_pipelines and os.path.exists(manifest):
+        # Shipped with the build-time SPIR-V (build_x64.py copies it into build/x64/VkShaders).
+        import shutil
+        shutil.copy2(manifest, os.path.join(harness.X64_TREE, 'build', 'x64', 'pipelines.manifest'))
+        print(f'pipeline manifest seeded: {os.path.getsize(manifest)} bytes')
 
 
 if __name__ == '__main__':

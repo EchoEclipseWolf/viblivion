@@ -2,9 +2,9 @@
 #ifndef GAMEBRYO_NIXENONDEFINES_H
 #define GAMEBRYO_NIXENONDEFINES_H
 
-#include <d3d9.h>
-#include <d3d9types.h>
-#include <d3dx9math.h>
+#include "RHI/D3DXMath.h"
+
+
 
 #if !defined(_XENON)
     #error This header is for Xenon builds only!

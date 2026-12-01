@@ -39,7 +39,7 @@
 #include "BSShader/WaterShader.h"
 #include "BSShader/WaterShaderDisplacement.h"
 #include "BSShader/WaterShaderHeightMap.h"
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DPass.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRenderState.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DSCM_Pixel.h"

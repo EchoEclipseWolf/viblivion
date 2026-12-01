@@ -31,31 +31,31 @@ public:
 
     // Name src: EXE. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (+((void)0);).
     // FUNCTION PC1.2.1 0x00778180 XB1.2.1 ? PC1.2 0x008B9320 PC1.1 - PC1.0 - XB1.0 ?.
-    LPDIRECT3DINDEXBUFFER9 CreateIndexBuffer(unsigned int uiLength,
+    rhi::IndexBuffer* CreateIndexBuffer(unsigned int uiLength,
         unsigned int uiUsage, D3DFORMAT eFormat, D3DPOOL ePool,
         D3DINDEXBUFFER_DESC* pkDesc = NULL);
     // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
     // FUNCTION PC1.2.1 0x00778350 XB1.2.1 0x825D78B0 PC1.2 0x008B94F0 PC1.1 0x006DCFE0 PC1.0 0x006DD030 XB1.0 ?.
-    LPDIRECT3DINDEXBUFFER9 ResizeTempPointConnectivity(unsigned int uiPoints,
+    rhi::IndexBuffer* ResizeTempPointConnectivity(unsigned int uiPoints,
         bool bRefill = false, unsigned int uiUsage = 0,
         D3DPOOL ePool = D3DPOOL_MANAGED);
     // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
     // FUNCTION PC1.2.1 0x00778500 XB1.2.1 0x825D7A80 PC1.2 0x008B96A0 PC1.1 0x006DD190 PC1.0 0x006DD1E0 XB1.0 ?.
-    LPDIRECT3DINDEXBUFFER9 ResizeTempLineConnectivity(unsigned int uiPoints,
+    rhi::IndexBuffer* ResizeTempLineConnectivity(unsigned int uiPoints,
         NiBool* pbFlags, unsigned int& uiConn, unsigned int uiUsage = 0,
         D3DPOOL ePool = D3DPOOL_MANAGED);
     // Packs the triangle list into an index buffer.
     // Name src: EXE. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 2.3.0.1 (NIASSERT -> assert; NIASSERT -> assert).
     // FUNCTION PC1.2.1 0x007781F0 XB1.2.1 0x825D7788 PC1.2 0x008B9390 PC1.1 0x006DCE80 PC1.0 0x006DCED0 XB1.0 ?.
-    LPDIRECT3DINDEXBUFFER9 PackBuffer(const unsigned short* pusTriList,
+    rhi::IndexBuffer* PackBuffer(const unsigned short* pusTriList,
         unsigned int uiLength, unsigned int uiMaxLength,
-        LPDIRECT3DINDEXBUFFER9 pkOldIB, unsigned int& uiIBSize,
+        rhi::IndexBuffer* pkOldIB, unsigned int& uiIBSize,
         D3DPOOL ePool, unsigned int uiUsage);
 
     D3DDevicePtr m_pkD3DDevice9;                 // 08. Name src: Gamebryo 1.2.2.6
-    LPDIRECT3DINDEXBUFFER9 m_pkTempPointConnIB;            // 0C. Name src: Gamebryo 1.2.2.6
+    rhi::IndexBuffer* m_pkTempPointConnIB;            // 0C. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiTempPointConnLen;           // 10. Name src: Gamebryo 1.2.2.6
-    LPDIRECT3DINDEXBUFFER9 m_pkTempLineConnIB;             // 14. Name src: Gamebryo 1.2.2.6
+    rhi::IndexBuffer* m_pkTempLineConnIB;             // 14. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiTempLineConnLen;            // 18. Name src: Gamebryo 1.2.2.6
     NiDX9IBInfoMap m_kDefaultResources;    // 1C. Name src: Gamebryo 1.2.2.6
     NiDX9IBInfoMap m_kManagedResources;    // 2C. Name src: Gamebryo 1.2.2.6
@@ -64,7 +64,7 @@ public:
 public:
     // Donor API declarations (NiDX9IndexBufferManager; Gamebryo 2.3.0.1 / 1.2.2.6).
     enum { DX9_MAX_IBS = 5 };
-    LPDIRECT3DINDEXBUFFER9 GetIndexBuffer(unsigned int uiLength, unsigned int uiUsage, D3DFORMAT eFormat, D3DPOOL ePool);
+    rhi::IndexBuffer* GetIndexBuffer(unsigned int uiLength, unsigned int uiUsage, D3DFORMAT eFormat, D3DPOOL ePool);
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 0x007786C0 XB1.2.1 ? PC1.2 0x008B9860 PC1.1 0x006DD360 PC1.0 0x006DD3B0 XB1.0 ?.
     void DestroyDefaultBuffers();

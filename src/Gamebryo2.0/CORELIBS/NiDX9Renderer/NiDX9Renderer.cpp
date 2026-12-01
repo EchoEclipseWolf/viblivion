@@ -18,7 +18,7 @@
 #include "BSShared/BSArchive.h"
 #include "BSShared/BSCullingProcess.h"
 #include "BSShared/BSStream.h"
-#include <d3dx9tex.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShaderInterface.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DDefines.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DGeometryGroupManager.h"
@@ -127,7 +127,7 @@
 struct HWND__;
 
 // GLOBAL PC1.2.1 0x00B42154 XB1.2.1 ? PC1.2 0x00BA3554 PC1.1 0x00B007B0 PC1.0 0x00AE6AF8 XB1.0 ?. Name src: Gamebryo 2.3.0.1
-IDirect3D9* g_pkD3D9;
+rhi::Instance* g_pkD3D9;
 // GLOBAL PC1.2.1 0x00B42070 XB1.2.1 ? PC1.2 0x00BA3470 PC1.1 0x00B006C0 PC1.0 0x00AE6A08 XB1.0 ?. Name src: Gamebryo 2.3.0.1
 UInt8 g_aucD3DFormatSize[0x76];
 
@@ -721,7 +721,7 @@ namespace
     // describe the strips; without them the triangle count is used.
     // Name src: inferred.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    void DrawBufferData(IDirect3DDevice9* device, NiGeometryBufferData* buffer,
+    void DrawBufferData(rhi::Device* device, NiGeometryBufferData* buffer,
         UInt32 type, UInt32 vertexCount)
     {
         if (!buffer->GetIB())
@@ -1286,7 +1286,7 @@ void NiDX9Renderer::Do_RenderPoints(NiParticles* pkParticles)
     }
 
     // a static array of connectivities: 0,1,2,3,4,5,6,7...
-    LPDIRECT3DINDEXBUFFER9 pkSrcIB =
+    rhi::IndexBuffer* pkSrcIB =
         m_pkIBManager->ResizeTempPointConnectivity(uiVerts);
     if (pkSrcIB == 0)
         return;
@@ -1452,7 +1452,7 @@ void NiDX9Renderer::Do_RenderPoints(NiParticles* pkParticles)
     unsigned int uiRemainingPasses = m_spLegacyDefaultShader->FirstPass();
 
     // Prepare the geometry for rendering manually
-    m_pkD3DDevice9->SetStreamSource(0, (LPDIRECT3DVERTEXBUFFER9)pkChip->GetVB(),
+    m_pkD3DDevice9->SetStreamSource(0, (rhi::VertexBuffer*)pkChip->GetVB(),
         0, pkBuffData->GetVertexStride(0));
     m_pkD3DDevice9->SetIndices(pkSrcIB);
 
@@ -1531,7 +1531,7 @@ void NiDX9Renderer::Do_RenderLines(NiLines* pkLines)
 
     unsigned int uiConn = 0;
     //  Pack the index buffer
-    LPDIRECT3DINDEXBUFFER9 pkSrcIB =
+    rhi::IndexBuffer* pkSrcIB =
         m_pkIBManager->ResizeTempLineConnectivity(usP, pkL, uiConn);
     if (pkSrcIB == 0 || uiConn == 0)
         return;
@@ -1684,7 +1684,7 @@ void NiDX9Renderer::Do_RenderLines(NiLines* pkLines)
     unsigned int uiRemainingPasses = m_spLegacyDefaultShader->FirstPass();
 
     // Prepare the geometry for rendering manually
-    m_pkD3DDevice9->SetStreamSource(0, (LPDIRECT3DVERTEXBUFFER9)pkChip->GetVB(),
+    m_pkD3DDevice9->SetStreamSource(0, (rhi::VertexBuffer*)pkChip->GetVB(),
         0, pkBuffData->GetVertexStride(0));
     m_pkD3DDevice9->SetIndices(pkSrcIB);
 
@@ -2839,14 +2839,14 @@ void NiDX9Renderer::Do_ClearBuffer(const NiRect<float>* pkR, unsigned int uiMode
     }
 
     D3DVIEWPORT9 saved;
-    static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->GetViewport(&saved);
+    static_cast<rhi::Device*>(m_pkD3DDevice)->GetViewport(&saved);
     m_kD3DPort.Width = m_pkCurrRenderTargetGroup->GetWidth(0);
     m_kD3DPort.Height =
         m_pkCurrRenderTargetGroup->GetHeight(0);
-    static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->SetViewport(&m_kD3DPort);
-    static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->Clear(1, &clear, flags, m_uiBackgroundColor, m_fZClear,
+    static_cast<rhi::Device*>(m_pkD3DDevice)->SetViewport(&m_kD3DPort);
+    static_cast<rhi::Device*>(m_pkD3DDevice)->Clear(1, &clear, flags, m_uiBackgroundColor, m_fZClear,
         m_uiStencilClear);
-    static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->SetViewport(&saved);
+    static_cast<rhi::Device*>(m_pkD3DDevice)->SetViewport(&saved);
 }
 
 // Name src: Gamebryo 2.3.0.1. Args src: OR PDB.
@@ -3752,10 +3752,10 @@ bool NiDX9Renderer::PackSkinnedGeometryBuffer(NiGeometryBufferData* pkBuffData, 
     if ((usDirtyFlags & (NiTriBasedGeomData::TRIANGLE_INDEX_MASK | 
         NiTriBasedGeomData::TRIANGLE_COUNT_MASK)) != 0)
     {
-        LPDIRECT3DINDEXBUFFER9 pkExistingIB = pkBuffData->GetIB();
+        rhi::IndexBuffer* pkExistingIB = pkBuffData->GetIB();
         unsigned int uiIBSize = pkBuffData->GetIBSize();
 
-        LPDIRECT3DINDEXBUFFER9 pkSrcIB = m_pkIBManager->PackBuffer(
+        rhi::IndexBuffer* pkSrcIB = m_pkIBManager->PackBuffer(
             pusIndexArray, uiIndexCount, uiIndexCount, pkExistingIB, 
             uiIBSize, D3DPOOL_MANAGED, 
             (pkBuffData->GetSoftwareVP() ? D3DUSAGE_SOFTWAREPROCESSING : 0));
@@ -3887,10 +3887,10 @@ bool NiDX9Renderer::PackGeometryBuffer(NiGeometryBufferData* buffer,
 
     if (indexArray && (dirty & 0x30))
     {
-        LPDIRECT3DINDEXBUFFER9 pkExistingIB = buffer->GetIB();
+        rhi::IndexBuffer* pkExistingIB = buffer->GetIB();
         UInt32 ibSize = buffer->GetIBSize();
-        LPDIRECT3DINDEXBUFFER9 pkSrcIB = m_pkIBManager->PackBuffer(indexArray, indexCount,
-            indexCount, (LPDIRECT3DINDEXBUFFER9)pkExistingIB, ibSize, D3DPOOL_MANAGED,
+        rhi::IndexBuffer* pkSrcIB = m_pkIBManager->PackBuffer(indexArray, indexCount,
+            indexCount, (rhi::IndexBuffer*)pkExistingIB, ibSize, D3DPOOL_MANAGED,
             buffer->GetSoftwareVP() ? 0x10 : 0);
         if (!pkSrcIB)
             return false;
@@ -3945,7 +3945,7 @@ bool NiDX9Renderer::Do_BeginUsingRenderTargetGroup(NiRenderTargetGroup* pkTarget
             }
         }
         else if (!NiDX9DepthStencilBufferData::SetNULLDepthStencilTarget(
-            (LPDIRECT3DDEVICE9)m_pkD3DDevice))
+            (rhi::Device*)m_pkD3DDevice))
         {
             Do_BeginUsingRenderTargetGroup(m_pkCurrRenderTargetGroup, uiClearMode);
             NiDX9Warning("NiDX9Renderer::BeginUsingRenderTargetGroup> "
@@ -4099,7 +4099,7 @@ NiPixelData* NiDX9Renderer::TakeScreenShot(const NiRect<UInt32>* pkScreenRect)
     NiDX92DBufferData* pkBuffData = NiDX92DBufferData::DynamicCast(
         &NiDX92DBufferData::ms_RTTI, static_cast<NiDX92DBufferData*>(
         m_pkCurrOnscreenRenderTargetGroup->GetBufferRendererData(0)));
-    IDirect3DSurface9* surface = pkBuffData->m_pkSurface;
+    rhi::Surface* surface = pkBuffData->m_pkSurface;
 
     D3DSURFACE_DESC kDesc;
     surface->GetDesc(&kDesc);
@@ -4179,12 +4179,12 @@ bool NiDX9Renderer::FastCopy(const Ni2DBuffer* pkSrc, Ni2DBuffer* pkDest, const 
     destinationArea.bottom = sourceArea.bottom + uiDestY;
     long result;
     if (pkSrcRect)
-        result = static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->StretchRect(
-            (IDirect3DSurface9 *)(sourceSurface), (const RECT *)(&sourceArea), (IDirect3DSurface9 *)(destinationSurface), (const RECT *)(&destinationArea),
+        result = static_cast<rhi::Device*>(m_pkD3DDevice)->StretchRect(
+            (rhi::Surface *)(sourceSurface), (const RECT *)(&sourceArea), (rhi::Surface *)(destinationSurface), (const RECT *)(&destinationArea),
             (D3DTEXTUREFILTERTYPE)(0));
     else
-        result = static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->StretchRect(
-            (IDirect3DSurface9 *)(sourceSurface), 0, (IDirect3DSurface9 *)(destinationSurface), 0, (D3DTEXTUREFILTERTYPE)(0));
+        result = static_cast<rhi::Device*>(m_pkD3DDevice)->StretchRect(
+            (rhi::Surface *)(sourceSurface), 0, (rhi::Surface *)(destinationSurface), 0, (D3DTEXTUREFILTERTYPE)(0));
     if (result < 0)
     {
         NiDX9Warning("NiDX9Renderer::FastCopy> Failed StretchRect - %s",
@@ -4216,8 +4216,8 @@ bool NiDX9Renderer::Copy(const Ni2DBuffer* pkSrc, Ni2DBuffer* pkDest, const NiRe
         return false;
     }
     
-    LPDIRECT3DSURFACE9 pkSourceSurface = pkSrcRendData->GetSurface();
-    LPDIRECT3DSURFACE9 pkDestSurface = pkDestRendData->GetSurface();
+    rhi::Surface* pkSourceSurface = pkSrcRendData->GetSurface();
+    rhi::Surface* pkDestSurface = pkDestRendData->GetSurface();
 
     if (pkSourceSurface == NULL || pkDestSurface == NULL)
     {
@@ -4333,7 +4333,7 @@ bool NiDX9Renderer::Create2DBufferRendererData(Ni2DBuffer* pkBuffer,
     {
         NiDepthStencilBuffer* pkDSB = (NiDepthStencilBuffer*)pkBuffer;
         NiDX9AdditionalDepthStencilBufferData* pkData =
-            NiDX9AdditionalDepthStencilBufferData::Create((LPDIRECT3DDEVICE9)m_pkD3DDevice, pkDSB, pkFormat);
+            NiDX9AdditionalDepthStencilBufferData::Create((rhi::Device*)m_pkD3DDevice, pkDSB, pkFormat);
         return pkData ? true : false;
     }
 
@@ -4965,7 +4965,7 @@ NiDX9AdapterDesc::ModeDesc* NiDX9AdapterDesc::GetMatchingMode(UInt32 format,
 extern UInt32 FrameBufferFormatToD3D(UInt32 index);
 
 // FUNCTION PC1.2.1 0x007753F0 XB1.2.1 ? PC1.2 0x008B6610 PC1.1 0x006DA320 PC1.0 0x006DA370 XB1.0 ?.
-NiDX9DeviceDesc::DisplayFormatInfo::DisplayFormatInfo(IDirect3D9* d3d,
+NiDX9DeviceDesc::DisplayFormatInfo::DisplayFormatInfo(rhi::Instance* d3d,
     UInt32 adapter, UInt32 deviceType, _D3DFORMAT format, bool bFullscreen,
     bool bWindowed)
     : m_kRenderTargets(37)
@@ -5090,7 +5090,7 @@ NiDX9AdapterDesc::ModeDesc::ModeDesc(D3DDISPLAYMODE& kD3DMode) :
 }
 
 // FUNCTION PC1.2.1 0x00775780 XB1.2.1 ? PC1.2 0x008B69A0 PC1.1 0x006DA620 PC1.0 0x006DA670 XB1.0 ?.
-NiDX9DeviceDesc::NiDX9DeviceDesc(IDirect3D9* d3d, UInt32 adapter,
+NiDX9DeviceDesc::NiDX9DeviceDesc(rhi::Instance* d3d, UInt32 adapter,
     UInt32 deviceType, UInt32 renderFormat,
     NiTPointerList<UInt32>* kFormats) throw()
     : m_kD3DDevType(deviceType)
@@ -5167,7 +5167,7 @@ NiDX9DeviceDesc::NiDX9DeviceDesc(IDirect3D9* d3d, UInt32 adapter,
 
 // Locals src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x00775A20 XB1.2.1 0x825CF0A8 PC1.2 0x008B6C40 PC1.1 0x006DA900 PC1.0 0x006DA950 XB1.0 ?.
-NiDX9AdapterDesc::NiDX9AdapterDesc(IDirect3D9* pkD3D9, UInt32 adapter,
+NiDX9AdapterDesc::NiDX9AdapterDesc(rhi::Instance* pkD3D9, UInt32 adapter,
     NiTPointerList<UInt32>* kFormats) throw()
     : m_uiAdapter(adapter), m_kModeList(32, 16)
 {
@@ -5267,7 +5267,7 @@ NiDX9AdapterDesc::~NiDX9AdapterDesc()
 
 // Name src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x00775CC0 XB1.2.1 0x825CF2B8 PC1.2 0x008B6EE0 PC1.1 0x006DABA0 PC1.0 0x006DABF0 XB1.0 ?.
-void NiDX9SystemDesc::Enumerate(IDirect3D9* d3d,
+void NiDX9SystemDesc::Enumerate(rhi::Instance* d3d,
     NiTPointerList<UInt32>* formats)
 {
     m_uiAdapterCount = d3d->GetAdapterCount();
@@ -5281,7 +5281,7 @@ void NiDX9SystemDesc::Enumerate(IDirect3D9* d3d,
 
 // Args src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x00775DF0 XB1.2.1 ? PC1.2 0x008B7010 PC1.1 0x006DAD20 PC1.0 0x006DAD70 XB1.0 ?.
-NiDX9SystemDesc::NiDX9SystemDesc(IDirect3D9* pkD3D9, NiTPointerList<UInt32>* kFormats) throw()
+NiDX9SystemDesc::NiDX9SystemDesc(rhi::Instance* pkD3D9, NiTPointerList<UInt32>* kFormats) throw()
 {
     m_uiAdapterCount = 0;
     Enumerate(pkD3D9, kFormats);
@@ -5468,10 +5468,10 @@ void NiDX9Renderer::PackScreenTextureBuffer(NiScreenTexture* screen,
             }
         }
 
-        LPDIRECT3DINDEXBUFFER9 pkExistingIB = pkBuffData->GetIB();
+        rhi::IndexBuffer* pkExistingIB = pkBuffData->GetIB();
         unsigned int uiIBSize = pkBuffData->GetIBSize();
 
-        LPDIRECT3DINDEXBUFFER9 pkSrcIB = m_pkIBManager->PackBuffer(
+        rhi::IndexBuffer* pkSrcIB = m_pkIBManager->PackBuffer(
             m_pusScreenTextureIndices, uiIndexCount, uiIndexCount,
             pkExistingIB, uiIBSize, D3DPOOL_MANAGED,
             (pkBuffData->GetSoftwareVP() ? D3DUSAGE_SOFTWAREPROCESSING : 0));
@@ -5945,7 +5945,7 @@ void NiDX9Renderer::EmptyBatch()
 
 // GLOBAL PC1.2.1 0x00B42150 XB1.2.1 ? PC1.2 0x00BA3550 PC1.1 0x00B007AC PC1.0 0x00AE6AF4 XB1.0 ?. Name src: inferred
 HMODULE g_hD3D9Module;
-typedef IDirect3D9* (__stdcall *Direct3DCreate9Function)(UInt32 sdkVersion);
+typedef rhi::Instance* (__stdcall *Direct3DCreate9Function)(UInt32 sdkVersion);
 // GLOBAL PC1.2.1 0x00B42158 XB1.2.1 ? PC1.2 0x00BA3558 PC1.1 0x00B007B4 PC1.0 0x00AE6AFC XB1.0 ?. Name src: inferred
 Direct3DCreate9Function g_pfnDirect3DCreate9;
 
@@ -5959,20 +5959,9 @@ SInt32 NiDX9Renderer::CreateDirect3D()
     SInt32 result = 0;
     if (!g_pkD3D9)
     {
-        Direct3DCreate9Function pfnCreate = g_pfnDirect3DCreate9;
-        if (!pfnCreate)
-        {
-            g_hD3D9Module = LoadLibraryA("D3D9.DLL");
-            if (g_hD3D9Module)
-            {
-                pfnCreate = reinterpret_cast<Direct3DCreate9Function>(
-                    GetProcAddress(g_hD3D9Module, "Direct3DCreate9"));
-                g_pfnDirect3DCreate9 = pfnCreate;
-            }
-        }
-        IDirect3D9* pkCreated = 0;
-        if (pfnCreate)
-            pkCreated = g_pkD3D9 = pfnCreate(0x20);
+        // RHI: the D3D9 runtime (LoadLibraryA("D3D9.DLL") + Direct3DCreate9) or the Vulkan backend, picked by
+        // [Display] iRenderBackend.
+        rhi::Instance* pkCreated = g_pkD3D9 = rhi::CreateInstance(rhi::GetConfiguredBackend());
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214
         if (!pkCreated)
         {
@@ -6029,19 +6018,7 @@ const NiDX9SystemDesc* NiDX9Renderer::GetSystemDesc()
 {
     if (g_pkSystemDesc)
         return g_pkSystemDesc;
-    Direct3DCreate9Function pfnCreate = g_pfnDirect3DCreate9;
-    if (!pfnCreate)
-    {
-        g_hD3D9Module = LoadLibraryA("D3D9.DLL");
-        if (!g_hD3D9Module)
-            return g_pkSystemDesc;
-        pfnCreate = reinterpret_cast<Direct3DCreate9Function>(
-            GetProcAddress(g_hD3D9Module, "Direct3DCreate9"));
-        g_pfnDirect3DCreate9 = pfnCreate;
-        if (!pfnCreate)
-            return g_pkSystemDesc;
-    }
-    IDirect3D9* pkD3D9 = pfnCreate(0x20);
+    rhi::Instance* pkD3D9 = rhi::CreateInstance(rhi::GetConfiguredBackend());
     if (pkD3D9)
     {
         g_pkSystemDesc = new NiDX9SystemDesc(pkD3D9, &g_kDX9DisplayFormats);
@@ -6621,9 +6598,9 @@ NiDX9Renderer::~NiDX9Renderer() throw()
             }
         }
         for (UInt32 i = 0; i < m_uiMaxStreams; i++)
-            static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->SetStreamSource(
+            static_cast<rhi::Device*>(m_pkD3DDevice)->SetStreamSource(
                 i, 0, 0, 0);
-        static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->SetIndices(0);
+        static_cast<rhi::Device*>(m_pkD3DDevice)->SetIndices(0);
     }
 
     for (UInt32 i = 0; i < 4; i++)
@@ -6730,7 +6707,7 @@ NiDX9Renderer::~NiDX9Renderer() throw()
 
     if (m_pkD3DDevice)
     {
-        static_cast<IDirect3DDevice9*>(m_pkD3DDevice)->Release();
+        static_cast<rhi::Device*>(m_pkD3DDevice)->Release();
         m_pkD3DDevice = 0;
     }
     delete[] m_pkScreenTextureVerts;
@@ -7434,7 +7411,7 @@ void NiDX9Renderer::PerformPrecache()
                         }
 
                         unsigned int uiIBSize = pkBuffData->GetIBSize();
-                        LPDIRECT3DINDEXBUFFER9 pkIB = 
+                        rhi::IndexBuffer* pkIB = 
                             m_pkIBManager->PackBuffer(pusIndexArray, 
                             uiIndexCount, uiMaxIndexCount, pkBuffData->GetIB(),
                             uiIBSize, D3DPOOL_MANAGED, 
@@ -7550,8 +7527,8 @@ bool NiTMapBase<NiTPointerAllocator<unsigned int>, const NiObject*, unsigned int
 static NiDX9RendererSDM NiDX9RendererSDMObject;
 
 static UInt32 RoundUpTileSize(UInt32 auiSize);
-static void DrawTile(IDirect3DDevice9* apDevice, float afX, float afY, float afScaleX, float afScaleY, SInt32 aiWidth, SInt32 aiHeight);
-static void SetTileRenderStates(IDirect3DDevice9* apDevice);
+static void DrawTile(rhi::Device* apDevice, float afX, float afY, float afScaleX, float afScaleY, SInt32 aiWidth, SInt32 aiHeight);
+static void SetTileRenderStates(rhi::Device* apDevice);
 static bool DecodeFrameToTiles(HBINK ahBink, BinkTextures* apTextures, BOOL abCopyAll);
 
 // Name src: inferred.

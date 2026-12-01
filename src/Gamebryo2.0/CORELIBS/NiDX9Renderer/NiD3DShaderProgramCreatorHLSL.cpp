@@ -1,6 +1,6 @@
 // File src: Gamebryo 1.2.2.6 (CoreLibs/NiDX9Renderer/NiD3DShaderProgramCreatorHLSL.cpp).
 #include <assert.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DRendererPCH.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShader.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiD3DShaderProgramCreator.h"
@@ -44,6 +44,10 @@ void NiD3DShaderProgramCreatorHLSL::SetShaderCreationFlags(unsigned int uiFlags)
 // FUNCTION PC1.2.1 0x00781070 XB1.2.1 0x825E54E8 PC1.2 0x008C2120 PC1.1 0x006E5ED0 PC1.0 0x006E6030 XB1.0 ?.
 bool NiD3DShaderProgramCreatorHLSL::RecreateVertexShader(NiD3DVertexShader* pkVertexShader)
 {
+#ifdef TES4_PTR64
+    (void)pkVertexShader;
+    return false;  // no run-time HLSL compiler
+#else
     void* pvCode = pkVertexShader->GetCode();
 
     if (pvCode == NULL)
@@ -70,12 +74,17 @@ bool NiD3DShaderProgramCreatorHLSL::RecreateVertexShader(NiD3DVertexShader* pkVe
         pkConstantTable->Release();
 
     return true;
+#endif
 }
 
 // Name src: Gamebryo 1.2.2.6. Args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x00781100 XB1.2.1 0x825E55E8 PC1.2 0x008C21B0 PC1.1 0x006E5F60 PC1.0 0x006E60C0 XB1.0 ?.
 bool NiD3DShaderProgramCreatorHLSL::RecreatePixelShader(NiD3DPixelShader* pkPixelShader)
 {
+#ifdef TES4_PTR64
+    (void)pkPixelShader;
+    return false;  // no run-time HLSL compiler
+#else
     void* pvCode = pkPixelShader->GetCode();
 
     if (pvCode == NULL)
@@ -100,12 +109,19 @@ bool NiD3DShaderProgramCreatorHLSL::RecreatePixelShader(NiD3DPixelShader* pkPixe
         pkConstantTable->Release();
 
     return true;
+#endif
 }
 
 // Name & args src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x00781170 XB1.2.1 0x825E56A8 PC1.2 0x008C2220 PC1.1 0x006E5FD0 PC1.0 0x006E6130 XB1.0 ?.
 bool NiD3DShaderProgramCreatorHLSL::LoadShaderCodeFromFile(const char* pcFileName, const char* pcEntryPoint, const char* pcShaderTarget, void*& pvCode, unsigned int& uiCodeSize, LPD3DXCONSTANTTABLE& pkConstantTable)
 {
+#ifdef TES4_PTR64
+    pvCode = 0;
+    uiCodeSize = 0;
+    pkConstantTable = 0;
+    return false;  // no run-time HLSL compiler: shaders come precompiled
+#else
     pvCode = NULL;
     uiCodeSize = 0;
 
@@ -182,12 +198,19 @@ bool NiD3DShaderProgramCreatorHLSL::LoadShaderCodeFromFile(const char* pcFileNam
         pkErrors->Release();
 
     return true;
+#endif
 }
 
 // Name & args src: Gamebryo 1.2.2.6. Locals src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 0x00781350 XB1.2.1 0x825E58F0 PC1.2 0x008C2400 PC1.1 0x006E61A0 PC1.0 0x006E6300 XB1.0 ?.
 bool NiD3DShaderProgramCreatorHLSL::LoadShaderCodeFromBuffer(const void* pvBuffer, unsigned int uiBufferSize, const char* pcEntryPoint, const char* pcShaderTarget, void*& pvCode, unsigned int& uiCodeSize, LPD3DXCONSTANTTABLE& pkConstantTable)
 {
+#ifdef TES4_PTR64
+    pvCode = 0;
+    uiCodeSize = 0;
+    pkConstantTable = 0;
+    return false;  // no run-time HLSL compiler: shaders come precompiled
+#else
     pvCode = NULL;
     uiCodeSize = 0;
 
@@ -247,6 +270,7 @@ bool NiD3DShaderProgramCreatorHLSL::LoadShaderCodeFromBuffer(const void* pvBuffe
         pkErrors->Release();
 
     return true;
+#endif
 }
 
 // Name src: Gamebryo 1.2.2.6.
@@ -257,6 +281,9 @@ NiD3DShaderProgramCreatorHLSL::CreateVertexShaderFromFile(
     const char* target, NiD3DVertexDeclaration hDecl, UInt32 usage,
     bool softwareVertexProcessing)
 {
+#ifdef TES4_PTR64
+    return NULL;  // no run-time HLSL compiler: shaders come precompiled
+#else
     NiD3DHLSLVertexShader* pkVertexShader =
         new NiD3DHLSLVertexShader(ms_pkD3DRenderer);
 
@@ -269,7 +296,7 @@ NiD3DShaderProgramCreatorHLSL::CreateVertexShaderFromFile(
     if (!entryPoint)
         entryPoint = "main";
     if (!target)
-        target = D3DXGetVertexShaderProfile((LPDIRECT3DDEVICE9)(ms_pkD3DDevice));
+        target = D3DXGetVertexShaderProfile(((rhi::Device*)(ms_pkD3DDevice))->GetNativeD3D9());
     if (!LoadShaderCodeFromFile(fileName, entryPoint, target, code, uiCodeSize,
         constantTable))
     {
@@ -300,6 +327,7 @@ NiD3DShaderProgramCreatorHLSL::CreateVertexShaderFromFile(
     if (constantTable)
         constantTable->Release();
     return pkVertexShader;
+#endif
 }
 
 // Name src: Gamebryo 1.2.2.6.
@@ -310,6 +338,9 @@ NiD3DShaderProgramCreatorHLSL::CreateVertexShaderFromBuffer(
     const char* entryPoint, const char* target, NiD3DVertexDeclaration hDecl,
     UInt32 usage, bool softwareVertexProcessing)
 {
+#ifdef TES4_PTR64
+    return NULL;  // no run-time HLSL compiler: shaders come precompiled
+#else
     NiD3DHLSLVertexShader* pkVertexShader =
         new NiD3DHLSLVertexShader(ms_pkD3DRenderer);
 
@@ -322,7 +353,7 @@ NiD3DShaderProgramCreatorHLSL::CreateVertexShaderFromBuffer(
     if (!entryPoint)
         entryPoint = "main";
     if (!target)
-        target = D3DXGetVertexShaderProfile((LPDIRECT3DDEVICE9)(ms_pkD3DDevice));
+        target = D3DXGetVertexShaderProfile(((rhi::Device*)(ms_pkD3DDevice))->GetNativeD3D9());
     if (!LoadShaderCodeFromBuffer(buffer, bufferSize, entryPoint, target,
         code, uiCodeSize, constantTable))
     {
@@ -353,6 +384,7 @@ NiD3DShaderProgramCreatorHLSL::CreateVertexShaderFromBuffer(
     if (constantTable)
         constantTable->Release();
     return pkVertexShader;
+#endif
 }
 
 // Name src: Gamebryo 1.2.2.6.
@@ -362,6 +394,9 @@ NiD3DShaderProgramCreatorHLSL::CreatePixelShaderFromFile(
     const char* fileName, const char* pcShaderName, const char* entryPoint,
     const char* target)
 {
+#ifdef TES4_PTR64
+    return NULL;  // no run-time HLSL compiler: shaders come precompiled
+#else
     NiD3DHLSLPixelShader* pkPixelShader =
         new NiD3DHLSLPixelShader(ms_pkD3DRenderer);
 
@@ -374,7 +409,7 @@ NiD3DShaderProgramCreatorHLSL::CreatePixelShaderFromFile(
     if (!entryPoint)
         entryPoint = "main";
     if (!target)
-        target = D3DXGetPixelShaderProfile((LPDIRECT3DDEVICE9)(ms_pkD3DDevice));
+        target = D3DXGetPixelShaderProfile(((rhi::Device*)(ms_pkD3DDevice))->GetNativeD3D9());
     if (!LoadShaderCodeFromFile(fileName, entryPoint, target, code, uiCodeSize,
         constantTable))
     {
@@ -402,6 +437,7 @@ NiD3DShaderProgramCreatorHLSL::CreatePixelShaderFromFile(
     if (constantTable)
         constantTable->Release();
     return pkPixelShader;
+#endif
 }
 
 // Name src: Gamebryo 1.2.2.6.
@@ -411,6 +447,9 @@ NiD3DShaderProgramCreatorHLSL::CreatePixelShaderFromBuffer(
     const void* buffer, UInt32 bufferSize, const char* pcShaderName,
     const char* entryPoint, const char* target)
 {
+#ifdef TES4_PTR64
+    return NULL;  // no run-time HLSL compiler: shaders come precompiled
+#else
     NiD3DHLSLPixelShader* pkPixelShader =
         new NiD3DHLSLPixelShader(ms_pkD3DRenderer);
 
@@ -423,7 +462,7 @@ NiD3DShaderProgramCreatorHLSL::CreatePixelShaderFromBuffer(
     if (!entryPoint)
         entryPoint = "main";
     if (!target)
-        target = D3DXGetPixelShaderProfile((LPDIRECT3DDEVICE9)(ms_pkD3DDevice));
+        target = D3DXGetPixelShaderProfile(((rhi::Device*)(ms_pkD3DDevice))->GetNativeD3D9());
     if (!LoadShaderCodeFromBuffer(buffer, bufferSize, entryPoint, target,
         code, uiCodeSize, constantTable))
     {
@@ -451,4 +490,5 @@ NiD3DShaderProgramCreatorHLSL::CreatePixelShaderFromBuffer(
     if (constantTable)
         constantTable->Release();
     return pkPixelShader;
+#endif
 }

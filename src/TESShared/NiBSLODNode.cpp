@@ -33,7 +33,7 @@
 #include <time.h>
 #include "BSShader/BSShaderProperty.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAlphaProperty.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiGeometry.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiMaterialProperty.h"

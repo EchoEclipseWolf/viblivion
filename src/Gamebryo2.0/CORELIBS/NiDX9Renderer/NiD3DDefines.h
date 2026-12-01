@@ -6,9 +6,8 @@
 #include "Gamebryo2.0/CORELIBS/NiXenonRenderer/NiXenonDefines.h"
 #else
 
-#include <d3d9.h>
-#include <d3d9types.h>
-#include <d3dx9math.h>
+#include "RHI/RHI.h"
+#include "RHI/D3DXMath.h"
 
 class NiDX9Renderer;
 class NiDX9VertexBufferManager;
@@ -30,13 +29,13 @@ class NiTransform;
 class NiBound;
 class NiD3DRenderState;
 
-typedef LPDIRECT3DDEVICE9 D3DDevicePtr;
-typedef LPDIRECT3DSURFACE9 D3DSurfacePtr;
-typedef LPDIRECT3DBASETEXTURE9 D3DBaseTexturePtr;
-typedef LPDIRECT3DTEXTURE9 D3DTexturePtr;
-typedef LPDIRECT3DVERTEXBUFFER9 D3DVertexBufferPtr;
-typedef LPDIRECT3DINDEXBUFFER9 D3DIndexBufferPtr;
-typedef LPDIRECT3DRESOURCE9 D3DResourcePtr;
+typedef rhi::Device* D3DDevicePtr;
+typedef rhi::Surface* D3DSurfacePtr;
+typedef rhi::BaseTexture* D3DBaseTexturePtr;
+typedef rhi::Texture* D3DTexturePtr;
+typedef rhi::VertexBuffer* D3DVertexBufferPtr;
+typedef rhi::IndexBuffer* D3DIndexBufferPtr;
+typedef rhi::Resource* D3DResourcePtr;
 #define NIMETRICS_DX9RENDERER_AGGREGATEVALUE(eMetric, iSize)
 #define NIMETRICS_DX9RENDERER_ADDVALUE(eMetric, fValue)
 
@@ -50,9 +49,9 @@ typedef NiDX9TextureManager NiD3DTextureManager;
 typedef NiDX9MaterialManager NiD3DMaterialManager;
 typedef NiDX9PixelFormat NiD3DPixelFormat;
 
-typedef LPDIRECT3DVERTEXDECLARATION9 NiD3DVertexDeclaration;
-typedef LPDIRECT3DVERTEXSHADER9 NiD3DVertexShaderHandle;
-typedef LPDIRECT3DPIXELSHADER9 NiD3DPixelShaderHandle;
+typedef rhi::VertexDeclaration* NiD3DVertexDeclaration;
+typedef rhi::VertexShader* NiD3DVertexShaderHandle;
+typedef rhi::PixelShader* NiD3DPixelShaderHandle;
 
 #ifndef D3DVECTOR4_DEFINED
 // Type location src: inferred.

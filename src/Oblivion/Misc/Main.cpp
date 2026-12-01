@@ -39,8 +39,8 @@
 #include "BSShared/BSWindModifier.h"
 #include "BSShared/NiObjectGarbage.h"
 #include <ctype.h>
-#include <d3dx9.h>
-#include <d3dx9tex.h>
+#include "RHI/D3DXMath.h"
+
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiActorManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
@@ -2990,6 +2990,8 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 addition
     g_bRenderingWorld = true;
 #endif
+    if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->BeginEvent("water");  // RHI profiler/debug-label passes
     if (!pInterior || pInterior->HasWater())
     {
         if (pInterior)
@@ -3012,7 +3014,17 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
             NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
         NiParallelUpdateTaskManager::WaitRenderSema(3);
     }
+    if (rhi::g_pActiveDevice)
+    {
+        rhi::g_pActiveDevice->EndEvent();
+        rhi::g_pActiveDevice->BeginEvent("offscreen");
+    }
     Main::DrawWorld_UpdateOffscreenBuffers(this);
+    if (rhi::g_pActiveDevice)
+    {
+        rhi::g_pActiveDevice->EndEvent();
+        rhi::g_pActiveDevice->BeginEvent("scene");
+    }
 
     SceneGraph* pScene = Main::spWorldRoot;
     NiCullingProcess* pCuller = pScene->pCuller;
@@ -3140,6 +3152,11 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     }
     if (pSun)
         pSun->StopSunOcclusion();
+    if (rhi::g_pActiveDevice)
+    {
+        rhi::g_pActiveDevice->EndEvent();
+        rhi::g_pActiveDevice->BeginEvent("post");
+    }
 
     // Resolve the frame into the back buffer.
     if (BSShaderManager::bImageSpaceEffects)
@@ -3161,6 +3178,8 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
             MainRenderPass_CopyBackBuffer(((NiD3DRenderer*)NiRenderer::GetRenderer()), apDestination);
 #endif
     }
+    if (rhi::g_pActiveDevice)
+        rhi::g_pActiveDevice->EndEvent();
     if (pTarget)
         BSShaderManager::pTextureManager->ReturnRenderedTexture(pTarget);
     if (NiParallelUpdateTaskManager::ms_pkManager)
@@ -3351,7 +3370,7 @@ void Main::Swap()
 NiPixelData* TakeSaveGameScreenShot(UInt32* apHeight, UInt32* apWidth)
 {
     NiD3DRenderer* pRenderer = Renderer::GetNIRenderer();
-    LPDIRECT3DDEVICE9 pDevice = pRenderer->GetD3DDevice();
+    rhi::Device* pDevice = pRenderer->GetD3DDevice();
     NiPixelFormat kFormat(*pRenderer->GetDefaultBackBuffer()->GetPixelFormat());
     NiTexture::FormatPrefs kPrefs;
     kPrefs.m_eMipMapped = NiTexture::FormatPrefs::NO;
@@ -3377,12 +3396,12 @@ NiPixelData* TakeSaveGameScreenShot(UInt32* apHeight, UInt32* apWidth)
     kPort.m_top = 1.0f;
     kPort.m_bottom = 0.0f;
     (Main::WorldRootCamera())->SetViewPort(kPort);
-    IDirect3DTexture9* pTexture = (IDirect3DTexture9*)((NiDX9TextureData*)spTarget->GetTexture()->GetRendererData())->GetAsRenderedTexture()->GetD3DTexture();
+    rhi::Texture* pTexture = (rhi::Texture*)((NiDX9TextureData*)spTarget->GetTexture()->GetRendererData())->GetAsRenderedTexture()->GetD3DTexture();
     D3DSURFACE_DESC kDesc;
     pTexture->GetLevelDesc(0, &kDesc);
-    IDirect3DSurface9* pTargetSurface;
+    rhi::Surface* pTargetSurface;
     pTexture->GetSurfaceLevel(0, &pTargetSurface);
-    IDirect3DSurface9* pSurface;
+    rhi::Surface* pSurface;
     if (pDevice->CreateOffscreenPlainSurface(*apWidth, *apHeight, kDesc.Format, D3DPOOL_SYSTEMMEM, &pSurface, 0))
     {
         Warning("ScreenShot: Unable to create image surface.");
@@ -3501,7 +3520,7 @@ const char* pAppClassName = "Oblivion";
 // settings, checks the adapter and its caps, detects multi-GPU setups, and writes the capabilities to
 // RendererInfo.txt. Only the outline of the caps and settings tables is recovered.
 // GLOBAL PC1.2.1 0x00B42154 XB1.2.1 ? PC1.2 0x00BA3554 PC1.1 0x00B007B0 PC1.0 0x00AE6AF8 XB1.0 ?. Name src: inferred
-extern IDirect3D9* g_pkD3D9;
+extern rhi::Instance* g_pkD3D9;
 // GLOBAL PC1.2.1 0x00B42E98 XB1.2.1 ? PC1.2 0x00B9E9D8 PC1.1 0x00B68E34 PC1.0 0x00B4F17C XB1.0 ?. Name src: inferred
 extern bool g_abPassTypeEnabled[13];
 

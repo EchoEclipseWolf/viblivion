@@ -612,7 +612,7 @@ public:
     Stream* m_pkStreamEntries;                   // 24. Name src: FNV PDB
     bool m_bModified;              // 28. Name src: FNV PDB
     D3DVERTEXELEMENT9* m_pkElements;       // 2C. Name src: inferred
-    LPDIRECT3DVERTEXDECLARATION9 m_pkD3DDeclaration;              // 30. Name src: inferred
+    rhi::VertexDeclaration* m_pkD3DDeclaration;              // 30. Name src: inferred
     bool m_bSoftwareVertexProcessing;       // 34. Name src: inferred
 
     // Donor API declarations (NiD3DShaderDeclaration; Gamebryo 2.3.0.1 / 1.2.2.6).
@@ -686,7 +686,7 @@ public:
         delete m_pkElements;
         if (m_pkD3DDeclaration)
         {
-            static_cast<IDirect3DVertexDeclaration9*>(m_pkD3DDeclaration)->Release();
+            static_cast<rhi::VertexDeclaration*>(m_pkD3DDeclaration)->Release();
             m_pkD3DDeclaration = 0;
         }
     }

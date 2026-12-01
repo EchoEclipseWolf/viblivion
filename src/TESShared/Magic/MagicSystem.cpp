@@ -56,7 +56,7 @@
 #include <windows.h>
 #include "BSHavok/bhkRigidBody.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAVObject.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.h"
 #include <hkbase/memory/hkThreadMemory.h>

@@ -33,9 +33,9 @@ void NiD3DTextureStage::SetD3DRenderer(NiD3DRenderer* pkD3DRenderer)
     ms_pkD3DRenderer = pkD3DRenderer;
     if (ms_pkD3DRenderer)
     {
-        IDirect3DDevice9* device = (IDirect3DDevice9*)pkD3DRenderer->m_pkD3DDevice;
+        rhi::Device* device = (rhi::Device*)pkD3DRenderer->m_pkD3DDevice;
         if (ms_pkD3DDevice)
-            ((IDirect3DDevice9*)ms_pkD3DDevice)->Release();
+            ((rhi::Device*)ms_pkD3DDevice)->Release();
         ms_pkD3DDevice = device;
         if (device)
             device->AddRef();
@@ -44,7 +44,7 @@ void NiD3DTextureStage::SetD3DRenderer(NiD3DRenderer* pkD3DRenderer)
     else
     {
         if (ms_pkD3DDevice)
-            ((IDirect3DDevice9*)ms_pkD3DDevice)->Release();
+            ((rhi::Device*)ms_pkD3DDevice)->Release();
         ms_pkD3DDevice = 0;
         ms_pkD3DRenderState = 0;
     }

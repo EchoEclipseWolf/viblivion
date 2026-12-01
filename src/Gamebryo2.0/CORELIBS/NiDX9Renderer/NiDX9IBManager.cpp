@@ -167,9 +167,9 @@ struct IndexBufferDesc
 
 // Name src: EXE. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (+((void)0);).
 // FUNCTION PC1.2.1 0x00778180 XB1.2.1 ? PC1.2 0x008B9320 PC1.1 - PC1.0 - XB1.0 ?.
-LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::CreateIndexBuffer(unsigned int uiLength, unsigned int uiUsage, D3DFORMAT eFormat, D3DPOOL ePool, D3DINDEXBUFFER_DESC* pkDesc)
+rhi::IndexBuffer* NiDX9IndexBufferManager::CreateIndexBuffer(unsigned int uiLength, unsigned int uiUsage, D3DFORMAT eFormat, D3DPOOL ePool, D3DINDEXBUFFER_DESC* pkDesc)
 {
-    LPDIRECT3DINDEXBUFFER9 pkIB9 = NULL;
+    rhi::IndexBuffer* pkIB9 = NULL;
 
     assert(m_pkD3DDevice9);
 
@@ -196,7 +196,7 @@ LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::CreateIndexBuffer(unsigned int u
 
 // Name src: EXE. Args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 2.3.0.1 (NIASSERT -> assert; NIASSERT -> assert).
 // FUNCTION PC1.2.1 0x007781F0 XB1.2.1 0x825D7788 PC1.2 0x008B9390 PC1.1 0x006DCE80 PC1.0 0x006DCED0 XB1.0 ?.
-LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::PackBuffer(const unsigned short* pusTriList, unsigned int uiLength, unsigned int uiMaxLength, LPDIRECT3DINDEXBUFFER9 pkOldIB, unsigned int& uiIBSize, D3DPOOL ePool, unsigned int uiUsage)
+rhi::IndexBuffer* NiDX9IndexBufferManager::PackBuffer(const unsigned short* pusTriList, unsigned int uiLength, unsigned int uiMaxLength, rhi::IndexBuffer* pkOldIB, unsigned int& uiIBSize, D3DPOOL ePool, unsigned int uiUsage)
 {
     if (m_pkD3DDevice9 == 0)
         return NULL;
@@ -204,7 +204,7 @@ LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::PackBuffer(const unsigned short*
     if (pusTriList == NULL)
         return NULL;
 
-    LPDIRECT3DINDEXBUFFER9 pkD3DIB9 = NULL;
+    rhi::IndexBuffer* pkD3DIB9 = NULL;
     HRESULT eD3dRet;
 
     //  Calculate the length
@@ -274,7 +274,7 @@ LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::PackBuffer(const unsigned short*
 
 // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x00778350 XB1.2.1 0x825D78B0 PC1.2 0x008B94F0 PC1.1 0x006DCFE0 PC1.0 0x006DD030 XB1.0 ?.
-LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::ResizeTempPointConnectivity(
+rhi::IndexBuffer* NiDX9IndexBufferManager::ResizeTempPointConnectivity(
     unsigned int uiPoints, bool bRefill, unsigned int uiUsage, D3DPOOL ePool)
 {
     if (m_pkD3DDevice9 == 0)
@@ -283,8 +283,8 @@ LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::ResizeTempPointConnectivity(
     if (uiPoints == 0)
         return NULL;
 
-    LPDIRECT3DINDEXBUFFER9 pkD3DIB9 = NULL;
-    LPDIRECT3DINDEXBUFFER9 pkOldIB = NULL;
+    rhi::IndexBuffer* pkD3DIB9 = NULL;
+    rhi::IndexBuffer* pkOldIB = NULL;
     HRESULT eD3dRet;
 
     //  Calculate the length
@@ -377,7 +377,7 @@ LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::ResizeTempPointConnectivity(
 
 // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x00778500 XB1.2.1 0x825D7A80 PC1.2 0x008B96A0 PC1.1 0x006DD190 PC1.0 0x006DD1E0 XB1.0 ?.
-LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::ResizeTempLineConnectivity(
+rhi::IndexBuffer* NiDX9IndexBufferManager::ResizeTempLineConnectivity(
     unsigned int uiPoints, NiBool* pbFlags, unsigned int& uiConn, 
     unsigned int uiUsage, D3DPOOL ePool)
 {
@@ -389,8 +389,8 @@ LPDIRECT3DINDEXBUFFER9 NiDX9IndexBufferManager::ResizeTempLineConnectivity(
     if (pbFlags == 0)
         return NULL;
 
-    LPDIRECT3DINDEXBUFFER9 pkD3DIB9 = NULL;
-    LPDIRECT3DINDEXBUFFER9 pkOldIB = NULL;
+    rhi::IndexBuffer* pkD3DIB9 = NULL;
+    rhi::IndexBuffer* pkOldIB = NULL;
     HRESULT eD3dRet;
 
     //  Calculate the length

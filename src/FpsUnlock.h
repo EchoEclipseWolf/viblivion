@@ -51,6 +51,35 @@ namespace FpsUnlock
     void HarnessConsoleLine(const char* apFormat, va_list aArgs);
     // Main::OnIdle phase boundary 0..8 (0 = frame start, 8 = after Swap) for FPSPhases.csv.
     void ProfMark(int aiMark);
+    // Main-thread sections inside a frame (FPSSections.csv, written for frames that used any): SubMark(SUB_START)
+    // starts timing, SubMark(i) charges the time since the previous mark to section i; SubCount counts events.
+    enum
+    {
+        SUB_START = -1,
+        SUB_GRID_POSTPROCESS = 0,  // UpdateCurrentGridCell: finished background cell loads
+        SUB_GRID_DETACH,           // grid recentre: cells leaving the grid, Havok removals
+        SUB_GRID_DISTANT,          // distant grid recentre
+        SUB_GRID_LOADCELL,         // GridArrayLoad: cell data and land of cells entering the grid
+        SUB_GRID_ATTACH,           // GridArrayLoad: reference 3D attached
+        SUB_GRID_HAVOK,            // batched Havok adds
+        SUB_GRID_QUEST,            // water and quest target update
+        SUB_GRID_TEXTURES,         // CleanUpUnusedTextures
+        SUB_GRID_WATER,            // water LOD and heights
+        SUB_GRID_LODTERRAIN,       // UpdateLODTerrain
+        SUB_GRID_CELLDATA,         // LoadGridCell: TESWorldSpace::LoadCell
+        SUB_GRID_LAND,             // LoadGridCell: land mesh
+        SUB_GRID_PATHGRID,         // LoadGridCell: path grid
+        SUB_GRID_EXTWATER,         // CheckForExteriorWater
+        SUB_COUNT
+    };
+    enum
+    {
+        SUBC_CELL_SYNC = 0,  // cells entering the grid whose data was not loaded yet
+        SUBC_CELL_ATTACH,    // cells entering the grid
+        SUBC_COUNTERS
+    };
+    void SubMark(int aiSection);
+    void SubCount(int aiCounter);
 }
 
 #endif

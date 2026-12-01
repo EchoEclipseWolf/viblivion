@@ -6,6 +6,7 @@
 #include "TESShared/TESSaveLoadGame.h"
 #include "Oblivion/Interface/Tile.h"
 #include "Oblivion/Interface/Interface.h"
+#include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/Menus/MainMenu.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "TESShared/TESConditionItem.h"
@@ -21,6 +22,10 @@
 #endif
 #include "TESShared/Settings/XINISetting.h"
 #include "TESShared/Settings/Setting.h"
+#include "RHI/RHI.h"
+#include "TESShared/TESScript.h"
+#include "TESShared/TESScriptCompiler.h"
+namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
 #include <windows.h>
 #include <psapi.h>
 #include <malloc.h>
@@ -28,6 +33,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 #include <intrin.h>
 
 SettingT<INISettingCollection> iMaxFPS("iMaxFPS:Display", 0);
@@ -47,10 +53,14 @@ SettingT<INISettingCollection> bHarnessGodMode("bHarnessGodMode:General", false)
 SettingT<INISettingCollection> sHarnessTour("sHarnessTour:General", "");
 SettingT<INISettingCollection> fHarnessTourDwell("fHarnessTourDwell:General", 15.0f);
 SettingT<INISettingCollection> fHarnessGameHour("fHarnessGameHour:General", -1.0f);
+// Screenshot times (s, comma-separated) after the harness is running; iHarnessShotMethod 0 = game .bmp, 1 = RHI .png.
+SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 // "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
-// Harness-only commands: CloseMenus, RunScriptFile <path> (";;"-separated scripts; the last runs once).
+// Harness-only commands: OpenInventory, CloseMenus, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
+// LogPlayerStats, TestCondition <func>, DumpObseCommands <path>.
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
 static ScriptCompiler* s_pHarnessCompiler;
+SettingT<INISettingCollection> iHarnessShotMethod("iHarnessShotMethod:General", 0);
 
 // GameHour (global 0x38) = fHarnessGameHour when >= 0, so runs share a time of day.
 static void HarnessSetHour()
@@ -305,6 +315,54 @@ static void HarnessRunScriptFile(const char* apPath, bool abEach = false, bool a
         pLast->Run(pPlayer, 0, 0, false);
 }
 
+static LONGLONG s_aiSub[FpsUnlock::SUB_COUNT], s_iSubLast;
+static UInt32 s_auiSubCount[FpsUnlock::SUBC_COUNTERS];
+static bool s_bSubUsed;
+
+void FpsUnlock::SubMark(int aiSection)
+{
+    if (!bProfilePhases.uValue.b || !s_kFreq.QuadPart)
+        return;
+    LONGLONG inow = Now();
+    if (aiSection >= 0 && aiSection < SUB_COUNT && s_iSubLast)
+        s_aiSub[aiSection] += inow - s_iSubLast;
+    s_iSubLast = inow;
+    s_bSubUsed = true;
+}
+
+void FpsUnlock::SubCount(int aiCounter)
+{
+    if (aiCounter >= 0 && aiCounter < SUBC_COUNTERS)
+        s_auiSubCount[aiCounter]++;
+}
+
+static void WriteSections(LONGLONG aiFrameEnd)
+{
+    static FILE* s_pFile;
+    if (!s_bSubUsed)
+        return;
+    s_bSubUsed = false;
+    if (!s_pFile)
+    {
+        s_pFile = fopen("FPSSections.csv", "w");
+        if (!s_pFile)
+            return;
+        fputs("t_ms,postprocess,detach,distant,loadcell,attach,havok,quest,textures,water,lodterrain,celldata,land,pathgrid,extwater,cells_sync,cells_attach\n",
+              s_pFile);
+    }
+    double fscale = 1000.0 / (double)s_kFreq.QuadPart;
+    fprintf(s_pFile, "%.3f", (double)aiFrameEnd * fscale);
+    for (int i = 0; i < FpsUnlock::SUB_COUNT; i++)
+        fprintf(s_pFile, ",%.3f", (double)s_aiSub[i] * fscale);
+    for (int i = 0; i < FpsUnlock::SUBC_COUNTERS; i++)
+        fprintf(s_pFile, ",%u", s_auiSubCount[i]);
+    fputc('\n', s_pFile);
+    fflush(s_pFile);
+    memset(s_aiSub, 0, sizeof(s_aiSub));
+    memset(s_auiSubCount, 0, sizeof(s_auiSubCount));
+    s_iSubLast = 0;
+}
+
 void FpsUnlock::ProfMark(int aiMark)
 {
     static LONGLONG s_aiMarks[9];
@@ -335,6 +393,7 @@ void FpsUnlock::ProfMark(int aiMark)
     static UInt32 s_uiFlush;
     if (++s_uiFlush % 256 == 0)
         fflush(s_pPhases);
+    WriteSections(s_aiMarks[8]);
     for (int i = 0; i <= 8; i++)
         s_aiMarks[i] = 0;
 }
@@ -360,8 +419,8 @@ static void HarnessLogPos()
     NiPoint3 kpos = pPlayer->GetLocationOnReference();
     TESObjectCELL* pcell = pPlayer->GetParentCell();
     char acMsg[200];
-    _snprintf(acMsg, sizeof(acMsg) - 1, "player at %.0f %.0f %.0f (cell %d,%d)", kpos.x, kpos.y, kpos.z,
-        (int)floorf(kpos.x / 4096.0f), (int)floorf(kpos.y / 4096.0f));
+    _snprintf(acMsg, sizeof(acMsg) - 1, "player at %.0f %.0f %.0f (cell %d,%d) heading %.0f", kpos.x, kpos.y, kpos.z,
+        (int)floorf(kpos.x / 4096.0f), (int)floorf(kpos.y / 4096.0f), pPlayer->GetHeading() * 57.29578f);
     acMsg[sizeof(acMsg) - 1] = 0;
     HarnessLog(acMsg);
 }
@@ -474,7 +533,31 @@ void FpsUnlock::HarnessTick()
                     size_t uiLen = (size_t)(p + n - pColon - 1) < sizeof(acCmd) - 1 ? (size_t)(p + n - pColon - 1) : sizeof(acCmd) - 1;
                     memcpy(acCmd, pColon + 1, uiLen);
                     acCmd[uiLen] = 0;
-                    if (!_stricmp(acCmd, "CloseMenus"))
+                    InterfaceManager* pIM = InterfaceManager::Instance(false, true);
+                    if (!_stricmp(acCmd, "OpenInventory"))   // no console command for it: the Tab key path
+                    {
+                        if (pIM && !Interface::GetMenuMode())
+                        {
+                            pIM->GetMenusRoot()->Set(0x1771, 1002.0f);
+                            pPlayer->EnteringMenuMode();
+                            pIM->AddToEnterStack(1);
+                            Interface::ShowMenus();
+                        }
+                    }
+                    else if (!_strnicmp(acCmd, "Heading ", 8) && pPlayer)
+                    {
+                        pPlayer->SetHeading((float)atof(acCmd + 8) * 0.017453292f);
+                        HarnessLogPos();
+                    }
+                    else if (!_strnicmp(acCmd, "Face ", 5) && pPlayer)
+                    {
+                        float fX = 0.0f, fY = 0.0f;
+                        sscanf(acCmd + 5, "%f %f", &fX, &fY);
+                        NiPoint3 kPos = pPlayer->GetLocationOnReference();
+                        pPlayer->SetHeading(atan2f(fX - kPos.x, fY - kPos.y));
+                        HarnessLogPos();
+                    }
+                    else if (!_stricmp(acCmd, "CloseMenus"))
                     {
                         if (Interface::GetMenuMode())
                             Interface::EmergencyCloseAllMenusAndBreakStuff();
@@ -540,6 +623,33 @@ void FpsUnlock::HarnessTick()
                 }
                 p += n;
                 if (*p)
+                    p++;
+            }
+            static int s_iShotsDone;
+            const char* pShots = sHarnessShots.uValue.str;
+            int iShot = 0;
+            for (const char* p = pShots; p && *p; iShot++)
+            {
+                double fAt = atof(p);
+                if (iShot == s_iShotsDone && fsince >= fAt)
+                {
+                    char acPath[64];
+                    bool bRHI = iHarnessShotMethod.uValue.i == 1;
+                    _snprintf(acPath, sizeof(acPath) - 1, "HarnessShot_%g.%s", fAt, bRHI ? "png" : "bmp");
+                    acPath[sizeof(acPath) - 1] = 0;
+                    if (bRHI)
+                        rhi::RequestScreenshot(acPath);
+                    else
+                        ScreenShot::TakeScreenShot(acPath);
+                    char acMsg[100];
+                    _snprintf(acMsg, sizeof(acMsg) - 1, "screenshot %s", acPath);
+                    acMsg[sizeof(acMsg) - 1] = 0;
+                    HarnessLog(acMsg);
+                    s_iShotsDone++;
+                    break;
+                }
+                p = strchr(p, ',');
+                if (p)
                     p++;
             }
         }

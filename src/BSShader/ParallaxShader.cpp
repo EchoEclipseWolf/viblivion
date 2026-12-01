@@ -2589,7 +2589,7 @@ void BSBatchRenderer::RenderShadowLightPassList(BSTPersistentList<NiTPointerAllo
         if (*puiCurrent != 2)
         {
             *puiCurrent = 2;
-            ((IDirect3DDevice9*)pRenderState->m_pkD3DDevice)->SetSamplerState(D3DSAMP_ADDRESSU, (D3DSAMPLERSTATETYPE)7, 2);
+            ((rhi::Device*)pRenderState->m_pkD3DDevice)->SetSamplerState(D3DSAMP_ADDRESSU, (D3DSAMPLERSTATETYPE)7, 2);
         }
     }
     pGeom->OnlyRenderImmediate(NiRenderer::GetRenderer());

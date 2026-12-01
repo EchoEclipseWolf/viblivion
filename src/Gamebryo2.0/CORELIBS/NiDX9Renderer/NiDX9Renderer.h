@@ -270,14 +270,14 @@ public:
     // Donor accessors (Gamebryo 1.2.2.6 NiDX9Renderer.inl).
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    LPDIRECT3DDEVICE9 GetD3DDevice() const { return m_pkD3DDevice9; }
+    rhi::Device* GetD3DDevice() const { return m_pkD3DDevice9; }
     // Resets the FVF of the cached render passes.
     // Name src: inferred.
     // FUNCTION PC1.2.1 0x00768960 XB1.2.1 ? PC1.2 0x008A18B0 PC1.1 0x006CD470 PC1.0 0x006CD370 XB1.0 ?.
     void SetVertexFormat(UInt32 auiFVF);
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    LPDIRECT3DDEVICE9 GetD3DDevice9() const { return m_pkD3DDevice9; }
+    rhi::Device* GetD3DDevice9() const { return m_pkD3DDevice9; }
     // Name src: Gamebryo 1.2.2.6.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     NiDX9RenderState* GetRenderState() const { return reinterpret_cast<NiDX9RenderState*>(m_pkD3DRenderState); }
@@ -301,25 +301,25 @@ public:
     const NiDX9DeviceDesc* GetDeviceDesc() const { return m_pkDeviceDesc; }
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    static void ReleaseResource(LPDIRECT3DRESOURCE9 p) { p->Release(); }
+    static void ReleaseResource(rhi::Resource* p) { p->Release(); }
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    static void ReleaseVBResource(LPDIRECT3DVERTEXBUFFER9 p) { p->Release(); }
+    static void ReleaseVBResource(rhi::VertexBuffer* p) { p->Release(); }
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    static void ReleaseIBResource(LPDIRECT3DINDEXBUFFER9 p) { p->Release(); }
+    static void ReleaseIBResource(rhi::IndexBuffer* p) { p->Release(); }
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    static void ReleaseTextureResource(LPDIRECT3DTEXTURE9 p) { p->Release(); }
+    static void ReleaseTextureResource(rhi::Texture* p) { p->Release(); }
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    static void ReleaseSwapChain(LPDIRECT3DSWAPCHAIN9 p) { p->Release(); }
+    static void ReleaseSwapChain(rhi::Unknown* p) { p->Release(); }
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    static void ReleaseDevice(LPDIRECT3DDEVICE9 p) { p->Release(); }
+    static void ReleaseDevice(rhi::Device* p) { p->Release(); }
     // Name src: Gamebryo 2.3.0.1.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    static void ReleaseVertexDecl(LPDIRECT3DVERTEXDECLARATION9 p) { p->Release(); }
+    static void ReleaseVertexDecl(rhi::VertexDeclaration* p) { p->Release(); }
     typedef NiDX9ResetNotifyFunc RESETNOTIFYFUNC;
     typedef NiDX9LostDeviceNotifyFunc LOSTDEVICENOTIFYFUNC;
     static void (Warning)(const char* format, ...);
@@ -754,10 +754,10 @@ public:
     void DrawSkinnedPrimitive(NiGeometry* pkGeometry, NiGeometryData* pkData,
         NiSkinInstance* pkSkinInstance, const NiTransform& kWorld,
         const NiBound& kWorldBound);
-    // Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (m_pkRenderState -> if(m_pkD3DRenderState)m_pkD3DRenderState; +,false; LPDIRECT3DPIXELSHADER9 -> NiD3DPixelShaderHandle).
+    // Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (m_pkRenderState -> if(m_pkD3DRenderState)m_pkD3DRenderState; +,false; rhi::PixelShader* -> NiD3DPixelShaderHandle).
     // FUNCTION PC1.2.1 0x007630E0 XB1.2.1 0x825B5CE0 PC1.2 0x0089BFE0 PC1.1 0x006C7D80 PC1.0 0x006C7C60 XB1.0 ?.
     void PurgePixelShader(NiD3DPixelShader* pkShader);
-    // Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (m_pkRenderState -> if(m_pkD3DRenderState)m_pkD3DRenderState; +,false; LPDIRECT3DVERTEXSHADER9 -> NiD3DVertexShaderHandle).
+    // Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (m_pkRenderState -> if(m_pkD3DRenderState)m_pkD3DRenderState; +,false; rhi::VertexShader* -> NiD3DVertexShaderHandle).
     // FUNCTION PC1.2.1 0x00763090 XB1.2.1 0x825B5C48 PC1.2 0x0089BF90 PC1.1 0x006C7D40 PC1.0 0x006C7C20 XB1.0 ?.
     void PurgeVertexShader(NiD3DVertexShader* pkShader);
     // Name src: Gamebryo 1.2.2.6.
@@ -846,7 +846,7 @@ public:
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     const float* GetD3DProj() const { return m_afD3DProj; }
 
-    union { void* m_pkD3DDevice; LPDIRECT3DDEVICE9 m_pkD3DDevice9; }; // 280. Name src: inferred
+    union { void* m_pkD3DDevice; rhi::Device* m_pkD3DDevice9; }; // 280. Name src: inferred
     D3DCAPS9 m_kD3DCaps9;                     // 284. Name src: Gamebryo 1.2.2.6
     void* m_kWndDevice;                       // 3B4. Name src: Gamebryo 1.2.2.6
     void* m_kWndFocus;                        // 3B8. Name src: Gamebryo 1.2.2.6
@@ -961,6 +961,6 @@ public:
     void UseQuickDecals(bool bQuickDecals);
 };
 
-extern IDirect3D9* g_pkD3D9;
+extern rhi::Instance* g_pkD3D9;
 
 #endif

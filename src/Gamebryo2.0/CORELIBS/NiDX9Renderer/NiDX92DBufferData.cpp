@@ -12,7 +12,7 @@
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.h"
 
 // GLOBAL PC1.2.1 0x00B42154 XB1.2.1 ? PC1.2 0x00BA3554 PC1.1 0x00B007B0 PC1.0 0x00AE6AF8 XB1.0 ?. Name src: Gamebryo 2.3.0.1
-extern IDirect3D9* g_pkD3D9;
+extern rhi::Instance* g_pkD3D9;
 
 // INIT PC1.2.1 0x00A10A10 XB1.2.1 ? PC1.2 0x00A05690 PC1.1 0x009D9640 PC1.0 0x009C7FF0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B42654 XB1.2.1 ? PC1.2 0x00BA39D4 PC1.1 0x00B00C3C PC1.0 0x00AE6FBC XB1.0 ?. Name src: Gamebryo 2.3.0.1
@@ -44,7 +44,7 @@ NiImplementRTTI(NiDX9SwapChainDepthStencilBufferData, NiDX9DepthStencilBufferDat
 
 #define NIASSERT(x) ((void)0)
 
-LPDIRECT3DSURFACE9 NiDX92DBufferData::ms_apkCurrentBuffer[4] =
+rhi::Surface* NiDX92DBufferData::ms_apkCurrentBuffer[4] =
 {
     NULL, NULL, NULL, NULL
 };
@@ -106,7 +106,7 @@ bool NiDX92DBufferData::Shutdown()
 
 // Name & args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x0076D3D0 XB1.2.1 ? PC1.2 0x008A60C0 PC1.1 0x006D2000 PC1.0 0x006D2000 XB1.0 ?.
-bool NiDX92DBufferData::SetRenderTarget(LPDIRECT3DDEVICE9 pkD3DDevice9,
+bool NiDX92DBufferData::SetRenderTarget(rhi::Device* pkD3DDevice9,
     unsigned int uiTarget)
 {
     // True validation should occur in the 
@@ -147,7 +147,7 @@ void NiDX92DBufferData::ReleaseReferences()
 // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x0076D530 XB1.2.1 ? PC1.2 0x008A6220 PC1.1 0x006D2170 PC1.0 0x006D2160 XB1.0 ?.
 bool NiDX9ImplicitDepthStencilBufferData::Recreate(
-    LPDIRECT3DDEVICE9 pkD3DDevice9)
+    rhi::Device* pkD3DDevice9)
 {
     if (IsValid())
         Shutdown();
@@ -177,12 +177,12 @@ bool NiDX9ImplicitDepthStencilBufferData::Recreate(
     return true;
 }
 
-LPDIRECT3DSURFACE9 NiDX92DBufferData::ms_pkCurrentDepthStencil = NULL;
+rhi::Surface* NiDX92DBufferData::ms_pkCurrentDepthStencil = NULL;
 
 // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (restructured).
 // FUNCTION PC1.2.1 0x0076E0B0 XB1.2.1 ? PC1.2 0x008A6DA0 PC1.1 0x006D2CD0 PC1.0 0x006D2D80 XB1.0 ?.
 NiDX9ImplicitDepthStencilBufferData*
-NiDX9ImplicitDepthStencilBufferData::Create(LPDIRECT3DDEVICE9 pkD3DDevice9,
+NiDX9ImplicitDepthStencilBufferData::Create(rhi::Device* pkD3DDevice9,
     NiDepthStencilBuffer*& pkBuffer)
 {
     NiDX9ImplicitDepthStencilBufferData* pkThis = new 
@@ -235,7 +235,7 @@ extern const char* NiDX9ErrorString(unsigned int result);
 
 // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 0x0076D8C0 XB1.2.1 ? PC1.2 0x008A65B0 PC1.1 0x006D24C0 PC1.0 0x006D24B0 XB1.0 ?.
-NiDX9TextureBufferData* NiDX9TextureBufferData::Create(LPDIRECT3DTEXTURE9 pkD3DTexture, Ni2DBuffer*& pkBuffer)
+NiDX9TextureBufferData* NiDX9TextureBufferData::Create(rhi::Texture* pkD3DTexture, Ni2DBuffer*& pkBuffer)
 {
     NiDX9TextureBufferData* pkThis = new NiDX9TextureBufferData;
 
@@ -295,7 +295,7 @@ NiDX9TextureBufferData* NiDX9TextureBufferData::Create(LPDIRECT3DTEXTURE9 pkD3DT
 
 // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 0x0076D9B0 XB1.2.1 ? PC1.2 0x008A66A0 PC1.1 0x006D25B0 PC1.0 0x006D25A0 XB1.0 ?.
-NiDX9TextureBufferData* NiDX9TextureBufferData::CreateCubeFace(LPDIRECT3DCUBETEXTURE9 pkD3DCubeTexture, D3DCUBEMAP_FACES eFace, NiDX9TextureBufferData* pkExistingFace, LPDIRECT3DDEVICE9 pkD3DDevice9, Ni2DBuffer*& pkBuffer)
+NiDX9TextureBufferData* NiDX9TextureBufferData::CreateCubeFace(rhi::CubeTexture* pkD3DCubeTexture, D3DCUBEMAP_FACES eFace, NiDX9TextureBufferData* pkExistingFace, rhi::Device* pkD3DDevice9, Ni2DBuffer*& pkBuffer)
 {
     NiDX9TextureBufferData* pkThis = new NiDX9TextureBufferData;
 
@@ -306,7 +306,7 @@ NiDX9TextureBufferData* NiDX9TextureBufferData::CreateCubeFace(LPDIRECT3DCUBETEX
     D3D_POINTER_REFERENCE(pkThis->m_pkRenderTexture);
 
     // Our surface is actually the first miplevel of the rendered cubemap.
-    HRESULT eD3dRet = ((LPDIRECT3DCUBETEXTURE9)(pkThis->m_pkRenderTexture))
+    HRESULT eD3dRet = ((rhi::CubeTexture*)(pkThis->m_pkRenderTexture))
         ->GetCubeMapSurface((D3DCUBEMAP_FACES)eFace, 0,
         &pkThis->m_pkSurface);
     
@@ -405,7 +405,7 @@ NiDX9AdditionalDepthStencilBufferData::
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x0076DE00 XB1.2.1 0x825C93D0 PC1.2 0x008A6AF0 PC1.1 0x006D2A40 PC1.0 0x006D2AF0 XB1.0 ?.
 NiDX9AdditionalDepthStencilBufferData*
-NiDX9AdditionalDepthStencilBufferData::Create(LPDIRECT3DDEVICE9 pkD3DDevice9,
+NiDX9AdditionalDepthStencilBufferData::Create(rhi::Device* pkD3DDevice9,
     NiDepthStencilBuffer*& pkBuffer, const NiPixelFormat* pkFormat)
 {
     if (pkFormat == NULL)
@@ -418,7 +418,7 @@ NiDX9AdditionalDepthStencilBufferData::Create(LPDIRECT3DDEVICE9 pkD3DDevice9,
     NiDX9Renderer* pkRenderer = (NiDX9Renderer*)NiDX9Renderer::GetRenderer();
     const NiRenderTargetGroup* pkRTG =
         pkRenderer->GetDefaultRenderTargetGroup();
-    LPDIRECT3D9 pkD3D9 = g_pkD3D9;
+    rhi::Instance* pkD3D9 = g_pkD3D9;
     D3DFORMAT eAdapterFormat = (D3DFORMAT)pkRTG->GetPixelFormat(0)->GetRendererHint();
     D3DDEVTYPE eDevType = (D3DDEVTYPE)pkRenderer->m_uiDevType;
     UInt32 uiAdapter = pkRenderer->m_uiAdapter;
@@ -472,7 +472,7 @@ NiDX9AdditionalDepthStencilBufferData::Create(LPDIRECT3DDEVICE9 pkD3DDevice9,
 
 // Name src: EXE. Args src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 0x0076D5C0 XB1.2.1 ? PC1.2 0x008A62B0 PC1.1 0x006D21F0 PC1.0 0x006D21E0 XB1.0 ?.
-bool NiDX9AdditionalDepthStencilBufferData::Recreate(LPDIRECT3DDEVICE9 pkD3DDevice9)
+bool NiDX9AdditionalDepthStencilBufferData::Recreate(rhi::Device* pkD3DDevice9)
 {
     if (IsValid())
         Shutdown();
@@ -484,7 +484,7 @@ bool NiDX9AdditionalDepthStencilBufferData::Recreate(LPDIRECT3DDEVICE9 pkD3DDevi
     NiDX9Renderer* pkRenderer = (NiDX9Renderer*)NiDX9Renderer::GetRenderer();
     const NiRenderTargetGroup* pkRTG =
         pkRenderer->GetDefaultRenderTargetGroup();
-    LPDIRECT3D9 pkD3D9 = g_pkD3D9;
+    rhi::Instance* pkD3D9 = g_pkD3D9;
     D3DFORMAT eAdapterFormat = (D3DFORMAT)pkRTG->GetPixelFormat(0)->GetRendererHint();
     D3DDEVTYPE eDevType = (D3DDEVTYPE)pkRenderer->m_uiDevType;
     UInt32 uiAdapter = pkRenderer->m_uiAdapter;
@@ -541,7 +541,7 @@ NiDX9ImplicitBufferData::NiDX9ImplicitBufferData()
 
 // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 0x0076DF70 XB1.2.1 ? PC1.2 0x008A6C60 PC1.1 0x006D2BA0 PC1.0 0x006D2C50 XB1.0 ?.
-NiDX9ImplicitBufferData* NiDX9ImplicitBufferData::Create(LPDIRECT3DDEVICE9 pkD3DDevice9, const D3DPRESENT_PARAMETERS& kD3DPresentParams, Ni2DBuffer*& pkBuffer)
+NiDX9ImplicitBufferData* NiDX9ImplicitBufferData::Create(rhi::Device* pkD3DDevice9, const D3DPRESENT_PARAMETERS& kD3DPresentParams, Ni2DBuffer*& pkBuffer)
 {
     NiDX9ImplicitBufferData* pkThis = new NiDX9ImplicitBufferData;
 
@@ -628,7 +628,7 @@ bool NiDX9ImplicitBufferData::DisplayFrame()
 // Name & args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x0076D480 XB1.2.1 ? PC1.2 0x008A6170 PC1.1 0x006D20C0 PC1.0 0x006D20B0 XB1.0 ?.
 bool NiDX9DepthStencilBufferData::SetDepthTarget(
-    LPDIRECT3DDEVICE9 pkD3DDevice9)
+    rhi::Device* pkD3DDevice9)
 {
     if (!IsValid())
         return false;
@@ -649,7 +649,7 @@ bool NiDX9DepthStencilBufferData::SetDepthTarget(
 
 // Name src: EXE. Args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x0076D6F0 XB1.2.1 0x825D85D8 PC1.2 0x008A63E0 PC1.1 0x006D2310 PC1.0 0x006D2300 XB1.0 ?.
-bool NiDX9ImplicitBufferData::Recreate(LPDIRECT3DDEVICE9 pkD3DDevice9)
+bool NiDX9ImplicitBufferData::Recreate(rhi::Device* pkD3DDevice9)
 {
     if (IsValid())
         Shutdown();
@@ -739,7 +739,7 @@ void NiDX9AdditionalDepthStencilBufferData::ShutdownAll()
 
 // Name & args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (NIASSERT -> assert).
 // FUNCTION PC1.2.1 0x0076DB60 XB1.2.1 ? PC1.2 0x008A6850 PC1.1 0x006D27A0 PC1.0 0x006D2790 XB1.0 ?.
-void NiDX9AdditionalDepthStencilBufferData::RecreateAll(LPDIRECT3DDEVICE9 
+void NiDX9AdditionalDepthStencilBufferData::RecreateAll(rhi::Device* 
     pkD3DDevice9)
 {
     ms_kAddDSListCriticalSection.Lock();
@@ -759,7 +759,7 @@ void NiDX9AdditionalDepthStencilBufferData::RecreateAll(LPDIRECT3DDEVICE9
 
 // Name & args src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x0076D430 XB1.2.1 ? PC1.2 0x008A6120 PC1.1 0x006D2070 PC1.0 0x006D2060 XB1.0 ?.
-void NiDX92DBufferData::ClearRenderTarget(LPDIRECT3DDEVICE9 pkD3DDevice9, unsigned int uiTarget)
+void NiDX92DBufferData::ClearRenderTarget(rhi::Device* pkD3DDevice9, unsigned int uiTarget)
 {
     if (uiTarget != 0 && ms_apkCurrentBuffer[uiTarget])
     {
@@ -770,7 +770,7 @@ void NiDX92DBufferData::ClearRenderTarget(LPDIRECT3DDEVICE9 pkD3DDevice9, unsign
 
 // Name & args & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 0x0076D4C0 XB1.2.1 ? PC1.2 0x008A61B0 PC1.1 0x006D2100 PC1.0 0x006D20F0 XB1.0 ?.
-bool NiDX9DepthStencilBufferData::SetNULLDepthStencilTarget(LPDIRECT3DDEVICE9 pkD3DDevice9)
+bool NiDX9DepthStencilBufferData::SetNULLDepthStencilTarget(rhi::Device* pkD3DDevice9)
 {
     // Set depth stencil if first render target
     if (NULL != ms_pkCurrentDepthStencil)
@@ -810,14 +810,14 @@ bool NiDX92DBufferData::DisplayFrame(void)
 
 // Name src: EXE. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 F0x006FE080 XB1.2.1 ? PC1.2 F0x00401230 PC1.1 0x006D2060 PC1.0 F0x00401500 XB1.0 ?.
-bool NiDX92DBufferData::Recreate(struct IDirect3DDevice9 *)
+bool NiDX92DBufferData::Recreate(struct rhi::Device *)
 {
     return false;
 }
 
 // Name src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (verbatim).
 // FUNCTION PC1.2.1 F0x006FE080 XB1.2.1 ? PC1.2 F0x00401230 PC1.1 F0x006D2060 PC1.0 F0x00401500 XB1.0 ?.
-bool NiDX92DBufferData::SetDepthTarget(struct IDirect3DDevice9 *)
+bool NiDX92DBufferData::SetDepthTarget(struct rhi::Device *)
 {
     return false;
 }

@@ -120,7 +120,7 @@ void NiDX9MaterialManager::SetCurrentMaterial(NiMaterialProperty& kMat)
 
 // Name src: Gamebryo 2.3.0.1. Args src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).
 // FUNCTION PC1.2.1 0x00780940 XB1.2.1 ? PC1.2 0x008C1CB0 PC1.1 0x006E57D0 PC1.0 0x006E5960 XB1.0 ?.
-void NiDX9MaterialManager::UpdateToDevice(LPDIRECT3DDEVICE9 pkD3DDevice9)
+void NiDX9MaterialManager::UpdateToDevice(rhi::Device* pkD3DDevice9)
 {
     if (m_bChanged)
     {

@@ -8,7 +8,7 @@
 #include "BSShared/BSXFlags.h"
 #include "TESShared/Settings/XINISetting.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiGeomMorpherController.h"
@@ -170,6 +170,166 @@ int Random(UInt32 seed)
 }
 #endif
 
+// RHI: D3DX's surface conversion is replaced by a CPU decode of 8888/DXT1-5 levels to RGBA and a DXT encoder.
+static void Expand565(UInt16 c, UInt8* rgb)
+{
+    rgb[0] = (UInt8)(((c >> 11) & 31) * 255 / 31);
+    rgb[1] = (UInt8)(((c >> 5) & 63) * 255 / 63);
+    rgb[2] = (UInt8)((c & 31) * 255 / 31);
+}
+
+static void DecodeToRGBA(D3DFORMAT eFormat, const UInt8* pSrc, UInt32 uiPitch, UInt32 w, UInt32 h, UInt8* pOut)
+{
+    if (eFormat == D3DFMT_A8R8G8B8 || eFormat == D3DFMT_X8R8G8B8 || eFormat == D3DFMT_A8B8G8R8)
+    {
+        bool bBGRA = eFormat != D3DFMT_A8B8G8R8;
+        for (UInt32 y = 0; y < h; y++)
+            for (UInt32 x = 0; x < w; x++)
+            {
+                const UInt8* s = pSrc + y * uiPitch + x * 4;
+                UInt8* d = pOut + (y * w + x) * 4;
+                d[0] = s[bBGRA ? 2 : 0];
+                d[1] = s[1];
+                d[2] = s[bBGRA ? 0 : 2];
+                d[3] = eFormat == D3DFMT_X8R8G8B8 ? 255 : s[3];
+            }
+        return;
+    }
+    if (eFormat != D3DFMT_DXT1 && eFormat != D3DFMT_DXT3 && eFormat != D3DFMT_DXT5)
+        return;
+    UInt32 uiBlock = eFormat == D3DFMT_DXT1 ? 8 : 16;
+    for (UInt32 by = 0; by < (h + 3) / 4; by++)
+        for (UInt32 bx = 0; bx < (w + 3) / 4; bx++)
+        {
+            const UInt8* b = pSrc + by * uiPitch + bx * uiBlock;
+            const UInt8* c = uiBlock == 16 ? b + 8 : b;
+            UInt8 pal[4][4];
+            UInt16 c0 = (UInt16)(c[0] | c[1] << 8), c1 = (UInt16)(c[2] | c[3] << 8);
+            Expand565(c0, pal[0]);
+            Expand565(c1, pal[1]);
+            bool bFour = c0 > c1 || uiBlock == 16;
+            for (int k = 0; k < 3; k++)
+            {
+                pal[2][k] = (UInt8)(bFour ? (2 * pal[0][k] + pal[1][k]) / 3 : (pal[0][k] + pal[1][k]) / 2);
+                pal[3][k] = (UInt8)(bFour ? (pal[0][k] + 2 * pal[1][k]) / 3 : 0);
+            }
+            pal[0][3] = pal[1][3] = pal[2][3] = 255;
+            pal[3][3] = bFour ? 255 : 0;
+            UInt8 alpha[16];
+            if (eFormat == D3DFMT_DXT3)
+                for (int i = 0; i < 16; i++)
+                    alpha[i] = (UInt8)(((b[i / 2] >> (4 * (i & 1))) & 15) * 17);
+            else if (eFormat == D3DFMT_DXT5)
+            {
+                UInt8 a[8] = {b[0], b[1]};
+                for (int i = 2; i < 8; i++)
+                    a[i] = (UInt8)(b[0] > b[1] ? ((8 - i) * b[0] + (i - 1) * b[1]) / 7
+                                               : i < 6 ? ((6 - i) * b[0] + (i - 1) * b[1]) / 5 : i == 6 ? 0 : 255);
+                unsigned __int64 bits = 0;
+                for (int i = 0; i < 6; i++)
+                    bits |= (unsigned __int64)b[2 + i] << (8 * i);
+                for (int i = 0; i < 16; i++)
+                    alpha[i] = a[(bits >> (3 * i)) & 7];
+            }
+            for (int i = 0; i < 16; i++)
+            {
+                UInt32 x = bx * 4 + (i & 3), y = by * 4 + (i >> 2);
+                if (x >= w || y >= h)
+                    continue;
+                const UInt8* e = pal[(c[4 + (i >> 2)] >> (2 * (i & 3))) & 3];
+                UInt8* d = pOut + (y * w + x) * 4;
+                d[0] = e[0];
+                d[1] = e[1];
+                d[2] = e[2];
+                d[3] = uiBlock == 16 ? alpha[i] : e[3];
+            }
+        }
+}
+
+static UInt16 Pack565(const int* rgb)
+{
+    return (UInt16)(((rgb[0] * 31 + 127) / 255) << 11 | ((rgb[1] * 63 + 127) / 255) << 5 | ((rgb[2] * 31 + 127) / 255));
+}
+
+// Bounding-box endpoints and the nearest palette entry per texel: a fast compressor's quality.
+static void EncodeDXT(D3DFORMAT eFormat, const UInt8* pRGBA, UInt32 w, UInt32 h, UInt8* pDst)
+{
+    static const int kAlphaIndex[8] = {0, 2, 3, 4, 5, 6, 7, 1};   // hi .. lo in 7 steps -> DXT5 index
+    UInt32 uiBlock = eFormat == D3DFMT_DXT1 ? 8 : 16;
+    for (UInt32 by = 0; by < (h + 3) / 4; by++)
+        for (UInt32 bx = 0; bx < (w + 3) / 4; bx++, pDst += uiBlock)
+        {
+            UInt8 px[16][4];
+            for (int i = 0; i < 16; i++)
+            {
+                UInt32 x = bx * 4 + (i & 3), y = by * 4 + (i >> 2);
+                memcpy(px[i], pRGBA + ((y < h ? y : h - 1) * w + (x < w ? x : w - 1)) * 4, 4);
+            }
+            UInt8* c = uiBlock == 16 ? pDst + 8 : pDst;
+            if (eFormat == D3DFMT_DXT3)
+                for (int i = 0; i < 8; i++)
+                    pDst[i] = (UInt8)((px[2 * i][3] >> 4) | (px[2 * i + 1][3] >> 4) << 4);
+            else if (eFormat == D3DFMT_DXT5)
+            {
+                int lo = 255, hi = 0;
+                for (int i = 0; i < 16; i++)
+                {
+                    lo = px[i][3] < lo ? px[i][3] : lo;
+                    hi = px[i][3] > hi ? px[i][3] : hi;
+                }
+                pDst[0] = (UInt8)hi;
+                pDst[1] = (UInt8)lo;
+                unsigned __int64 bits = 0;
+                if (hi > lo)
+                    for (int i = 0; i < 16; i++)
+                        bits |= (unsigned __int64)kAlphaIndex[((hi - px[i][3]) * 7 + (hi - lo) / 2) / (hi - lo)] << (3 * i);
+                for (int i = 0; i < 6; i++)
+                    pDst[2 + i] = (UInt8)(bits >> (8 * i));
+            }
+            int lo[3] = {255, 255, 255}, hi[3] = {0, 0, 0};
+            for (int i = 0; i < 16; i++)
+                for (int k = 0; k < 3; k++)
+                {
+                    lo[k] = px[i][k] < lo[k] ? px[i][k] : lo[k];
+                    hi[k] = px[i][k] > hi[k] ? px[i][k] : hi[k];
+                }
+            UInt16 c0 = Pack565(hi), c1 = Pack565(lo);
+            UInt32 indices = 0;
+            if (c0 != c1)
+            {
+                UInt8 pal[4][4];
+                Expand565(c0, pal[0]);
+                Expand565(c1, pal[1]);
+                for (int k = 0; k < 3; k++)
+                {
+                    pal[2][k] = (UInt8)((2 * pal[0][k] + pal[1][k]) / 3);
+                    pal[3][k] = (UInt8)((pal[0][k] + 2 * pal[1][k]) / 3);
+                }
+                for (int i = 0; i < 16; i++)
+                {
+                    int best = 0, bestDist = 0x7FFFFFFF;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        int d = 0;
+                        for (int k = 0; k < 3; k++)
+                            d += (px[i][k] - pal[j][k]) * (px[i][k] - pal[j][k]);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            best = j;
+                        }
+                    }
+                    indices |= (UInt32)best << (2 * i);
+                }
+            }
+            c[0] = (UInt8)c0;
+            c[1] = (UInt8)(c0 >> 8);
+            c[2] = (UInt8)c1;
+            c[3] = (UInt8)(c1 >> 8);
+            memcpy(c + 4, &indices, 4);
+        }
+}
+
 // Reads a renderer texture back into system memory in a pixel format (8888 or DXT) and wraps the pixels in a new
 // source texture.
 // Name src: inferred.
@@ -194,55 +354,37 @@ NiSourceTexture* ConvertTexture(NiRefObject* apTex, const NiPixelFormat& arForma
     default:
         return 0;
     }
-    LPDIRECT3DDEVICE9 pDevice = ((NiDX9Renderer*)pRenderer)->GetD3DDevice();
     UInt32 uiWidth = pTexture->GetWidth();
     UInt32 uiHeight = pTexture->GetHeight();
     UInt32 uiLevels = ((NiSourceTexture*)pTexture)->m_spSrcPixelData
         ? ((NiSourceTexture*)pTexture)->m_spSrcPixelData->GetNumMipmapLevels() : 1;
     BS_ASSERT_LINE(uiLevels > 0, "C:\\Projects\\tes4\\TES Shared\\GlobalFunc.cpp", 1175);
-    IDirect3DTexture9* pSource =
-        (IDirect3DTexture9*)((NiDX9TextureData*)pTexture->GetRendererData())->GetD3DTexture();
-    IDirect3DTexture9* pCopy;
-    HRESULT hr = pDevice->CreateTexture(uiWidth, uiHeight, uiLevels, 0, eFormat, D3DPOOL_SYSTEMMEM, &pCopy, 0);
-    if (hr != D3D_OK || !pCopy)
+    rhi::Texture* pSource =
+        (rhi::Texture*)((NiDX9TextureData*)pTexture->GetRendererData())->GetD3DTexture();
+    if (!pSource)
         return 0;
     NiPixelData* pData = new NiPixelData(uiWidth, uiHeight, kFormat, uiLevels, 1);
-    IDirect3DSurface9* pFrom;
-    D3DLOCKED_RECT kRect;
-    IDirect3DSurface9* pTo;
+    std::vector<UInt8> kRGBA;
     for (UInt32 i = 0; i < uiLevels; i++)
     {
-        pSource->GetSurfaceLevel(i, &pFrom);
-        pCopy->GetSurfaceLevel(i, &pTo);
-        D3DXLoadSurfaceFromSurface(pTo, 0, 0, pFrom, 0, 0, D3DX_DEFAULT, 0);
-        pTo->LockRect(&kRect, 0, 0);
-        if (eFormat == D3DFMT_A8R8G8B8)
+        rhi::Surface* pFrom = 0;
+        D3DSURFACE_DESC kDesc;
+        D3DLOCKED_RECT kRect;
+        if (pSource->GetSurfaceLevel(i, &pFrom) != D3D_OK || !pFrom)
+            break;
+        UInt32 w = pData->GetWidth(i), h = pData->GetHeight(i);
+        kRGBA.assign(w * h * 4, 0);
+        if (pFrom->GetDesc(&kDesc) == D3D_OK && pFrom->LockRect(&kRect, 0, D3DLOCK_READONLY) == D3D_OK)
         {
-            memcpy(pData->GetPixels(i), kRect.pBits, pData->GetHeight(i) * kRect.Pitch);
-            UInt8* pPixel = pData->GetPixels(i);
-            UInt32 uiBytes = pData->GetWidth(i) * pData->GetHeight(i) * 4;
-            for (UInt32 j = 0; j < uiBytes; j += 4)
-            {
-                UInt8 ucBlue = pPixel[j];
-                pPixel[j] = pPixel[j + 2];
-                pPixel[j + 2] = ucBlue;
-            }
+            DecodeToRGBA(kDesc.Format, (const UInt8*)kRect.pBits, kRect.Pitch, w, h, &kRGBA[0]);
+            pFrom->UnlockRect();
         }
-        else if (eFormat == D3DFMT_DXT1 || eFormat == D3DFMT_DXT3 || eFormat == D3DFMT_DXT5)
-        {
-            UInt8* pDst = pData->GetPixels(i);
-            UInt32 uiRows = pData->GetHeight(i);
-            if (uiRows < 4)
-                uiRows = 4;
-            memcpy(pDst, kRect.pBits, (uiRows * kRect.Pitch) >> 2);
-        }
-        else
-            BS_ASSERT_FAIL("C:\\Projects\\tes4\\TES Shared\\GlobalFunc.cpp", 1223);
-        pTo->UnlockRect();
-        pTo->Release();
         pFrom->Release();
+        if (eFormat == D3DFMT_A8R8G8B8)
+            memcpy(pData->GetPixels(i), &kRGBA[0], w * h * 4);   // NiPixelData RGBA32 byte order
+        else
+            EncodeDXT(eFormat, &kRGBA[0], w, h, pData->GetPixels(i));
     }
-    pCopy->Release();
     NiSourceTexture* pResult = NiSourceTexture::Create(pData, NiSourceTexture::ms_kDefaultPrefs);
     NiSourceTexture::SetUseMipmapping(uiLevels > 1);
     return pResult;
@@ -1433,18 +1575,18 @@ void TintUncompressedPixelDataByMipMap(NiPixelData* apData)
 // FUNCTION PC1.2.1 0x0047F340 XB1.2.1 - PC1.2 0x0047F160 PC1.1 0x00477C60 PC1.0 0x00477D50 XB1.0 -.
 NiSourceTexture* CopyRenderedTexture(NiTexture* apTexture, NiDX9Renderer* apRenderer, bool abAlpha)
 {
-    IDirect3DSurface9* pOffscreen = 0;
-    IDirect3DSurface9* pSurface = 0;
+    rhi::Surface* pOffscreen = 0;
+    rhi::Surface* pSurface = 0;
     NiPixelFormat kFormat(abAlpha ? NiPixelFormat::RGBA32 : NiPixelFormat::RGB24);
     if (!apTexture || !apRenderer)
         return 0;
     NiDX9TextureData* pData = (NiDX9TextureData*)apTexture->GetRendererData();
-    IDirect3DDevice9* pDevice = apRenderer->GetD3DDevice();
+    rhi::Device* pDevice = apRenderer->GetD3DDevice();
     UInt32 uiWidth = pData->GetWidth();
     UInt32 uiHeight = pData->GetHeight();
     if (!pDevice || !uiWidth || !uiHeight)
         return 0;
-    IDirect3DTexture9* pD3DTexture = (IDirect3DTexture9*)((NiDX9TextureData*)pData->GetAsRenderedTexture())->GetD3DTexture();
+    rhi::Texture* pD3DTexture = (rhi::Texture*)((NiDX9TextureData*)pData->GetAsRenderedTexture())->GetD3DTexture();
     pD3DTexture->GetSurfaceLevel(0, &pSurface);
     D3DSURFACE_DESC kDesc;
     pD3DTexture->GetLevelDesc(0, &kDesc);
@@ -2231,7 +2373,7 @@ SInt32 GetShaderGeometryIndex(NiAVObject* apObject, BSShaderProperty* apTarget, 
 // Returns whether the save succeeded.
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x004816E0 XB1.2.1 ? PC1.2 0x00481500 PC1.1 0x0047A200 PC1.0 0x0047A350 XB1.0 ?.
-bool SaveTextureToDDS(NiTexture* apTexture, SInt32 aiSize, IDirect3DTexture9* apTarget, const char* apPath)
+bool SaveTextureToDDS(NiTexture* apTexture, SInt32 aiSize, rhi::Texture* apTarget, const char* apPath)
 {
     HRESULT hr = -1;
     NiSourceTexture* pSource = CopyRenderedTexture(apTexture, Renderer::GetNIRenderer(), false);
@@ -2260,7 +2402,7 @@ bool SaveTextureToDDS(NiTexture* apTexture, SInt32 aiSize, IDirect3DTexture9* ap
                         }
                     }
                     apTarget->UnlockRect(0);
-                    hr = D3DXSaveTextureToFileA(apPath, D3DXIFF_DDS, apTarget, 0);
+                    hr = E_NOTIMPL;  // RHI: no D3DX texture writer (tools path)
                 }
             }
         }

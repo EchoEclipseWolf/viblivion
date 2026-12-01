@@ -24,7 +24,7 @@
 #include "BSShared/BSCullingProcess.h"
 #include "BSShared/BSWindModifier.h"
 #include <ctype.h>
-#include <d3dx9.h>
+#include "RHI/D3DXMath.h"
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiBlendInterpolator.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
@@ -258,7 +258,7 @@
 #include "BSHavok/bhkWorldObject.h"
 #include "BSHavok/bhkConvert.h"
 #include <ctype.h>
-#include <d3dx9.h>
+
 #include <float.h>
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerAllocator.h"
 #include <hkbase/memory/hkThreadMemory.h>

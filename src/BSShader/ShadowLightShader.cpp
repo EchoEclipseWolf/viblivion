@@ -2632,7 +2632,7 @@ UInt32 ShadowLightShader::SetupTransformations(NiGeometry* apGeometry, const NiS
     }
     if ((UInt32)(iPassType - BSSM_2x_SIMPLESHADOW) <= 3)
     {
-        IDirect3DDevice9* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
+        rhi::Device* pDevice = ((NiD3DRenderer*)BSShaderManager::pRenderer)->m_pkD3DDevice9;
         ShadowSceneLight* pFrustum = *BSShaderManager::pCurrentRenderPass->ppSceneLights;
         if (!pFrustum->bClipSpacePlanesReady)
         {

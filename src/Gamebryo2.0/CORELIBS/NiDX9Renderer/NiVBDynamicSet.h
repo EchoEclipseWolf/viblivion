@@ -98,7 +98,7 @@ private:
     UInt32 m_uiFVF;                      // 04. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiBlockSize;                // 08. Name src: Gamebryo 1.2.2.6
     D3DDevicePtr m_pkD3DDevice;                 // 0C. Name src: Gamebryo 1.2.2.6
-    LPDIRECT3DVERTEXBUFFER9 m_pkVB;                        // 10. Name src: Gamebryo 1.2.2.6
+    rhi::VertexBuffer* m_pkVB;                        // 10. Name src: Gamebryo 1.2.2.6
     UInt32 m_uiCurrOffset;               // 14. Name src: Gamebryo 1.2.2.6
 
 public:
