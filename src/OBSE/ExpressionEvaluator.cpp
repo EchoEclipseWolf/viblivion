@@ -279,8 +279,18 @@ bool ExpressionEvaluator::ExtractArgs()
 		return false;
 }
 
-bool ExpressionEvaluator::ExtractDefaultArgs(va_list varArgs, bool bConvertTESForms)
+// A va_list parameter is an array on x86-64 SysV and decays to a pointer; ConvertDefaultArg advances a copy.
+struct VaListCopy
 {
+	va_list list;
+	explicit VaListCopy(va_list src) { va_copy(list, src); }
+	~VaListCopy() { va_end(list); }
+};
+
+bool ExpressionEvaluator::ExtractDefaultArgs(va_list varArgsIn, bool bConvertTESForms)
+{
+	VaListCopy kArgs(varArgsIn);
+	va_list& varArgs = kArgs.list;
 	if (ExtractArgs()) {
 		for (UInt32 i = 0; i < NumArgs(); i++) {
 			ScriptToken* arg = Arg(i);
@@ -299,8 +309,10 @@ bool ExpressionEvaluator::ExtractDefaultArgs(va_list varArgs, bool bConvertTESFo
 }
 
 
-bool ExpressionEvaluator::ExtractFormatStringArgs(va_list varArgs, UInt32 fmtStringPos, char* fmtStringOut, UInt32 maxParams)
+bool ExpressionEvaluator::ExtractFormatStringArgs(va_list varArgsIn, UInt32 fmtStringPos, char* fmtStringOut, UInt32 maxParams)
 {
+	VaListCopy kArgs(varArgsIn);
+	va_list& varArgs = kArgs.list;
 	// first simply evaluate all arguments, whether intended for fmt string or cmd args
 	if (ExtractArgs()) {
 		if (NumArgs() < fmtStringPos) {
