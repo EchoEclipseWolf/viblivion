@@ -31,6 +31,9 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     const hkQuaternion& GetLocalRot();
+#ifdef TES4_FPS_UNLOCK
+    const hkVector4& QLocalPos() const { return LocalPos; }   // the interpolated draw (bhkCollisionObject) undoes it
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     inline void GetLocalRot(NiQuaternion& arRot);

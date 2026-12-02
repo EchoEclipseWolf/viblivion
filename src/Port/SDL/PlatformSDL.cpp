@@ -64,7 +64,12 @@ namespace port
 #endif
         if (SDL_Vulkan_LoadLibrary(pVulkan) < 0)
             PortLog("SDL_Vulkan_LoadLibrary: %s\n", SDL_GetError());
+#ifdef __APPLE__
+        // Retina: the swapchain gets the display's pixels, not its points (a 2x downscale and macOS's upscale back).
+        s_pWindow = SDL_CreateWindow(apTitle, 0, 0, 320, 240, SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN | SDL_WINDOW_ALLOW_HIGHDPI);
+#else
         s_pWindow = SDL_CreateWindow(apTitle, 0, 0, 320, 240, SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN);
+#endif
 #endif
         if (!s_pWindow)
         {
@@ -97,6 +102,9 @@ namespace port
 
     void SetWindowClientRect(SInt32 aiX, SInt32 aiY, UInt32 auiWidth, UInt32 auiHeight)
     {
+#ifndef __SWITCH__
+        SDL_SetWindowResizable(s_pWindow, SDL_TRUE);   // Present letterboxes the back buffer into any size
+#endif
         SDL_SetWindowSize(s_pWindow, (int)auiWidth, (int)auiHeight);
         int iLeft, iTop;
         FrameBorders(iLeft, iTop);

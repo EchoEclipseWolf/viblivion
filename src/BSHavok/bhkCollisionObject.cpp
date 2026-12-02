@@ -3,6 +3,7 @@
 #include "BSHavok/bhkMouseSpringAction.h"
 #include "BSHavok/bhkNiCollisionObject.h"
 #include "BSHavok/bhkRigidBody.h"
+#include "BSHavok/bhkRigidBodyT.h"
 #include "BSHavok/bhkWorldObject.h"
 #include "BSHavok/bhkConvert.h"
 #ifdef TES4_FPS_UNLOCK
@@ -131,6 +132,17 @@ void bhkCollisionObject::hktoNiTransform()
                 fr = 1.0f;
             hkTransform hkt;
             rswept.approxTransformAt(rswept.getBaseTime() + fr / finvInterval, hkt);
+            // A T body sits at a local offset from its node; GetRotation/GetPosition remove it, so do the same here.
+            if (bhkRigidBodyT* pt = NiDynamicCast(bhkRigidBodyT, prb))
+            {
+                hkQuaternion kBody(hkt.getRotation());
+                hkQuaternion kNode;
+                kNode.setMulInverse(kBody, pt->GetLocalRot());
+                hkVector4 kOffset;
+                kOffset.setRotatedDir(kNode, pt->QLocalPos());
+                hkt.getTranslation().sub4(kOffset);
+                hkt.getRotation().set(kNode);
+            }
             HK2NI(&nit.m_Rotate, &hkt);
             HK2NI(&nit.m_Translate, &hkt.getTranslation());
             SetTransform(nit);
