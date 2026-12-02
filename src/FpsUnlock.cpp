@@ -34,6 +34,7 @@ namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <intrin.h>
 #include "Port/Platform.h"
 
@@ -65,6 +66,17 @@ SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
 static ScriptCompiler* s_pHarnessCompiler;
 SettingT<INISettingCollection> iHarnessShotMethod("iHarnessShotMethod:General", 0);
+#ifdef TES4_GAMEPAD_UI
+// Virtual pad steps once running, ';' separated: a button (A B X Y LB RB LT RT LS RS START BACK UP DOWN LEFT RIGHT,
+// optional *N; A+B presses two), wait:S, hold:BUTTON:S, stick:L|R:X:Y:S (-1..1, Y up), shot:NAME, log, quit; for setup con:LINE (a
+// console line), activate:actor|container|door[:locked] (the nearest in the player's cell) and key:DIK.
+SettingT<INISettingCollection> sHarnessPadScript("sHarnessPadScript:General", "");
+#include "Oblivion/Interface/GamepadUI.h"
+#include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/MenuConsole.h"
+#include "TESShared/TESObjectCELL.h"
+#include "TESShared/TESScript.h"
+#endif
 
 // GameHour (global 0x38) = fHarnessGameHour when >= 0, so runs share a time of day.
 static void HarnessSetHour()
@@ -472,8 +484,326 @@ bool FpsUnlock::QAlwaysActive()
     return bHarnessAlwaysActive.uValue.b;
 }
 
+#ifdef TES4_GAMEPAD_UI
+static char s_acHarnessShot[80];
+static bool s_bHarnessShotPending;
+
+const char* FpsUnlock::QHarnessShot()
+{
+    if (!s_bHarnessShotPending)
+        return 0;
+    s_bHarnessShotPending = false;
+    return s_acHarnessShot;
+}
+
+// SDL_GameControllerButton values.
+static const struct { const char* pName; int iButton; } s_akPadNames[] = {
+    { "A", 0 }, { "B", 1 }, { "X", 2 }, { "Y", 3 }, { "BACK", 4 }, { "START", 6 }, { "LS", 7 }, { "RS", 8 },
+    { "LB", 9 }, { "RB", 10 }, { "UP", 11 }, { "DOWN", 12 }, { "LEFT", 13 }, { "RIGHT", 14 } };
+
+// The triggers are axes; -1 for a name that is neither.
+static int PadButton(const char* apName, bool& abTrigger)
+{
+    abTrigger = !_stricmp(apName, "LT") || !_stricmp(apName, "RT");
+    if (abTrigger)
+        return !_stricmp(apName, "LT") ? 4 : 5;   // SDL_CONTROLLER_AXIS_TRIGGERLEFT/RIGHT
+    for (UInt32 i = 0; i < sizeof(s_akPadNames) / sizeof(s_akPadNames[0]); i++)
+    {
+        if (!_stricmp(apName, s_akPadNames[i].pName))
+            return s_akPadNames[i].iButton;
+    }
+    return -1;
+}
+
+static void PadSet(int aiButton, bool abTrigger, bool abDown)
+{
+    if (abTrigger)
+        port::InputVirtualPadAxis(aiButton, abDown ? 32767 : -32768);
+    else
+        port::InputVirtualPadButton(aiButton, abDown);
+}
+
+static void HarnessQuit();
+
+// Runs sHarnessPadScript, one step at a time; each press is held 0.1 s and given 0.4 s to settle before the focus
+// is logged.
+static void HarnessPadScript(LONGLONG aiNow)
+{
+    static const char* s_pNext;
+    static LONGLONG s_iUntil;
+    static int s_iButton = -1, s_iButton2 = -1, s_iRepeat;   // s_iButton2: the second of A+B
+    static bool s_bTrigger, s_bTrigger2, s_bReleased, s_bStarted;
+    static char s_acStep[64];
+    static int s_aiStick[2] = { -1, -1 };
+    static char s_acFileScript[16384];   // @FILE: the steps from a file (INI values are short)
+    const char* pScript = sHarnessPadScript.uValue.str;
+    if (!pScript || !*pScript)
+        return;
+    if (*pScript == '@')
+    {
+        if (!s_acFileScript[0])
+        {
+            FILE* pFile = fopen(pScript + 1, "rb");
+            size_t uiRead = pFile ? fread(s_acFileScript, 1, sizeof(s_acFileScript) - 1, pFile) : 0;
+            s_acFileScript[uiRead] = 0;
+            for (size_t i = 0; i < uiRead; i++)
+            {
+                if (s_acFileScript[i] == '\r' || s_acFileScript[i] == '\n')
+                    s_acFileScript[i] = ';';
+            }
+            if (pFile)
+                fclose(pFile);
+        }
+        pScript = s_acFileScript;
+    }
+    double fFreq = (double)s_kFreq.QuadPart;
+    if (!s_bStarted)
+    {
+        s_bStarted = true;
+        s_pNext = pScript;
+        port::InputVirtualPadButton(0, false);   // attach now; SDL needs a frame or two to report it
+        s_iUntil = aiNow + (LONGLONG)(1.0 * fFreq);
+        HarnessLog("pad script: start");
+        return;
+    }
+    if (aiNow < s_iUntil)
+        return;
+    char acMsg[300], acFocus[200];
+    if (s_iButton >= 0 && !s_bReleased)   // the press is done: let go, then settle
+    {
+        PadSet(s_iButton, s_bTrigger, false);
+        if (s_iButton2 >= 0)
+            PadSet(s_iButton2, s_bTrigger2, false);
+        s_bReleased = true;
+        s_iUntil = aiNow + (LONGLONG)(0.4 * fFreq);
+        return;
+    }
+    if (s_aiStick[0] >= 0)   // a stick push ends
+    {
+        port::InputVirtualPadAxis(s_aiStick[0], 0);
+        port::InputVirtualPadAxis(s_aiStick[1], 0);
+        s_aiStick[0] = s_aiStick[1] = -1;
+        s_iUntil = aiNow + (LONGLONG)(0.4 * fFreq);
+        return;
+    }
+    if (s_iButton >= 0)   // a press settled
+    {
+        GamepadUI::Describe(acFocus, sizeof(acFocus));
+        _snprintf(acMsg, sizeof(acMsg) - 1, "pad %s: %s", s_acStep, acFocus);
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        if (--s_iRepeat > 0)
+        {
+            PadSet(s_iButton, s_bTrigger, true);
+            if (s_iButton2 >= 0)
+                PadSet(s_iButton2, s_bTrigger2, true);
+            s_bReleased = false;
+            s_iUntil = aiNow + (LONGLONG)(0.1 * fFreq);
+            return;
+        }
+        s_iButton = -1;
+    }
+    while (s_pNext && (*s_pNext == ';' || *s_pNext == ' '))
+        ++s_pNext;
+    if (!s_pNext || !*s_pNext)
+    {
+        if (s_pNext)
+            HarnessLog("pad script: done");
+        s_pNext = 0;
+        return;
+    }
+    size_t n = strcspn(s_pNext, ";");
+    if (n >= sizeof(s_acStep))
+        n = sizeof(s_acStep) - 1;
+    memcpy(s_acStep, s_pNext, n);
+    s_acStep[n] = 0;
+    s_pNext += n;
+    char acName[64];
+    strcpy(acName, s_acStep);
+    char* pArg = strchr(acName, ':');
+    if (pArg)
+        *pArg++ = 0;
+    if (!_stricmp(acName, "wait"))
+    {
+        s_iUntil = aiNow + (LONGLONG)(atof(pArg ? pArg : "1") * fFreq);
+        return;
+    }
+    if (!_stricmp(acName, "log"))
+    {
+        GamepadUI::Describe(acFocus, sizeof(acFocus));
+        _snprintf(acMsg, sizeof(acMsg) - 1, "pad log: %s", acFocus);
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        return;
+    }
+    if (!_stricmp(acName, "shot"))
+    {
+        _snprintf(s_acHarnessShot, sizeof(s_acHarnessShot) - 1, "Pad_%s.bmp", pArg ? pArg : "shot");
+        s_bHarnessShotPending = true;
+        _snprintf(acMsg, sizeof(acMsg) - 1, "pad shot: %s", s_acHarnessShot);
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        s_iUntil = aiNow + (LONGLONG)(0.3 * fFreq);
+        return;
+    }
+    if (!_stricmp(acName, "cursor") && pArg)   // cursor:X:Y puts the menu cursor there (0..1 of the screen)
+    {
+        float fX = 0.5f, fY = 0.5f;
+        sscanf(pArg, "%f:%f", &fX, &fY);
+        InterfaceManager::Instance(false, true)->SetCursorPos(fX, fY);
+        s_iUntil = aiNow + (LONGLONG)(0.5 * fFreq);
+        return;
+    }
+    if ((!_stricmp(acName, "down") || !_stricmp(acName, "up")) && pArg)   // down:BTN holds it until up:BTN
+    {
+        bool bTrigger;
+        int iButton = PadButton(pArg, bTrigger);
+        if (iButton >= 0)
+            PadSet(iButton, bTrigger, !_stricmp(acName, "down"));
+        s_iUntil = aiNow + (LONGLONG)(0.2 * fFreq);
+        return;
+    }
+    if (!_stricmp(acName, "key") && pArg)   // key:DIK (hex): a key press, which hands the menus back to the keyboard
+    {
+        port::InputVirtualKey((UInt8)strtoul(pArg, 0, 16));
+        s_iUntil = aiNow + (LONGLONG)(0.5 * fFreq);
+        s_iButton = -1;
+        GamepadUI::Describe(acFocus, sizeof(acFocus));
+        _snprintf(acMsg, sizeof(acMsg) - 1, "pad key %s (before): %s", pArg, acFocus);
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        return;
+    }
+    if (!_stricmp(acName, "con") && pArg)   // con:LINE runs a console line (test setup)
+    {
+        Script kScript;
+        kScript.SetTemporary();
+        kScript.SetText(pArg);
+        kScript.CompileAndRun(MenuConsole::Instance(true)->QConsoleCompiler(), SYSTEM_WINDOW_COMPILER, 0);
+        _snprintf(acMsg, sizeof(acMsg) - 1, "pad con: %s", pArg);
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        s_iUntil = aiNow + (LONGLONG)(1.0 * fFreq);
+        return;
+    }
+    if (!_stricmp(acName, "activate") && pArg)   // activate:actor|container|door[:locked], the nearest in the player's cell
+    {
+        char* pLocked = strchr(pArg, ':');
+        if (pLocked)
+            *pLocked++ = 0;
+        TESObjectCELL* pCell = pPlayer->GetParentCell();
+        TESObjectREFR* pBest = 0;
+        float fBest = 0.0f;
+        NiPoint3 kFrom = pPlayer->GetLocationOnReference();
+        for (BSSimpleList<TESObjectREFR*>* pNode = pCell ? pCell->GetRefList() : 0; pNode; pNode = pNode->m_pkNext)
+        {
+            TESObjectREFR* pRef = pNode->m_item;
+            if (!pRef || pRef == pPlayer || !pRef->GetObjectReference())
+                continue;
+            UInt32 uiType = pRef->GetObjectReference()->GetFormType();
+            bool bMatch = !_stricmp(pArg, "actor") ? pRef->IsActor()
+                : !_stricmp(pArg, "container") ? uiType == CONT_ID : uiType == DOOR_ID;
+            if (!bMatch)
+                continue;
+            NiPoint3 kAt = pRef->GetLocationOnReference();
+            float fDist = (kAt.x - kFrom.x) * (kAt.x - kFrom.x) + (kAt.y - kFrom.y) * (kAt.y - kFrom.y);
+            if (!pBest || fDist < fBest)
+            {
+                pBest = pRef;
+                fBest = fDist;
+            }
+        }
+        if (pBest && pLocked)   // :locked, an easy lock first (the lock pick menu)
+        {
+            REFR_LOCK* pLock = pBest->GetLock();
+            if (!pLock)
+                pLock = pBest->AddLock();
+            pLock->cBaseLevel = 10;
+            pLock->cFlags |= 1;
+            pBest->AddLockChange();
+        }
+        if (pBest)
+            pBest->Activate(pPlayer, false, 0, 0);
+        _snprintf(acMsg, sizeof(acMsg) - 1, "pad activate %s: %s", pArg, pBest ? "done" : "none found");
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        s_iUntil = aiNow + (LONGLONG)(1.5 * fFreq);
+        return;
+    }
+    if (!_stricmp(acName, "quit"))
+    {
+        HarnessLog("pad script: quit");
+        HarnessQuit();
+        s_pNext = 0;
+        return;
+    }
+    if (!_stricmp(acName, "stick") && pArg)   // stick:L|R:x:y:seconds
+    {
+        bool bRight = toupper(*pArg) == 'R';
+        float fX = 0.0f, fY = 0.0f, fSecs = 0.5f;
+        const char* p = strchr(pArg, ':');
+        if (p)
+            sscanf(p + 1, "%f:%f:%f", &fX, &fY, &fSecs);
+        s_aiStick[0] = bRight ? 2 : 0;
+        s_aiStick[1] = bRight ? 3 : 1;
+        port::InputVirtualPadAxis(s_aiStick[0], (SInt16)(fX * 32767.0f));
+        port::InputVirtualPadAxis(s_aiStick[1], (SInt16)(-fY * 32767.0f));   // SDL's Y grows down
+        s_iUntil = aiNow + (LONGLONG)(fSecs * fFreq);
+        GamepadUI::Describe(acFocus, sizeof(acFocus));
+        _snprintf(acMsg, sizeof(acMsg) - 1, "pad %s: start %s", s_acStep, acFocus);
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        return;
+    }
+    float fHold = 0.1f;
+    if (!_stricmp(acName, "hold") && pArg)   // hold:BUTTON:seconds
+    {
+        char* pSecs = strchr(pArg, ':');
+        if (pSecs)
+        {
+            *pSecs++ = 0;
+            fHold = (float)atof(pSecs);
+        }
+        memmove(acName, pArg, strlen(pArg) + 1);
+    }
+    s_iRepeat = 1;
+    char* pStar = strchr(acName, '*');
+    if (pStar)
+    {
+        *pStar = 0;
+        s_iRepeat = atoi(pStar + 1);
+        if (s_iRepeat < 1)
+            s_iRepeat = 1;
+    }
+    s_iButton2 = -1;
+    char* pPlus = strchr(acName, '+');
+    if (pPlus)
+    {
+        *pPlus = 0;
+        s_iButton2 = PadButton(pPlus + 1, s_bTrigger2);
+    }
+    s_iButton = PadButton(acName, s_bTrigger);
+    if (s_iButton < 0)
+    {
+        _snprintf(acMsg, sizeof(acMsg) - 1, "pad script: unknown step '%s'", s_acStep);
+        acMsg[sizeof(acMsg) - 1] = 0;
+        HarnessLog(acMsg);
+        return;
+    }
+    PadSet(s_iButton, s_bTrigger, true);
+    if (s_iButton2 >= 0)
+        PadSet(s_iButton2, s_bTrigger2, true);
+    s_bReleased = false;
+    s_iUntil = aiNow + (LONGLONG)(fHold * fFreq);
+}
+#endif
+
 bool FpsUnlock::QHarnessAutoAnswer(const char* apText)
 {
+#ifdef TES4_GAMEPAD_UI
+    if (sHarnessPadScript.uValue.str && *sHarnessPadScript.uValue.str)
+        return false;   // the pad script answers them
+#endif
     const char* pSave = sHarnessLoadSave.uValue.str;
     if (!((pSave && *pSave) || fHarnessQuitAfter.uValue.f > 0.0f || fHarnessTurnRate.uValue.f != 0.0f))
         return false;
@@ -729,6 +1059,9 @@ void FpsUnlock::HarnessTick()
                 s_iPadStep = 2;
             }
         }
+#endif
+#ifdef TES4_GAMEPAD_UI
+        HarnessPadScript(inow);
 #endif
         if (s_bHarnessInWorld && fHarnessMoveSpeed.uValue.f != 0.0f && !Interface::GetMenuMode())
         {

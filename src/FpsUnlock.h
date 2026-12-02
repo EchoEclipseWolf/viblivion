@@ -22,6 +22,7 @@
 //   [General] bHarnessConsoleLog=0     console output to Harness.log
 //   [General] bFPSLogFrames=0          every frame time to FPSFrames.csv
 //   [General] bProfilePhases=0         main-loop phase times to FPSPhases.csv
+//   [General] sHarnessPadScript=       virtual pad steps (FpsUnlock.cpp); the focus after each goes to Harness.log
 #ifndef FPSUNLOCK_H
 #define FPSUNLOCK_H
 
@@ -87,6 +88,10 @@ namespace FpsUnlock
     };
     void SubMark(int aiSection);
     void SubCount(int aiCounter);
+#ifdef TES4_GAMEPAD_UI
+    // Main::OnIdle after the frame is drawn: a screenshot file the pad script asked for, once; else 0.
+    const char* QHarnessShot();
+#endif
 }
 
 #endif

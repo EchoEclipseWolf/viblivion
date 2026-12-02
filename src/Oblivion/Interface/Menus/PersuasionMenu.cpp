@@ -991,7 +991,7 @@ void BSFaceGenAnimationData::SetDisregardDisposition(bool aDisregardDisposition)
     bDisregardDisposition = aDisregardDisposition;
 }
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x823393C0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 bool PersuasionMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afValue)

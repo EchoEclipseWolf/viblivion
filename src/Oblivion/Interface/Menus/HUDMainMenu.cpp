@@ -90,6 +90,9 @@
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/LockPickMenu.h"
 #include "Oblivion/Interface/Menu.h"
+#ifdef TES4_GAMEPAD_UI
+#include "Oblivion/Interface/GamepadUI.h"
+#endif
 #include "Oblivion/Interface/Menus/AlchemyMenu.h"
 #include "Oblivion/Interface/Menus/ContainerMenu.h"
 #include "Oblivion/Interface/Menus/CreditsMenu.h"
@@ -606,7 +609,7 @@ void HUDMainMenu::DoIdle()
         else
             pPlayerGrab->Set(Tile::eVisible, 1);
     }
-#ifdef XENON // the right stick turns the player model shown behind the menu pages
+#if defined(XENON) || defined(TES4_GAMEPAD_UI) // the right stick turns the player model shown behind the menu pages
     if (pPlayerGrab && pPlayerGrab->IsVisible() && !Interface::IsMenuIDVisible(Interface::eMapMenu, 0)
         && Interface::IsTopMenuID(Interface::eMainFour))
     {
@@ -618,6 +621,9 @@ void HUDMainMenu::DoIdle()
         {
             Interface::HideMenuPopups();
             float fScale = 1.0f / fXenonMenuStickSpeedPlayerRotMod.uValue.f;
+#ifndef XENON
+            fScale *= GamepadUI::StickScale();   // per frame at 30 fps
+#endif
             GrabPlayer((float)iStickX * fScale, (float)iStickY * fScale);
         }
     }

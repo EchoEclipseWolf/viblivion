@@ -19,11 +19,15 @@
 #include "TESShared/BSString.h"
 #include "TESShared/Settings/Setting.h"
 #include "TESShared/Settings/XGameSetting.h"
+#include "TESShared/Settings/XINISetting.h"
 #include "TESShared/TESObjectBOOK.h"
 #include "TESShared/TESObjectREFR.h"
 #include "Types.h"
 #include <windows.h>
 #include "TESShared/MenuGameSettings.h"
+#ifdef TES4_GAMEPAD_UI
+#include "Port/Platform.h"
+#endif
 extern SettingT<GameSettingCollection> sNo;
 extern SettingT<GameSettingCollection> sNoDevice;
 
@@ -121,6 +125,9 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
             fMouseSensitivity.uValue.f = pTiles[4]->GetFloat(Tile::eUser7) / 100.0 * 0.0095f + 0.0005f;
 #endif
             appMain->GetControls()->SaveControls();
+#ifdef TES4_GAMEPAD_UI
+            HUDInfoMenu::UpdateActivateButton(0);   // the activate prompt's pad glyph
+#endif
             Close();
             OptionsMenu::Show();
         }
@@ -173,18 +180,49 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
     if ((SInt32)aiID > 0xD && !bSuppress)
         MakeActiveTile(apTarget);
 }
+
+#ifdef TES4_GAMEPAD_UI
+bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afValue)
+{
+    if (!Interface::IsTopMenuID((Interface::enumMenus)0x3FD))
+        return false;
+    if (pActive)
+    {
+        if (eCurrentDevice != DEVICE_JOYSTICK && aeButton == Interface::eButtonB)
+            bUpdate = 1;   // a key or mouse row: B gives up waiting
+        return aeButton != Interface::eButtonNone;   // on the joystick page the press is DoIdle's new binding
+    }
+    if (aeButton == Interface::eButtonB)
+    {
+        DoClick(1, pTiles[eReturnButton]);
+        return true;
+    }
+    if (aeButton == Interface::eButtonY && pMenu->GetFloat(Tile::eUser0) == 2.0f)
+    {
+        DoClick(10, pTiles[eDefaults]);
+        return true;
+    }
+    return false;
+}
+#endif
 #endif
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82A750B0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
 SettingT<INISettingCollection> fXenonHorizLookSpeed("fXenonHorizLookSpeed:Controls", 1500.0f);
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82A750B8 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
 SettingT<INISettingCollection> fXenonVertLookSpeed("fXenonVertLookSpeed:Controls", 1200.0f);
 // Name src: inferred
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82AF115D PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
+#ifdef XENON
 bool g_bXenonVibration;
+#else
+bool g_bXenonVibration = true;   // no profile to load it from
+#endif
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82A73EC8 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
 extern SettingT<GameSettingCollection> sXBox360Controller;
+#endif
+#ifdef XENON
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 0x82303828 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
@@ -348,6 +386,12 @@ void ControlsMenu::DoIdle()
                 strControl.SPrintF("%s", psMouse[ucControl]->uValue.str);
             else if (eCurrentDevice == DEVICE_JOYSTICK)
             {
+#ifdef TES4_GAMEPAD_UI  // an Xbox-layout pad names its buttons (Port/SDL/InputSDL.cpp order)
+                static const char* const kapPadButton[12] = { "A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "LT", "RT" };
+                if (port::InputPadIsController(0) && ucControl < 12)
+                    strControl.Set(kapPadButton[ucControl], 0);
+                else
+#endif
                 if (ucControl < appMain->GetControls()->GetButtonCount(0))
                     strControl.SPrintF("%s %d", sButton.String(), ucControl + 1);
                 else if (ucControl >= 0x20 && ucControl < 0x28 && psJoystick[ucControl - 0x20])
@@ -397,7 +441,11 @@ void ControlsMenu::DoIdle()
     {
         for (SInt32 nButton = 0; !this->bUpdate && nButton < appMain->GetControls()->GetButtonCount(0); nButton++)
         {
+#ifdef TES4_GAMEPAD_UI  // not the pad press that picked the row
+            if (appMain->GetControls()->GetJoystickButton(0, nButton, 1) && GetTickCount() >= g_uiNextJoystickBindTime)
+#else
             if (appMain->GetControls()->GetJoystickButton(0, nButton, 1))
+#endif
             {
                 this->bUpdate = appMain->GetControls()->SetControl(eaction, DEVICE_JOYSTICK, nButton);
                 InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
@@ -590,6 +638,9 @@ void ControlsMenu::MakeActiveTile(Tile* apSelectedTile)
     pTiles[3]->Set(Tile::eString, strinstructions.m_data);
     pActive = (Tile*)apSelectedTile;
 #else
+#ifdef TES4_GAMEPAD_UI
+    g_uiNextJoystickBindTime = GetTickCount() + 250;   // the pad button that picked the row binds nothing
+#endif
     NiTListItem<Tile*>* node = pTiles[3]->xChildren.m_pkHead;
     while (node)
     {

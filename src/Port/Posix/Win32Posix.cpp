@@ -793,6 +793,50 @@ BOOL TryEnterCriticalSection(LPCRITICAL_SECTION cs)
 
 // ---------------------------------------------------------------------------------------------------------------
 // TLS
+#ifdef __SWITCH__
+// libnx backs pthread keys with about a dozen hardware TLS slots; each lock-free container takes one. Windows
+// guarantees 1088, so the slots are a per-thread table here.
+namespace
+{
+    const DWORD kTlsSlots = 1088;
+    std::mutex g_kTlsLock;
+    bool g_abTlsUsed[kTlsSlots];
+    __thread void* t_apTls[kTlsSlots];
+}
+
+DWORD TlsAlloc()
+{
+    std::lock_guard<std::mutex> kLock(g_kTlsLock);
+    for (DWORD i = 0; i < kTlsSlots; ++i)
+    {
+        if (!g_abTlsUsed[i])
+        {
+            g_abTlsUsed[i] = true;
+            return i;
+        }
+    }
+    return TLS_OUT_OF_INDEXES;
+}
+
+BOOL TlsFree(DWORD dwTlsIndex)
+{
+    if (dwTlsIndex >= kTlsSlots)
+        return FALSE;
+    std::lock_guard<std::mutex> kLock(g_kTlsLock);
+    g_abTlsUsed[dwTlsIndex] = false;
+    return TRUE;
+}
+
+LPVOID TlsGetValue(DWORD dwTlsIndex) { return dwTlsIndex < kTlsSlots ? t_apTls[dwTlsIndex] : 0; }
+
+BOOL TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
+{
+    if (dwTlsIndex >= kTlsSlots)
+        return FALSE;
+    t_apTls[dwTlsIndex] = lpTlsValue;
+    return TRUE;
+}
+#else
 DWORD TlsAlloc()
 {
     pthread_key_t k;
@@ -807,6 +851,7 @@ BOOL TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
 {
     return pthread_setspecific((pthread_key_t)dwTlsIndex, lpTlsValue) == 0;
 }
+#endif
 
 void GetSystemInfo(LPSYSTEM_INFO p)
 {

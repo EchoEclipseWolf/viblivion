@@ -7385,7 +7385,7 @@ void PlayerCharacter::DoBowZoom(float afDelta)
     }
 }
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Strongest deflection along one axis across the sources picked by auiSticks (1 left stick, 2 right stick,
 // 4 the d-pad value), with the XInput dead zones applied to the sticks. Index 0 of each pair is the Y axis.
 // Name src: inferred.
@@ -7431,6 +7431,10 @@ void Controls::GetStickAxes(UInt32 auiSticks, SInt32* apiX, SInt32* apiY)
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211F560 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 SInt32 Controls::CheckMenuButton(Interface::enumGamepadButtons eAction)
 {
+#ifndef XENON
+    if (!bPadActive)
+        return 1;   // keyboard menu keys: the PC stub's answer
+#endif
     SInt32 iButton = NUM_BUTTONS;
     SInt32 iButton2 = NUM_BUTTONS;
     switch (eAction)
@@ -7505,7 +7509,7 @@ SInt32 Controls::CheckMenuButton(Interface::enumGamepadButtons eAction)
 }
 #endif
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Drops the pressed/held bits of a gamepad button so later menus do not see the press again.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211F708 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

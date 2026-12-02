@@ -115,6 +115,8 @@
 #include "Oblivion/Interface/DebugText.h"
 #include "Oblivion/Interface/FaderManager.h"
 #include "Oblivion/Interface/Font.h"
+#include "Oblivion/Interface/GamepadUI.h"
+#include "Oblivion/Interface/PadKeyboardMenu.h"
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/LockPickMenu.h"
 #include "Oblivion/Interface/Menu.h"
@@ -2157,6 +2159,13 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
             if (pFocus)
                 return;
             Tile* ptarget = pmenutile->GetFirstRefCopy(uiId, itype);
+#ifdef TES4_GAMEPAD_UI
+            if (!ptarget && (pFocus = GamepadUI::SpatialNext(0, pmenutile, aiButton)) != 0)
+            {
+                SetCurrentFocusTarget(pFocus, 0xFDD, 0);   // a menu without focus traits: its first tile
+                return;
+            }
+#endif
             if (!ptarget)
                 return;
             SInt32 iid = (SInt32)ptarget->GetFloat(Tile::eClickSound);
@@ -2173,6 +2182,14 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
             return;
         }
         Tile* pnext = pTargetTile->GetFirstRefCopy(uiId, itype);
+#ifdef TES4_GAMEPAD_UI
+        if (!pnext)   // no trait that way: the nearest tile that way
+        {
+            Menu* pFocusMenu = pTargetTile->GetMenu();
+            pnext = GamepadUI::SpatialNext(pTargetTile, pFocusMenu ? pFocusMenu->GetMenuTile() : pmenutile, aiButton);
+            itype = 0xFDD;
+        }
+#endif
         BSSimpleList<Tile*> xlast;
         xlast.AddHead(pTargetTile);
         bool bFound = false;
@@ -2218,6 +2235,13 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
         if (bFound && pnext && xlast.IsInList(pnext) && !(pnext->GetFloat(Tile::eVisible) != 1.0f && pnext->GetFloat(Tile::eTarget) == 2.0f && pnext->GetFloat(Tile::eXDefault) != kfNoFocus))
             pnext = 0;
         xlast.RemoveAll();
+#ifdef TES4_GAMEPAD_UI
+        if (!pnext && itype == 0xFDD)   // the traits led to nothing focusable (a hidden &next): the nearest tile
+        {
+            Menu* pFocusMenu = pTargetTile->GetMenu();
+            pnext = GamepadUI::SpatialNext(pTargetTile, pFocusMenu ? pFocusMenu->GetMenuTile() : pmenutile, aiButton);
+        }
+#endif
         if (pnext)
         {
             if (pnext != pTargetTile && itype == 0xFDD && appMain->GetAudioManager())
@@ -2358,6 +2382,9 @@ EditableTextField::EditableTextField()
 // FUNCTION PC1.2.1 0x0057FEB0 XB1.2.1 0x822F5F18 PC1.2 0x0057FE00 PC1.1 0x00574E90 PC1.0 0x00575050 XB1.0 ?.
 EditableTextField::~EditableTextField()
 {
+#ifdef TES4_GAMEPAD_UI
+    PadKeyboardMenu::FieldEditing(this, false);
+#endif
 }
 
 // Name src: OR PDB.
@@ -2382,6 +2409,9 @@ void EditableTextField::SetEditing(bool bEditingText)
     if (!bEditing && bEditingText)
         iCurPos = sText.Length();
     bEditing = bEditingText;
+#ifdef TES4_GAMEPAD_UI
+    PadKeyboardMenu::FieldEditing(this, bEditingText);   // the pad's on-screen keyboard types into it
+#endif
 }
 
 #include "TESShared/BSTimer.h"
@@ -2731,6 +2761,9 @@ void InterfaceManager::Init(bool abInitialLoad)
     pMenusRoot->Set(Tile::eHeight, fValue2);
     pMenusRoot->Set(Tile::eCropx, GetScreenSafeX());
     pMenusRoot->Set(Tile::eCropy, GetScreenSafeY());
+#ifdef TES4_GAMEPAD_UI
+    GamepadUI::UpdateHints(pMenusRoot, true);   // before any menu file reads them
+#endif
     Tile::UpdateAll();
 #ifdef XENON
     Menu::LoadMasterXML();
@@ -2820,12 +2853,15 @@ void InterfaceManager::Idle()
     // GLOBAL PC1.2.1 0x00B3A6F8 XB1.2.1 ? PC1.2 0x00B3A6F8 PC1.1 0x00AFAB50 PC1.0 0x00AE1600 XB1.0 ?. Name src: inferred
     static SInt32 g_iDebugTextBottom;
     Controls* pcontrols = appMain->GetControls();
-#ifdef XENON  // releasing LB drops an item dragged out of the inventory
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // releasing LB drops an item dragged out of the inventory
     if (InventoryMenu::bDragging && pcontrols->CheckMenuButton(Interface::eButtonLB) == Interface::eButtonIdleEvent)
     {
         InventoryMenu::bDragging = false;
         pPlayer->DestroyMouseSpring();
     }
+#endif
+#ifdef TES4_GAMEPAD_UI
+    GamepadUI::UpdateHints(pMenusRoot, false);   // the hints follow the device used last
 #endif
     HUDMainMenu::SetMenuMode(IsInMenuMode(), false);
     HUDReticle::Idle();
@@ -2862,29 +2898,70 @@ void InterfaceManager::Idle()
     if (this->cMenuMode == 2 || this->cMenuMode == 5)
     {
         BSStringT<char> xMessage;
-#ifdef XENON
-        if (!Interface::IsConsoleVisible())
-            this->bMouseInMotion = false;
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+        if (PAD_UI())
+        {
+#ifndef XENON
+            // the pad has no cursor, but for the console and the map's stick cursor
+            bool bConsole = Interface::IsConsoleVisible()
+                || (MapMenu::IsMapCursorActive() && Interface::IsTopMenuID((Interface::enumMenus)1));
+            pCursor->GetModel()->SetAppCulled(!bConsole);
+            pCursor->Set(Tile::eVisible, bConsole ? 2.0f : 1.0f);
+#endif
+            if (!Interface::IsConsoleVisible())
+                this->bMouseInMotion = false;
+        }
+#ifndef XENON
+        else
+        {
+            pCursor->GetModel()->m_uFlags &= 0xFFFE;
+            pCursor->Set(Tile::eVisible, 2.0f);
+        }
+#endif
 #else
         pCursor->GetModel()->m_uFlags &= 0xFFFE;
         pCursor->Set(Tile::eVisible, 2.0f);
 #endif
+#ifdef TES4_GAMEPAD_UI
+        if (!PAD_UI())   // it shows the cursor
+#endif
         UpdateCursor();
         if (!bMouseInMotion && (!pMouseOverTarget || !pMouseOverTarget->IsVisible() || pMouseOverTarget->GetFloat(Tile::eTarget) != 2.0f))
             GetDefaultFocus();
-#ifdef XENON  // the activate button clicks while the console is open; the triggers scroll
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // the activate button clicks while the console is open; the triggers scroll
         SInt32 imouse_up = 0;
         SInt32 imouse_held = 0;
+#ifndef XENON
+        SInt32 imouse_down = 0;
+        if (!PAD_UI())
+        {
+            imouse_down = pcontrols->GetMouseButton(0, 1);
+            imouse_up = pcontrols->GetMouseButton(0, 2);
+            imouse_held = pcontrols->GetMouseButton(0, 0);
+            fMouseHeldTime = imouse_held ? fMouseHeldTime + appTimer.GetSeconds() : 0.0f;
+            fMouseWheel = (float)pcontrols->GetMouseAxis(3);
+        }
+        else
+#endif
+        {
         if (MenuConsole::Instance(true)->IsVisible())
         {
+#ifdef XENON
             pcontrols->GetUserAction(UACTN_ACTIVATE, (TOGGLE_FLAGS)1);
             imouse_up = pcontrols->GetUserAction(UACTN_ACTIVATE, (TOGGLE_FLAGS)3);
             imouse_held = pcontrols->GetUserAction(UACTN_ACTIVATE, (TOGGLE_FLAGS)2);
+#else  // A, read as a mouse button
+            SInt32 iA = pcontrols->CheckMenuButton(Interface::eButtonA);
+            imouse_down = iA == Interface::eButtonDownEvent;
+            imouse_up = iA == Interface::eButtonUpEvent;
+            imouse_held = iA == Interface::eButtonDownEvent || iA == Interface::eButtonStillDownEvent;
+#endif
             fMouseHeldTime = imouse_held ? fMouseHeldTime + appTimer.GetSeconds() : 0.0f;
         }
         fMouseWheel = (float)pcontrols->GetButtonValue(16);
         fMouseWheel -= (float)pcontrols->GetButtonValue(17);
         fMouseWheel *= fXenonMenuMouseXYMult.uValue.f;
+        }
 #else
         SInt32 imouse_down = pcontrols->GetMouseButton(0, 1);
         SInt32 imouse_up = pcontrols->GetMouseButton(0, 2);
@@ -2898,6 +2975,8 @@ void InterfaceManager::Idle()
         Menu*& rDownMenu = (Menu*&)pDragOverTileMenu;
 #ifdef XENON  // the pad picks only with the console or the map cursor up
         if (Interface::IsConsoleVisible() || (MapMenu::IsMapCursorActive() && Interface::IsTopMenuID((Interface::enumMenus)1)))
+#elif defined(TES4_GAMEPAD_UI)  // the mouse picks while it moves; the pad with the map cursor up
+        if (this->bMouseInMotion || (PAD_UI() && MapMenu::IsMapCursorActive() && Interface::IsTopMenuID((Interface::enumMenus)1)))
 #else
         if (this->bMouseInMotion)
 #endif
@@ -3202,6 +3281,9 @@ void InterfaceManager::Idle()
         DoGamepadEvent((Interface::enumGamepadButtons)0);
         if (Interface::IsConsoleVisible())
         {
+#elif defined(TES4_GAMEPAD_UI)
+        GamepadUI::Dispatch(this);   // the pad's presses; the keys still work alongside
+        PadKeyboardMenu::Update();   // the on-screen keyboard over an edited field or the console
 #endif
 
         UInt32 iraw_key = 0;

@@ -63,7 +63,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x005C2790 XB1.2.1 0x82340358 PC1.2 0x005C2610 PC1.1 0x005B3CA0 PC1.0 0x005B4060 XB1.0 ?.
     virtual void DoDownClick(SInt32 id, Tile* tile);
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
     // The right stick turns the face preview.
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x82340808 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.

@@ -179,7 +179,7 @@ private:
     // Name src: inferred.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 0x82331A68 PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     void SetMapPosition(float afX, float afY, bool abWorldMap);
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
     // Name src: inferred.
     // FUNCTION PC1.2.1 - XB1.2.1 0x82331960 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
     void ScrollMap(float afX, float afY, bool abWorldMap);

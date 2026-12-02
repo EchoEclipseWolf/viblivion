@@ -220,6 +220,9 @@ void InventoryMenu::DoEnter(SInt32 aiID, Tile* apTarget)
     if (apTarget && pFocus)
     {
 #ifndef XENON
+#ifdef TES4_GAMEPAD_UI
+        if (!PAD_UI())   // DoGamepadEvent played it
+#endif
         InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);
 #endif
         SInt32 iinset = (SInt32)apTarget->GetFloat(Tile::eFocusInset);

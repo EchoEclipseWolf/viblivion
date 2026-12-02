@@ -3336,6 +3336,10 @@ void Main::Swap()
         NiObjectGarbage::Update();
     }
 #else
+#ifdef TES4_GAMEPAD_UI
+    if (const char* pShot = FpsUnlock::QHarnessShot())
+        ScreenShot::TakeScreenShot(pShot);
+#endif
     if (pControls->GetUserAction(UACTN_SCREENSHOT, TF_PRESSED))
     {
         SInt32 iHeld = pControls->GetKeyboardButton(0x9D, 0);

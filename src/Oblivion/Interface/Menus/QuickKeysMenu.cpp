@@ -881,7 +881,7 @@ extern SettingT<GameSettingCollection> sAnimationCanNotEquipWeapon;
 // GLOBAL PC1.2.1 0x00B3B4C0 XB1.2.1 ? PC1.2 0x00B3B4C0 PC1.1 0x00AFC980 PC1.0 0x00AE3380 XB1.0 ?. Name src: OR PDB
 bool QuickKeysMenu::bIsEquippingItem;
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8233B4A0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void QuickKeysMenu::CheckDPad()
@@ -1018,8 +1018,12 @@ bool QuickKeysMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVa
 // refreshes the quick key display.
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005C1F70 XB1.2.1 0x8233BB80 PC1.2 0x005C1DF0 PC1.1 0x005B3030 PC1.0 0x005B33F0 XB1.0 ?.
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 #ifdef XENON
 void QuickKeysMenu::CheckQuickKeys()
+#else
+void QuickKeysMenu::CheckPadQuickKeys()
+#endif
 {
     Controls* pcontrols = appMain->GetControls();
     bool bMenuMode = Interface::GetMenuMode();
@@ -1158,11 +1162,19 @@ void QuickKeysMenu::CheckQuickKeys()
     if (QuickKeysMenu::bIsEquippingItem)
         QuickKeysMenu::bIsEquippingItem = 0;
 }
-#else
+#endif
+#ifndef XENON
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005C1F70 XB1.2.1 0x8233BB80 PC1.2 0x005C1DF0 PC1.1 0x005B3030 PC1.0 0x005B33F0 XB1.0 ?.
 void QuickKeysMenu::CheckQuickKeys()
 {
+#ifdef TES4_GAMEPAD_UI
+    if (PAD_UI())
+    {
+        CheckPadQuickKeys();
+        return;
+    }
+#endif
     Controls* pcontrols = appMain->GetControls();
     bool bMenuMode = Interface::GetMenuMode();
     bool bInventoryVisible = Interface::IsMenuIDVisible(Interface::eInventoryMenu, 0);

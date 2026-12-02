@@ -284,6 +284,7 @@
 #include "Oblivion/Interface/TileRect.h"
 #include "TESShared/BSScissorNode.h"
 #include "TESShared/GlobalFunc.h"
+#include "Oblivion/Interface/GamepadUI.h"
 #ifdef XENON
 #include "Oblivion/Misc/XFileCache.h"
 #endif
@@ -2056,6 +2057,48 @@ Tile* Tile::ReadFile(const char* apName)
 }
 #endif
 
+#ifdef TES4_GAMEPAD_UI
+Tile* Tile::ReadXMLText(const char* apName, const char* apText)
+{
+    gb_Parse_Error = false;
+    bool bSaved = MessageHandler::QDisableWarningMessageBox();
+    MessageHandler::SetDisableWarningMessageBox(true);
+    UInt32 uiSize = (UInt32)strlen(apText);
+    char* pCopy = new char[uiSize + 1];
+    memcpy(pCopy, apText, uiSize + 1);
+    XMLStorage* pText = new XMLStorage(uiSize, pCopy);
+    XMLStorage* pFull = AddIncludeDirectives(pText, true);
+    Tile::BuildStorage* pParsedBuild = Tile::ParseFile(apName, pFull->pXMLData, pFull->iFileSize);
+    if (pFull != pText)
+        delete pFull;
+    delete pText;
+    Tile* ptile = (!gb_Parse_Error && pParsedBuild) ? BuildAndNameTree(pParsedBuild->GetCurrentTemplate()) : 0;
+    if (ptile && !gb_Parse_Error)
+        ptile->ConnectTraitsToTree(pParsedBuild->GetCurrentTemplate());
+    if (!ptile || gb_Parse_Error)
+    {
+        MessageHandler::SetDisableWarningMessageBox(bSaved);
+        return 0;
+    }
+    Tile::bIsMenuLoading = false;
+    Menu* pmenu = ptile->GetMenu();
+    if (pmenu)
+    {
+        for (BSSimpleList<TileTemplate*>* plist = &pParsedBuild->xSubTemplates; plist && plist->m_item; plist = plist->m_pkNext)
+        {
+            pmenu->AddTemplate(plist->m_item);
+            pmenu->bForceFadeOut = 1;
+            pParsedBuild->bDeleteTemplates = false;
+        }
+    }
+    delete pParsedBuild;
+    ptile->UpdateChildren(false);
+    MessageHandler::SetDisableWarningMessageBox(bSaved);
+    gb_Parse_Error = false;
+    return ptile;
+}
+#endif
+
 // GLOBAL PC1.2.1 0x00B3B0A2 XB1.2.1 0x82AF155D PC1.2 0x00B3B0A2 PC1.1 0x00AFB661 PC1.0 0x00AE2111 XB1.0 ?. Name src: OR PDB
 bool Tile::bLoadHiddensAnyway;
 
@@ -2634,6 +2677,18 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
                         b--;
                     } while (collect[0]);
                     collect[b + 1] = 0;
+#ifdef TES4_GAMEPAD_UI
+                    // a pad entity reads as <copy src="screen()" trait="_pad..."/>, which follows the device in use
+                    const char* pPadTrait = collect[0] == '&' ? GamepadUI::PadEntityTrait(collect, apName) : 0;
+                    if (pPadTrait)
+                    {
+                        pNewBuild->GetCurrentTemplate()->AddPair(0xA, "copy", ilinenum, false);
+                        pNewBuild->GetCurrentTemplate()->AddPair(0xBBB, "screen()", ilinenum, false);
+                        pNewBuild->GetCurrentTemplate()->AddPair(0xBBC, pPadTrait, ilinenum, false);
+                        pNewBuild->GetCurrentTemplate()->AddPair(0xF, "copy", ilinenum, false);
+                    }
+                    else
+#endif
                     if (collect[0] == '&')
                         pNewBuild->GetCurrentTemplate()->AddPair(0xBB9, collect, ilinenum, false);
                     else if (collect[0])

@@ -1188,15 +1188,27 @@ namespace
 
     bool SaveIni(const std::string& akPath, IniFile* f)
     {
-        FILE* p = __real_fopen(akPath.c_str(), "wb");
+        // Written beside the ini and renamed over it: a game killed mid-save (the HOME menu on the Switch) leaves
+        // the old file, not a truncated one.
+        const std::string kTemp = akPath + ".tmp";
+        FILE* p = __real_fopen(kTemp.c_str(), "wb");
         if (!p)
             return false;
+        bool bOk = true;
         for (const std::string& l : f->kLines)
+            bOk &= fputs(l.c_str(), p) >= 0 && fputs("\r\n", p) >= 0;
+        bOk &= fclose(p) == 0;
+        if (!bOk)
         {
-            fputs(l.c_str(), p);
-            fputs("\r\n", p);
+            unlink(kTemp.c_str());
+            return false;
         }
-        fclose(p);
+        if (rename(kTemp.c_str(), akPath.c_str()) != 0)
+        {
+            unlink(akPath.c_str());   // Horizon's FAT driver does not rename over an existing file
+            if (rename(kTemp.c_str(), akPath.c_str()) != 0)
+                return false;
+        }
         CacheUpdate(akPath.c_str(), true);
         struct stat s;
         if (!stat(akPath.c_str(), &s))

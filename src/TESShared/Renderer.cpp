@@ -1034,6 +1034,11 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
     }
     else
         SetAdapterMessage("Unknown error creating the Gamebryo Renderer.");
+#ifdef TES4_PTR64
+    // A failed RHI device takes its instance with it, where retail kept the D3D9 object: stop with the reason.
+    if (!Renderer::spRenderer.m_pObject)
+        return 0;
+#endif
     NiImageConverter::SetImageConverter(new NiDevImageConverter);
     UInt32 uiAdapter = Renderer::iAdapter.uValue.u;
     NiSourceTexture::SetUsePreloading(true);

@@ -32,6 +32,7 @@ void GetSurfaceInstanceExtensions(std::vector<const char*>& kOut)
 
 VkResult CreateSurface(VkInstance hInstance, void*, VkSurfaceKHR* pSurface)
 {
+    port::nx::ClaimDefaultWindow();
     VkViSurfaceCreateInfoNN kInfo = {VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN};
     kInfo.window = port::nx::DefaultWindow();
     return vkCreateViSurfaceNN(hInstance, &kInfo, 0, pSurface);

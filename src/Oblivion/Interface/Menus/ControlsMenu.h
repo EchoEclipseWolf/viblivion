@@ -94,6 +94,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 - XB1.2.1 0x82303828 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
     virtual bool DoGamepad(Interface::enumGamepadButtons aeButton, float afValue);
+#elif defined(TES4_GAMEPAD_UI)
+    // The PC menu on the pad, after the Xbox one: B returns (from the binding page to the first), Y resets the
+    // device's defaults; while a row waits for its new button, the pad's presses are left to bind it.
+    virtual bool DoGamepad(Interface::enumGamepadButtons aeButton, float afValue);
 #endif
     // Rebinding helpers. Names unknown.
     // Name src: OR PDB.

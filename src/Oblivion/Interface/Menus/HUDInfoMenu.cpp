@@ -73,7 +73,7 @@ Tile* HUDInfoMenu::Create()
             if (tile->GetFloat(Tile::eStackingType) == 6006.0f || tile->GetFloat(Tile::eStackingType) == 102.0f)
                 tile->Set(Tile::eDepth, depth);
             mgr->SetPickDistance((SInt32)tile->GetFloat(Tile::eUser1));
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
             UpdateActivateButton(tile);
 #endif
             base->PrepForVisibility(0);
@@ -87,7 +87,7 @@ Tile* HUDInfoMenu::Create()
 
 HUDInfoMenu* HUDInfoMenu::pInstance;
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x82310F98 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void HUDInfoMenu::UpdateActivateButton(Tile* apTile)
@@ -98,7 +98,11 @@ void HUDInfoMenu::UpdateActivateButton(Tile* apTile)
             return;
         apTile = pInstance->GetMenuTile();
     }
+#ifdef XENON
     apTile->Set(0xFB3, Controls::cPadControlMap[5][0] - 6);
+#else  // activate's joystick binding
+    apTile->Set(0xFB3, appMain->GetControls()->GetActionPadButton(UACTN_ACTIVATE) - 6);
+#endif
 }
 #endif
 

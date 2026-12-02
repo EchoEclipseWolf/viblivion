@@ -68,6 +68,9 @@ namespace port
     static UInt32 s_uiPadCount;
     static bool s_bPadsChanged;
     static bool s_bPadsInBackground;   // harness test only
+    static SDL_GameController* s_apXPad[4];   // InputPollXPad slots
+    static bool s_bXPadsChanged = true;
+    static SDL_Joystick* s_pVirtualPad;       // harness
 
     // DIK code -> SDL key name, for GetKeyNameTextA.
     static const char* DikName(UInt8 ucDik)
@@ -125,13 +128,33 @@ namespace port
         case SDL_JOYDEVICEADDED:
         case SDL_JOYDEVICEREMOVED:
             s_bPadsChanged = true;
+            s_bXPadsChanged = true;
             break;
+        }
+    }
+
+    static UInt8 s_aucHarnessKey[256];   // InputVirtualKey: pressed for one poll, focus or not
+
+    void InputVirtualKey(UInt8 aucDik)
+    {
+        s_aucHarnessKey[aucDik] = 1;
+        for (int i = 0; i < 2 && s_uiKeyCount < 32; ++i)
+        {
+            KeyEvent& k = s_akKeys[(s_uiKeyHead + s_uiKeyCount++) & 31];
+            k.ucKey = aucDik;
+            k.bDown = i == 0;
         }
     }
 
     void InputPollKeyboard(UInt8 aucKeys[256])
     {
         memset(aucKeys, 0, 256);
+        for (int i = 0; i < 256; ++i)
+        {
+            if (s_aucHarnessKey[i])
+                aucKeys[i] = 0x80;
+        }
+        memset(s_aucHarnessKey, 0, sizeof(s_aucHarnessKey));
         if (IsWindowActive())
         {
             int iCount = 0;
@@ -212,12 +235,14 @@ namespace port
             {
                 if (!(kPad.pController = SDL_GameControllerOpen(i)))
                     continue;
-                // What DirectInput reports for an Xbox pad: X, Y, Z (both triggers), Rx, Ry; 10 buttons; the d-pad hat.
-                kCaps.uiAxes = 5;
-                kCaps.uiButtons = 10;
+                // An Xbox pad laid out for the game's joystick defaults: left stick X, Y; right stick Z, Rz (the
+                // default look axes) and again Rx, Ry; buttons A B X Y LB RB Back Start LS RS, then LT and RT as
+                // buttons 10 and 11 so attack and block can be bound; the d-pad hat.
+                kCaps.uiAxes = 6;
+                kCaps.uiButtons = 12;
                 kCaps.uiPOVs = 1;
-                kCaps.uiAxisFlags = 0x1F;
-                kCaps.uiButtonFlags = 0x3FF;
+                kCaps.uiAxisFlags = 0x3F;
+                kCaps.uiButtonFlags = 0xFFF;
             }
             else
             {
@@ -250,6 +275,11 @@ namespace port
         s_uiPadCount = 0;
     }
 
+    bool InputPadIsController(UInt32 auiPad)
+    {
+        return auiPad < s_uiPadCount && s_akPads[auiPad].pController;
+    }
+
     bool InputPadsChanged()
     {
         bool bChanged = s_bPadsChanged;
@@ -279,6 +309,105 @@ namespace port
         SDL_JoystickSetVirtualAxis(pStick, SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767);
         SDL_JoystickSetVirtualAxis(pStick, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);   // raw axes span both signs
         return true;
+    }
+
+    // Reopens the XInput slots: the first four game controllers by device index.
+    static void RefreshXPads()
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            if (s_apXPad[i])
+                SDL_GameControllerClose(s_apXPad[i]);
+            s_apXPad[i] = 0;
+        }
+        if (!SDL_WasInit(SDL_INIT_GAMECONTROLLER))
+            return;   // before InputInit: retried on the next poll
+        s_bXPadsChanged = false;
+        int iSlot = 0;
+        for (int i = 0, n = SDL_NumJoysticks(); i < n && iSlot < 4; ++i)
+        {
+            if (SDL_IsGameController(i) && (s_apXPad[iSlot] = SDL_GameControllerOpen(i)) != 0)
+                ++iSlot;
+        }
+    }
+
+    static SInt16 ThumbY(Sint16 asValue)
+    {
+        return asValue <= -32767 ? 32767 : (SInt16)-asValue;   // SDL's Y grows down, XInput's up
+    }
+
+    bool InputPollXPad(UInt32 auiPad, XPadState& akState)
+    {
+        memset(&akState, 0, sizeof(akState));
+        if (s_bXPadsChanged)
+            RefreshXPads();
+        SDL_GameController* pPad = auiPad < 4 ? s_apXPad[auiPad] : 0;
+        if (!pPad || !SDL_GameControllerGetAttached(pPad))
+            return false;
+        if (!IsWindowActive() && !s_bPadsInBackground)
+            return true;   // connected, reads idle
+        static const struct { SDL_GameControllerButton eButton; UInt16 usBit; } akMap[] = {
+            { SDL_CONTROLLER_BUTTON_DPAD_UP, 0x0001 }, { SDL_CONTROLLER_BUTTON_DPAD_DOWN, 0x0002 },
+            { SDL_CONTROLLER_BUTTON_DPAD_LEFT, 0x0004 }, { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, 0x0008 },
+            { SDL_CONTROLLER_BUTTON_START, 0x0010 }, { SDL_CONTROLLER_BUTTON_BACK, 0x0020 },
+            { SDL_CONTROLLER_BUTTON_LEFTSTICK, 0x0040 }, { SDL_CONTROLLER_BUTTON_RIGHTSTICK, 0x0080 },
+            { SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 0x0100 }, { SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 0x0200 },
+            { SDL_CONTROLLER_BUTTON_A, 0x1000 }, { SDL_CONTROLLER_BUTTON_B, 0x2000 },
+            { SDL_CONTROLLER_BUTTON_X, 0x4000 }, { SDL_CONTROLLER_BUTTON_Y, 0x8000 } };
+        for (UInt32 i = 0; i < sizeof(akMap) / sizeof(akMap[0]); ++i)
+        {
+            if (SDL_GameControllerGetButton(pPad, akMap[i].eButton))
+                akState.usButtons |= akMap[i].usBit;
+        }
+        Sint16 sLT = SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
+        Sint16 sRT = SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+        akState.ucLeftTrigger = sLT > 0 ? (UInt8)(sLT >> 7) : 0;
+        akState.ucRightTrigger = sRT > 0 ? (UInt8)(sRT >> 7) : 0;
+        akState.sThumbLX = SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTX);
+        akState.sThumbLY = ThumbY(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTY));
+        akState.sThumbRX = SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTX);
+        akState.sThumbRY = ThumbY(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTY));
+        return true;
+    }
+
+    void InputRumbleXPad(UInt32 auiPad, UInt16 ausLow, UInt16 ausHigh)
+    {
+        if (auiPad < 4 && s_apXPad[auiPad])
+            SDL_GameControllerRumble(s_apXPad[auiPad], ausLow, ausHigh, (ausLow || ausHigh) ? 5000 : 0);   // XInputManager stops it
+    }
+
+    static bool VirtualPad()
+    {
+        if (s_pVirtualPad)
+            return true;
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+        s_bPadsInBackground = true;
+        SDL_VirtualJoystickDesc kDesc;
+        SDL_zero(kDesc);
+        kDesc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+        kDesc.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+        kDesc.naxes = SDL_CONTROLLER_AXIS_MAX;
+        kDesc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+        kDesc.name = "Harness virtual pad";
+        int iIndex = SDL_JoystickAttachVirtualEx(&kDesc);
+        s_pVirtualPad = iIndex >= 0 ? SDL_JoystickOpen(iIndex) : 0;
+        s_bXPadsChanged = s_bPadsChanged = true;
+        if (s_pVirtualPad)   // raw trigger axes rest at the bottom
+        {
+            SDL_JoystickSetVirtualAxis(s_pVirtualPad, SDL_CONTROLLER_AXIS_TRIGGERLEFT, -32768);
+            SDL_JoystickSetVirtualAxis(s_pVirtualPad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, -32768);
+        }
+        return s_pVirtualPad != 0;
+    }
+
+    bool InputVirtualPadButton(int aiButton, bool abDown)
+    {
+        return VirtualPad() && SDL_JoystickSetVirtualButton(s_pVirtualPad, aiButton, abDown ? 1 : 0) == 0;
+    }
+
+    bool InputVirtualPadAxis(int aiAxis, SInt16 asValue)
+    {
+        return VirtualPad() && SDL_JoystickSetVirtualAxis(s_pVirtualPad, aiAxis, asValue) == 0;
     }
 
     void InputSetPadDeadzone(UInt32 auiPad, float afFraction)
@@ -330,9 +459,13 @@ namespace port
             akState.lY = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTY)), fDz);
             akState.lRx = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTX)), fDz);
             akState.lRy = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTY)), fDz);
-            // One shared Z axis: the left trigger pushes it up, the right one down.
-            akState.lZ = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERLEFT))
-                - Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT)), fDz);
+            akState.lZ = akState.lRx;
+            akState.lRz = akState.lRy;
+            // triggers past XInput's threshold (30 of 255)
+            if (SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 3855)
+                akState.aucButtons[10] = 0x80;
+            if (SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 3855)
+                akState.aucButtons[11] = 0x80;
             static const SDL_GameControllerButton aeButton[10] = {
                 SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
                 SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_BACK,

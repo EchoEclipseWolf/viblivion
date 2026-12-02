@@ -65,9 +65,22 @@ namespace port
     bool InputPollPad(UInt32 auiPad, PadState& akState);
     // A controller was attached or removed since the last call (reopen the pads to pick it up).
     bool InputPadsChanged();
+    // The opened pad is an SDL game controller (the Xbox layout above), not a raw joystick.
+    bool InputPadIsController(UInt32 auiPad);
     // Harness test: attaches a virtual Xbox-style controller (A and LB held, left stick right, left trigger in,
     // d-pad up) and lets the pads report while the window is inactive.
     bool InputTestVirtualPad();
+    // Game controllers in XInput's shape for the menu code (BSShared/XInputManager): slots 0-3 in attach order.
+    // Buttons use the XINPUT_GAMEPAD_* bits; thumb Y is positive up. False when the slot is empty.
+    struct XPadState { UInt16 usButtons; UInt8 ucLeftTrigger, ucRightTrigger; SInt16 sThumbLX, sThumbLY, sThumbRX, sThumbRY; };
+    bool InputPollXPad(UInt32 auiPad, XPadState& akState);
+    void InputRumbleXPad(UInt32 auiPad, UInt16 ausLow, UInt16 ausHigh);   // zero stops it
+    // Harness: a scripted virtual controller (attached on first use; reports while the window is inactive).
+    // aiButton is an SDL_GameControllerButton, aiAxis an SDL_GameControllerAxis (-32768..32767).
+    bool InputVirtualPadButton(int aiButton, bool abDown);
+    bool InputVirtualPadAxis(int aiAxis, SInt16 asValue);
+    // Harness: one press and release of a key (DIK code), seen while the window is inactive too.
+    void InputVirtualKey(UInt8 aucDik);
 
     // Audio on OpenAL Soft (no HRTF, linear resampling). The device keeps DirectSound's interfaces: buffers, 3D
     // buffers and the listener map onto OpenAL sources, so the game's DirectSound calls stay as they are.

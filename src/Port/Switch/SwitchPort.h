@@ -26,6 +26,10 @@ namespace nx
     void SetCpuBoost(bool abOn);
     // libnx's default NWindow, for VK_NN_vi_surface.
     void* DefaultWindow();
+    // Frees buffers another user configured on the default NWindow, so the Vulkan swapchain can size it.
+    void ClaimDefaultWindow();
+    // The application has the foreground (not suspended behind the HOME menu or an applet).
+    bool IsInFocus();
     // Error applet with one button (MessageBoxA has no SDL dialog on Horizon).
     void ShowError(const char* apTitle, const char* apText);
     // Once a frame from the event pump: logs memory now and then and notes docking changes.

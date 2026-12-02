@@ -384,7 +384,12 @@ void Controls::Poll()
 {
 #ifdef TES4_SDL
     if (port::InputPadsChanged() && Controls::bUseJoystick.uValue.b == 1)
+    {
         EnableJoysticks(true);   // a controller was attached or removed
+#ifdef TES4_GAMEPAD_UI
+        BindUnboundXboxJoystick();
+#endif
+    }
     for (SInt32 i = 0; i < joystickCount; ++i)
     {
         DIJOYSTATE* pState = joystickState[i];
@@ -397,6 +402,9 @@ void Controls::Poll()
     memset(doubleClicked, 0, sizeof(doubleClicked));
     port::InputPollMouse(*(port::MouseState*)&mouseState[0]);
     UpdateDoubleClicks();
+#ifdef TES4_GAMEPAD_UI
+    PollPads();
+#endif
 #else
     for (SInt32 i = 0; i < joystickCount; ++i)
     {
@@ -450,7 +458,7 @@ static_assert(sizeof(port::PadState) == sizeof(port::DIJoyState) && sizeof(port:
     "port input states must match DirectInput's");
 #endif
 #endif
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 ? PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 bool Controls::SetCurrentController(SInt32 aiPad)
@@ -465,7 +473,7 @@ bool Controls::SetCurrentController(SInt32 aiPad)
     return false;
 }
 #endif
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211F1A0 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void Controls::Poll(float afTime, bool abDoSwapsOnDisconnect, bool abClearOnSwap)
@@ -474,6 +482,94 @@ void Controls::Poll(float afTime, bool abDoSwapsOnDisconnect, bool abClearOnSwap
     bPadActive = IsPadActive(uiActivePad);
     if (bPadActive)
         UpdateMouse(afTime);
+}
+#endif
+#ifdef TES4_GAMEPAD_UI
+#include "Oblivion/Misc/Main.h"
+
+bool Controls::PadUI()
+{
+    Controls* pControls = appMain ? appMain->GetControls() : 0;
+    return pControls && pControls->bPadActive;
+}
+
+// The menus follow the device used last; a connected pad has them from the start.
+static bool s_bPadUsedLast = true;
+
+// Polls the pads after the DirectInput devices. A pad press or stick push hands the menus to the pad (the pressing
+// pad becomes the active one); a key press, click, wheel or mouse move hands them back.
+void Controls::PollPads()
+{
+    UInt32 uiNow = GetTickCount();
+    UInt32 uiDelta = uiLastPollTime ? uiNow - uiLastPollTime : 0;
+    if (uiDelta > 250)
+        uiDelta = 250;
+    uiLastPollTime = uiNow;
+    Poll(uiDelta / 1000.0f, false, false);
+    bool bPadUsed = false;
+    for (SInt32 i = 0; i < 4; i++)
+    {
+        if (kPads[i].bActive && kPads[i].auiButtonMask[1])
+        {
+            if (!bPadUsed && (SInt32)uiActivePad != i)
+                SetCurrentController(i);
+            bPadUsed = true;
+        }
+    }
+    bPadConnected = IsPadActive(uiActivePad);
+    if (!bPadConnected)   // the active pad went away: take any other
+    {
+        for (SInt32 i = 0; i < 4 && !bPadConnected; i++)
+        {
+            if (IsPadActive(i))
+            {
+                uiActivePad = i;
+                bPadConnected = true;
+            }
+        }
+    }
+    bool bKeysUsed = abs(mouseState[0].lX) + abs(mouseState[0].lY) > 3 || mouseState[0].lZ;
+    for (SInt32 i = 0; i < 8 && !bKeysUsed; i++)
+        bKeysUsed = (mouseState[0].rgbButtons[i] & 0x80) && !(mouseState[1].rgbButtons[i] & 0x80);
+    for (SInt32 i = 0; i < 256 && !bKeysUsed; i++)
+        bKeysUsed = (keyboardState[0][i] & 0x80) && !(keyboardState[1][i] & 0x80);
+    if (bPadUsed)
+        s_bPadUsedLast = true;
+    else if (bKeysUsed)
+        s_bPadUsedLast = false;
+    bPadActive = bPadConnected && s_bPadUsedLast;
+}
+
+SInt32 Controls::GetActionPadButton(USERACTIONS aeAction)
+{
+    // joystick buttons A B X Y LB RB Back Start LS RS LT RT (Port/SDL/InputSDL.cpp)
+    static const UInt8 kaucPad[12] = { 10, 11, 12, 13, 15, 14, 7, 6, 8, 9, 16, 17 };
+    UInt8 ucButton = cControlMap[2][aeAction];
+    return ucButton < 12 ? kaucPad[ucButton] : 10;
+}
+
+// The PC keeps its mouse; the pad never moves the cursor here.
+void Controls::UpdateMouse(float afTime)
+{
+}
+
+// GetUserAction's menu path on the Xbox: the action's pad buttons with the menu toggles.
+SInt32 Controls::GetMenuControl(SInt32 aiToggle, SInt32 aiUnk, USERACTIONS aeAction)
+{
+    return GetPadAction(aeAction, (TOGGLE_FLAGS)aiToggle);
+}
+
+// Strongest analog value of the action's pad buttons.
+SInt32 Controls::GetUserActionValue(USERACTIONS aeAction)
+{
+    SInt32 iValue = 0;
+    for (SInt32 i = 0; i < 2; i++)
+    {
+        SInt32 iButton = cPadControlMap[aeAction][i];
+        if (bPadActive && iButton < XInputManager::NUM_BUTTONS && abs(GetButtonValue(iButton)) > abs(iValue))
+            iValue = GetButtonValue(iButton);
+    }
+    return iValue;
 }
 #endif
 

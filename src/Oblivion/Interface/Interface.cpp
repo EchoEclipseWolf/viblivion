@@ -863,7 +863,7 @@ void Interface::HideMagicPopupMenu()
         MagicPopupMenu::Hide();
 }
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x822D3880 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void Interface::HideMenuPopups()

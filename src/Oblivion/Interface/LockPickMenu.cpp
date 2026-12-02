@@ -18,9 +18,13 @@
 #ifdef XENON
 #include "Oblivion/Misc/XNotifyListener.h"
 #endif
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // GLOBAL PC1.2.1 0x00B13580 XB1.2.1 0x82A74C44 PC1.2 0x00B13580 PC1.1 0x00AFAB08 PC1.0 0x00AE15B8 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> fXenonMenuMouseXYMult;
+#endif
+#ifdef TES4_GAMEPAD_UI
+#include "Oblivion/Interface/GamepadUI.h"
+static float s_fPadPickLift;   // stick lift not yet applied (whole steps per frame)
 #endif
 extern SettingT<GameSettingCollection> fLockPickAutoBase;
 extern SettingT<GameSettingCollection> fLockpickAutoOffset;
@@ -248,9 +252,20 @@ bool LockPickMenu::DoGamepad(Interface::enumGamepadButtons aiButton, float afVal
         }
         else if (aiButton == Interface::eButtonA)
         {
+#ifdef TES4_GAMEPAD_UI  // the PC menu acts on mouse presses: A is the pick's (id 5)
+            DoDownClick(5, 0);
+#else
             DoClick(0, 0);
+#endif
             return true;
         }
+#ifdef TES4_GAMEPAD_UI
+        else if (aiButton == Interface::eButtonB)   // its xbuttonb click reaches no DoClick on the PC
+        {
+            QuitClicked();
+            return true;
+        }
+#endif
     }
     return false;
 }
@@ -821,13 +836,30 @@ void LockPickMenu::PickBreaking()
 void LockPickMenu::SetPickPosition()
 {
     Controls* pcontrols = appMain->GetControls();
-#ifdef XENON  // the left stick lifts the pick; a d-pad up press gives a full flick
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // the left stick lifts the pick; a d-pad up press gives a full flick
+    SInt32 iDeltaY;
+#ifndef XENON
+    if (!PAD_UI())
+    {
+        pcontrols->GetMouseAxis(1);
+        iDeltaY = pcontrols->GetMouseAxis(2);
+    }
+    else
+#endif
+    {
     SInt32 iStickX;
     SInt32 iStickY;
     pcontrols->GetStickAxes(1, &iStickX, &iStickY);
-    SInt32 iDeltaY = (SInt32)((float)-iStickY * fXenonMenuMouseXYMult.uValue.f);
+#ifdef XENON
+    iDeltaY = (SInt32)((float)-iStickY * fXenonMenuMouseXYMult.uValue.f);
+#else  // per frame at 30 fps; the fraction carries to the next frame
+    s_fPadPickLift += (float)-iStickY * fXenonMenuMouseXYMult.uValue.f * GamepadUI::StickScale();
+    iDeltaY = (SInt32)s_fPadPickLift;
+    s_fPadPickLift -= (float)iDeltaY;
+#endif
     if (iDeltaY >= -3 && pcontrols->CheckMenuButton(Interface::eButtonDPadUp) == Interface::eButtonDownEvent)
         iDeltaY = -4;
+    }
 #else
     pcontrols->GetMouseAxis(1);
     SInt32 iDeltaY = pcontrols->GetMouseAxis(2);
@@ -881,8 +913,12 @@ void LockPickMenu::SetPickPosition()
 // Picks the tumbler under the cursor and nudges the current one when the pick touches it.
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005B0E70 XB1.2.1 0x823220D0 PC1.2 0x005B0DC0 PC1.1 0x005A2C90 PC1.0 0x005A2E70 XB1.0 ?.
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 #ifdef XENON
 void LockPickMenu::UpdateTumblerPosition()
+#else
+void LockPickMenu::UpdatePadTumblerPosition()
+#endif
 {
     InterfaceManager* pim = InterfaceManager::Instance(false, true);
     LockPick.iMouseClosestTumbler = -1;
@@ -955,11 +991,19 @@ void LockPickMenu::UpdateTumblerPosition()
     for (SInt32 i = 0; i < 5; ++i)
         Lock.Tumblers[i].pTumblerTile->Set(Tile::eUser3, (float)(SInt32)Lock.Tumblers[i].fAnimTime);
 }
-#else
+#endif
+#ifndef XENON
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005B0E70 XB1.2.1 0x823220D0 PC1.2 0x005B0DC0 PC1.1 0x005A2C90 PC1.0 0x005A2E70 XB1.0 ?.
 void LockPickMenu::UpdateTumblerPosition()
 {
+#ifdef TES4_GAMEPAD_UI
+    if (PAD_UI())
+    {
+        UpdatePadTumblerPosition();
+        return;
+    }
+#endif
     InterfaceManager* pim = InterfaceManager::Instance(false, true);
     SInt32 iXCursorPos = pim->GetCursorX() - (SInt32)pBackground->GetFloat(Tile::eX);
     SInt32 iYCursorPos = pim->GetCursorY() - (SInt32)this->pBackground->GetFloat(Tile::eY);

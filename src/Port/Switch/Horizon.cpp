@@ -172,6 +172,20 @@ namespace nx
 
     void* DefaultWindow() { return nwindowGetDefault(); }
 
+    bool IsInFocus() { return appletGetFocusState() == AppletFocusState_InFocus; }
+
+    void ClaimDefaultWindow()
+    {
+        NWindow* nw = nwindowGetDefault();
+        fprintf(stderr, "Switch: NWindow %ux%u, slots 0x%llx, connected %d\n", nw->width, nw->height,
+            (unsigned long long)nw->slots_configured, nw->is_connected);
+        if (nw->slots_configured)
+        {
+            Result rc = nwindowReleaseBuffers(nw);
+            fprintf(stderr, "Switch: released NWindow buffers: 0x%x\n", rc);
+        }
+    }
+
     void ShowError(const char* apTitle, const char* apText)
     {
         ErrorApplicationConfig kError;

@@ -46,3 +46,4 @@ Display:iRHIHeapKeepMB=64
 Display:iRHIShaderCacheMB=32
 Display:iRHIPipelineCacheMB=16
 Display:iRHIMaxPipelines=2048
+Display:iRHIWorkerThreads=0

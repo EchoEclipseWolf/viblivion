@@ -116,6 +116,10 @@ private:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005B0E70 XB1.2.1 0x823220D0 PC1.2 0x005B0DC0 PC1.1 0x005A2C90 PC1.0 0x005A2E70 XB1.0 ?.
     void UpdateTumblerPosition();
+#ifdef TES4_GAMEPAD_UI
+    // The XENON UpdateTumblerPosition: the left stick or the d-pad steps the pick along the tumblers.
+    void UpdatePadTumblerPosition();
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005B0830 XB1.2.1 0x823225C0 PC1.2 0x005B0780 PC1.1 0x005A2680 PC1.0 0x005A2860 XB1.0 ?.
     void TumblerOffset();

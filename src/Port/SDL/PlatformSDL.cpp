@@ -180,7 +180,11 @@ namespace port
 
     bool IsWindowActive()
     {
+#ifdef __SWITCH__
+        return s_pWindow && nx::IsInFocus();   // SDL's Switch window never takes input focus
+#else
         return s_pWindow && (SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_INPUT_FOCUS) != 0;
+#endif
     }
 
     void RequestQuit()

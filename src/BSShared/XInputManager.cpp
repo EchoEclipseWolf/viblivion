@@ -1,7 +1,55 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsdevices/xenon/xinputmanager.cpp).
 #include "BSShared/XInputManager.h"
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#ifndef XENON
+#include "Port/Platform.h"
+#include <stdlib.h>
+#include <string.h>
+
+// The XInput calls the pads make, answered from SDL game controllers.
+#ifndef ERROR_SUCCESS
+#define ERROR_SUCCESS 0
+#endif
+#ifndef ERROR_DEVICE_NOT_CONNECTED
+#define ERROR_DEVICE_NOT_CONNECTED 1167
+#endif
+enum { XINPUT_FLAG_GAMEPAD = 1 };
+typedef UInt16 WORD;
+
+static UInt32 XInputGetState(UInt32 auiPad, XINPUT_STATE* apState)
+{
+    port::XPadState kPad;
+    if (!port::InputPollXPad(auiPad, kPad))
+        return ERROR_DEVICE_NOT_CONNECTED;
+    apState->dwPacketNumber++;
+    apState->Gamepad.wButtons = kPad.usButtons;
+    apState->Gamepad.bLeftTrigger = kPad.ucLeftTrigger;
+    apState->Gamepad.bRightTrigger = kPad.ucRightTrigger;
+    apState->Gamepad.sThumbLX = kPad.sThumbLX;
+    apState->Gamepad.sThumbLY = kPad.sThumbLY;
+    apState->Gamepad.sThumbRX = kPad.sThumbRX;
+    apState->Gamepad.sThumbRY = kPad.sThumbRY;
+    return ERROR_SUCCESS;
+}
+
+static UInt32 XInputGetCapabilities(UInt32 auiPad, UInt32, XINPUT_CAPABILITIES* apCaps)
+{
+    port::XPadState kPad;
+    if (!port::InputPollXPad(auiPad, kPad))
+        return ERROR_DEVICE_NOT_CONNECTED;
+    memset(apCaps, 0, sizeof(*apCaps));
+    apCaps->Type = 1;   // XINPUT_DEVTYPE_GAMEPAD
+    return ERROR_SUCCESS;
+}
+
+static UInt32 XInputSetState(UInt32 auiPad, XINPUT_VIBRATION* apVibration)
+{
+    port::InputRumbleXPad(auiPad, apVibration->wLeftMotorSpeed, apVibration->wRightMotorSpeed);
+    return ERROR_SUCCESS;
+}
+#endif
+
 SInt32 XInputManager::iStartPad = -1;
 
 // GLOBAL PC1.2.1 - XB1.2.1 0x82A83FC4 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
@@ -336,4 +384,4 @@ void XGamePad::SetButtonState(SInt32 aiButton, UInt32 auiState)
         auiButtonMask[3] &= !(1 << aiButton);
     }
 }
-#endif
+#endif  // XENON || TES4_GAMEPAD_UI

@@ -4,6 +4,9 @@
 #endif
 #include "BSHavok/bhkBlendController.h"
 #include "Port/Platform.h"
+#ifdef TES4_GAMEPAD_UI
+#include "Oblivion/Interface/GamepadUI.h"
+#endif
 #if !defined(XENON) && !defined(TES4_SDL)
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
@@ -572,8 +575,19 @@ void Controls::ResetControlMap(SInt32 scheme)
         cControlMap[1][6] = 1;
         cControlMap[1][14] = 2;
     }
+#ifdef TES4_GAMEPAD_UI  // controlFlags no longer leads the object (the XInputManager base does)
+    if ((scheme == 2 || scheme == 3) && (controlFlags & 1))
+#else
     if ((scheme == 2 || scheme == 3) && (*(UInt8*)this & 1))
+#endif
     {
+#ifdef TES4_GAMEPAD_UI
+        if (port::InputPadIsController(0))
+        {
+            SetXboxJoystickDefaults();
+            return;
+        }
+#endif
         cControlMap[2][9] = 0;
         cControlMap[2][13] = 1;
         cControlMap[2][8] = 2;
@@ -610,7 +624,7 @@ void Controls::ClearControlButton(UInt32 scheme, UInt32 button)
     }
 }
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 UInt8 Controls::cPadControlMap[40][2] = {
     {0x13, 0x1E}, {0x14, 0x1E}, {0x17, 0x1E}, {0x16, 0x1E}, {0x11, 0x1E}, {0x0A, 0x1E}, {0x10, 0x1E}, {0x0E, 0x1E},
     {0x0C, 0x1E}, {0x08, 0x1E}, {0x1E, 0x1E}, {0x1E, 0x1E}, {0x1E, 0x1E}, {0x0D, 0x1E}, {0x09, 0x1E}, {0x0B, 0x1E},
@@ -660,7 +674,7 @@ bool Controls::SetControl(USERACTIONS aeAction, SInt32 aiButton)
 }
 #endif
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // GLOBAL PC1.2.1 - XB1.2.1 0x82A6FD74 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
 SettingT<INISettingCollection> fAnalogMaxRunZonePercent("fAnalogMaxRunZonePercent:Controls", 0.95f);
 // GLOBAL PC1.2.1 - XB1.2.1 0x82A6FD7C PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: EXE
@@ -677,9 +691,14 @@ SettingT<INISettingCollection> fMaxAnalogRunSpeed("fMaxAnalogRunSpeed:Controls",
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00403520 XB1.2.1 0x8211FA58 PC1.2 0x00403530 PC1.1 0x00403570 PC1.0 0x004034D0 XB1.0 ?.
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#ifdef XENON
 SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
+#else
+SInt32 Controls::GetPadUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
+#endif
 {
-#ifdef XENON // menus read the menu control map; in game each action picks the pad toggle it reacts to
+    // menus read the menu control map; in game each action picks the pad toggle it reacts to
     if (Interface::GetMenuMode())
     {
         if ((UInt32)aeAction <= UACTN_MENUMODE)
@@ -790,7 +809,14 @@ SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
             bSneakLatched = true;
     }
     return iResult;
-#else
+}
+#endif
+
+#ifndef XENON
+// Name & args src: OR PDB.
+// FUNCTION PC1.2.1 0x00403520 XB1.2.1 0x8211FA58 PC1.2 0x00403530 PC1.1 0x00403570 PC1.0 0x004034D0 XB1.0 ?.
+SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
+{
     if (aeAction < 0x1D)
     {
         SInt32 iretVal = 0;
@@ -804,18 +830,27 @@ SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
     switch (aeAction)
     {
     case UACTN_OPTIONSMENU:
+#ifdef TES4_GAMEPAD_UI
+        if (aeToggleFlags == TF_PRESSED && (GetPadButtonState(6) & 0x10) && !GamepadUI::KeyboardOpen())   // Start, the 360 pause button
+            return 1;
+#endif
         return GetKeyboardButton(0x01, 1);
     case UACTN_SYSTEMWINDOW:
+#ifdef TES4_GAMEPAD_UI  // both sticks clicked in: the console
+        if (aeToggleFlags == TF_PRESSED && (GetPadButtonState(8) & 1) && (GetPadButtonState(9) & 1)
+            && ((GetPadButtonState(8) | GetPadButtonState(9)) & 0x10))
+            return 1;
+#endif
         return GetKeyboardButton(0x29, 1);
     case UACTN_SCREENSHOT:
         return GetKeyboardButton(0xB7, 1);
     default:
         return 0;
     }
-#endif
 }
+#endif
 
-#ifdef XENON // pad buttons through the fixed map; a held trigger counts as released once it eases off
+#if defined(XENON) || defined(TES4_GAMEPAD_UI) // pad buttons through the fixed map; a held trigger counts as released once it eases off
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x8211FE50 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 SInt32 Controls::GetPadAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
@@ -1458,6 +1493,47 @@ void Controls::LoadControls()
         }
         pCollection->Close();
     }
+#ifdef TES4_GAMEPAD_UI
+    BindUnboundXboxJoystick();
+#endif
+}
+#endif
+
+#ifdef TES4_GAMEPAD_UI
+// The Xbox 360 game's pad layout (its default cPadControlMap) on this joystick's buttons (Port/SDL/InputSDL.cpp):
+// A activate, B menus, X ready weapon, Y jump, RT attack, LT block, RB cast, LB grab, LS sneak, RS view, Back wait;
+// the d-pad hat keeps the eight quick keys and Start pauses (Controls::GetUserAction).
+void Controls::SetXboxJoystickDefaults()
+{
+    enum { A, B, X, Y, LB, RB, BACK, START, LS, RS, LT, RT };
+    for (SInt32 i = 0; i < 0x1D; ++i)
+        cControlMap[2][i] = 0xFF;
+    cControlMap[2][UACTN_USE] = RT;
+    cControlMap[2][UACTN_ACTIVATE] = A;
+    cControlMap[2][UACTN_BLOCK] = LT;
+    cControlMap[2][UACTN_CAST] = RB;
+    cControlMap[2][UACTN_RDYITEM] = X;
+    cControlMap[2][UACTN_CROUCH] = LS;
+    cControlMap[2][UACTN_JUMP] = Y;
+    cControlMap[2][UACTN_TOGGLEPOV] = RS;
+    cControlMap[2][UACTN_MENUMODE] = B;
+    cControlMap[2][UACTN_RESTMENU] = BACK;
+    cControlMap[2][UACTN_GRAB] = LB;
+    for (SInt32 i = 0; i < 8; ++i)
+        cControlMap[2][UACTN_QUICK1 + i] = (UInt8)(HAT_UP + i);
+}
+
+// An Xbox-layout pad with nothing bound (the shipped INI binds no joystick buttons) gets the 360 layout.
+void Controls::BindUnboundXboxJoystick()
+{
+    if (!(controlFlags & 1) || !port::InputPadIsController(0))
+        return;
+    for (SInt32 i = 0; i < 0x1D; ++i)
+    {
+        if (cControlMap[2][i] != 0xFF)
+            return;
+    }
+    SetXboxJoystickDefaults();
 }
 #endif
 
@@ -1602,6 +1678,23 @@ Controls::Controls(HINSTANCE hInstance)
     ResetControlMap(3);
 #ifdef TES4_OBSE
     OBSEHooks::InputInit(keyboardState, (_DIMOUSESTATE2*)mouseState, cControlMap, mouseButtonsSwapped != 0);   // same layout
+#endif
+#ifdef TES4_GAMEPAD_UI  // as the XENON constructor; the pads drive the menus once used
+    bLeftStickMovement = true;
+    uiActivePad = 0;
+    fSensitivity = 0.65f;
+    fAnalogSpeed = 1.0f;
+    bSneakLatched = false;
+    bPadActive = false;
+    bPadConnected = false;
+    bConsoleKey = 0;
+    for (SInt32 i = 0; i < 4; i++)
+    {
+        akStick[i] = NiPoint2::ZERO;
+        afStickScale[i] = 1.0f;
+    }
+    usFlags = 0;
+    uiLastPollTime = 0;
 #endif
 }
 #endif

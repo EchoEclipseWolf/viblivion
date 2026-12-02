@@ -20,7 +20,7 @@ struct IDirectInputDevice8A;
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerMap.h"
 #include <intrin.h>
 #include "BSShared/XInputManager.h"
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 #include "Gamebryo2.0/CORELIBS/NiMain/NiPoint2.h"
 #endif
 #include "Oblivion/AI/Character.h"
@@ -185,7 +185,7 @@ extern SettingT<GameSettingCollection> sNoCharge;
 // GLOBAL PC1.2.1 0x00B3BB06 XB1.2.1 0x82AF1640 PC1.2 0x00B3BB06 PC1.1 0x00AFDEB7 PC1.0 0x00AE475F XB1.0 ?. Name src: OR PDB
 extern bool bGodMode;
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Vibration option of the controls menu. Name src: inferred
 extern bool g_bXenonVibration;
 #endif
@@ -194,7 +194,7 @@ extern bool g_bXenonVibration;
 // Members of the main loop object.
 // CLASS Controls. Name src: OR PDB
 class Controls
-#ifdef XENON  // the Xbox reads the pads through XInput
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)  // the Xbox reads the pads through XInput; the PC menus too
     : public XInputManager
 #endif
 {
@@ -309,7 +309,7 @@ public:
     // Name src: OR PDB
     SInt32 GetControlValue(USERACTIONS action);
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
     // Polls the pads, then applies the active pad's input. Name + args src: FNV PDB
     void Poll(float afTime, bool abDoSwapsOnDisconnect, bool abClearOnSwap);
     // Name src: FNV PDB
@@ -392,8 +392,20 @@ public:
     UInt8 pad34A[2];                 // 34A. Name src: inferred
     NiPoint2 akStick[4];                    // 34C. Name src: inferred
     float afStickScale[4];                  // 36C. Name src: inferred
+#ifdef XENON
     bool settingAControl;                   // 37C. Name src: FNV PDB
     UInt8 pad37D[3];                 // 37D. Name src: inferred
+#else
+    // The XENON GetUserAction body; the PC reads its pads through the joystick bindings.
+    SInt32 GetPadUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags);
+    // Polls the pads after the DirectInput devices and picks the device the menus follow.
+    void PollPads();
+    // The pad was the last device used (bPadActive); the menus then follow it.
+    bool IsPadInUse() { return bPadActive; }
+    // A pad was connected (bPadActive needs it to be the last device used too).
+    bool bPadConnected;
+    UInt32 uiLastPollTime;
+#endif
 #endif
 private:
     SInt32 controlFlags;                    // 0000 2 mouse, 4 keyboard, 8 background mouse. Name src: OR PDB
@@ -425,7 +437,25 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     SInt32 GetJoystickCount() { return joystickCount; }
+#ifdef TES4_GAMEPAD_UI
+    // The pad drives the menus (it was the last device used).
+    static bool PadUI();
+    // The Xbox 360 layout as the joystick bindings.
+    void SetXboxJoystickDefaults();
+    // Applies it when an Xbox-layout pad is in and no joystick binding is set.
+    void BindUnboundXboxJoystick();
+    // The XGamePad button an action's joystick binding presses (cPadControlMap's numbering), A when unbound.
+    SInt32 GetActionPadButton(USERACTIONS aeAction);
+#endif
 };
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+// Whether the pad paths of the menus run: always on the Xbox; on the PC while the pad is the last device used.
+#ifdef XENON
+#define PAD_UI() true
+#else
+#define PAD_UI() Controls::PadUI()
+#endif
+#endif
 #include "Oblivion/Audio/TESGameSound.h"
 #include "Oblivion/Audio/AudioManager.h"
 #include "TESShared/IOManager.h"

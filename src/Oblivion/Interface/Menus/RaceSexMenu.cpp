@@ -19,6 +19,9 @@
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "TESShared/MenuGameSettings.h"
 #include "Oblivion/Interface/InterfaceManager.h"
+#ifdef TES4_GAMEPAD_UI
+#include "Oblivion/Interface/GamepadUI.h"
+#endif
 #include "Oblivion/Interface/Menus/MagicMenu.h"
 #include "Oblivion/Interface/Menus/RaceSexMenu.h"
 #include "Oblivion/Interface/Menus/StatsMenu.h"
@@ -229,7 +232,7 @@ void RaceSexMenu::DoStillDown(SInt32 aiID, Tile* apTarget)
     }
 }
 
-#ifdef XENON
+#if defined(XENON) || defined(TES4_GAMEPAD_UI)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x82340808 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 bool RaceSexMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afValue)
@@ -241,8 +244,14 @@ bool RaceSexMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afValu
     appMain->GetControls()->GetStickAxes(2, &iX, &iY);
     if (abs(iX) <= 7849)
         return false;
+#ifdef XENON
     UpdateCamera(1.0f, iX * 0.2f);
     fHeadRotStart += iX * 0.001f;
+#else  // per frame at 30 fps
+    float fScale = GamepadUI::StickScale();
+    UpdateCamera(1.0f, iX * 0.2f * fScale);
+    fHeadRotStart += iX * 0.001f * fScale;
+#endif
     return true;
 }
 #endif
