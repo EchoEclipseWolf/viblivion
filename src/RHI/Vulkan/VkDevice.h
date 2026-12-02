@@ -477,6 +477,7 @@ class VulkanDevice : public Device
 public:
     VulkanDevice(VulkanInstance* pInstance);
     ~VulkanDevice();
+    VulkanInstance* QInstance() const { return m_pInstance; }
     bool Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::string& error);
 
     // ---- rhi::Unknown / Device
@@ -1301,11 +1302,16 @@ struct StateCallTimer
 void ResetDeviceState(VulkanDevice* pDevice);
 
 // The Vulkan instance plus the chosen physical device; plays IDirect3D9's role.
+extern VulkanDevice* g_pVkDevice;   // the live device (CreateDevice), for ShutdownForExit
+extern std::atomic<int> g_aDeviceDeletes;   // devices being deleted on a thread of their own (Release)
+extern class VulkanInstance* g_pVkInstance;   // the live instance
+
 class VulkanInstance : public RefCounted<Instance>
 {
 public:
     VulkanInstance() {}
     ~VulkanInstance();
+    void DestroyHandles();   // the destructor's work, for an instance the game never releases (ShutdownForExit)
     bool Init(std::string& error);
     Backend GetBackend() override { return BACKEND_VULKAN; }
     UINT GetAdapterCount() override { return 1; }

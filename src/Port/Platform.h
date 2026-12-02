@@ -37,6 +37,7 @@ namespace port
     void SystemStatsLine(char* apBuf, UInt32 auiSize);
     // Saves ini files written since the last call (POSIX; WritePrivateProfileString keeps writes in memory).
     void FlushIniWrites();
+    void ShutdownPlatform();   // after WinMain: SDL_Quit, so none of its threads outlive the game
     // Sets an ini key for this session only: reads return it, writes of the key are dropped (POSIX).
     void SetSessionIni(const char* apSection, const char* apKey, const char* apValue);
     // Posts a quit, as WM_CLOSE to the window did.

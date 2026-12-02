@@ -217,6 +217,14 @@ namespace nx
     u32 g_uiGpuHzBefore, g_uiGpuHzWanted;
     bool g_bGpuHandheldOnly, g_bClkrst;
     bool g_bCpuBoost;   // SetCpuBoost
+    u32 g_uiCpuHzBefore, g_uiCpuHzWanted;   // SetCpuClock or SWITCH_CPU_MHZ, re-applied with the GPU's
+
+    void SetCpuClock(unsigned auiMHz)
+    {
+        g_uiCpuHzWanted = auiMHz * 1000000u;
+        fprintf(stderr, "Switch: CPU clock %u MHz\n", auiMHz);
+        GpuClockOverride();
+    }
 
     void SetGpuClock(unsigned auiMHz, bool abHandheldOnly)
     {
@@ -228,24 +236,38 @@ namespace nx
 
     void GpuClockOverride()
     {
+        if (!g_uiCpuHzWanted)
+            if (const char* p = getenv("SWITCH_CPU_MHZ"))
+                g_uiCpuHzWanted = (u32)atoi(p) * 1000000u;
         if (!g_uiGpuHzWanted)
         {
             const char* p = getenv("SWITCH_GPU_MHZ");
-            if (!p || !atoi(p))
-                return;
-            g_uiGpuHzWanted = (u32)atoi(p) * 1000000u;
+            if (p && atoi(p))
+                g_uiGpuHzWanted = (u32)atoi(p) * 1000000u;
         }
+        if (!g_uiGpuHzWanted && !g_uiCpuHzWanted)
+            return;
         if (!g_bClkrst)
         {
             if (!hosversionAtLeast(8, 0, 0) || R_FAILED(clkrstInitialize()))
                 return;
             g_bClkrst = true;
         }
-        if (g_bGpuHandheldOnly && IsDocked())
-            return;   // docked: the system's own clock
         if (g_bCpuBoost)
             return;   // the loading boost pairs its CPU clock with a low GPU clock, within the power budget
         ClkrstSession k;
+        if (g_uiCpuHzWanted && R_SUCCEEDED(clkrstOpenSession(&k, PcvModuleId_CpuBus, 3)))
+        {
+            u32 uiCpu = 0;
+            clkrstGetClockRate(&k, &uiCpu);
+            if (!g_uiCpuHzBefore)
+                g_uiCpuHzBefore = uiCpu;
+            if (uiCpu != g_uiCpuHzWanted)
+                clkrstSetClockRate(&k, g_uiCpuHzWanted);
+            clkrstCloseSession(&k);
+        }
+        if (!g_uiGpuHzWanted || (g_bGpuHandheldOnly && IsDocked()))
+            return;   // docked: the system's own GPU clock
         if (R_FAILED(clkrstOpenSession(&k, PcvModuleId_GPU, 3)))
             return;
         u32 uiNow = 0;
@@ -305,6 +327,16 @@ namespace nx
 
     void GpuClockRestore()
     {
+        if (g_uiCpuHzBefore && g_bClkrst)
+        {
+            ClkrstSession k;
+            if (R_SUCCEEDED(clkrstOpenSession(&k, PcvModuleId_CpuBus, 3)))
+            {
+                clkrstSetClockRate(&k, g_uiCpuHzBefore);
+                clkrstCloseSession(&k);
+            }
+            g_uiCpuHzBefore = g_uiCpuHzWanted = 0;
+        }
         if (g_uiEmcHzBefore && g_bClkrst)
         {
             ClkrstSession k;
@@ -497,7 +529,7 @@ namespace nx
             s_uiLastDump = uiNow;
         }
         static unsigned long long s_uiLastClock;
-        if ((g_uiGpuHzWanted || getenv("SWITCH_EMC_MHZ")) && uiNow != s_uiLastClock)
+        if ((g_uiGpuHzWanted || g_uiCpuHzWanted || getenv("SWITCH_EMC_MHZ")) && uiNow != s_uiLastClock)
         {
             s_uiLastClock = uiNow;
             GpuClockOverride();

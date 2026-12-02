@@ -100,6 +100,14 @@ namespace port
 
     void* GetSDLWindow() { return s_pWindow; }
 
+    void ShutdownPlatform()
+    {
+        if (s_pWindow)
+            SDL_DestroyWindow(s_pWindow);
+        s_pWindow = 0;
+        SDL_Quit();
+    }
+
     void SetWindowClientRect(SInt32 aiX, SInt32 aiY, UInt32 auiWidth, UInt32 auiHeight)
     {
 #ifndef __SWITCH__
@@ -118,7 +126,9 @@ namespace port
         static std::recursive_mutex s_kPumpLock;
         std::lock_guard<std::recursive_mutex> kPumpLock(s_kPumpLock);
         Uint64 uiStart = SDL_GetPerformanceCounter();
+#ifndef _WIN32   // Windows writes each key through the Win32 profile calls
         FlushIniWrites();   // the frame's ini writes, in one save
+#endif
         // One pump, then drain: SDL_PollEvent would pump again for every event.
 #ifdef __APPLE__
         if (pthread_main_np())   // Cocoa pumps on the main thread only; its waits pump for other threads

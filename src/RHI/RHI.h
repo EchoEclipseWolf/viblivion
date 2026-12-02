@@ -382,7 +382,8 @@ struct FrameStats
 FrameStats TakeFrameStats();
 // Running totals for controllers that must not reset the overlay's figures: presents, and GPU fence waits in ms.
 void GetFrameTotals(uint64_t& auiPresents, double& afGpuWaitMs);
-// Stops device background threads after WinMain: the game never destroys the device (see ExitPrewarm).
-void ExitBackgroundThreads();
+// After WinMain: saves the pipeline cache and destroys the device and instance, which the game never releases, so
+// no driver thread or GPU channel outlives it (the Switch returns to the Homebrew Menu in the same process).
+void ShutdownForExit();
 
 }  // namespace rhi

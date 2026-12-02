@@ -29,6 +29,9 @@ std::atomic<uint32_t> g_aStatGpuFrames{0};
 
 static const VkDeviceSize kRingSlack = 8192;  // >= the largest dynamic uniform range
 
+VulkanDevice* g_pVkDevice;
+std::atomic<int> g_aDeviceDeletes;
+
 VulkanDevice::VulkanDevice(VulkanInstance* pInstance) : m_pInstance(pInstance)
 {
     m_pInstance->AddRef();
@@ -56,7 +59,11 @@ ULONG VulkanDevice::Release()
         if (m_bCS && ThreadKey() == m_uWorkerKey)
         {
             VulkanDevice* p = this;
-            std::thread([p]() { delete p; }).detach();
+            g_aDeviceDeletes++;   // ShutdownForExit waits for it
+            std::thread([p]() {
+                delete p;
+                g_aDeviceDeletes--;
+            }).detach();
         }
         else
             delete this;
@@ -68,6 +75,8 @@ VulkanDevice::~VulkanDevice()
 {
     if (g_pActiveDevice == this)
         g_pActiveDevice = 0;
+    if (g_pVkDevice == this)
+        g_pVkDevice = 0;
     StopWorker();
     StopShaderWorkers();
     if (m_hDevice)

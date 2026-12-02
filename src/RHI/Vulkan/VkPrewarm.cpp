@@ -364,23 +364,18 @@ void VulkanDevice::StartPrewarm()
     if (const char* p = getenv("VK_RHI_NO_PREWARM"))
         if (*p == '1')
             return;
-    s_pPrewarmDevice = this;   // ExitBackgroundThreads stops it
+    s_pPrewarmDevice = this;   // ShutdownForExit stops it
     m_kPrewarm = std::thread([this] { PrewarmMain(); });
 }
 
 void VulkanDevice::ExitPrewarm()
 {
-#ifdef __SWITCH__
-    // Switch: left running until the device is torn down; returning to hbmenu with GPU channels open hangs the console.
-#else
     m_bPrewarmStop = true;
     if (m_kPrewarm.joinable())
         m_kPrewarm.join();
     s_pPrewarmDevice = 0;
-#endif
     SaveManifest();
     SavePipelineCache();
-    Log("Vulkan: manifest and pipeline cache saved for exit");
 }
 
 void VulkanDevice::StopPrewarm()
@@ -398,9 +393,20 @@ void VulkanDevice::StopPrewarm()
 
 }  // namespace vk
 
-void ExitBackgroundThreads()
+void ShutdownForExit()
 {
+    // The game's last release can land on the render worker, which hands the delete to a thread of its own.
+    for (int i = 0; i < 500 && vk::g_aDeviceDeletes.load(); i++)
+        Sleep(10);
     if (vk::s_pPrewarmDevice)
         vk::s_pPrewarmDevice->ExitPrewarm();
+    if (vk::VulkanDevice* pDevice = vk::g_pVkDevice)
+    {
+        pDevice->AddRef();   // the worker's last releases while it drains must not delete it again
+        delete pDevice;   // frees the GPU objects of what the engine still holds and detaches them
+    }
+    if (vk::g_pVkInstance)
+        vk::g_pVkInstance->DestroyHandles();
+    Log("Vulkan: device and instance destroyed for exit");
 }
 }  // namespace rhi

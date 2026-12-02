@@ -161,14 +161,26 @@ static const ValidationMode* ParseValidationMode(const char* p)
     return &s_akValidationModes[0];
 }
 
+VulkanInstance* g_pVkInstance;
+
 VulkanInstance::~VulkanInstance()
+{
+    if (g_pVkInstance == this)
+        g_pVkInstance = 0;
+    DestroyHandles();
+}
+
+void VulkanInstance::DestroyHandles()
 {
     if (m_bValidation)
         WriteValidationSummary();
+    m_bValidation = false;
     if (m_hMessenger)
         vkDestroyDebugUtilsMessengerEXT(m_hInstance, m_hMessenger, 0);
     if (m_hInstance)
         vkDestroyInstance(m_hInstance, 0);
+    m_hMessenger = VK_NULL_HANDLE;
+    m_hInstance = VK_NULL_HANDLE;
 }
 
 bool VulkanInstance::Init(std::string& error)
@@ -668,6 +680,7 @@ HRESULT VulkanInstance::CreateDevice(UINT Adapter, D3DDEVTYPE DeviceType, HWND h
     }
     *ppDevice = pDevice;
     g_pActiveDevice = pDevice;
+    g_pVkDevice = pDevice;
     return D3D_OK;
 }
 
@@ -683,6 +696,7 @@ Instance* CreateVulkanInstance()
         p->Release();
         return 0;
     }
+    vk::g_pVkInstance = p;
     return p;
 }
 

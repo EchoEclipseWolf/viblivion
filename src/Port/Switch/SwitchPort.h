@@ -39,6 +39,7 @@ namespace nx
     void ProfilerFinish();
     // GPU clock: SetGpuClock from the ini (handheld only) or SWITCH_GPU_MHZ; Tick re-applies it, exit restores it.
     void SetGpuClock(unsigned auiMHz, bool abHandheldOnly);
+    void SetCpuClock(unsigned auiMHz);   // re-applied each second; the loading boost takes over while it runs
     void GpuClockOverride();
     void GpuClockRestore();
     // Error applet with one button (MessageBoxA has no SDL dialog on Horizon).
@@ -49,6 +50,9 @@ namespace nx
     // Engine side (SwitchIni.cpp): creates Oblivion.ini from Oblivion_default.ini and romfs:/preset.txt on first
     // run, then sizes the display for the dock state.
     void PrepareIni();
+    // Per launch, after the command-line overrides: resolution, GPU clock and the preset's Docked. lines for the dock
+    // state, as session values. SWITCH_FORCE_DOCKED=1 runs the docked profile on the handheld screen.
+    void ApplyDockProfile();
 }
 }
 

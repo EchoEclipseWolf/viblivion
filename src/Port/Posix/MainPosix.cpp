@@ -63,12 +63,14 @@ int main(int argc, char** argv)
             setenv(kArg.substr(0, uiEq).c_str(), kArg.substr(uiEq + 1).c_str(), 1);
         fprintf(stderr, "Switch: override %s%s\n", kArg.c_str(), bSession ? " (this run)" : "");
     }
+    port::nx::ApplyDockProfile();
     port::nx::ProfilerStart();
     port::nx::GpuClockOverride();
 #endif
     port::IndexDataFolder();
     int iResult = WinMain(0, 0, &kCmd[0], 1);
-    rhi::ExitBackgroundThreads();
+    rhi::ShutdownForExit();
+    port::ShutdownPlatform();
     return iResult;
 }
 

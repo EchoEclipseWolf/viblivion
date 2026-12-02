@@ -58,3 +58,16 @@ Display:iRHIMaxPipelines=2048
 Display:iRHIWorkerThreads=1
 # Havok steps on two threads (retail option; the main thread was the limit)
 HAVOK:iNumHavokThreads=2
+# Docked (session values each docked launch, the ini keeps the handheld ones): retail LOD and draw distance
+Docked.LOD:fLODFadeOutMultActors=4.0000
+Docked.LOD:fLODFadeOutMultObjects=3.0000
+Docked.LOD:fLODFadeOutMultItems=2.0000
+Docked.General:uGridDistantCount=15
+Docked.General:uGridDistantTreeRange=8
+Docked.Grass:fGrassEndDistance=2500.0000
+Docked.Grass:fGrassStartFadeDistance=1800.0000
+Docked.Grass:iMinGrassSize=100
+Docked.Display:fSpecularLOD1=500.0000
+Docked.Display:fSpecularLOD2=800.0000
+Docked.Display:fShadowLOD1=200.0000
+Docked.Display:fShadowLOD2=400.0000

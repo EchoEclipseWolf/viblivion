@@ -244,11 +244,24 @@ void InventoryMenu::DoEnter(SInt32 aiID, Tile* apTarget)
         this->pFocus->Set(Tile::eY, apTarget->GetRealY() + fOffset);
         this->pFocus->Set(Tile::eVisible, 2.0f);
         this->pLastFocus = (Tile*)apTarget;
+#ifdef TES4_GAMEPAD_UI
+        GetMenuTile()->Set(Tile::eUser18, 1.0f);   // the A hint (inv_hint_equip) shows for items only
+#endif
         if (aiID < 0x3E9)
             return;
         this->iPlayerListPos = (SInt32)apTarget->GetFloat(Tile::eListIndex);
         SInt32 iindex = (SInt32)apTarget->GetFloat(Tile::eUser11);
         ItemChange* pitem = pPlayer->GetInventoryItem(iindex, 0);
+#ifdef TES4_GAMEPAD_UI
+        if (pitem)   // its label: Equip or Unequip, as the Xbox build set it
+        {
+            InterfaceManager* pim = InterfaceManager::Instance(false, true);
+            bool bWorn = pitem->IsWornDefault(false) || pitem->IsWornDefault(true);
+            const char* pLabel = pim->pStringRoot ? pim->pStringRoot->GetString(Tile::AddNewTrait(bWorn ? "_unequip" : "_equip", -1)) : 0;
+            GetMenuTile()->Set(Tile::eUser11, pLabel ? pLabel : "");
+            GetMenuTile()->Set(Tile::eUser18, 2.0f);
+        }
+#endif
         if (pitem)
         {
             TESBoundObject* type1 = (TESBoundObject*)pitem->GetContainerObject();
