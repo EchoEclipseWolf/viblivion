@@ -1501,8 +1501,7 @@ void Controls::LoadControls()
 
 #ifdef TES4_GAMEPAD_UI
 // The Xbox 360 game's pad layout (its default cPadControlMap) on this joystick's buttons (Port/SDL/InputSDL.cpp):
-// A activate, B menus, X ready weapon, Y jump, RT attack, LT block, RB cast, LB grab, LS sneak, RS view, Back wait;
-// the d-pad hat keeps the eight quick keys and Start pauses (Controls::GetUserAction).
+// Pad: A activate, B menus, X ready, Y jump, triggers attack/block, bumpers cast/grab (Switch: B jump, X menus, Y ready).
 void Controls::SetXboxJoystickDefaults()
 {
     enum { A, B, X, Y, LB, RB, BACK, START, LS, RS, LT, RT };
@@ -1512,22 +1511,55 @@ void Controls::SetXboxJoystickDefaults()
     cControlMap[2][UACTN_ACTIVATE] = A;
     cControlMap[2][UACTN_BLOCK] = LT;
     cControlMap[2][UACTN_CAST] = RB;
+#ifdef __SWITCH__  // Switch-native, by label: B jumps, X opens the menus, Y readies the weapon
+    cControlMap[2][UACTN_RDYITEM] = Y;
+    cControlMap[2][UACTN_JUMP] = B;
+    cControlMap[2][UACTN_MENUMODE] = X;
+#else
     cControlMap[2][UACTN_RDYITEM] = X;
-    cControlMap[2][UACTN_CROUCH] = LS;
     cControlMap[2][UACTN_JUMP] = Y;
-    cControlMap[2][UACTN_TOGGLEPOV] = RS;
     cControlMap[2][UACTN_MENUMODE] = B;
+#endif
+    cControlMap[2][UACTN_CROUCH] = LS;
+    cControlMap[2][UACTN_TOGGLEPOV] = RS;
     cControlMap[2][UACTN_RESTMENU] = BACK;
     cControlMap[2][UACTN_GRAB] = LB;
     for (SInt32 i = 0; i < 8; ++i)
         cControlMap[2][UACTN_QUICK1 + i] = (UInt8)(HAT_UP + i);
 }
 
+extern SettingT<INISettingCollection> fJoystickLookUDMult;
+extern SettingT<INISettingCollection> fJoystickLookLRMult;
+extern SettingT<INISettingCollection> fJoystickMoveFBMult;
+extern SettingT<INISettingCollection> fJoystickMoveLRMult;
+
 // An Xbox-layout pad with nothing bound (the shipped INI binds no joystick buttons) gets the 360 layout.
+#ifdef __SWITCH__
+// The pad layout an ini was bound with; an older one is replaced by SetXboxJoystickDefaults.
+SettingT<INISettingCollection> iSwitchPadLayout("iSwitchPadLayout:Controls", 0);
+#endif
+
 void Controls::BindUnboundXboxJoystick()
 {
     if (!(controlFlags & 1) || !port::InputPadIsController(0))
         return;
+#ifdef __SWITCH__
+    if (iSwitchPadLayout.uValue.i < 1)
+    {
+        iSwitchPadLayout.uValue.i = 1;
+        SetXboxJoystickDefaults();
+    }
+#endif
+    // Shipped look multipliers turn a full stick into under one mouse count, which truncates to no turning.
+    if (fJoystickLookLRMult.uValue.f < 0.05f)
+        fJoystickLookLRMult.uValue.f = 0.25f;
+    if (fJoystickLookUDMult.uValue.f < 0.05f)
+        fJoystickLookUDMult.uValue.f = 0.15f;
+    // Capped under 98: a full stick presses Run, which walks under Always Run.
+    if (fJoystickMoveFBMult.uValue.f >= 0.98f)
+        fJoystickMoveFBMult.uValue.f = 0.97f;
+    if (fJoystickMoveLRMult.uValue.f >= 0.98f)
+        fJoystickMoveLRMult.uValue.f = 0.97f;
     for (SInt32 i = 0; i < 0x1D; ++i)
     {
         if (cControlMap[2][i] != 0xFF)

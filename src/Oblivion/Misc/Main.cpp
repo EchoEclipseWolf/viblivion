@@ -223,6 +223,9 @@
 #include "TESShared/BSTexturePalette.h"
 #include "TESShared/BSTimer.h"
 #include "FpsUnlock.h"
+#ifdef __SWITCH__
+#include "Port/Switch/SwitchPort.h"
+#endif
 #ifdef TES4_OBSE
 #include "OBSE/Hooks.h"
 #endif
@@ -1310,6 +1313,10 @@ void Main::DisplayDebugText()
     static bool g_bDebugRefPicked;
     // GLOBAL PC1.2.1 0x00B33414 XB1.2.1 ? PC1.2 0x00B33414 PC1.1 0x00AEAD38 PC1.0 0x00AD5428 XB1.0 ?. Name src: inferred
     static bool g_bDebugRefIsPlayer;
+#ifdef TES4_FPS_UNLOCK
+    if (!Interface::IsDebugTextVisible())
+        FpsUnlock::DrawStats();
+#endif
     if (g_processManager.bShowDetectionStats)
         return;
     if (!MenuConsole::Instance(true)->IsVisible() && Main::pDebugTextReference)
@@ -2505,6 +2512,7 @@ void Main::OnIdle()
 #endif
 #ifdef TES4_FPS_UNLOCK
     FpsUnlock::ProfMark(2);  // pre: LOD mults, FaceGen queue, menu background
+    FpsUnlock::AiMark(0);
 #endif
     SetDeviceThreadMode(2);
     pFaderManager->UpdateFaders(true);
@@ -2519,13 +2527,22 @@ void Main::OnIdle()
         appCalendar.Update(appTimer.fDelta);
         tes->RunAnimations();
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::AiMark(1);
+#endif
     pAudioManager->UpdateAudio(Interface::GetMenuMode(), 0);
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::AiMark(2);
+#endif
     bhkAvoidBox::bNoAvoidance = false;
     PathHigh::bAllPointsReachable = false;
     Actor::bAllPointsVisible = false;
     Main::bSceneIsComplex = false;
     Script::ClearCachedValues();
     tes->RunScripts();
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::AiMark(3);
+#endif
     iAiStage = 0;
     g_processManager.ChangeProcessLevelTempList();
     iAiStage = 50;
@@ -2540,6 +2557,9 @@ void Main::OnIdle()
         g_processManager.UpdateFollowerTempList();
         iAiStage = 400;
     }
+#ifdef TES4_FPS_UNLOCK
+    FpsUnlock::AiMark(4);
+#endif
 
     if (Interface::GetMenuMode())
         pPlayer->ForceBowHold();
@@ -2564,6 +2584,7 @@ void Main::OnIdle()
         }
     }
 #ifdef TES4_FPS_UNLOCK
+    FpsUnlock::AiMark(5);
     FpsUnlock::ProfMark(3);  // ai: faders, calendar, scripts, process lists
 #endif
     pCamera = Main::WorldRootCamera();
@@ -2702,6 +2723,14 @@ static inline const char* TestFileName(Setting* setting)
 // FUNCTION PC1.2.1 0x00406360 XB1.2.1 0x82116108 PC1.2 0x00406330 PC1.1 0x00405C40 PC1.0 0x00405D70 XB1.0 ?.
 void Main::InitTES(NiNode* pScene)
 {
+#ifdef __SWITCH__
+    // CPU boost while the plugins load: it drops the GPU to its minimum, so only for loading.
+    struct Boost
+    {
+        Boost() { port::nx::SetCpuBoost(true); }
+        ~Boost() { port::nx::SetCpuBoost(false); }
+    } kBoost;
+#endif
     SendInitFlowMessage("Initializing Sky...");
     Main::pSky = Sky::GetInstance();
     Main::pSky->Initialize(Main::spSkyRoot, (BSFogProperty*)Main::spFog);

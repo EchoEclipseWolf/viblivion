@@ -43,6 +43,9 @@ struct PipelineDesc
     VkPipelineColorBlendStateCreateInfo cb;
     VkPipelineRenderingCreateInfo rendering;
     VkFormat formats[kMaxRenderTargets];
+    int32_t alphaOn;
+    VkSpecializationMapEntry specEntry;
+    VkSpecializationInfo spec;
 
     PipelineDesc(const PipelineKey& k, uint32_t uiStrideAlign)
     {
@@ -55,6 +58,10 @@ struct PipelineDesc
         stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
         stages[1].module = k.ps;
         stages[1].pName = "main";
+        alphaOn = k.alphaTest;
+        specEntry = {0, 0, sizeof(int32_t)};
+        spec = {1, &specEntry, sizeof(int32_t), &alphaOn};
+        stages[1].pSpecializationInfo = &spec;
         // Static strides are ignored (the stride is dynamic) but must still be valid: the smallest stride that covers
         // the binding's attributes, a multiple of 16 (portability subset alignment and beyond-stride rules).
         static const uint8_t kDeclSize[18] = {4, 8, 12, 16, 4, 4, 4, 8, 4, 4, 8, 4, 8, 4, 4, 4, 8, 16};
@@ -229,12 +236,13 @@ static PipelineKey PreRasterKey(VkShaderModule vs, uint8_t fill)
     return o;
 }
 
-static PipelineKey FragmentKey(VkShaderModule ps, uint8_t samples)
+static PipelineKey FragmentKey(VkShaderModule ps, uint8_t samples, uint8_t alphaTest)
 {
     PipelineKey o;
     memset(&o, 0, sizeof(o));
     o.ps = ps;
     o.samples = samples;  // the fragment shader part carries the multisample state too
+    o.alphaTest = alphaTest;
     return o;
 }
 
@@ -279,7 +287,7 @@ void VulkanDevice::PrecompileShaderLibrary(VkShaderModule hModule, bool bPixel)
     if (!m_bGPL || !hModule)
         return;
     if (bPixel)
-        GetLibrary(m_kFragmentLibs, FragmentKey(hModule, 1), VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT);
+        GetLibrary(m_kFragmentLibs, FragmentKey(hModule, 1, 1), VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT);
     else
         GetLibrary(m_kPreRasterLibs, PreRasterKey(hModule, VK_POLYGON_MODE_FILL),
                    VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT);
@@ -292,7 +300,7 @@ VkPipeline VulkanDevice::CreatePipeline(const PipelineKey& k)
     VkPipeline ahLibs[4] = {
         GetLibrary(m_kVertexInputLibs, VertexInputKey(k), VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT),
         GetLibrary(m_kPreRasterLibs, PreRasterKey(k.vs, k.fillMode), VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT),
-        GetLibrary(m_kFragmentLibs, FragmentKey(k.ps, k.samples ? k.samples : 1), VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT),
+        GetLibrary(m_kFragmentLibs, FragmentKey(k.ps, k.samples ? k.samples : 1, k.alphaTest), VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT),
         GetLibrary(m_kOutputLibs, OutputKey(k), VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT)};
     for (VkPipeline h : ahLibs)
         if (!h)

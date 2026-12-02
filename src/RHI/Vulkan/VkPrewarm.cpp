@@ -355,6 +355,8 @@ void VulkanDevice::MergePrewarmed()
     }
 }
 
+static VulkanDevice* s_pPrewarmDevice;   // the device whose prewarm thread the exit hook stops
+
 void VulkanDevice::StartPrewarm()
 {
     const char* pCache = getenv("VK_RHI_SHADER_CACHE");
@@ -362,11 +364,29 @@ void VulkanDevice::StartPrewarm()
     if (const char* p = getenv("VK_RHI_NO_PREWARM"))
         if (*p == '1')
             return;
+    s_pPrewarmDevice = this;   // ExitBackgroundThreads stops it
     m_kPrewarm = std::thread([this] { PrewarmMain(); });
+}
+
+void VulkanDevice::ExitPrewarm()
+{
+#ifdef __SWITCH__
+    // Switch: left running until the device is torn down; returning to hbmenu with GPU channels open hangs the console.
+#else
+    m_bPrewarmStop = true;
+    if (m_kPrewarm.joinable())
+        m_kPrewarm.join();
+    s_pPrewarmDevice = 0;
+#endif
+    SaveManifest();
+    SavePipelineCache();
+    Log("Vulkan: manifest and pipeline cache saved for exit");
 }
 
 void VulkanDevice::StopPrewarm()
 {
+    if (s_pPrewarmDevice == this)
+        s_pPrewarmDevice = 0;
     m_bPrewarmStop = true;
     if (m_kPrewarm.joinable())
         m_kPrewarm.join();
@@ -377,4 +397,10 @@ void VulkanDevice::StopPrewarm()
 }
 
 }  // namespace vk
+
+void ExitBackgroundThreads()
+{
+    if (vk::s_pPrewarmDevice)
+        vk::s_pPrewarmDevice->ExitPrewarm();
+}
 }  // namespace rhi

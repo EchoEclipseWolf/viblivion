@@ -126,9 +126,14 @@ BOOL GlobalUnlock(HGLOBAL) { return TRUE; }
 // Timing. QueryPerformanceCounter ticks at 10 MHz, as on current Windows.
 static ULONGLONG MonotonicNs()
 {
+#ifdef __APPLE__
+    // CLOCK_MONOTONIC goes through gettimeofday and the boot time on macOS; the raw uptime clock is a counter read.
+    return (ULONGLONG)clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#else
     timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (ULONGLONG)t.tv_sec * 1000000000ull + (ULONGLONG)t.tv_nsec;
+#endif
 }
 
 DWORD GetTickCount() { return (DWORD)(MonotonicNs() / 1000000ull); }
@@ -801,7 +806,10 @@ namespace
     const DWORD kTlsSlots = 1088;
     std::mutex g_kTlsLock;
     bool g_abTlsUsed[kTlsSlots];
+    // A reused TLS slot reads as zero, as on Windows: older owners carry an older generation.
+    std::atomic<DWORD> g_auiTlsGen[kTlsSlots];
     __thread void* t_apTls[kTlsSlots];
+    __thread DWORD t_auiTlsGen[kTlsSlots];
 }
 
 DWORD TlsAlloc()
@@ -812,6 +820,7 @@ DWORD TlsAlloc()
         if (!g_abTlsUsed[i])
         {
             g_abTlsUsed[i] = true;
+            g_auiTlsGen[i].fetch_add(1, std::memory_order_release);
             return i;
         }
     }
@@ -827,13 +836,19 @@ BOOL TlsFree(DWORD dwTlsIndex)
     return TRUE;
 }
 
-LPVOID TlsGetValue(DWORD dwTlsIndex) { return dwTlsIndex < kTlsSlots ? t_apTls[dwTlsIndex] : 0; }
+LPVOID TlsGetValue(DWORD dwTlsIndex)
+{
+    if (dwTlsIndex >= kTlsSlots || t_auiTlsGen[dwTlsIndex] != g_auiTlsGen[dwTlsIndex].load(std::memory_order_acquire))
+        return 0;
+    return t_apTls[dwTlsIndex];
+}
 
 BOOL TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
 {
     if (dwTlsIndex >= kTlsSlots)
         return FALSE;
     t_apTls[dwTlsIndex] = lpTlsValue;
+    t_auiTlsGen[dwTlsIndex] = g_auiTlsGen[dwTlsIndex].load(std::memory_order_acquire);
     return TRUE;
 }
 #else
@@ -1268,8 +1283,23 @@ void* _aligned_realloc(void* p, size_t size, size_t alignment)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Process and UI
+#ifdef __SWITCH__
+void ExitProcess(UINT uExitCode)
+{
+    port::nx::GpuClockRestore();
+    port::nx::ProfilerFinish();
+    exit((int)uExitCode);
+}
+BOOL TerminateProcess(HANDLE, UINT uExitCode)
+{
+    port::nx::GpuClockRestore();
+    port::nx::ProfilerFinish();
+    _exit((int)uExitCode);
+}
+#else
 void ExitProcess(UINT uExitCode) { exit((int)uExitCode); }
 BOOL TerminateProcess(HANDLE, UINT uExitCode) { _exit((int)uExitCode); }
+#endif
 void OutputDebugStringA(LPCSTR lpOutputString)
 {
     if (lpOutputString)

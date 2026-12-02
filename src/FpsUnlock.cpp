@@ -1,7 +1,12 @@
 // See FpsUnlock.h.
 #ifdef TES4_FPS_UNLOCK
 
+#include <algorithm>
 #include "FpsUnlock.h"
+#ifdef __SWITCH__
+#include "Port/Switch/SwitchPort.h"
+#endif
+#include "BSShader/BSShaderManager.h"
 #include "BSHavok/bhkWorld.h"
 #include "TESShared/TESSaveLoadGame.h"
 #include "Oblivion/Interface/Tile.h"
@@ -54,6 +59,8 @@ SettingT<INISettingCollection> iHarnessCellTest("iHarnessCellTest:General", 0);
 SettingT<INISettingCollection> bHarnessGodMode("bHarnessGodMode:General", false);
 SettingT<INISettingCollection> sHarnessTour("sHarnessTour:General", "");
 SettingT<INISettingCollection> fHarnessTourDwell("fHarnessTourDwell:General", 15.0f);
+// Switch: the sampling profiler runs only at this tour stop (1 = the first sHarnessTour entry); 0 samples the whole run.
+SettingT<INISettingCollection> iHarnessProfileStop("iHarnessProfileStop:General", 0);
 SettingT<INISettingCollection> fHarnessGameHour("fHarnessGameHour:General", -1.0f);
 #ifdef TES4_SDL
 SettingT<INISettingCollection> bHarnessPadTest("bHarnessPadTest:General", false);
@@ -61,7 +68,7 @@ SettingT<INISettingCollection> bHarnessPadTest("bHarnessPadTest:General", false)
 // Screenshot times (s, comma-separated) after the harness is running; iHarnessShotMethod 0 = game .bmp, 1 = RHI .png.
 SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 // "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
-// Harness-only commands: OpenInventory, CloseMenus, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
+// Harness-only commands: OpenInventory, CloseMenus, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
 // LogPlayerStats, TestCondition <func>, DumpObseCommands <path>.
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
 static ScriptCompiler* s_pHarnessCompiler;
@@ -417,15 +424,67 @@ static void WriteSections(LONGLONG aiFrameEnd)
     s_iSubLast = 0;
 }
 
+SettingT<INISettingCollection> bShowStats("bShowStats:Display", false);
+// Stats go to the log only: the on-screen text rebuilds UI nodes each second, which skews scene-graph studies.
+SettingT<INISettingCollection> bStatsLogOnly("bStatsLogOnly:Display", false);
+static LONGLONG s_aiStatPhase[8];
+static UInt32 s_uiStatFrames;
+static LONGLONG s_iSubmit, s_iSubmitStart;   // draw submission, main thread
+static UInt32 s_uiSubmitViews;
+static int s_iSubmitDepth;
+static LONGLONG s_aiAiPart[6], s_iAiLast;   // "ai" phase parts since the phase began
+
+void FpsUnlock::AiMark(int aiPart)
+{
+    if (!bShowStats.uValue.b || !s_kFreq.QuadPart || aiPart < 0 || aiPart > 5)
+        return;
+    LONGLONG i = Now();
+    if (aiPart > 0 && s_iAiLast)
+        s_aiAiPart[aiPart] += i - s_iAiLast;
+    s_iAiLast = i;
+}
+
+void FpsUnlock::SubmitTime(bool abBegin)
+{
+    if (!bShowStats.uValue.b || !s_kFreq.QuadPart)
+        return;
+    if (abBegin)
+    {
+        if (s_iSubmitDepth++ == 0)
+        {
+            s_iSubmitStart = Now();
+            s_uiSubmitViews++;
+        }
+    }
+    else if (s_iSubmitDepth > 0 && --s_iSubmitDepth == 0)
+        s_iSubmit += Now() - s_iSubmitStart;
+}
+
 void FpsUnlock::ProfMark(int aiMark)
 {
     static LONGLONG s_aiMarks[9];
     static FILE* s_pPhases;
-    if (!bProfilePhases.uValue.b || !s_kFreq.QuadPart || aiMark < 0 || aiMark > 8)
+    if ((!bProfilePhases.uValue.b && !bShowStats.uValue.b) || !s_kFreq.QuadPart || aiMark < 0 || aiMark > 8)
         return;
     s_aiMarks[aiMark] = Now();
     if (aiMark != 8 || !s_aiMarks[0])
         return;
+    if (bShowStats.uValue.b)
+    {
+        for (int i = 1; i <= 8; i++)
+        {
+            LONGLONG iprev = s_aiMarks[i - 1] ? s_aiMarks[i - 1] : s_aiMarks[0];
+            LONGLONG icur = s_aiMarks[i] ? s_aiMarks[i] : iprev;
+            s_aiStatPhase[i - 1] += icur - iprev;
+        }
+        s_uiStatFrames++;
+    }
+    if (!bProfilePhases.uValue.b)
+    {
+        for (int i = 0; i <= 8; i++)
+            s_aiMarks[i] = 0;
+        return;
+    }
     if (!s_pPhases)
     {
         s_pPhases = fopen("FPSPhases.csv", "w");
@@ -452,12 +511,199 @@ void FpsUnlock::ProfMark(int aiMark)
         s_aiMarks[i] = 0;
 }
 
+extern SettingT<INISettingCollection> iSceneScale;   // BSTextureManager.cpp
+extern int g_iSceneScaleDynamic;
+SettingT<INISettingCollection> bDynamicSceneScale("bDynamicSceneScale:Display", false);
+SettingT<INISettingCollection> iSceneScaleMin("iSceneScaleMin:Display", 60);
+SettingT<INISettingCollection> iSceneScaleMax("iSceneScaleMax:Display", 100);
+SettingT<INISettingCollection> fSceneScaleTargetMs("fSceneScaleTargetMs:Display", 16.9f);
+
+// Dynamic scene scale: 5% smaller per second while GPU-bound, 5% larger after two idle-GPU seconds.
+static void UpdateSceneScale()
+{
+    static LONGLONG s_iStart;
+    static uint64_t s_uiPresents;
+    static double s_fGpuWait;
+    static int s_iCalm;
+    if (!bDynamicSceneScale.uValue.b || !s_kFreq.QuadPart)
+        return;
+    LONGLONG iNow = Now();
+    if (!s_iStart)
+    {
+        s_iStart = iNow;
+        rhi::GetFrameTotals(s_uiPresents, s_fGpuWait);
+        return;
+    }
+    double fSpanMs = (double)(iNow - s_iStart) * 1000.0 / (double)s_kFreq.QuadPart;
+    if (fSpanMs < 1000.0)
+        return;
+    uint64_t uiPresents;
+    double fGpuWait;
+    rhi::GetFrameTotals(uiPresents, fGpuWait);
+    uint64_t n = uiPresents - s_uiPresents;
+    double fFrameMs = n ? fSpanMs / (double)n : fSpanMs;
+    double fWaitMs = n ? (fGpuWait - s_fGpuWait) / (double)n : 0.0;
+    s_iStart = iNow;
+    s_uiPresents = uiPresents;
+    s_fGpuWait = fGpuWait;
+    int iScale = g_iSceneScaleDynamic ? g_iSceneScaleDynamic : (iSceneScale.uValue.i > 0 ? iSceneScale.uValue.i : 100);
+    int iNew = iScale;
+    float fTarget = fSceneScaleTargetMs.uValue.f;
+    if (fFrameMs > fTarget * 1.04f && fWaitMs > 2.0)
+    {
+        iNew = iScale - 5;
+        s_iCalm = 0;
+    }
+    else if (fWaitMs < 0.5)
+    {
+        if (++s_iCalm >= 2)
+        {
+            iNew = iScale + 5;
+            s_iCalm = 0;
+        }
+    }
+    else
+        s_iCalm = 0;
+    if (iNew < iSceneScaleMin.uValue.i)
+        iNew = iSceneScaleMin.uValue.i;
+    if (iNew > iSceneScaleMax.uValue.i)
+        iNew = iSceneScaleMax.uValue.i;
+    if (iNew != iScale)
+    {
+        g_iSceneScaleDynamic = iNew;   // not the setting: the ini keeps the user's value
+        fprintf(stderr, "stats: scene scale %d%% (frame %.1f ms, gpu wait %.1f ms)\n", iNew, fFrameMs, fWaitMs);
+    }
+}
+
+void FpsUnlock::DrawStats()
+{
+    UpdateSceneScale();
+    enum { kLines = 4 };
+    static char s_aacLine[kLines][160];
+    static bool s_bShown;
+    static LONGLONG s_iLast, s_iWindow;
+    static UInt32 s_uiFrames;
+    static double s_fMaxMs;
+    static float s_afMs[512];   // this window's frame times, for the percentiles
+#ifdef TES4_GAMEPAD_UI
+    static bool s_bCombo;
+    port::XPadState kPad;
+    bool bCombo = port::InputPollXPad(0, kPad) && (kPad.usButtons & 0x0320) == 0x0320;   // LB, RB, Back
+    if (bCombo && !s_bCombo)
+        bShowStats.uValue.b = !bShowStats.uValue.b;
+    s_bCombo = bCombo;
+#endif
+    if (!s_kFreq.QuadPart)
+        return;
+    LONGLONG iNow = Now();
+    double fScale = 1000.0 / (double)s_kFreq.QuadPart;
+    if (s_iLast)
+    {
+        double fMs = (double)(iNow - s_iLast) * fScale;
+        if (fMs > s_fMaxMs)
+            s_fMaxMs = fMs;
+        if (s_uiFrames < sizeof(s_afMs) / sizeof(s_afMs[0]))
+            s_afMs[s_uiFrames] = (float)fMs;
+        s_iWindow += iNow - s_iLast;
+        s_uiFrames++;
+    }
+    s_iLast = iNow;
+    if (!bShowStats.uValue.b)
+    {
+        if (s_bShown)
+        {
+            bStatsPrinting = true;
+            for (int i = 0; i < kLines; i++)
+                Interface::Print("", 24.0f, 40.0f + 24.0f * i, 1, -1);
+            bStatsPrinting = false;
+            s_bShown = false;
+        }
+        s_iWindow = 0;
+        s_uiFrames = 0;
+        s_fMaxMs = 0;
+        return;
+    }
+    if (!s_bShown || (double)s_iWindow * fScale >= 1000.0)
+    {
+        if (!s_bShown)
+        {
+            memset(s_aiStatPhase, 0, sizeof(s_aiStatPhase));
+            s_uiStatFrames = 0;
+            rhi::TakeFrameStats();
+            strcpy(s_aacLine[0], "stats: measuring");
+            for (int i = 1; i < kLines; i++)
+                s_aacLine[i][0] = 0;
+        }
+        else
+        {
+            double fAvg = s_uiFrames ? (double)s_iWindow * fScale / s_uiFrames : 0.0;
+            // p95/p99 and frames over one 60 Hz interval (missed vsyncs) catch stutter the average hides
+            UInt32 uiN = s_uiFrames < sizeof(s_afMs) / sizeof(s_afMs[0]) ? s_uiFrames : sizeof(s_afMs) / sizeof(s_afMs[0]);
+            std::sort(s_afMs, s_afMs + uiN);
+            UInt32 uiMissed = 0;
+            for (UInt32 i = 0; i < uiN; i++)
+                uiMissed += s_afMs[i] > 17.5f;
+            float fP95 = uiN ? s_afMs[(uiN * 95) / 100 < uiN ? (uiN * 95) / 100 : uiN - 1] : 0.0f;
+            float fP99 = uiN ? s_afMs[(uiN * 99) / 100 < uiN ? (uiN * 99) / 100 : uiN - 1] : 0.0f;
+            sprintf(s_aacLine[0], "%.0f fps  %.1f ms  worst %.1f ms  p95 %.1f  p99 %.1f  missed %u", fAvg > 0 ? 1000.0 / fAvg : 0.0, fAvg,
+                s_fMaxMs, fP95, fP99, uiMissed);
+            double af[8] = {};
+            for (int i = 0; i < 8; i++)
+                af[i] = s_uiStatFrames ? (double)s_aiStatPhase[i] * fScale / s_uiStatFrames : 0.0;
+            double fSubmit = s_uiStatFrames ? (double)s_iSubmit * fScale / s_uiStatFrames : 0.0;
+            double fViews = s_uiStatFrames ? (double)s_uiSubmitViews / s_uiStatFrames : 0.0;
+            sprintf(s_aacLine[1], "cpu ms  io %.1f  pre %.1f  ai %.1f  trees %.1f  grid %.1f  anim %.1f  ui %.1f  render %.1f  submit %.1f in %.1f views",
+                af[0], af[1], af[2], af[3], af[4], af[5], af[6], af[7], fSubmit, fViews);
+            s_iSubmit = 0;
+            s_uiSubmitViews = 0;
+            if (s_bHarnessInWorld && s_uiStatFrames)
+            {
+                double f = fScale / s_uiStatFrames;
+                fprintf(stderr, "stats: ai split  animations %.1f  audio %.1f  scripts %.1f  process lists %.1f  player %.1f\n",
+                    s_aiAiPart[1] * f, s_aiAiPart[2] * f, s_aiAiPart[3] * f, s_aiAiPart[4] * f, s_aiAiPart[5] * f);
+            }
+            memset(s_aiAiPart, 0, sizeof(s_aiAiPart));
+            rhi::FrameStats k = rhi::TakeFrameStats();
+            double fN = k.uiFrames ? (double)k.uiFrames : 1.0;
+            int n = sprintf(s_aacLine[2], "gpu wait %.1f ms  present %.1f ms  %u draws  %u pipelines  vram %llu MB",
+                k.fFenceMs / fN, k.fPresentMs / fN, (UInt32)(k.uiDraws / fN), k.uiPipelines,
+                (unsigned long long)(k.uiDeviceBytes >> 20));
+            n += sprintf(s_aacLine[2] + n, "  %u passes  %u transitions", (UInt32)(k.uiPasses / fN),
+                (UInt32)(k.uiTransitions / fN));
+            if (k.uiGpuFrames)
+                sprintf(s_aacLine[2] + n, "  gpu busy %.1f ms", k.fGpuMs / k.uiGpuFrames);
+#ifdef TES4_SDL
+            port::SystemStatsLine(s_aacLine[3], sizeof(s_aacLine[3]));
+#endif
+            if (s_bHarnessInWorld)   // benchmark runs report over the console (nxlink) as well
+                for (int i = 0; i < kLines; i++)
+                    fprintf(stderr, "stats: %s\n", s_aacLine[i]);
+        }
+        memset(s_aiStatPhase, 0, sizeof(s_aiStatPhase));
+        s_uiStatFrames = 0;
+        s_iWindow = 0;
+        s_uiFrames = 0;
+        s_fMaxMs = 0;
+        s_bShown = true;
+    }
+    if (bStatsLogOnly.uValue.b)
+        return;
+    bStatsPrinting = true;
+    for (int i = 0; i < kLines; i++)
+        Interface::Print(s_aacLine[i], 24.0f, 40.0f + 24.0f * i, 1, -1);
+    bStatsPrinting = false;
+}
+
+bool FpsUnlock::bStatsPrinting;
+
 // sHarnessConsole as written in the ini: the game reads string settings into 256 bytes
 static char s_acHarnessConsole[0x8000];
 static const char* HarnessConsoleText()
 {
-    if (!s_acHarnessConsole[0])
+    static bool s_bRead;   // once: an empty setting would otherwise go back to the ini (a file stat) every frame
+    if (!s_bRead)
     {
+        s_bRead = true;
         GetPrivateProfileStringA("General", "sHarnessConsole", "", s_acHarnessConsole, sizeof(s_acHarnessConsole),
             SettingT<INISettingCollection>::stCollection.pSettingFile);
         if (!s_acHarnessConsole[0])
@@ -888,6 +1134,10 @@ void FpsUnlock::HarnessTick()
         }
         s_iState = RUNNING;
         s_iMark = inow;
+#ifdef __SWITCH__
+        if (iHarnessProfileStop.uValue.i > 0)
+            port::nx::ProfilerGate(false);
+#endif
         return;
     case RUNNING:
         {
@@ -928,6 +1178,17 @@ void FpsUnlock::HarnessTick()
                         NiPoint3 kPos = pPlayer->GetLocationOnReference();
                         pPlayer->SetHeading(atan2f(fX - kPos.x, fY - kPos.y));
                         HarnessLogPos();
+                    }
+#ifdef __SWITCH__
+                    else if (!_strnicmp(acCmd, "Profile ", 8))   // limits the sampling profiler to part of a run
+                        port::nx::ProfilerGate(atoi(acCmd + 8) != 0);
+#endif
+                    else if (!_strnicmp(acCmd, "Mark ", 5))   // A/B tests: labels the stats that follow
+                        fprintf(stderr, "stats: mark %s\n", acCmd + 5);
+                    else if (!_strnicmp(acCmd, "Bloom ", 6))   // A/B tests: the blur shader on or off, mid-run
+                    {
+                        BSShaderManager::bBlurShader = atoi(acCmd + 6) != 0 && !BSShaderManager::bHDR;
+                        fprintf(stderr, "stats: bloom %d\n", (int)BSShaderManager::bBlurShader);
                     }
                     else if (!_stricmp(acCmd, "CloseMenus"))
                     {
@@ -1114,6 +1375,13 @@ void FpsUnlock::HarnessTick()
             _snprintf(acMsg, sizeof(acMsg) - 1, "tour '%s': coc", s_acTourCell);
             acMsg[sizeof(acMsg) - 1] = 0;
             HarnessLog(acMsg);
+            fprintf(stderr, "stats: mark %s\n", s_acTourCell);   // per-stop figures over the console
+#ifdef __SWITCH__
+            static int s_iTourStop;
+            if (iHarnessProfileStop.uValue.i > 0)
+                port::nx::ProfilerGate(++s_iTourStop == iHarnessProfileStop.uValue.i);
+#endif
+
             s_bHarnessInWorld = 0;
             s_bTourSawLoad = false;
             s_pTourFromCell = pPlayer->GetParentCell();

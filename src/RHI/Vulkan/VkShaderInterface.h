@@ -96,6 +96,8 @@ static const char kGlslRenderStateBlock[] =
 // GLSL helpers every generated pixel shader below SM3 uses for fog, and every pixel shader for alpha test.
 // D3DFOG_NONE = 0, EXP = 1, EXP2 = 2, LINEAR = 3. D3DCMP_NEVER = 1 ... ALWAYS = 8.
 static const char kGlslPixelHelpers[] =
+    // Off in pipelines whose draws do not alpha test: the discard then compiles out, which keeps early depth testing.
+    "layout(constant_id = 0) const int d3d_alpha_on = 1;\n"
     "vec4 d3d_fog(vec4 color, float vfog, float depth) {\n"
     "    if (rs.fogModes.x == 0) return color;\n"
     "    float f;\n"
@@ -106,6 +108,7 @@ static const char kGlslPixelHelpers[] =
     "    return vec4(mix(rs.fogColor.rgb, color.rgb, clamp(f, 0.0, 1.0)), color.a);\n"
     "}\n"
     "void d3d_alpha_test(float a) {\n"
+    "    if (d3d_alpha_on == 0) return;\n"
     "    int func = rs.miscI.x;\n"
     "    if (func == 8) return;\n"
     "    float av = round(clamp(a, 0.0, 1.0) * 255.0), rv = round(rs.alphaRef.x * 255.0);\n"

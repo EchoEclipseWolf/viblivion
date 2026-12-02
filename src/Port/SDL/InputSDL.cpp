@@ -336,6 +336,22 @@ namespace port
         return asValue <= -32767 ? 32767 : (SInt16)-asValue;   // SDL's Y grows down, XInput's up
     }
 
+    // Switch face buttons by label, as in Bethesda's Switch ports: A activates, B backs out.
+    static SDL_GameControllerButton Face(SDL_GameControllerButton aeButton)
+    {
+#ifdef __SWITCH__
+        switch (aeButton)
+        {
+        case SDL_CONTROLLER_BUTTON_A: return SDL_CONTROLLER_BUTTON_B;
+        case SDL_CONTROLLER_BUTTON_B: return SDL_CONTROLLER_BUTTON_A;
+        case SDL_CONTROLLER_BUTTON_X: return SDL_CONTROLLER_BUTTON_Y;
+        case SDL_CONTROLLER_BUTTON_Y: return SDL_CONTROLLER_BUTTON_X;
+        default: break;
+        }
+#endif
+        return aeButton;
+    }
+
     bool InputPollXPad(UInt32 auiPad, XPadState& akState)
     {
         memset(&akState, 0, sizeof(akState));
@@ -356,7 +372,7 @@ namespace port
             { SDL_CONTROLLER_BUTTON_X, 0x4000 }, { SDL_CONTROLLER_BUTTON_Y, 0x8000 } };
         for (UInt32 i = 0; i < sizeof(akMap) / sizeof(akMap[0]); ++i)
         {
-            if (SDL_GameControllerGetButton(pPad, akMap[i].eButton))
+            if (SDL_GameControllerGetButton(pPad, Face(akMap[i].eButton)))
                 akState.usButtons |= akMap[i].usBit;
         }
         Sint16 sLT = SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
@@ -472,7 +488,7 @@ namespace port
                 SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK };
             for (int i = 0; i < 10; ++i)
             {
-                if (SDL_GameControllerGetButton(pPad, aeButton[i]))
+                if (SDL_GameControllerGetButton(pPad, Face(aeButton[i])))
                     akState.aucButtons[i] = 0x80;
             }
             akState.auiPOV[0] = Hat(SDL_GameControllerGetButton(pPad, SDL_CONTROLLER_BUTTON_DPAD_UP) != 0,

@@ -218,6 +218,8 @@ void VulkanDevice::ProfFrameEnd(int64_t iCpuFrameTicks)
 
 void VulkanDevice::ProfWriteRow(uint64_t uiFrame, FrameRow& r)
 {
+    g_aStatGpuUs += (int64_t)(r.gpuTotal * 1000.0);
+    g_aStatGpuFrames++;
     if (!m_pProfCsv)
         return;
     LARGE_INTEGER kFreq;

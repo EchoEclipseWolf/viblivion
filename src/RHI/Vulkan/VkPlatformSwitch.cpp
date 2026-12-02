@@ -53,9 +53,12 @@ bool GetWindowClientSize(void*, uint32_t& uiWidth, uint32_t& uiHeight)
 
 void MakeFullscreenWindow(void*) {}
 
+// Every 16:9 size 640x360..1920x1080 in 16 px steps, for Switch:iRenderScale; Present stretches it.
 void EnumDisplayModes(std::vector<DisplayMode>& kOut)
 {
-    kOut = {{1280, 720, 60, 32}, {1600, 900, 60, 32}, {1920, 1080, 60, 32}};
+    kOut.clear();
+    for (uint32_t w = 640; w <= 1920; w += 16)
+        kOut.push_back({w, w * 9 / 16, 60, 32});
 }
 
 void* GetPrimaryMonitor()

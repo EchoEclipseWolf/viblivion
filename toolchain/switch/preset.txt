@@ -1,42 +1,51 @@
-# Nintendo Switch: applied once, when Oblivion.ini is first created (src/Port/Switch/SwitchIni.cpp). Tegra X1
+# Nintendo Switch: applied when Oblivion.ini is created, and again over an ini holding an older iPresetVersion
+# (src/Port/Switch/SwitchIni.cpp). Tegra X1
 # (Maxwell, 256 cores), 3 CPU cores, ~3.2 GB shared in title takeover: the handheld preset's memory caps with
 # Oblivion's default grid. iSize is set at each start for the dock state unless Switch:bAutoResolution=0.
 General:bUseMyGamesDirectory=0
 Switch:bAutoResolution=1
+Switch:iPresetVersion=8
+Switch:iRenderScale=100
+Switch:iHandheldGpuMHz=460
+Display:iSceneScale=75
 Display:bFull Screen=1
 Display:iSize W=1280
 Display:iSize H=720
 Display:iMultiSample=0
 Display:iTexMipMapSkip=0
-Display:iShadowMapResolution=512
+Display:iShadowMapResolution=256
 Display:bDoActorShadows=0
 Display:iActorShadowCountExt=0
-Display:iActorShadowCountInt=2
+Display:iActorShadowCountInt=0
 Display:bShadowsOnGrass=0
 Display:bDoCanopyShadowPass=0
 Display:bUseRefractionShader=0
-Display:iMaxDecalsPerFrame=10
+Display:iMaxDecalsPerFrame=5
+Display:fSpecularLOD1=250.0000
+Display:fSpecularLOD2=400.0000
+Display:fShadowLOD1=150.0000
+Display:fShadowLOD2=300.0000
 BlurShaderHDR:bDoHighDynamicRange=0
-BlurShader:bUseBlurShader=1
-Water:bUseWaterReflections=1
+BlurShader:bUseBlurShader=0
+Water:bUseWaterReflections=0
 Water:bUseWaterReflectionsStatics=0
 Water:bUseWaterReflectionsTrees=0
 Water:bUseWaterReflectionsActors=0
 Water:bUseWaterReflectionsMisc=0
 Water:bUseWaterHiRes=0
 Water:bUseWaterDisplacements=0
-General:uGridsToLoad=5
-General:uExterior Cell Buffer=36
+General:uGridsToLoad=3
+General:uExterior Cell Buffer=16
 General:uInterior Cell Buffer=3
-General:uGridDistantCount=15
-General:uGridDistantTreeRange=8
+General:uGridDistantCount=10
+General:uGridDistantTreeRange=5
 General:iPreloadSizeLimit=52428800
-LOD:fLODFadeOutMultActors=4.0000
-LOD:fLODFadeOutMultObjects=3.0000
-LOD:fLODFadeOutMultItems=2.0000
-Grass:fGrassEndDistance=2500.0000
-Grass:fGrassStartFadeDistance=1800.0000
-Grass:iMinGrassSize=100
+LOD:fLODFadeOutMultActors=2.5000
+LOD:fLODFadeOutMultObjects=2.0000
+LOD:fLODFadeOutMultItems=1.5000
+Grass:fGrassEndDistance=1400.0000
+Grass:fGrassStartFadeDistance=900.0000
+Grass:iMinGrassSize=140
 Audio:iSoundCacheKB=8192
 # Vulkan RHI memory caps (toolchain/tools/presets/handheld.txt, doubled for 4 GB)
 Display:iRHIUploadRingMB=4
@@ -46,4 +55,6 @@ Display:iRHIHeapKeepMB=64
 Display:iRHIShaderCacheMB=32
 Display:iRHIPipelineCacheMB=16
 Display:iRHIMaxPipelines=2048
-Display:iRHIWorkerThreads=0
+Display:iRHIWorkerThreads=1
+# Havok steps on two threads (retail option; the main thread was the limit)
+HAVOK:iNumHavokThreads=2

@@ -1,6 +1,7 @@
 // SDL2 window and event pump (see Port/Platform.h).
 #ifdef TES4_SDL
 
+#include <mutex>
 #include "Port/Platform.h"
 #include "Port/PortLog.h"
 #include "Port/SDL/PortSDL.h"
@@ -45,8 +46,7 @@ namespace port
             return 0;
         }
 #ifdef __SWITCH__
-        // SDL's Switch video has no Vulkan: the driver is linked in and renders to the default NWindow
-        // (VkPlatformSwitch.cpp). The window still carries focus and events.
+        // SDL's Switch video has no Vulkan: the linked driver renders to the default NWindow; SDL keeps focus and events.
         s_pWindow = SDL_CreateWindow(apTitle, 0, 0, 1280, 720, SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN);
 #else
         // The Vulkan backend loads its entry points through SDL's loader (VkPlatformSDL.cpp).
@@ -106,7 +106,11 @@ namespace port
 
     void PumpEvents()
     {
+        // The intro movies pump from their own thread while the main thread loads: one pump at a time.
+        static std::recursive_mutex s_kPumpLock;
+        std::lock_guard<std::recursive_mutex> kPumpLock(s_kPumpLock);
         Uint64 uiStart = SDL_GetPerformanceCounter();
+        FlushIniWrites();   // the frame's ini writes, in one save
         // One pump, then drain: SDL_PollEvent would pump again for every event.
 #ifdef __APPLE__
         if (pthread_main_np())   // Cocoa pumps on the main thread only; its waits pump for other threads
@@ -176,6 +180,16 @@ namespace port
         auiCalls = s_uiPumpCalls;
         afAvgUs = s_uiPumpCalls ? (double)s_uiPumpTicks * fUs / s_uiPumpCalls : 0.0;
         afMaxUs = (double)s_uiPumpMax * fUs;
+    }
+
+    void SystemStatsLine(char* apBuf, UInt32 auiSize)
+    {
+#ifdef __SWITCH__
+        nx::StatsLine(apBuf, auiSize);
+#else
+        if (auiSize)
+            apBuf[0] = 0;
+#endif
     }
 
     bool IsWindowActive()

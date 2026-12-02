@@ -27,6 +27,23 @@ namespace
         }
         fclose(f);
     }
+
+    // The preset's Switch:iPresetVersion.
+    int PresetVersion(const char* apPath)
+    {
+        FILE* f = fopen(apPath, "r");
+        if (!f)
+            return 0;
+        char acLine[512];
+        int iVersion = 0;
+        while (fgets(acLine, sizeof(acLine), f))
+        {
+            if (!strncmp(acLine, "Switch:iPresetVersion=", 22))
+                iVersion = atoi(acLine + 22);
+        }
+        fclose(f);
+        return iVersion;
+    }
 }
 
 namespace port
@@ -50,11 +67,27 @@ namespace nx
             ApplyPreset("romfs:/preset.txt");
             fprintf(stderr, "Switch: created Oblivion.ini\n");
         }
+        else if (GetPrivateProfileIntA("Switch", "iPresetVersion", 0, kIni) < PresetVersion("romfs:/preset.txt"))
+        {
+            ApplyPreset("romfs:/preset.txt");   // newer Switch defaults over an older ini
+            fprintf(stderr, "Switch: applied preset version %d\n", PresetVersion("romfs:/preset.txt"));
+        }
+        // 460.8 MHz is the fastest handheld GPU clock the system profiles use; 0 leaves the clock to the system.
+        int iGpuMHz = (int)GetPrivateProfileIntA("Switch", "iHandheldGpuMHz", 0, kIni);
+        if (iGpuMHz > 0)
+            SetGpuClock((unsigned)iGpuMHz, true);
         if (GetPrivateProfileIntA("Switch", "bAutoResolution", 1, kIni))
         {
-            bool bDocked = IsDocked();
-            WritePrivateProfileStringA("Display", "iSize W", bDocked ? "1920" : "1280", kIni);
-            WritePrivateProfileStringA("Display", "iSize H", bDocked ? "1080" : "720", kIni);
+            // The screen's size times Switch:iRenderScale (percent), on the 16:9 sizes the mode list offers.
+            int iScale = (int)GetPrivateProfileIntA("Switch", "iRenderScale", 100, kIni);
+            iScale = iScale < 50 ? 50 : iScale > 100 ? 100 : iScale;
+            int iBase = IsDocked() ? 1920 : 1280;
+            int iW = (iBase * iScale / 100 + 8) / 16 * 16;
+            char acW[16], acH[16];
+            snprintf(acW, sizeof(acW), "%d", iW);
+            snprintf(acH, sizeof(acH), "%d", iW * 9 / 16);
+            WritePrivateProfileStringA("Display", "iSize W", acW, kIni);
+            WritePrivateProfileStringA("Display", "iSize H", acH, kIni);
         }
     }
 }

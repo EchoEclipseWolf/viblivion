@@ -376,6 +376,14 @@ void* BSTextureManager::GetShadowDepthBuffer()
 // Fills the size, format and type of a render target by its id.
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 0x007C0D10 XB1.2.1 0x826DF568 PC1.2 0x007CF8C0 PC1.1 0x0086BCA0 PC1.0 0x0086BAD0 XB1.0 ?.
+#ifdef TES4_FPS_UNLOCK
+#include "TESShared/Settings/XINISetting.h"
+// Percent of the screen the world renders at (BSTextureManager::LookupTextureParameters, TEX_MAIN_IMAGESPACE).
+SettingT<INISettingCollection> iSceneScale("iSceneScale:Display", 100);
+// The dynamic scale's current value (FpsUnlock.cpp), 0 when off; never written to the ini.
+int g_iSceneScaleDynamic;
+#endif
+
 void BSTextureManager::LookupTextureParameters(NiRenderer* apOwner, UInt32 auiId, UInt32* apuiWidth, UInt32* apuiHeight, UInt32* apuiFormat, UInt32* apuiArg, UInt32* apuiType)
 {
     *apuiArg = 0;
@@ -431,6 +439,17 @@ void BSTextureManager::LookupTextureParameters(NiRenderer* apOwner, UInt32 auiId
     case 4:
         *apuiWidth = apOwner->GetDefaultRenderTargetGroup()->GetWidth(0);
         *apuiHeight = apOwner->GetDefaultRenderTargetGroup()->GetHeight(0);
+#ifdef TES4_FPS_UNLOCK
+        // World target for image space effects: iSceneScale shrinks it while menus and HUD stay full size.
+        {
+            int iScale = g_iSceneScaleDynamic ? g_iSceneScaleDynamic : iSceneScale.uValue.i;
+            if (iScale > 0 && iScale < 100)
+            {
+                *apuiWidth = (*apuiWidth * iScale / 100 + 7) & ~7u;
+                *apuiHeight = (*apuiHeight * iScale / 100 + 7) & ~7u;
+            }
+        }
+#endif
         *apuiType = (Renderer::eMode >= 2) ? 0xA2 : 0x22;
         *apuiFormat = BSShaderManager::bHDR ? 0x71 : 0;
         return;

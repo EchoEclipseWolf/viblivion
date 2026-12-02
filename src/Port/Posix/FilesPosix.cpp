@@ -9,11 +9,17 @@
 #include "Port/PortLog.h"
 #include <dirent.h>
 #include <fnmatch.h>
+#include <atomic>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+namespace port
+{
+    void FlushIniWrites();   // Port/Platform.h
+}
 #include <sys/statvfs.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -134,11 +140,25 @@ namespace
         }
     }
 
+    // FindFirstFile listings under Data: random sound picks list a folder each time (an SD opendir per footstep).
+    struct FindList
+    {
+        std::vector<std::string> kNames;
+        std::vector<unsigned char> kTypes;
+    };
+    std::mutex g_kFindLock;
+    std::unordered_map<std::string, FindList>* g_pFindLists;
+
     // A file or folder appeared or went away through this layer.
     void CacheUpdate(const char* apResolved, bool abExists)
     {
         std::string kDir, kName;
         SplitParent(apResolved, kDir, kName);
+        {
+            std::lock_guard<std::mutex> kFind(g_kFindLock);
+            if (g_pFindLists)
+                g_pFindLists->erase(kDir);
+        }
         std::unique_lock<std::shared_timed_mutex> l(g_kCacheLock);
         if (!g_pDirs)
             return;
@@ -628,13 +648,46 @@ namespace
             kPattern = "*";
         Find* f = new Find;
         f->kDir = kDir.empty() ? std::string(".") : Resolve(kDir.c_str());
+        bool bWild = kPattern.find_first_of("*?") != std::string::npos;
+        if (UnderData(f->kDir))
+        {
+            std::lock_guard<std::mutex> kFind(g_kFindLock);
+            if (!g_pFindLists)
+                g_pFindLists = new std::unordered_map<std::string, FindList>;
+            auto it = g_pFindLists->find(f->kDir);
+            if (it == g_pFindLists->end())
+            {
+                DIR* d = opendir(f->kDir.c_str());
+                if (!d)
+                {
+                    delete f;
+                    return 0;
+                }
+                FindList kList;
+                while (dirent* e = readdir(d))
+                {
+                    kList.kNames.push_back(e->d_name);
+                    kList.kTypes.push_back(e->d_type);
+                }
+                closedir(d);
+                it = g_pFindLists->emplace(f->kDir, std::move(kList)).first;
+            }
+            const FindList& l = it->second;
+            for (size_t i = 0; i < l.kNames.size(); i++)
+                if (bWild ? !fnmatch(kPattern.c_str(), l.kNames[i].c_str(), FNM_CASEFOLD)
+                          : !strcasecmp(kPattern.c_str(), l.kNames[i].c_str()))
+                {
+                    f->kNames.push_back(l.kNames[i]);
+                    f->kTypes.push_back(l.kTypes[i]);
+                }
+            return f;
+        }
         DIR* d = opendir(f->kDir.c_str());
         if (!d)
         {
             delete f;
             return 0;
         }
-        bool bWild = kPattern.find_first_of("*?") != std::string::npos;
         while (dirent* e = readdir(d))
         {
             if (bWild ? !fnmatch(kPattern.c_str(), e->d_name, FNM_CASEFOLD | FNM_PERIOD * 0)
@@ -1090,8 +1143,10 @@ namespace
         std::vector<std::string> kLines;
         struct timespec kMtime;
         off_t iSize;
+        bool bDirty = false;   // written in memory, not yet saved (FlushIniWrites)
     };
     std::mutex g_kIniLock;
+    std::atomic<bool> g_bIniDirty;
     std::unordered_map<std::string, IniFile>* g_pInis;
 
     void Trim(std::string& s)
@@ -1144,6 +1199,8 @@ namespace
         struct stat s;
         bool bExists = !stat(akPath.c_str(), &s);
         auto it = g_pInis->find(akPath);
+        if (it != g_pInis->end() && it->second.bDirty)
+            return &it->second;   // newer than the file
         if (it != g_pInis->end())
         {
             if (!bExists)
@@ -1219,6 +1276,22 @@ namespace
         return true;
     }
 
+    void FlushAtExit() { port::FlushIniWrites(); }
+
+    // Settings are written a key at a time: mark the file, FlushIniWrites saves it once. Caller holds g_kIniLock.
+    BOOL MarkDirty(IniFile* f)
+    {
+        static bool s_bAtExit;
+        if (!s_bAtExit)
+        {
+            s_bAtExit = true;
+            atexit(FlushAtExit);
+        }
+        f->bDirty = true;
+        g_bIniDirty = true;
+        return TRUE;
+    }
+
     DWORD CopyOut(const std::string& s, LPSTR d, DWORD n)
     {
         if (!d || !n)
@@ -1254,11 +1327,47 @@ namespace
     }
 }
 
+namespace
+{
+    // Session ini overrides (port::SetSessionIni): read in place of the file and never written to it.
+    std::unordered_map<std::string, std::string>* g_pSessionIni;
+
+    std::string SessionKey(LPCSTR apSection, LPCSTR apKey)
+    {
+        std::string k = std::string(apSection) + '\n' + apKey;
+        for (char& c : k)
+            c = (char)tolower((unsigned char)c);
+        return k;
+    }
+
+    // Caller holds g_kIniLock.
+    const std::string* SessionValue(LPCSTR apSection, LPCSTR apKey)
+    {
+        if (!g_pSessionIni || !apSection || !apKey)
+            return 0;
+        auto it = g_pSessionIni->find(SessionKey(apSection, apKey));
+        return it != g_pSessionIni->end() ? &it->second : 0;
+    }
+}
+
+namespace port
+{
+    void SetSessionIni(const char* apSection, const char* apKey, const char* apValue)
+    {
+        std::lock_guard<std::mutex> l(g_kIniLock);
+        if (!g_pSessionIni)
+            g_pSessionIni = new std::unordered_map<std::string, std::string>;
+        (*g_pSessionIni)[SessionKey(apSection, apKey)] = apValue;
+    }
+}
+
 DWORD GetPrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpDefault, LPSTR lpReturnedString, DWORD nSize,
                                LPCSTR lpFileName)
 {
     std::string kPath = Resolve(lpFileName ? lpFileName : "win.ini");
     std::lock_guard<std::mutex> l(g_kIniLock);
+    if (const std::string* pSession = SessionValue(lpAppName, lpKeyName))
+        return CopyOut(*pSession, lpReturnedString, nSize);
     IniFile* f = LoadIni(kPath);
     std::vector<std::string> kList;
     bool bInSection = false;
@@ -1328,12 +1437,29 @@ DWORD GetPrivateProfileSectionNamesA(LPSTR lpszReturnBuffer, DWORD nSize, LPCSTR
     return GetPrivateProfileStringA(0, 0, 0, lpszReturnBuffer, nSize, lpFileName);
 }
 
+namespace port
+{
+    void FlushIniWrites()
+    {
+        if (!g_bIniDirty.exchange(false))
+            return;
+        std::lock_guard<std::mutex> l(g_kIniLock);
+        for (auto& kEntry : *g_pInis)
+        {
+            if (kEntry.second.bDirty && SaveIni(kEntry.first, &kEntry.second))
+                kEntry.second.bDirty = false;
+        }
+    }
+}
+
 BOOL WritePrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpString, LPCSTR lpFileName)
 {
     if (!lpAppName)
         return FALSE;
     std::string kPath = Resolve(lpFileName);
     std::lock_guard<std::mutex> l(g_kIniLock);
+    if (SessionValue(lpAppName, lpKeyName))
+        return TRUE;   // a session override stays out of the file
     IniFile* f = LoadIni(kPath);
     std::vector<std::string>& v = f->kLines;
     int iSection = -1, iEnd = (int)v.size();
@@ -1357,12 +1483,12 @@ BOOL WritePrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpStr
             return TRUE;
         v.push_back(std::string("[") + lpAppName + "]");
         v.push_back(std::string(lpKeyName) + "=" + lpString);
-        return SaveIni(kPath, f);
+        return MarkDirty(f);
     }
     if (!lpKeyName)
     {
         v.erase(v.begin() + iSection, v.begin() + iEnd);
-        return SaveIni(kPath, f);
+        return MarkDirty(f);
     }
     int iLastKey = iSection;
     for (int i = iSection + 1; i < iEnd; ++i)
@@ -1377,13 +1503,13 @@ BOOL WritePrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpStr
                 v[i] = kKey + "=" + lpString;
             else
                 v.erase(v.begin() + i);
-            return SaveIni(kPath, f);
+            return MarkDirty(f);
         }
     }
     if (!lpString)
         return TRUE;
     v.insert(v.begin() + iLastKey + 1, std::string(lpKeyName) + "=" + lpString);
-    return SaveIni(kPath, f);
+    return MarkDirty(f);
 }
 
 BOOL WritePrivateProfileSectionA(LPCSTR lpAppName, LPCSTR lpString, LPCSTR lpFileName)
@@ -1401,7 +1527,13 @@ BOOL WritePrivateProfileSectionA(LPCSTR lpAppName, LPCSTR lpString, LPCSTR lpFil
 
 extern "C" FILE* __wrap_fopen(const char* apPath, const char* apMode)
 {
-    return port::OpenFile(apPath, apMode);
+    FILE* f = port::OpenFile(apPath, apMode);
+#ifdef __SWITCH__
+    // newlib buffers 1 KB, and every refill is a file-system IPC: Oblivion.esm alone took ~250k of them.
+    if (f)
+        setvbuf(f, 0, _IOFBF, 64 * 1024);
+#endif
+    return f;
 }
 
 #endif

@@ -16,6 +16,16 @@ namespace rhi
 {
 namespace vk
 {
+// Totals for rhi::TakeFrameStats, summed at Present.
+std::atomic<int64_t> g_aStatFence{0}, g_aStatPresent{0};
+std::atomic<uint32_t> g_aStatFrames{0}, g_aStatDraws{0}, g_aStatPipelines{0};
+std::atomic<uint64_t> g_aStatDeviceBytes{0};
+std::atomic<const char*> g_pWorkerStage{"idle"};
+std::atomic<int64_t> g_aStatGpuUs{0};
+std::atomic<uint32_t> g_aStatPasses{0}, g_aStatTransitions{0};
+std::atomic<uint64_t> g_aTotalPresents{0};
+std::atomic<int64_t> g_aTotalFenceTicks{0};
+std::atomic<uint32_t> g_aStatGpuFrames{0};
 
 static const VkDeviceSize kRingSlack = 8192;  // >= the largest dynamic uniform range
 
@@ -43,7 +53,7 @@ ULONG VulkanDevice::Release()
     }
     if (!l)
     {
-        if (m_bCS && GetCurrentThreadId() == m_dwWorkerThread)
+        if (m_bCS && ThreadKey() == m_uWorkerKey)
         {
             VulkanDevice* p = this;
             std::thread([p]() { delete p; }).detach();
@@ -180,6 +190,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     m_kParams = *pParams;
     m_kMutex.m_dwRenderThread = GetCurrentThreadId();
     m_dwRenderThread = GetCurrentThreadId();
+    m_uRenderKey = ThreadKey();
     m_hWnd = pParams->hDeviceWindow ? pParams->hDeviceWindow : hFocusWindow;
     Log("Vulkan: device window %p", (void*)m_hWnd);
     if (!m_kParams.Windowed)
@@ -716,7 +727,9 @@ void VulkanDevice::Submit(bool bPresentWait, VkSemaphore hSignal)
     kSubmit.signalSemaphoreInfoCount = uiSignals;
     kSubmit.pSignalSemaphoreInfos = akSignal;
     int64_t tSubmit = Ticks();
+    g_pWorkerStage = "submit";
     VkResult r = vkQueueSubmit2(m_hQueue, 1, &kSubmit, f.fence);
+    g_pWorkerStage = "recording";
     m_kProf.submitTicks += Ticks() - tSubmit;
     m_kProf.submits++;
     if (r != VK_SUCCESS)
@@ -739,7 +752,9 @@ void VulkanDevice::Submit(bool bPresentWait, VkSemaphore hSignal)
     if (nf.serial)
     {
         int64_t t0 = Ticks();
+        g_pWorkerStage = "frame fence wait";
         VK_CHECK(vkWaitForFences(m_hDevice, 1, &nf.fence, VK_TRUE, UINT64_MAX));
+        g_pWorkerStage = "recording";
         m_iTicksFence += Ticks() - t0;
         m_kProf.fenceTicks += Ticks() - t0;
         VK_CHECK(vkResetFences(m_hDevice, 1, &nf.fence));
@@ -880,7 +895,9 @@ void VulkanDevice::WaitSerial(uint64_t uiSerial)
     for (FrameSlot& f : m_akFrames)
         if (f.serial >= uiSerial && f.serial > m_uiCompleted)
         {
+            g_pWorkerStage = "serial fence wait";
             VK_CHECK(vkWaitForFences(m_hDevice, 1, &f.fence, VK_TRUE, UINT64_MAX));
+            g_pWorkerStage = "recording";
             // the fence stays signalled until the slot is reused; the slot will reset it
         }
     PollCompleted();
@@ -1059,6 +1076,7 @@ void VulkanDevice::Transition(VkCommandBuffer hCmd, GpuImage& kImg, VkImageLayou
 {
     if (kImg.layout == eNew)
         return;
+    g_aStatTransitions.fetch_add(1, std::memory_order_relaxed);
     // Stages and accesses from the layouts (a full ALL_COMMANDS barrier drains the GPU at every transition).
     struct Sync
     {
@@ -1222,6 +1240,7 @@ void VulkanDevice::BeginRenderingIfNeeded()
         if (m_pDS->m_pStorage->img.aspect & VK_IMAGE_ASPECT_STENCIL_BIT)
             kInfo.pStencilAttachment = &kStencil;
     }
+    g_aStatPasses.fetch_add(1, std::memory_order_relaxed);
     vkCmdBeginRendering(hCmd, &kInfo);
     for (VkQueryObj* q : m_kActiveQueries)
         BeginQuerySegment(q);
@@ -1643,7 +1662,11 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     uint32_t uiImage = 0;
     VkResult r = VK_ERROR_OUT_OF_DATE_KHR;
     if (bVisible && m_hSwapchain)
+    {
+        g_pWorkerStage = "acquire";
         r = vkAcquireNextImageKHR(m_hDevice, m_hSwapchain, UINT64_MAX, Frame().acquire, VK_NULL_HANDLE, &uiImage);
+        g_pWorkerStage = "recording";
+    }
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR)
     {
         if (r != VK_ERROR_OUT_OF_DATE_KHR)
@@ -1702,7 +1725,9 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     kPresent.swapchainCount = 1;
     kPresent.pSwapchains = &m_hSwapchain;
     kPresent.pImageIndices = &uiImage;
+    g_pWorkerStage = "present";
     r = vkQueuePresentKHR(m_hQueue, &kPresent);
+    g_pWorkerStage = "recording";
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
         m_bSwapchainDirty = true;
     else if (r != VK_SUCCESS)
@@ -1716,6 +1741,22 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
         m_iTicksFrame += iNow - m_iFrameStart;
     ProfFrameEnd(m_iFrameStart ? iNow - m_iFrameStart : 0);
     m_iFrameStart = iNow;
+    {
+        // stats overlay: this frame's share of the running totals below
+        static int64_t s_iPrevFence, s_iPrevPresent;
+        g_aStatFence += m_iTicksFence - s_iPrevFence;
+        g_aTotalFenceTicks += m_iTicksFence - s_iPrevFence;
+        g_aTotalPresents++;
+        g_aStatPresent += m_iTicksPresent - s_iPrevPresent;
+        g_aStatDraws += m_uiFrameDraws;
+        g_aStatFrames++;
+        g_aStatPipelines = (uint32_t)m_kPipelines.size();
+        g_aStatDeviceBytes = (uint64_t)(m_aMemAllocated.load() - m_aMemFreed.load());
+        s_iPrevFence = m_iTicksFence;
+        s_iPrevPresent = m_iTicksPresent;
+        if ((s_uiPresents + 1) % 1000 == 0 && m_iTicksFrame)
+            s_iPrevFence = s_iPrevPresent = 0;   // the totals restart below
+    }
     if ((s_uiPresents + 1) % 1000 == 0 && m_iTicksFrame)
     {
         LARGE_INTEGER kFreq;
@@ -2264,6 +2305,33 @@ HRESULT VulkanDevice::W_SetIndices(IndexBuffer* pIndexData)
 
 namespace rhi
 {
+void GetFrameTotals(uint64_t& auiPresents, double& afGpuWaitMs)
+{
+    LARGE_INTEGER kFreq;
+    QueryPerformanceFrequency(&kFreq);
+    auiPresents = vk::g_aTotalPresents.load();
+    afGpuWaitMs = (double)vk::g_aTotalFenceTicks.load() * 1000.0 / (double)kFreq.QuadPart;
+}
+
+FrameStats TakeFrameStats()
+{
+    LARGE_INTEGER kFreq;
+    QueryPerformanceFrequency(&kFreq);
+    double f = 1000.0 / (double)kFreq.QuadPart;
+    FrameStats k;
+    k.fFenceMs = (double)vk::g_aStatFence.exchange(0) * f;
+    k.fPresentMs = (double)vk::g_aStatPresent.exchange(0) * f;
+    k.uiFrames = vk::g_aStatFrames.exchange(0);
+    k.uiDraws = vk::g_aStatDraws.exchange(0);
+    k.uiPipelines = vk::g_aStatPipelines.load();
+    k.uiDeviceBytes = vk::g_aStatDeviceBytes.load();
+    k.fGpuMs = (double)vk::g_aStatGpuUs.exchange(0) / 1000.0;
+    k.uiGpuFrames = vk::g_aStatGpuFrames.exchange(0);
+    k.uiPasses = vk::g_aStatPasses.exchange(0);
+    k.uiTransitions = vk::g_aStatTransitions.exchange(0);
+    return k;
+}
+
 namespace vk
 {
 

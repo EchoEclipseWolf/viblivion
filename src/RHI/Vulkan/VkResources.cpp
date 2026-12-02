@@ -50,7 +50,11 @@ bool VulkanDevice::CreateImage(TexStorage& s, VkImageUsageFlags eExtraUsage, std
     if (s.usage & D3DUSAGE_RENDERTARGET)
         img.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (s.usage & D3DUSAGE_DEPTHSTENCIL)
+    {
+        // No TRANSFER_DST: NVK keeps ZCull only for depth written as an attachment.
         img.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        img.usage &= ~VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    }
     VkImageCreateInfo kInfo = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     kInfo.flags = s.type == D3DRTYPE_CUBETEXTURE ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
     kInfo.imageType = img.type;
@@ -257,11 +261,10 @@ bool VulkanDevice::StagingBlockFree(const StagingBlock& b, uint64_t uiGfxDone, u
 bool VulkanDevice::StagingAlloc(VkDeviceSize uiSize, StagingSlice& kOut)
 {
     uiSize = AlignUp64(uiSize, 256);
-    bool bRender = !m_bCS || GetCurrentThreadId() == m_dwRenderThread || OnWorker();
+    bool bRender = !m_bCS || ThreadKey() == m_uRenderKey || OnWorker();
     int64_t tWait = 0;
     for (int iTry = 0; uiSize <= m_uiStagingBlock; iTry++)
     {
-        uint64_t uiGfxDone = GfxCompleted(), uiXferDone = XferCompleted();
         uint32_t uiWait = ~0u;
         {
             std::lock_guard<std::mutex> kLock(m_kStagingMutex);
@@ -271,6 +274,8 @@ bool VulkanDevice::StagingAlloc(VkDeviceSize uiSize, StagingSlice& kOut)
                 uiPick = m_uiStagingCur;
             else
             {
+                // Only here does the GPU's progress matter: on NVK for Horizon a timeline read is a service call.
+                uint64_t uiGfxDone = GfxCompleted(), uiXferDone = XferCompleted();
                 // The current block is full: the next free one in order, else a new one under the cap.
                 for (uint32_t i = 1; i <= n && uiPick == ~0u; i++)
                 {
@@ -386,6 +391,8 @@ void VulkanDevice::StagingTrim()
 {
     // Blocks beyond the base count that have been idle for a while give their memory back.
     std::lock_guard<std::mutex> kLock(m_kStagingMutex);
+    if (m_kStaging.size() <= m_uiStagingBase)
+        return;
     uint64_t uiGfxDone = GfxCompleted(), uiXferDone = XferCompleted();
     while (m_kStaging.size() > m_uiStagingBase)
     {
@@ -625,7 +632,7 @@ void VulkanDevice::DeferAnyThread(std::function<void()> fn)
         Defer(std::move(fn));
         return;
     }
-    uint64_t uiFrame = m_uiApiFrame + (GetCurrentThreadId() == m_dwRenderThread ? 0 : 1);  // others read it racily
+    uint64_t uiFrame = m_uiApiFrame + (ThreadKey() == m_uRenderKey ? 0 : 1);  // others read it racily
     std::lock_guard<std::mutex> kLock(m_kGraveyardMutex);
     m_kGraveyard.push_back({uiFrame, std::move(fn)});
 }
@@ -1243,6 +1250,14 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
     si.lastUse = si.lastMainUse = di.lastUse = di.lastMainUse = m_uiSerial;
     if (di.samples > 1 || ((si.aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && si.samples > 1))
         return D3DERR_INVALIDCALL;  // D3D9 only resolves colour into single-sample surfaces
+    if (!(di.usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+    {
+        static bool s_bLogged;
+        if (!s_bLogged)
+            Log("Vulkan: StretchRect into a depth surface skipped");
+        s_bLogged = true;
+        return D3D_OK;
+    }
     GpuImage& kSrcImg = si.samples > 1 ? *ResolveForRead(hCmd, si) : si;
     bool bSameImage = si.image == di.image;
     if (bSameImage)
@@ -2189,6 +2204,8 @@ VkQueryObj::~VkQueryObj()
         uint64_t uiSerial = m_uiLastSerial;
         d->Emit([d, kSlots, uiSerial]() mutable { d->ReleaseQuerySlots(kSlots, uiSerial); });
     }
+    if (m_pDevice)
+        m_pDevice->Release();
 }
 
 HRESULT VkQueryObj::Issue(DWORD dwIssueFlags)
@@ -2330,6 +2347,7 @@ HRESULT VulkanDevice::CreateQuery(D3DQUERYTYPE Type, Query** pp)
         return D3D_OK;  // support check
     VkQueryObj* p = new VkQueryObj();
     p->m_pDevice = this;
+    AddRef();  // like D3D9 resources, queries keep their device alive (the renderer frees its last ones after the device)
     p->m_eType = Type;
     *pp = p;
     return D3D_OK;

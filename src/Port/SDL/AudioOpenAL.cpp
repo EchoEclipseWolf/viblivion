@@ -484,8 +484,7 @@ namespace port
         }
         STDMETHOD(Play)(DWORD, DWORD, DWORD auiFlags)
         {
-            if ((auiFlags & ~DSBPLAY_LOOPING) && !(uiFlags & DSBCAPS_LOCDEFER))
-                return DSERR_INVALIDPARAM;   // as DirectSound: the game's Play(flags) path fails here too
+            // Software DirectSound accepts the location flags on any buffer; rejecting them silenced most sounds.
             bLoop = (auiFlags & DSBPLAY_LOOPING) != 0;
             if (State() == AL_PLAYING)
                 return DS_OK;

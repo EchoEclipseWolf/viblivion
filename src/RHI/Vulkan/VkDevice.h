@@ -19,6 +19,9 @@
 #include <condition_variable>
 #include <deque>
 #include <atomic>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 #include <functional>
 #include <thread>
 
@@ -26,6 +29,10 @@ namespace rhi
 {
 namespace vk
 {
+// Where the command stream worker is, for the stall report (VkFront.cpp).
+extern std::atomic<const char*> g_pWorkerStage;
+extern std::atomic<int64_t> g_aStatGpuUs;   // GPU time of profiled frames (rhi::TakeFrameStats)
+extern std::atomic<uint32_t> g_aStatGpuFrames;
 
 class VulkanInstance;
 class VulkanDevice;
@@ -376,7 +383,7 @@ struct PipelineKey
     uint8_t srcBlend, dstBlend, blendOp, srcBlendAlpha, dstBlendAlpha, blendOpAlpha;
     uint8_t writeMask[kMaxRenderTargets];
     uint8_t samples;  // 0 = 1
-    uint8_t pad;
+    uint8_t alphaTest;  // the fragment shader keeps its alpha test (specialization constant 0, kGlslPixelHelpers)
 };
 
 struct PipelineKeyHash
@@ -410,6 +417,20 @@ struct PipelineRecord
     uint8_t vsKey[64], psKey[128];
     PipelineKey key;  // vs and ps zeroed
 };
+
+// The calling thread, cheaply (every API call compares it): a register read on the Switch, pthread_self elsewhere.
+inline uintptr_t ThreadKey()
+{
+#ifdef _WIN32
+    return GetCurrentThreadId();
+#elif defined(__SWITCH__)
+    uintptr_t u;
+    __asm__ volatile("mrs %0, tpidrro_el0" : "=r"(u));   // the thread's TLS block, as armGetTls: one instruction
+    return u;
+#else
+    return (uintptr_t)pthread_self();
+#endif
+}
 
 // The device lock (D3D9 MULTITHREADED semantics). Measures how long the render thread waits for it while a loader
 // thread holds it (profiler column lock_wait_ms).
@@ -934,6 +955,7 @@ public:
     void SavePipelineCache();
     void StartPrewarm();
     void StopPrewarm();
+    void ExitPrewarm();   // at process exit: the game never destroys the device
     void PrewarmMain();
     void MergePrewarmed();
     VkShaderModule ResolveFF(bool bPixel, const uint8_t* pKey);
@@ -1100,7 +1122,10 @@ public:
     };
     bool m_bCS = false;
     uint32_t m_uiQueueDepth = 2;
-    DWORD m_dwRenderThread = 0, m_dwWorkerThread = 0;
+    DWORD m_dwRenderThread = 0, m_dwWorkerThread = 0;   // for the log
+    uintptr_t m_uRenderKey = 0, m_uWorkerKey = 0;   // ThreadKey of each, for the checks
+    std::mutex m_kAdoptMutex;
+    void AdoptRenderThread();   // the calling thread takes over drawing (VkFront.cpp)
     std::thread m_kWorker;
     std::mutex m_kCsMutex;
     std::condition_variable m_kCsCv, m_kCsProgressCv;
@@ -1120,7 +1145,7 @@ public:
     void WorkerMain();
     void StartWorker();
     void StopWorker();
-    bool OnWorker() const { return !m_bCS || GetCurrentThreadId() == m_dwWorkerThread; }
+    bool OnWorker() const { return !m_bCS || ThreadKey() == m_uWorkerKey; }
     template <class F>
     void Emit(F&& f);
     template <class F>
@@ -1201,7 +1226,7 @@ void VulkanDevice::Emit(F&& f)
         explicit Cmd(Fn&& x) : fn(std::move(x)) {}
         void Exec() override { fn(); }
     };
-    bool bRender = GetCurrentThreadId() == m_dwRenderThread;
+    bool bRender = ThreadKey() == m_uRenderKey;
     CsChunk* c = bRender ? m_pRenderChunk : nullptr;
     size_t uiNeed = sizeof(Cmd) + 16;
     if (!c || AlignUp((uint32_t)c->used, 16) + uiNeed > c->mem.size())
@@ -1237,7 +1262,7 @@ void VulkanDevice::EmitData(const void* pData, size_t uiBytes, F&& f)
         Cmd(Fn&& x, const void* d) : fn(std::move(x)), data(d) {}
         void Exec() override { fn(data); }
     };
-    bool bRender = GetCurrentThreadId() == m_dwRenderThread;
+    bool bRender = ThreadKey() == m_uRenderKey;
     CsChunk* c = bRender ? m_pRenderChunk : nullptr;
     size_t uiNeed = sizeof(Cmd) + uiBytes + 32;
     if (!c || AlignUp((uint32_t)c->used, 16) + uiNeed > c->mem.size())

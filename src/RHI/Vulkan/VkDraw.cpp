@@ -558,7 +558,19 @@ struct DrawBindings
     uint16_t streamOf[17];  // Vulkan binding -> D3D stream (kNullStream for the null binding)
 };
 
-static thread_local DrawBindings s_kDraw;
+// Index of the lowest set bit (the value is not zero).
+static inline uint32_t LowestBit(uint32_t v)
+{
+#ifdef _MSC_VER
+    unsigned long i;
+    _BitScanForward(&i, v);
+    return (uint32_t)i;
+#else
+    return (uint32_t)__builtin_ctz(v);
+#endif
+}
+
+static DrawBindings s_kDraw;   // draws are recorded on one thread at a time (the worker, else the engine)
 static VkBuffer s_hIB;
 static VkDeviceSize s_uiIBOffset;
 static VkIndexType s_eIBType;
@@ -596,10 +608,9 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     } akBound[kMaxTextureStages];
     uint32_t uiSamplerMask = 0;  // bit = stage index (0..15 pixel, 16..19 vertex)
     auto Collect = [&](const DxsoShaderInfo& info, uint32_t uiBase) {
-        for (uint32_t i = 0; i < 16; i++)
+        for (uint32_t uiBits = info.samplerMask & 0xFFFF; uiBits; uiBits &= uiBits - 1)
         {
-            if (!(info.samplerMask & (1u << i)))
-                continue;
+            uint32_t i = LowestBit(uiBits);
             uint32_t uiStage = uiBase + i;
             if (uiStage >= kMaxTextureStages)
                 continue;
@@ -692,6 +703,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     k = m_kKeyState;
     k.vs = db.vs->module;
     k.ps = db.ps->module;
+    k.alphaTest = m_adwRS[D3DRS_ALPHATESTENABLE] && m_adwRS[D3DRS_ALPHAFUNC] != D3DCMP_ALWAYS;
     // Vertex attributes depend only on (vertex shader, declaration): cached for the last pair.
     static thread_local const ShaderModule* s_pAttrVS;
     static thread_local VkVertexDeclObj* s_pAttrDecl;

@@ -369,4 +369,20 @@ void StartProfilerForCurrentThread();
 // Appends a line to RHI.log in the working folder (and the debugger output).
 void Log(const char* pFormat, ...);
 
+// Renderer totals since the previous call, for the stats overlay.
+struct FrameStats
+{
+    double fFenceMs = 0, fPresentMs = 0;   // waiting on the GPU, in vkQueuePresentKHR
+    uint32_t uiFrames = 0, uiDraws = 0, uiPipelines = 0;
+    uint64_t uiDeviceBytes = 0;   // VkDeviceMemory held
+    uint32_t uiPasses = 0, uiTransitions = 0;   // render passes begun, image layout transitions
+    double fGpuMs = 0;   // GPU timestamps, frames measured (frame profiler on, VK_RHI_PROFILE=1)
+    uint32_t uiGpuFrames = 0;
+};
+FrameStats TakeFrameStats();
+// Running totals for controllers that must not reset the overlay's figures: presents, and GPU fence waits in ms.
+void GetFrameTotals(uint64_t& auiPresents, double& afGpuWaitMs);
+// Stops device background threads after WinMain: the game never destroys the device (see ExitPrewarm).
+void ExitBackgroundThreads();
+
 }  // namespace rhi

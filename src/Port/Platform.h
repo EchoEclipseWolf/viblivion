@@ -33,6 +33,12 @@ namespace port
     void PumpStats(double& afAvgUs, double& afMaxUs, UInt32& auiCalls);
     // The window has input focus (GetActiveWindow() == the main window).
     bool IsWindowActive();
+    // Platform figures for the stats overlay (empty where there are none). Main thread, about once a second.
+    void SystemStatsLine(char* apBuf, UInt32 auiSize);
+    // Saves ini files written since the last call (POSIX; WritePrivateProfileString keeps writes in memory).
+    void FlushIniWrites();
+    // Sets an ini key for this session only: reads return it, writes of the key are dropped (POSIX).
+    void SetSessionIni(const char* apSection, const char* apKey, const char* apValue);
     // Posts a quit, as WM_CLOSE to the window did.
     void RequestQuit();
     // Whether the primary display offers this mode.

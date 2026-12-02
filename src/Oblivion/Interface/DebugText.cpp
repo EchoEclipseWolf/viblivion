@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/DebugText.cpp).
 #include "TESShared/MessageHandler.h"
+#ifdef TES4_FPS_UNLOCK
+#include "FpsUnlock.h"
+#endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAlphaProperty.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiBillboardNode.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiColor.h"
@@ -142,7 +145,11 @@ NiNode* DebugText::CreateDebugText(const char* apText, float afX, float afY, SIn
     MenuConsole* pmc = MenuConsole::Instance(true);
     if (!pmc || !pmc->IsVisible())
     {
+#ifdef TES4_FPS_UNLOCK
+        if (!(UInt8)InterfaceManager::Instance(false, true)->IsDebugTextVisible() && !FpsUnlock::bStatsPrinting)
+#else
         if (!(UInt8)InterfaceManager::Instance(false, true)->IsDebugTextVisible())
+#endif
             return 0;
     }
     float faspectMult = 0.75f / ((float)Renderer::GetScreenHeight() / Renderer::GetScreenWidth());

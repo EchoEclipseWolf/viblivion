@@ -1,5 +1,8 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsshader/bsshaderaccumulator.cpp).
 #include "BSHavok/bhkBlendController.h"
+#ifdef TES4_FPS_UNLOCK
+#include "FpsUnlock.h"
+#endif
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkEntityListener.h"
 #include "BSHavok/bhkNiCollisionObject.h"
@@ -1892,6 +1895,13 @@ void BSShaderAccumulator::FinishAccumulating()
 {
     if (!bAccumulating || !m_pkCamera || !bDrawOnFinish)
         return;
+#ifdef TES4_FPS_UNLOCK
+    struct SubmitScope
+    {
+        SubmitScope() { FpsUnlock::SubmitTime(true); }
+        ~SubmitScope() { FpsUnlock::SubmitTime(false); }
+    } kSubmitScope;
+#endif
     bAccumulating = false;
     NiRenderer* pRenderer = NiRenderer::GetRenderer();
     BSShaderAccumulator::bRenderingAlpha = false;

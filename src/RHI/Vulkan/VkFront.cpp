@@ -6,6 +6,7 @@
 // without the device lock: uploads go through staging buffers and reach the worker as commands.
 // [Display] iRHIWorkerThreads=0 executes every command inline on the calling thread (no worker).
 #include "RHI/Vulkan/VkDevice.h"
+#include <chrono>
 #include "RHI/Vulkan/VkPlatform.h"
 
 namespace rhi
@@ -21,7 +22,7 @@ VulkanDevice::CsChunk* VulkanDevice::CsGetChunk(size_t uiMin)
 {
     CsChunk* c = 0;
     {
-        int64_t t0 = GetCurrentThreadId() != m_dwRenderThread ? Ticks() : 0;
+        int64_t t0 = ThreadKey() != m_uRenderKey ? Ticks() : 0;
         std::lock_guard<std::mutex> kLock(m_kCsMutex);
         if (t0)
             m_aLoaderLockWaitTicks += Ticks() - t0;
@@ -46,7 +47,7 @@ VulkanDevice::CsChunk* VulkanDevice::CsGetChunk(size_t uiMin)
 void VulkanDevice::CsSubmit(CsChunk* c)
 {
     {
-        int64_t t0 = GetCurrentThreadId() != m_dwRenderThread ? Ticks() : 0;
+        int64_t t0 = ThreadKey() != m_uRenderKey ? Ticks() : 0;
         std::lock_guard<std::mutex> kLock(m_kCsMutex);
         if (t0)
             m_aLoaderLockWaitTicks += Ticks() - t0;
@@ -55,9 +56,29 @@ void VulkanDevice::CsSubmit(CsChunk* c)
     m_kCsCv.notify_one();
 }
 
+// A thread that starts drawing (the intro movies) becomes the render thread; the previous owner's commands go first.
+void VulkanDevice::AdoptRenderThread()
+{
+    std::lock_guard<std::mutex> kLock(m_kAdoptMutex);
+    DWORD dwSelf = GetCurrentThreadId();
+    if (ThreadKey() == m_uRenderKey)
+        return;
+    if (m_bCS && m_pRenderChunk)
+    {
+        CsSubmit(m_pRenderChunk);
+        m_pRenderChunk = 0;
+    }
+    static int s_iLogged;
+    if (s_iLogged++ < 8)
+        Log("Vulkan: render thread %lu -> %lu", (unsigned long)m_dwRenderThread, (unsigned long)dwSelf);
+    m_kMutex.m_dwRenderThread = dwSelf;
+    m_dwRenderThread = dwSelf;
+    m_uRenderKey = ThreadKey();
+}
+
 void VulkanDevice::FlushChunk()
 {
-    if (!m_bCS || GetCurrentThreadId() != m_dwRenderThread || !m_pRenderChunk)
+    if (!m_bCS || ThreadKey() != m_uRenderKey || !m_pRenderChunk)
         return;
     if (!m_pRenderChunk->used)
         return;
@@ -89,18 +110,22 @@ void VulkanDevice::SyncExec(const std::function<void()>& fn)
     });
     FlushChunk();
     std::unique_lock<std::mutex> kLock(kDoneMutex);
-    kDoneCv.wait(kLock, [&] { return bDone; });
+    while (!kDoneCv.wait_for(kLock, std::chrono::seconds(2), [&] { return bDone; }))
+        Log("Vulkan: worker stalled in a synchronous call, worker %s", g_pWorkerStage.load());
 }
 
 void VulkanDevice::WorkerMain()
 {
     m_dwWorkerThread = GetCurrentThreadId();
+    m_uWorkerKey = ThreadKey();
     for (;;)
     {
         CsChunk* c = 0;
         {
             std::unique_lock<std::mutex> kLock(m_kCsMutex);
+            g_pWorkerStage = "idle";
             m_kCsCv.wait(kLock, [this] { return m_bCsStop || !m_kCsQueue.empty(); });
+            g_pWorkerStage = "recording";
             if (m_kCsQueue.empty())
                 return;  // stop requested and everything executed
             c = m_kCsQueue.front();
@@ -204,7 +229,7 @@ void VulkanDevice::ApiAfterBackBuffer()
     m_kApi.vp = m_kViewport;
 }
 
-#define API_TIMER                                                                                           StateCallTimer kStateTimer(this);                                                                       if (GetCurrentThreadId() != m_dwRenderThread)                                                           {                                                                                                           static int s_iWarned;                                                                                   if (s_iWarned++ < 3)                                                                                        Log("Vulkan: %s called from thread %lu (render thread %lu)", __FUNCTION__, GetCurrentThreadId(),                 m_dwRenderThread);                                                                          }
+#define API_TIMER                                                                                           StateCallTimer kStateTimer(this);                                                                       if (ThreadKey() != m_uRenderKey)                                                           AdoptRenderThread();
 
 HRESULT VulkanDevice::SetRenderState(D3DRENDERSTATETYPE State, DWORD Value)
 {
@@ -251,7 +276,7 @@ HRESULT VulkanDevice::SetTexture(DWORD Stage, BaseTexture* pTexture)
     }
     SetRef(m_kApi.tex[i], pTexture);
     CsRef<BaseTexture> kRef(pTexture);
-    Emit([this, Stage, kRef]() { W_SetTexture(Stage, kRef.p); });
+    Emit([this, Stage, kRef = std::move(kRef)]() { W_SetTexture(Stage, kRef.p); });
     return D3D_OK;
 }
 
@@ -454,7 +479,7 @@ HRESULT VulkanDevice::SetVertexDeclaration(VertexDeclaration* pDecl)
     SetRef(m_kApi.decl, pDecl);
     m_kApi.fvf = 0;
     CsRef<VertexDeclaration> kRef(pDecl);
-    Emit([this, kRef]() { W_SetVertexDeclaration(kRef.p); });
+    Emit([this, kRef = std::move(kRef)]() { W_SetVertexDeclaration(kRef.p); });
     return D3D_OK;
 }
 
@@ -486,7 +511,7 @@ HRESULT VulkanDevice::SetVertexShader(VertexShader* pShader)
     }
     SetRef(m_kApi.vs, pShader);
     CsRef<VertexShader> kRef(pShader);
-    Emit([this, kRef]() { W_SetVertexShader(kRef.p); });
+    Emit([this, kRef = std::move(kRef)]() { W_SetVertexShader(kRef.p); });
     return D3D_OK;
 }
 
@@ -510,7 +535,7 @@ HRESULT VulkanDevice::SetPixelShader(PixelShader* pShader)
     }
     SetRef(m_kApi.ps, pShader);
     CsRef<PixelShader> kRef(pShader);
-    Emit([this, kRef]() { W_SetPixelShader(kRef.p); });
+    Emit([this, kRef = std::move(kRef)]() { W_SetPixelShader(kRef.p); });
     return D3D_OK;
 }
 
@@ -632,7 +657,7 @@ HRESULT VulkanDevice::SetStreamSource(UINT StreamNumber, VertexBuffer* pStreamDa
     VkVertexBufferObj* p = static_cast<VkVertexBufferObj*>(pStreamData);
     SetRef(m_kApi.vb[StreamNumber], p);
     CsRef<VertexBuffer> kRef(pStreamData);
-    Emit([this, StreamNumber, kRef, OffsetInBytes, Stride]() { W_SetStreamSource(StreamNumber, kRef.p, OffsetInBytes, Stride); });
+    Emit([this, StreamNumber, kRef = std::move(kRef), OffsetInBytes, Stride]() { W_SetStreamSource(StreamNumber, kRef.p, OffsetInBytes, Stride); });
     return D3D_OK;
 }
 
@@ -647,7 +672,7 @@ HRESULT VulkanDevice::SetIndices(IndexBuffer* pIndexData)
     }
     SetRef(m_kApi.ib, p);
     CsRef<IndexBuffer> kRef(pIndexData);
-    Emit([this, kRef]() { W_SetIndices(kRef.p); });
+    Emit([this, kRef = std::move(kRef)]() { W_SetIndices(kRef.p); });
     return D3D_OK;
 }
 
@@ -667,7 +692,7 @@ HRESULT VulkanDevice::SetRenderTarget(DWORD i, Surface* pRenderTarget)
         m_kApi.vp.MaxZ = 1.0f;
     }
     CsRef<Surface> kRef(pRenderTarget);
-    Emit([this, i, kRef]() { W_SetRenderTarget(i, kRef.p); });
+    Emit([this, i, kRef = std::move(kRef)]() { W_SetRenderTarget(i, kRef.p); });
     return D3D_OK;
 }
 
@@ -687,7 +712,7 @@ HRESULT VulkanDevice::SetDepthStencilSurface(Surface* pNewZStencil)
     API_TIMER;
     SetRef(m_kApi.ds, pNewZStencil);
     CsRef<Surface> kRef(pNewZStencil);
-    Emit([this, kRef]() { W_SetDepthStencilSurface(kRef.p); });
+    Emit([this, kRef = std::move(kRef)]() { W_SetDepthStencilSurface(kRef.p); });
     return D3D_OK;
 }
 
@@ -869,7 +894,12 @@ HRESULT VulkanDevice::Present(const RECT* pSourceRect, const RECT* pDestRect, HW
         // Throttle: the engine may run at most m_uiQueueDepth frames ahead of the worker.
         int64_t t0 = Ticks();
         std::unique_lock<std::mutex> kLock(m_kCsMutex);
-        m_kCsProgressCv.wait(kLock, [&] { return m_uiApiFrame - 1 - m_aExecutedApiFrame.load() < m_uiQueueDepth; });
+        // A worker that stops making progress is reported with where it is, every two seconds.
+        while (!m_kCsProgressCv.wait_for(kLock, std::chrono::seconds(2),
+                   [&] { return m_uiApiFrame - 1 - m_aExecutedApiFrame.load() < m_uiQueueDepth; }))
+            Log("Vulkan: worker stalled: api frame %llu, executed %llu, %zu chunks queued, worker %s",
+                (unsigned long long)m_uiApiFrame, (unsigned long long)m_aExecutedApiFrame.load(), m_kCsQueue.size(),
+                g_pWorkerStage.load());
         m_aThrottleTicks += Ticks() - t0;
     }
     return D3D_OK;

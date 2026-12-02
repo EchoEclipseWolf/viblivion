@@ -52,6 +52,14 @@ namespace FpsUnlock
     void HarnessConsoleLine(const char* apFormat, va_list aArgs);
     // Main::OnIdle phase boundary 0..8 (0 = frame start, 8 = after Swap) for FPSPhases.csv.
     void ProfMark(int aiMark);
+    // Draw submission (FinishAccumulating) time, for the stats' "submit" figure; nested calls count once.
+    void SubmitTime(bool abBegin);
+    // Splits the "ai" phase: 0 marks the start, then after 1 animations, 2 audio, 3 scripts, 4 process lists, 5 player.
+    void AiMark(int aiPart);
+    // On-screen stats (Display:bShowStats, pad L + R + Minus), drawn once a frame from DisplayDebugText.
+    void DrawStats();
+    // Set while DrawStats prints, so its lines show without the debug text (tdt).
+    extern bool bStatsPrinting;
     // Audio events, logged to Harness.log at the harness quit to compare audio backends.
     enum AudioEvent
     {

@@ -30,6 +30,17 @@ namespace nx
     void ClaimDefaultWindow();
     // The application has the foreground (not suspended behind the HOME menu or an applet).
     bool IsInFocus();
+    // Stats overlay line: heap, main-thread load since the last call, clocks, SoC temperature, battery.
+    void StatsLine(char* apBuf, unsigned long auiSize);
+    // Sampling profiler of the main thread when SWITCH_PROFILE=1 (from the main thread, after the overrides).
+    void ProfilerStart();
+    void ProfilerGate(bool abOn);   // pauses or resumes sampling
+    void ProfilerDump();
+    void ProfilerFinish();
+    // GPU clock: SetGpuClock from the ini (handheld only) or SWITCH_GPU_MHZ; Tick re-applies it, exit restores it.
+    void SetGpuClock(unsigned auiMHz, bool abHandheldOnly);
+    void GpuClockOverride();
+    void GpuClockRestore();
     // Error applet with one button (MessageBoxA has no SDL dialog on Horizon).
     void ShowError(const char* apTitle, const char* apText);
     // Once a frame from the event pump: logs memory now and then and notes docking changes.
