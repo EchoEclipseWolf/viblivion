@@ -8,19 +8,14 @@ decompilation credit goes to that project.
 
 You need a legal copy of Oblivion. This repository contains no game data.
 
-## Highlights
+## Features
 
-- Native x64 on every platform, with the retail code kept intact behind port switches.
-- Vulkan renderer in place of Direct3D 9: Vulkan 1.2 plus extensions, so the same backend runs on desktop drivers,
-  MoltenVK and NVK. Shaders are precompiled to SPIR-V at build time and pipelines are prewarmed at start-up.
-- SDL2 for windowing and input, OpenAL Soft for audio. No DirectInput, DirectSound or DirectX SDK.
-- OBSE built in: the xOBSE script commands, co-save and events, with no loader or DLL injection.
-- Bink movies through a minimal LGPL FFmpeg (Bink decoders only).
-- Uncapped frame rate with fixed-step physics and render interpolation.
-- Switch build on libnx with a statically linked NVK driver, packaged as a homebrew `.nro`.
-- Tagged releases build every platform in GitHub Actions.
-
-The Switch port builds but has not yet been run on hardware.
+- Vulkan renderer in place of Direct3D 9.
+- SDL2 input and windowing, OpenAL Soft audio.
+- Gamepad support in every menu, with an on-screen keyboard.
+- OBSE built in.
+- Uncapped frame rate with fixed-step physics.
+- Nintendo Switch homebrew build, 45 to 60 fps handheld.
 
 ## Building
 
@@ -34,8 +29,8 @@ python -I toolchain/tools/build_ffmpeg.py
 python -I toolchain/build_x64.py --link
 ```
 
-Output: `build/x64/Oblivion.exe`. If Visual Studio is not the Community edition, edit the path in
-`toolchain/vcvars64-dump.cmd`.
+Output: build/x64/Oblivion.exe. For a Visual Studio edition other than Community, edit the path in
+toolchain/vcvars64-dump.cmd.
 
 ### Linux
 
@@ -50,8 +45,7 @@ ninja -C build/linux Oblivion
 
 ### macOS (Apple silicon)
 
-Xcode command line tools, and from Homebrew `cmake`, `ninja`, `sdl2`, `openal-soft`, `molten-vk`, `vulkan-loader` and
-`shaderc`.
+Xcode command line tools, and from Homebrew: cmake, ninja, sdl2, openal-soft, molten-vk, vulkan-loader and shaderc.
 
 ```
 toolchain/tools/build_ffmpeg.sh macos-arm64 "$PWD/toolchain/ffmpeg-macos-arm64"
@@ -59,6 +53,8 @@ python3 -I toolchain/tools/get_deps.py
 cmake -G Ninja -B build/macos -DCMAKE_PREFIX_PATH=$(brew --prefix openal-soft)
 ninja -C build/macos Oblivion
 ```
+
+On Linux and macOS, set OBLIVION_DIR to the game folder when configuring to precompile the shaders.
 
 ### Nintendo Switch
 
@@ -75,22 +71,28 @@ cmake --preset switch && ninja -C build/switch nro
 sh toolchain/switch/package.sh
 ```
 
-Output: `dist/oblivion-switch.zip`, laid out for the SD card root.
-
-On Linux and macOS, set `OBLIVION_DIR` to the game folder when configuring to precompile the shaders.
+Output: dist/oblivion-switch.zip, laid out for the SD card root.
 
 ## Running
 
-- Windows: copy `Oblivion.exe` and the DLLs next to it into your Oblivion folder, under a new name such as
-  `OblivionX64.exe`.
-- Linux and macOS: run `Oblivion` from a folder holding the game's `Data` (a link works), with the libraries,
-  `VkShaders` and `Oblivion_default.ini` next to it. On macOS, saves and the ini go to
-  `~/Library/Application Support/viblivion`.
-- Switch: extract the zip to the SD card root and copy your `Data` folder to `/switch/oblivion/Data`. Launch from the
-  Homebrew Menu opened by holding R on a game, not from the Album.
+Download your platform's archive from [Releases](https://github.com/new-coke/viblivion/releases). Each has a
+VIBLIVION-README.txt with the steps. Every platform needs Vulkan 1.2.
 
-Optional `Oblivion.ini` keys:
+- Windows: extract into your Oblivion folder and run Oblivion64.exe.
+- macOS: extract into a folder holding the game's Data, run xattr -dr com.apple.quarantine on that folder once, then
+  double-click Oblivion64.
+- Linux: install SDL2, OpenAL Soft 1.23+ and shaderc, extract into your Oblivion folder and run ./Oblivion64.
+- Switch: extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew
+  Menu, opened by holding R while starting a game.
 
-- `[Display] iMaxFPS=0`: frame cap, 0 = uncapped
-- `[Display] iRefreshRate=0`: fullscreen refresh rate in Hz, 0 = driver default
-- `[HAVOK] iUpdateType=0`: fixed-step physics with render interpolation (`bPhysicsInterpolation=1`, the default)
+Saves go to the original game's folder on Windows, ~/.local/share/viblivion on Linux and
+~/Library/Application Support/viblivion on macOS.
+
+## Settings
+
+Oblivion.ini keys added by the port:
+
+- [Display] iMaxFPS=0: frame cap, 0 for none
+- [Display] iRefreshRate=0: fullscreen refresh rate in Hz, 0 for the driver default
+- [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
+- [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0

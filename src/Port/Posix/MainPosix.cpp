@@ -6,11 +6,28 @@
 #include "RHI/RHI.h"
 #include "Port/Switch/SwitchPort.h"
 #include <string>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 int WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine, int nCmdShow);
 
 int main(int argc, char** argv)
 {
+#ifndef __SWITCH__
+    // Started from Finder or a file manager the working folder is home: use the executable's if it holds Data.
+    struct stat kStat;
+    char acExe[4096];
+    if (stat("Data", &kStat) && GetModuleFileNameA(0, acExe, sizeof(acExe)))
+    {
+        if (char* p = strrchr(acExe, '/'))
+        {
+            *p = 0;
+            if (!stat((std::string(acExe) + "/Data").c_str(), &kStat))
+                chdir(acExe);
+        }
+    }
+#endif
     std::string kCmd;
     for (int i = 1; i < argc; ++i)
     {

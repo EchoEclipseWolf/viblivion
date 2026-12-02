@@ -7,13 +7,46 @@
 # --extra adds run-time files built elsewhere (Windows: shaderc_shared.dll and the VC++ runtime DLLs it imports).
 # Linux takes SDL2, OpenAL Soft and shaderc from the system. macOS bundles the Homebrew dylibs with their install names
 # rewritten to @loader_path, and MoltenVK as libvulkan.1.dylib (the loader finds no ICD on a Mac without Homebrew).
-# Writes <out>/viblivion-<version>-<platform>.zip (.tar.gz on Linux) holding one folder of that name.
+# Writes <out>/viblivion-<version>-<platform>.zip (.tar.gz on Linux), laid out to extract straight into the game folder:
+# Oblivion64.exe (Oblivion64 on Linux and macOS), its libraries, VIBLIVION-README.txt and viblivion-licenses/.
 import argparse, glob, hashlib, os, re, shutil, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TC = os.path.join(ROOT, 'toolchain')
 TP = os.path.join(ROOT, 'src', 'ThirdParty')
 PLATFORMS = ('windows-x64', 'linux-x86_64', 'linux-aarch64', 'macos-arm64')
+
+# What a player does with the archive, per platform.
+HOW_TO = {
+    'windows': """viblivion {version}
+
+1. Extract this archive into your Oblivion folder, next to Oblivion.exe and Data.
+2. Run Oblivion64.exe.
+
+Saves are the original game's. Needs Vulkan 1.2.
+""",
+    'linux': """viblivion {version}
+
+1. Install SDL2, OpenAL Soft 1.23+ and shaderc:
+     Debian, Ubuntu: sudo apt install libsdl2-2.0-0 libopenal1 libshaderc1
+     Fedora: sudo dnf install SDL2 openal-soft libshaderc
+     Arch: sudo pacman -S sdl2 openal shaderc
+2. Extract this archive into your Oblivion folder, next to Data:
+     tar -xzf viblivion-{version}-{platform}.tar.gz -C /path/to/Oblivion
+3. Run ./Oblivion64 in that folder.
+
+Saves go to ~/.local/share/viblivion. Needs Vulkan 1.2.
+""",
+    'macos': """viblivion {version}
+
+1. Extract this archive into a folder holding the game's Data.
+2. Run this once in Terminal:
+     xattr -dr com.apple.quarantine /path/to/that/folder
+3. Double-click Oblivion64.
+
+Saves go to ~/Library/Application Support/viblivion.
+""",
+}
 
 # shaderc_shared links glslang and SPIRV-Tools statically; their licence texts at the versions in Vulkan SDK 1.3.296.
 SHADERC_LICENSES = {
@@ -79,7 +112,7 @@ def bundle_macos(stage, lic):
     copy(moltenvk, os.path.join(stage, 'libvulkan.1.dylib'))
     keg_licenses(moltenvk, lic)   # shaderc's are the pinned SHADERC_LICENSES
     # Bundle every Homebrew dylib the binary and the bundled dylibs link, and point them at @loader_path.
-    todo = [os.path.join(stage, f) for f in os.listdir(stage) if f == 'Oblivion' or f.endswith('.dylib')]
+    todo = [os.path.join(stage, f) for f in os.listdir(stage) if f == 'Oblivion64' or f.endswith('.dylib')]
     for f in todo:
         if f.endswith('.dylib'):
             run('install_name_tool', '-id', '@loader_path/' + os.path.basename(f), f)
@@ -105,7 +138,7 @@ def bundle_macos(stage, lic):
             run('install_name_tool', '-change', dep, '@loader_path/' + leaf, f)
     # install_name_tool invalidates the signatures; arm64 needs at least an ad-hoc one.
     for f in sorted(os.listdir(stage)):
-        if f == 'Oblivion' or f.endswith('.dylib'):
+        if f == 'Oblivion64' or f.endswith('.dylib'):
             run('codesign', '--force', '--sign', '-', os.path.join(stage, f))
 
 
@@ -125,9 +158,11 @@ def main():
     if not re.fullmatch(r'[\w.+-]+', a.version):
         sys.exit(f'bad version {a.version!r}')
     name = f'viblivion-{a.version}-{a.platform}'
+    family = a.platform.split('-')[0]
+    exe = 'Oblivion64.exe' if family == 'windows' else 'Oblivion64'
     tmp = tempfile.mkdtemp(prefix='package-')
     stage = os.path.join(tmp, name)
-    lic = os.path.join(stage, 'licenses')
+    lic = os.path.join(stage, 'viblivion-licenses')
     os.makedirs(lic)
     try:
         notices = {'volk': 'volk/volk.h', 'VulkanMemoryAllocator': 'vma/vk_mem_alloc.h'}
@@ -158,10 +193,13 @@ def main():
         for f in files + a.extra:
             if not os.path.isfile(f):
                 sys.exit(f'missing {f}')
-            copy(f, os.path.join(stage, os.path.basename(f)))
+            leaf = os.path.basename(f)
+            copy(f, os.path.join(stage, exe if leaf in ('Oblivion.exe', 'Oblivion') else leaf))
+        open(os.path.join(stage, 'VIBLIVION-README.txt'), 'w', newline='\r\n' if family == 'windows' else '\n').write(
+            HOW_TO[family].format(version=a.version, platform=a.platform))
 
         if a.platform.startswith('linux'):
-            run('strip', os.path.join(stage, 'Oblivion'))
+            run('strip', os.path.join(stage, exe))
         elif a.platform == 'macos-arm64':
             bundle_macos(stage, lic)
 
@@ -169,14 +207,15 @@ def main():
         if a.platform.startswith('linux'):
             archive = os.path.join(a.out, name + '.tar.gz')
             with tarfile.open(archive, 'w:gz') as t:
-                t.add(stage, name, filter=anonymous)
+                for f in sorted(os.listdir(stage)):
+                    t.add(os.path.join(stage, f), f, filter=anonymous)
         else:
             archive = os.path.join(a.out, name + '.zip')
             with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
                 for d, _, fs in sorted(os.walk(stage)):
                     for f in sorted(fs):
                         p = os.path.join(d, f)
-                        z.write(p, os.path.relpath(p, tmp).replace(os.sep, '/'))
+                        z.write(p, os.path.relpath(p, stage).replace(os.sep, '/'))
         for d, _, fs in sorted(os.walk(stage)):
             for f in sorted(fs):
                 p = os.path.join(d, f)
