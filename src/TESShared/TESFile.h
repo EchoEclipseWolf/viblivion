@@ -255,11 +255,6 @@ public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00450C20 XB1.2.1 0x82171808 PC1.2 0x00450DE0 PC1.1 0x0044B5C0 PC1.0 0x0044B6D0 XB1.0 ?.
     bool GetChunkData(void* pdata, UInt32 maxSize);
-#if defined(TES4_PTR64) && defined(TES4_X64_AUDIT)
-    // Audit build: reports every typed raw read so on-disk structs holding pointers can be found.
-    template <class T> bool GetChunkData(T* pdata, UInt32 maxSize)
-    { X64AuditType<T> kAudit; (void)kAudit; return GetChunkData((void*)pdata, maxSize); }
-#endif
     // Reads the current subrecord into one value of its size. Instantiated in TESFile.cpp.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004510E0 XB1.2.1 ? PC1.2 0x004512A0 PC1.1 0x0044BBE0 PC1.0 0x0044BCF0 XB1.0 ?.
