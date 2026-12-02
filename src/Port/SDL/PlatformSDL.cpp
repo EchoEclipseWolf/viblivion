@@ -4,6 +4,7 @@
 #include "Port/Platform.h"
 #include "Port/PortLog.h"
 #include "Port/SDL/PortSDL.h"
+#include "Port/Switch/SwitchPort.h"
 #include <SDL.h>
 #ifdef __APPLE__
 #include <pthread.h>
@@ -43,6 +44,11 @@ namespace port
             PortLog("SDL_Init: %s\n", SDL_GetError());
             return 0;
         }
+#ifdef __SWITCH__
+        // SDL's Switch video has no Vulkan: the driver is linked in and renders to the default NWindow
+        // (VkPlatformSwitch.cpp). The window still carries focus and events.
+        s_pWindow = SDL_CreateWindow(apTitle, 0, 0, 1280, 720, SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN);
+#else
         // The Vulkan backend loads its entry points through SDL's loader (VkPlatformSDL.cpp).
         const char* pVulkan = 0;
 #ifdef __APPLE__
@@ -59,6 +65,7 @@ namespace port
         if (SDL_Vulkan_LoadLibrary(pVulkan) < 0)
             PortLog("SDL_Vulkan_LoadLibrary: %s\n", SDL_GetError());
         s_pWindow = SDL_CreateWindow(apTitle, 0, 0, 320, 240, SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN);
+#endif
         if (!s_pWindow)
         {
             PortLog("SDL_CreateWindow: %s\n", SDL_GetError());
@@ -72,6 +79,9 @@ namespace port
 #endif
         SDL_StopTextInput();   // keys come as scancodes; no IME
         SDL_ShowCursor(SDL_DISABLE);   // hidden over the client area only, as WinProc's WM_NCHITTEST did
+#ifdef __SWITCH__
+        return s_pWindow;   // no window-manager info on Horizon
+#endif
         SDL_SysWMinfo kInfo;
         SDL_VERSION(&kInfo.version);
         if (!SDL_GetWindowWMInfo(s_pWindow, &kInfo))
@@ -150,6 +160,9 @@ namespace port
                 break;
             }
         }
+#ifdef __SWITCH__
+        nx::Tick();
+#endif
         Uint64 uiTicks = SDL_GetPerformanceCounter() - uiStart;
         s_uiPumpTicks += uiTicks;
         if (uiTicks > s_uiPumpMax)

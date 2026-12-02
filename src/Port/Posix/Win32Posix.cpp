@@ -9,9 +9,13 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
-#include <dlfcn.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
+#ifdef __SWITCH__
+#include "Port/Switch/SwitchPort.h"   // Horizon: no mmap, dlopen or /proc
+#else
+#include <dlfcn.h>
 #include <sys/mman.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
@@ -23,28 +27,18 @@
 #include <sys/syscall.h>
 #include <sys/sysinfo.h>
 #endif
-
-namespace
-{
-    DWORD OsThreadId()
-    {
-#ifdef __APPLE__
-        uint64_t id = 0;
-        pthread_threadid_np(0, &id);
-        return (DWORD)id;
-#else
-        return (DWORD)syscall(SYS_gettid);
 #endif
-    }
-}
 
 // ---------------------------------------------------------------------------------------------------------------
-// MSVC's rand and srand in place of libc's (31-bit on glibc and Darwin): same generator, 15-bit results, state per
-// thread starting at 1, as the CRT keeps it.
+// MSVC's rand and srand in place of libc's (31-bit on glibc, Darwin and newlib): same generator, 15-bit results, state
+// per thread starting at 1, as the CRT keeps it.
 #ifdef __GLIBC__
 #define PORT_LIBC_NOTHROW __THROW
 #else
 #define PORT_LIBC_NOTHROW
+#endif
+#ifdef __SWITCH__
+#define sysconf(name) 4096L   // libnx has no sysconf; only the page size is asked for here (4 KB on Horizon)
 #endif
 static __thread unsigned int t_uiRandState = 1;
 
@@ -87,6 +81,19 @@ namespace port
     {
         if (--iRefs == 0)
             delete this;
+    }
+
+    static DWORD OsThreadId()
+    {
+#ifdef __SWITCH__
+        return (DWORD)nx::CurrentThreadId();
+#elif defined(__APPLE__)
+        uint64_t id = 0;
+        pthread_threadid_np(0, &id);
+        return (DWORD)id;
+#else
+        return (DWORD)syscall(SYS_gettid);
+#endif
     }
 }
 
@@ -239,12 +246,36 @@ BOOL FileTimeToSystemTime(const FILETIME* f, LPSYSTEMTIME s)
     return TRUE;
 }
 
+#ifdef __SWITCH__
+// newlib has no timegm: days from the civil date (proleptic Gregorian), no time zone.
+static time_t timegm(tm* t)
+{
+    long long y = t->tm_year + 1900LL, m = t->tm_mon + 1;
+    y -= m <= 2;
+    const long long era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400;
+    const long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + t->tm_mday - 1;
+    const long long days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    return (time_t)(days * 86400 + t->tm_hour * 3600 + t->tm_min * 60 + t->tm_sec);
+}
+#endif
+
 BOOL SystemTimeToFileTime(const SYSTEMTIME* s, LPFILETIME f)
 {
     tm t;
     SystemTimeToTm(s, t);
     port::UnixToFileTime(timegm(&t), (long)s->wMilliseconds * 1000000L, f);
     return TRUE;
+}
+
+// Seconds east of UTC for a localtime_r result (newlib's tm has no tm_gmtoff).
+static long GmtOffset(time_t aiSec, tm& akLocal)
+{
+#ifdef __SWITCH__
+    return (long)(timegm(&akLocal) - aiSec);
+#else
+    (void)aiSec;
+    return akLocal.tm_gmtoff;
+#endif
 }
 
 BOOL FileTimeToLocalFileTime(const FILETIME* in, LPFILETIME out)
@@ -254,7 +285,7 @@ BOOL FileTimeToLocalFileTime(const FILETIME* in, LPFILETIME out)
     port::FileTimeToUnix(in, sec, ns);
     tm t;
     localtime_r(&sec, &t);
-    port::UnixToFileTime(sec + t.tm_gmtoff, ns, out);
+    port::UnixToFileTime(sec + GmtOffset(sec, t), ns, out);
     return TRUE;
 }
 
@@ -265,7 +296,7 @@ BOOL LocalFileTimeToFileTime(const FILETIME* in, LPFILETIME out)
     port::FileTimeToUnix(in, sec, ns);
     tm t;
     localtime_r(&sec, &t);
-    port::UnixToFileTime(sec - t.tm_gmtoff, ns, out);
+    port::UnixToFileTime(sec - GmtOffset(sec, t), ns, out);
     return TRUE;
 }
 
@@ -394,7 +425,7 @@ namespace
         t_pThread = p;
         {
             std::unique_lock<std::mutex> l(p->kLock);
-            p->uiId = OsThreadId();
+            p->uiId = port::OsThreadId();
             p->kCond.notify_all();
             p->kCond.wait(l, [p] { return p->bStarted; });
         }
@@ -433,8 +464,10 @@ HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T dwStackSize, LPTHREAD_START_RO
     pthread_attr_t a;
     pthread_attr_init(&a);
     size_t uiStack = dwStackSize ? dwStackSize : 1024 * 1024;   // Windows' default reserve
+#ifdef PTHREAD_STACK_MIN
     if (uiStack < (size_t)PTHREAD_STACK_MIN)
         uiStack = PTHREAD_STACK_MIN;
+#endif
     pthread_attr_setstacksize(&a, (uiStack + 0xFFFF) & ~(size_t)0xFFFF);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     int r = pthread_create(&p->kThread, &a, ThreadMain, p);
@@ -496,7 +529,7 @@ DWORD GetCurrentThreadId()
 {
     static __thread DWORD s_uiId;
     if (!s_uiId)
-        s_uiId = OsThreadId();
+        s_uiId = port::OsThreadId();
     return s_uiId;
 }
 
@@ -780,7 +813,11 @@ void GetSystemInfo(LPSYSTEM_INFO p)
     memset(p, 0, sizeof(*p));
     p->dwPageSize = (DWORD)sysconf(_SC_PAGESIZE);
     p->dwAllocationGranularity = 65536;
+#ifdef __SWITCH__
+    long n = 3;   // core 3 belongs to the system
+#else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
+#endif
     p->dwNumberOfProcessors = n > 0 ? (DWORD)n : 1;
     p->dwActiveProcessorMask = p->dwNumberOfProcessors >= 64 ? ~(DWORD_PTR)0 : (((DWORD_PTR)1 << p->dwNumberOfProcessors) - 1);
     p->lpMinimumApplicationAddress = (LPVOID)0x10000;
@@ -813,6 +850,80 @@ namespace
     std::mutex g_kVmLock;
     std::map<uintptr_t, size_t>* g_pVmRegions;
 
+    void AddRegion(void* p, size_t uiSize)
+    {
+        std::lock_guard<std::mutex> l(g_kVmLock);
+        if (!g_pVmRegions)
+            g_pVmRegions = new std::map<uintptr_t, size_t>;
+        (*g_pVmRegions)[(uintptr_t)p] = uiSize;
+    }
+
+    size_t TakeRegion(void* p)
+    {
+        std::lock_guard<std::mutex> l(g_kVmLock);
+        if (!g_pVmRegions)
+            return 0;
+        auto it = g_pVmRegions->find((uintptr_t)p);
+        if (it == g_pVmRegions->end())
+            return 0;
+        size_t uiSize = it->second;
+        g_pVmRegions->erase(it);
+        return uiSize;
+    }
+}
+
+#ifdef __SWITCH__
+// Applications get no mmap on Horizon: a reservation is a zeroed heap block, already committed; commit, decommit and
+// protection only keep Windows' contents rules. The guard heap's 1 TB arena then fails, which leaves it off.
+LPVOID VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD)
+{
+    size_t uiSize = (dwSize + 0xFFF) & ~(size_t)0xFFF;
+    if (!uiSize)
+        return 0;
+    if (lpAddress && !(flAllocationType & MEM_RESERVE))
+        return lpAddress;
+    if (lpAddress)   // fixed addresses: only the 32-bit pools ask, and PTR64 builds turn them off
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    void* p = memalign(0x1000, uiSize);
+    if (!p)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
+    }
+    memset(p, 0, uiSize);
+    AddRegion(p, uiSize);
+    return p;
+}
+
+BOOL VirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType)
+{
+    if (dwFreeType & MEM_RELEASE)
+    {
+        if (!TakeRegion(lpAddress))
+            return FALSE;
+        free(lpAddress);
+        return TRUE;
+    }
+    if (dwFreeType & MEM_DECOMMIT)
+    {
+        memset(lpAddress, 0, dwSize);   // recommitted pages read as zero
+        return TRUE;
+    }
+    return FALSE;
+}
+
+BOOL VirtualProtect(LPVOID, SIZE_T, DWORD, PDWORD lpflOldProtect)
+{
+    if (lpflOldProtect)
+        *lpflOldProtect = PAGE_READWRITE;
+    return TRUE;
+}
+#else
+namespace
+{
     int ProtFlags(DWORD p)
     {
         switch (p & 0xFF)
@@ -864,10 +975,7 @@ LPVOID VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWO
         port::SetErrorFromErrno(errno);
         return 0;
     }
-    std::lock_guard<std::mutex> l(g_kVmLock);
-    if (!g_pVmRegions)
-        g_pVmRegions = new std::map<uintptr_t, size_t>;
-    (*g_pVmRegions)[(uintptr_t)p] = uiSize;
+    AddRegion(p, uiSize);
     return p;
 }
 
@@ -875,19 +983,7 @@ BOOL VirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType)
 {
     if (dwFreeType & MEM_RELEASE)
     {
-        size_t uiSize = 0;
-        {
-            std::lock_guard<std::mutex> l(g_kVmLock);
-            if (g_pVmRegions)
-            {
-                auto it = g_pVmRegions->find((uintptr_t)lpAddress);
-                if (it != g_pVmRegions->end())
-                {
-                    uiSize = it->second;
-                    g_pVmRegions->erase(it);
-                }
-            }
-        }
+        size_t uiSize = TakeRegion(lpAddress);
         if (!uiSize)
             return FALSE;
         return munmap(lpAddress, uiSize) == 0;
@@ -908,6 +1004,7 @@ BOOL VirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect, PDWORD 
     uintptr_t a = (uintptr_t)lpAddress & ~((uintptr_t)sysconf(_SC_PAGESIZE) - 1);
     return mprotect((void*)a, PageRound(dwSize + ((uintptr_t)lpAddress - a)), ProtFlags(flNewProtect)) == 0;
 }
+#endif
 
 // Reports the containing reservation as committed read-write (the engine only asks for bases and sizes).
 SIZE_T VirtualQuery(LPCVOID lpAddress, PMEMORY_BASIC_INFORMATION p, SIZE_T)
@@ -947,7 +1044,28 @@ SIZE_T HeapSize(HANDLE, DWORD, LPCVOID lpMem) { return malloc_usable_size((void*
 BOOL HeapValidate(HANDLE, DWORD, LPCVOID) { return TRUE; }
 SIZE_T HeapCompact(HANDLE, DWORD) { return 0; }
 
-#ifdef __APPLE__
+#ifdef __SWITCH__
+// The whole application heap is mapped at start; free is what malloc has not handed out.
+void GlobalMemoryStatus(LPMEMORYSTATUS p)
+{
+    port::nx::HeapStats s = port::nx::GetHeapStats();
+    memset(p, 0, sizeof(*p));
+    p->dwLength = sizeof(*p);
+    p->dwTotalPhys = p->dwTotalPageFile = p->dwTotalVirtual = (SIZE_T)s.uiTotal;
+    p->dwAvailPhys = p->dwAvailPageFile = p->dwAvailVirtual = (SIZE_T)(s.uiTotal - s.uiUsed);
+    p->dwMemoryLoad = s.uiTotal ? (DWORD)(s.uiUsed * 100 / s.uiTotal) : 0;
+}
+
+BOOL GetProcessMemoryInfo(HANDLE, PROCESS_MEMORY_COUNTERS* p, DWORD cb)
+{
+    port::nx::HeapStats s = port::nx::GetHeapStats();
+    memset(p, 0, cb);
+    p->cb = cb;
+    p->WorkingSetSize = p->PagefileUsage = p->PrivateUsage = (SIZE_T)s.uiUsed;
+    p->PeakWorkingSetSize = p->PeakPagefileUsage = (SIZE_T)s.uiPeak;
+    return TRUE;
+}
+#elif defined(__APPLE__)
 void GlobalMemoryStatus(LPMEMORYSTATUS p)
 {
     memset(p, 0, sizeof(*p));
@@ -1048,7 +1166,11 @@ BOOL HeapSummary(HANDLE, DWORD, HEAP_SUMMARY* p)
     p->cbAllocated = m.size_in_use;
     p->cbCommitted = p->cbReserved = m.size_allocated;
 #else
+#ifdef __SWITCH__
+    struct mallinfo m = mallinfo();   // newlib: no mallinfo2, but its fields are size_t already
+#else
     struct mallinfo2 m = mallinfo2();
+#endif
     p->cbAllocated = m.uordblks + m.hblkhd;
     p->cbCommitted = p->cbReserved = m.arena + m.hblkhd;
 #endif
@@ -1113,6 +1235,10 @@ BOOL IsDebuggerPresent() { return FALSE; }
 int MessageBoxA(HWND, LPCSTR lpText, LPCSTR lpCaption, UINT uType)
 {
     fprintf(stderr, "%s: %s\n", lpCaption ? lpCaption : "Oblivion", lpText ? lpText : "");
+#ifdef __SWITCH__
+    if ((uType & 0xF0) == MB_ICONERROR)
+        port::nx::ShowError(lpCaption ? lpCaption : "Oblivion", lpText ? lpText : "");
+#endif
     SDL_MessageBoxButtonData akButtons[3];
     int iCount = 0;
     switch (uType & 0xF)
@@ -1314,6 +1440,14 @@ LONG RegQueryValueExA(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD) { return 
 LONG RegSetValueExA(HKEY, LPCSTR, DWORD, DWORD, const BYTE*, DWORD) { return ERROR_ACCESS_DENIED; }
 LONG RegCloseKey(HKEY) { return ERROR_SUCCESS; }
 
+#ifdef __SWITCH__
+// One static executable: the module is the image base, and there is nothing to load.
+extern "C" char __start__[];
+HMODULE GetModuleHandleA(LPCSTR lpModuleName) { return lpModuleName ? 0 : (HMODULE)__start__; }
+HMODULE LoadLibraryA(LPCSTR) { return 0; }
+FARPROC GetProcAddress(HMODULE, LPCSTR) { return 0; }
+BOOL FreeLibrary(HMODULE) { return FALSE; }
+#else
 HMODULE GetModuleHandleA(LPCSTR lpModuleName)
 {
     return lpModuleName ? 0 : (HMODULE)dlopen(0, RTLD_NOW);
@@ -1337,6 +1471,7 @@ HMODULE LoadLibraryA(LPCSTR lpLibFileName)
 
 FARPROC GetProcAddress(HMODULE hModule, LPCSTR lpProcName) { return hModule ? dlsym(hModule, lpProcName) : 0; }
 BOOL FreeLibrary(HMODULE hLibModule) { return hLibModule && dlclose(hLibModule) == 0; }
+#endif
 
 // ---------------------------------------------------------------------------------------------------------------
 // C runtime extras

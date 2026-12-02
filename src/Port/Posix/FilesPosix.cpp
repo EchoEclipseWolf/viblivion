@@ -492,6 +492,11 @@ BOOL SetFileTime(HANDLE hFile, const FILETIME*, const FILETIME* a, const FILETIM
     File* f = AsFile(hFile);
     if (!f)
         return FALSE;
+#ifdef __SWITCH__
+    (void)a;
+    (void)w;
+    return TRUE;   // newlib has no futimens; Horizon keeps its own times
+#else
     timespec t[2];
     t[0].tv_nsec = t[1].tv_nsec = UTIME_OMIT;
     if (a)
@@ -499,6 +504,7 @@ BOOL SetFileTime(HANDLE hFile, const FILETIME*, const FILETIME* a, const FILETIM
     if (w)
         port::FileTimeToUnix(w, t[1].tv_sec, t[1].tv_nsec);
     return !futimens(f->iFd, t);
+#endif
 }
 
 BOOL GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMATION p)
@@ -899,7 +905,14 @@ UINT GetTempFileNameA(LPCSTR lpPathName, LPCSTR lpPrefixString, UINT uUnique, LP
 
 DWORD GetModuleFileNameA(HMODULE, LPSTR lpFilename, DWORD nSize)
 {
-#ifdef __APPLE__
+#ifdef __SWITCH__
+    // No /proc: the .nro sits in the home folder, which is the working directory.
+    char acCwd[1024];
+    int n = getcwd(acCwd, sizeof(acCwd)) ? snprintf(lpFilename, nSize, "%s/Oblivion.nro", acCwd) : -1;
+    if (n < 0 || (DWORD)n >= nSize)
+        return 0;
+    return (DWORD)n;
+#elif defined(__APPLE__)
     char acRaw[PATH_MAX], acReal[PATH_MAX];
     uint32_t uiSize = sizeof(acRaw);
     if (_NSGetExecutablePath(acRaw, &uiSize) || !realpath(acRaw, acReal) || strlen(acReal) >= nSize)

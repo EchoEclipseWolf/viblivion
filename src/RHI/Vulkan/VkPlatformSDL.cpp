@@ -1,5 +1,5 @@
 // SDL2 implementation of VkPlatform.h (TES4_SDL). The native window argument is ignored: the one SDL window is used.
-#ifdef TES4_SDL
+#if defined(TES4_SDL) && !defined(__SWITCH__)   // Switch: VkPlatformSwitch.cpp
 
 #include "RHI/Vulkan/VkPlatform.h"
 #include "Port/Platform.h"

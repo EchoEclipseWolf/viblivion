@@ -2,6 +2,7 @@
 #ifndef _WIN32
 
 #include "Port/Win32Compat.h"
+#include "Port/Switch/SwitchPort.h"
 #include <string>
 
 int WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine, int nCmdShow);
@@ -15,6 +16,9 @@ int main(int argc, char** argv)
             kCmd += ' ';
         kCmd += argv[i];
     }
+#ifdef __SWITCH__
+    port::nx::PrepareIni();   // userAppInit (Horizon.cpp) already moved to the SD card home
+#endif
     port::IndexDataFolder();
     return WinMain(0, 0, &kCmd[0], 1);
 }

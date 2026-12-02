@@ -1,5 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/MainMenu.cpp).
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAlphaAccumulator.h"
+#include "Port/Switch/SwitchPort.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiRenderer.h"
 #include "Oblivion/AI/PlayerCharacter.h"
@@ -221,6 +222,9 @@ bool bMainMenuWasHere;
 // FUNCTION PC1.2.1 0x005B5F20 XB1.2.1 0x82329778 PC1.2 0x005B5D30 PC1.1 0x005A7750 PC1.0 0x005A7A50 XB1.0 ?.
 MainMenu::MainMenu()
 {
+#ifdef __SWITCH__
+    port::nx::SetCpuBoost(false);   // start-up boost ends at the main menu
+#endif
     MainMenu::pIntance = this;
     pContinueButton = 0;
     pNewButton = 0;

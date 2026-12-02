@@ -2,3 +2,5 @@
 src/Port/Posix/elf_aliases.rsp text eol=lf
 # Shell scripts run inside WSL.
 *.sh text eol=lf
+# Sourced by sh, and hashed into the NVK build stamp.
+toolchain/switch/deps.env text eol=lf

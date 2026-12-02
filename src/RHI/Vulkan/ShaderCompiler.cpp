@@ -18,6 +18,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(TES4_GLSLANG)
+#include "ShadercGlslang.h"
 #else
 #include <dlfcn.h>
 #include <limits.h>
@@ -56,6 +58,38 @@ std::string ExeDir()
     const size_t slash = s.find_last_of("\\/");
     return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
 }
+#elif defined(TES4_GLSLANG)
+const char* const kLibNames[] = {"glslang (static)"};
+
+// Linked in: the "library" is a non-null token and symbols resolve to ShadercGlslang.cpp.
+void* OpenLib(const char*) { return (void*)1; }
+void* LibSym(void*, const char* name)
+{
+    namespace g = glslang_shaderc;
+    static const struct { const char* name; void* fn; } kSyms[] = {
+        {"shaderc_compiler_initialize", (void*)g::compiler_initialize},
+        {"shaderc_compiler_release", (void*)g::compiler_release},
+        {"shaderc_compile_options_initialize", (void*)g::compile_options_initialize},
+        {"shaderc_compile_options_release", (void*)g::compile_options_release},
+        {"shaderc_compile_options_set_target_env", (void*)g::compile_options_set_target_env},
+        {"shaderc_compile_options_set_target_spirv", (void*)g::compile_options_set_target_spirv},
+        {"shaderc_compile_options_set_optimization_level", (void*)g::compile_options_set_optimization_level},
+        {"shaderc_compile_into_spv", (void*)g::compile_into_spv},
+        {"shaderc_result_release", (void*)g::result_release},
+        {"shaderc_result_get_length", (void*)g::result_get_length},
+        {"shaderc_result_get_bytes", (void*)g::result_get_bytes},
+        {"shaderc_result_get_compilation_status", (void*)g::result_get_compilation_status},
+        {"shaderc_result_get_error_message", (void*)g::result_get_error_message},
+    };
+    for (const auto& s : kSyms)
+        if (!strcmp(s.name, name))
+            return s.fn;
+    return nullptr;
+}
+void CloseLib(void*) {}
+
+// Switch: the working directory is the SD card home (VkShaders beside Data).
+std::string ExeDir() { return "./"; }
 #else
 #ifdef __APPLE__
 const char* const kLibNames[] = {"libshaderc_shared.1.dylib", "libshaderc_shared.dylib"};

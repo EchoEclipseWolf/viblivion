@@ -3,6 +3,7 @@
 #include "TESShared/FileIO/FileFinder.h"
 #include "BSShared/BSAssert.h"
 #include "OblivionVersion.h"
+#include "Port/Switch/SwitchPort.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
@@ -443,12 +444,18 @@ LoadingMenu::LoadingMenu()
     for (UInt32 i = 0; appMain->GetAudioManager()->GetAudioReading() && i < 1000; i++)
         Sleep(1);
 #endif
+#ifdef __SWITCH__
+    port::nx::SetCpuBoost(true);   // CPU at 1785 MHz while loading
+#endif
 }
 
 // FUNCTION PC1.2.1 0x005ADBC0 XB1.2.1 0x8231D578 PC1.2 0x005ADA80 PC1.1 0x0059FAC0 PC1.0 0x0059FB10 XB1.0 ?.
 LoadingMenu::~LoadingMenu()
 {
     iRealPercentage = 100;
+#ifdef __SWITCH__
+    port::nx::SetCpuBoost(false);   // the boost drops the GPU to its minimum
+#endif
     if (!MoviePlayer::GetPlayingSequence())
         LoadingMenu::WaitForBar();
     InterfaceManager::SetCursorAlpha(0xFF);

@@ -47,11 +47,20 @@ if(WIN32)
     set(TES4_OPTIONS /Zc:threadSafeInit- /Zc:wchar_t /Zc:forScope /GF /Gy /Oi /bigobj
         -fno-delayed-template-parsing -fno-strict-aliasing -Wno-everything)
 else()
-    if(APPLE)
-        set(CMAKE_FIND_FRAMEWORK LAST)   # OpenAL Soft, not Apple's deprecated OpenAL.framework (no alext.h)
+    if(NX)
+        # devkitPro's switch-sdl2; OpenAL Soft from toolchain/switch/build-openal.sh (the portlib is too old).
+        set(NX_PORTLIBS ${DEVKITPRO}/portlibs/switch)
+        set(NX_OPENAL_DIR ${CMAKE_SOURCE_DIR}/build/openal-switch CACHE PATH "OpenAL Soft: toolchain/switch/build-openal.sh")
+        set(SDL2_INCLUDE_DIRS ${NX_PORTLIBS}/include/SDL2)
+        set(OPENAL_INCLUDE_DIR ${NX_OPENAL_DIR}/include)
+        set(OPENAL_LIBRARY ${NX_OPENAL_DIR}/lib/libopenal.a)
+    else()
+        if(APPLE)
+            set(CMAKE_FIND_FRAMEWORK LAST)   # OpenAL Soft, not Apple's deprecated OpenAL.framework (no alext.h)
+        endif()
+        find_package(SDL2 REQUIRED)
+        find_package(OpenAL REQUIRED)
     endif()
-    find_package(SDL2 REQUIRED)
-    find_package(OpenAL REQUIRED)
     # The vcprojs' WIN32 (cmake_sources.py drops it with _WIN32): Gamebryo then takes its Windows paths, which
     # Win32Compat.h covers; its other branches were never built. _WIN32 stays undefined.
     list(APPEND TES4_DEFINES WIN32)
@@ -65,6 +74,10 @@ else()
     endif()
     if(APPLE)
         list(PREPEND TES4_INCLUDES ${SRC}/Port/Posix/include-macos)     # glibc header names
+    endif()
+    if(NX)
+        list(PREPEND TES4_INCLUDES ${SRC}/Port/Switch/include)
+        list(APPEND TES4_DEFINES _GNU_SOURCE)   # newlib hides POSIX and GNU names under strict -std=c++NN
     endif()
     # MS compatibility as clang-cl has it (dependent-base lookup, false as a null pointer, duplicate explicit
     # instantiations); this version keeps char16_t and defines no _MSC_VER, and the GNU version keeps glibc working.
@@ -120,6 +133,12 @@ if(WIN32)
     set(FFMPEG_INCLUDE_DIRS ${FFMPEG_DIR}/include)
     set(FFMPEG_LIBRARIES ${FFMPEG_DIR}/lib/avformat.lib ${FFMPEG_DIR}/lib/avcodec.lib ${FFMPEG_DIR}/lib/avutil.lib
         ${FFMPEG_DIR}/lib/swscale.lib)
+elseif(NX)
+    # Static Bink-only build: toolchain/tools/build_ffmpeg.sh switch build/ffmpeg-switch
+    set(FFMPEG_DIR ${CMAKE_SOURCE_DIR}/build/ffmpeg-switch CACHE PATH "FFmpeg for Switch")
+    set(FFMPEG_INCLUDE_DIRS ${FFMPEG_DIR}/include)
+    set(FFMPEG_LINK_LIBRARIES ${FFMPEG_DIR}/lib/libavformat.a ${FFMPEG_DIR}/lib/libavcodec.a
+        ${FFMPEG_DIR}/lib/libswscale.a ${FFMPEG_DIR}/lib/libavutil.a)
 else()
     if(APPLE)
         set(TES4_FFMPEG_TARGET macos-${CMAKE_SYSTEM_PROCESSOR})
@@ -146,9 +165,15 @@ file(GLOB_RECURSE RHI_SOURCES CONFIGURE_DEPENDS ${SRC}/RHI/*.cpp)
 add_library(RHI STATIC ${RHI_SOURCES} ${TP}/volk/volk.c)
 set_target_properties(RHI PROPERTIES CXX_STANDARD 17)
 target_compile_definitions(RHI PRIVATE ${TES4_DEFINES} ${Oblivion_DEFINES} VK_NO_PROTOTYPES NOMINMAX
-                           $<$<BOOL:${WIN32}>:VK_USE_PLATFORM_WIN32_KHR>)
+                           $<$<BOOL:${WIN32}>:VK_USE_PLATFORM_WIN32_KHR> $<$<BOOL:${NX}>:VK_USE_PLATFORM_VI_NN>)
 target_include_directories(RHI PRIVATE ${Oblivion_INCLUDES} ${TES4_INCLUDES} ${TP}/vulkan-headers/include ${TP}/volk
                            ${TP}/vma ${TP}/shaderc/include)
+if(NX)
+    # GLSL to SPIR-V on static glslang (ShadercGlslang.cpp): Horizon cannot load shaderc at run time.
+    set(NX_GLSLANG_DIR ${CMAKE_SOURCE_DIR}/build/glslang-switch CACHE PATH "glslang: toolchain/switch/build-glslang.sh")
+    target_compile_definitions(RHI PRIVATE TES4_GLSLANG)
+    target_include_directories(RHI PRIVATE ${NX_GLSLANG_DIR}/include)
+endif()
 target_compile_options(RHI PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${TES4_OPTIONS}>" $<$<BOOL:${WIN32}>:/EHsc>)
 list(APPEND TES4_LIBS RHI)
 
@@ -161,6 +186,17 @@ if(NOT WIN32)
         ${SRC}/TESShared/Settings/XRegSetting.cpp)
     list(REMOVE_ITEM Oblivion_SOURCES ${TES4_INIT_FIRST})
     list(PREPEND Oblivion_SOURCES ${TES4_INIT_FIRST})
+endif()
+
+if(NX)
+    # Horizon.cpp is libnx code: built apart, without Win32Compat.h, whose names clash with libnx's.
+    add_library(SwitchHorizon STATIC ${SRC}/Port/Switch/Horizon.cpp)
+    set_target_properties(SwitchHorizon PROPERTIES CXX_STANDARD 17)
+    target_include_directories(SwitchHorizon PRIVATE ${SRC})
+    target_compile_definitions(SwitchHorizon PRIVATE _GNU_SOURCE)
+    target_compile_options(SwitchHorizon PRIVATE -fno-exceptions -Werror=return-type)
+    list(APPEND TES4_LIBS SwitchHorizon)
+    list(APPEND Oblivion_SOURCES ${SRC}/Port/Switch/SwitchIni.cpp)
 endif()
 
 if(WIN32)
@@ -203,6 +239,37 @@ elseif(APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TES4_FFMPEG_SOS} $<TARGET_FILE_DIR:Oblivion>
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TES4_VULKAN_LOADER}
                 $<TARGET_FILE_DIR:Oblivion>/libvulkan.1.dylib)
+elseif(NX)
+    # NVK linked statically (no loader on Horizon); SDL2's EGL/GLES and libdrm_nouveau only for SDL's own video code.
+    set(NX_NVK_DIR ${CMAKE_SOURCE_DIR}/build/nvk-switch CACHE PATH "NVK: lib/libvulkan.a from toolchain/switch/build-nvk.sh")
+    if(NOT EXISTS ${NX_NVK_DIR}/lib/libvulkan.a)
+        message(FATAL_ERROR "No ${NX_NVK_DIR}/lib/libvulkan.a: run toolchain/switch/build-nvk.sh")
+    endif()
+    set_target_properties(Oblivion PROPERTIES OUTPUT_NAME Oblivion SUFFIX .elf)
+    target_link_libraries(Oblivion PRIVATE -Wl,--start-group ${TES4_LIBS} -Wl,--end-group
+        ${FFMPEG_LINK_LIBRARIES} ${NX_GLSLANG_DIR}/lib/libglslang-switch.a ${NX_NVK_DIR}/lib/libvulkan.a
+        ${OPENAL_LIBRARY} -Wl,--start-group SDL2 EGL glapi drm_nouveau GLESv2 nx -Wl,--end-group stdc++ m)
+    # vk_icdGetInstanceProcAddr is the only way into the driver; the stack wrap is in Port/Switch.
+    target_link_options(Oblivion PRIVATE -Wl,--undefined=vk_icdGetInstanceProcAddr -Wl,--wrap=pthread_create
+        -Wl,--wrap=fopen -Wl,@${SRC}/Port/Posix/elf_aliases.rsp -Wl,-Map,Oblivion.map)
+
+    # .nro: nacp, icon and romfs (the ini preset); game data stays on the SD card.
+    set(NX_TOOLS ${DEVKITPRO}/tools/bin)
+    set(NX_VERSION "0.1.0" CACHE STRING "Version shown in the homebrew menu")
+    set(NX_ROMFS ${CMAKE_BINARY_DIR}/romfs)
+    set(NX_ICON ${CMAKE_SOURCE_DIR}/toolchain/switch/icon.jpg)
+    add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/Oblivion.nacp
+        COMMAND ${NX_TOOLS}/nacptool --create "Oblivion" "viblivion" "${NX_VERSION}" ${CMAKE_BINARY_DIR}/Oblivion.nacp
+        VERBATIM)
+    add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/Oblivion.nro
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${NX_ROMFS}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${NX_ROMFS}
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/toolchain/switch/preset.txt ${NX_ROMFS}/preset.txt
+        COMMAND ${NX_TOOLS}/elf2nro $<TARGET_FILE:Oblivion> ${CMAKE_BINARY_DIR}/Oblivion.nro --icon=${NX_ICON}
+                --nacp=${CMAKE_BINARY_DIR}/Oblivion.nacp --romfsdir=${NX_ROMFS}
+        DEPENDS Oblivion ${CMAKE_BINARY_DIR}/Oblivion.nacp ${NX_ICON} ${CMAKE_SOURCE_DIR}/toolchain/switch/preset.txt
+        VERBATIM)
+    add_custom_target(nro ALL DEPENDS ${CMAKE_BINARY_DIR}/Oblivion.nro)
 else()
     # Libraries reference each other in both directions (the vcproj build links them as one set).
     target_link_libraries(Oblivion PRIVATE -Wl,--start-group ${TES4_LIBS} -Wl,--end-group

@@ -1,0 +1,22 @@
+{
+    "version": 3,
+    "configurePresets": [
+        {
+            "name": "switch",
+            "displayName": "Nintendo Switch (libnx, clang + devkitA64)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/switch",
+            "toolchainFile": "${sourceDir}/toolchain/switch/toolchain-switch.cmake",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "switch",
+            "configurePreset": "switch",
+            "targets": ["nro"]
+        }
+    ]
+}

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Minimal LGPL shared FFmpeg for the movie player: Bink demuxer and decoders, file protocol, swscale.
 #   build_ffmpeg.sh <target> <prefix>
-# Targets: win64 (mingw-w64 cross), linux-x86_64; linux-aarch64 and macos-arm64 are set up but untested.
+# Targets: win64 (mingw-w64 cross), linux-x86_64, switch (static, devkitA64 in $DEVKITPRO); linux-aarch64 and
+# macos-arm64 are set up but untested.
 # Needs: curl, xz, make, nasm (x86), and a C compiler for the target. Source cache: $FFMPEG_CACHE.
 set -euo pipefail
 
@@ -9,7 +10,7 @@ VER=7.1.5
 SHA256=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
 URL=https://ffmpeg.org/releases/ffmpeg-$VER.tar.xz
 
-[ $# -eq 2 ] || { echo "usage: $0 <win64|linux-x86_64|linux-aarch64|macos-arm64> <prefix>" >&2; exit 2; }
+[ $# -eq 2 ] || { echo "usage: $0 <win64|linux-x86_64|linux-aarch64|macos-arm64|switch> <prefix>" >&2; exit 2; }
 TARGET=$1
 PREFIX=$2
 CACHE=${FFMPEG_CACHE:-$HOME/.cache/ffmpeg-min}
@@ -33,6 +34,13 @@ linux-x86_64)
 linux-aarch64)   # handheld; cross from x86-64 with gcc-aarch64-linux-gnu, NEON stays on
     TARGET_FLAGS=(--enable-cross-compile --target-os=linux --arch=aarch64 --cross-prefix=aarch64-linux-gnu-
                   --enable-pthreads) ;;
+switch)          # Horizon: static, no threads (one decoder at a time), libnx for the C library's system calls
+    DKP=${DEVKITPRO:-/opt/devkitpro}
+    TARGET_FLAGS=(--enable-cross-compile --target-os=none --arch=aarch64
+                  --cross-prefix=$DKP/devkitA64/bin/aarch64-none-elf- --enable-static --disable-shared
+                  --disable-pthreads --disable-runtime-cpudetect
+                  "--extra-cflags=-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -D__SWITCH__ -I$DKP/libnx/include"
+                  "--extra-ldflags=-specs=$DKP/libnx/switch.specs -fPIE -L$DKP/libnx/lib" --extra-libs=-lnx) ;;
 macos-arm64)     # native on the Mac
     TARGET_FLAGS=(--target-os=darwin --arch=arm64 --enable-pthreads --install-name-dir=@rpath) ;;
 *)

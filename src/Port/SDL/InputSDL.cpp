@@ -84,8 +84,13 @@ namespace port
             s_aucDik[s_akKeyMap[i].usScancode] = s_akKeyMap[i].ucDik;
         if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) < 0)
             SDL_Log("SDL game controllers: %s", SDL_GetError());
+#ifdef __SWITCH__
+        // No mouse; touches arrive as SDL's synthesised mouse, whose deltas move the menu cursor.
+        (void)abExclusiveMouse;
+#else
         if (abExclusiveMouse)
             SDL_SetRelativeMouseMode(SDL_TRUE);
+#endif
     }
 
     void InputEvent(const SDL_Event& e)
