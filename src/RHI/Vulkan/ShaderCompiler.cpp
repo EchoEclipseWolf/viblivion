@@ -20,6 +20,11 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <limits.h>
+#include <stdlib.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -52,7 +57,11 @@ std::string ExeDir()
     return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
 }
 #else
+#ifdef __APPLE__
+const char* const kLibNames[] = {"libshaderc_shared.1.dylib", "libshaderc_shared.dylib"};
+#else
 const char* const kLibNames[] = {"libshaderc_shared.so", "libshaderc_shared.so.1", "libshaderc.so.1"};   // last: Debian/Ubuntu
+#endif
 
 void* OpenLib(const char* path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
 void* LibSym(void* lib, const char* name) { return dlsym(lib, name); }
@@ -61,10 +70,18 @@ void CloseLib(void* lib) { dlclose(lib); }
 std::string ExeDir()
 {
     char buf[1024];
+#ifdef __APPLE__
+    char raw[1024];
+    uint32_t len = sizeof(raw);
+    if (_NSGetExecutablePath(raw, &len) || !realpath(raw, buf))
+        return std::string();
+    std::string s(buf);
+#else
     const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf));
     if (n <= 0 || size_t(n) >= sizeof(buf))
         return std::string();
     std::string s(buf, size_t(n));
+#endif
     const size_t slash = s.find_last_of('/');
     return slash == std::string::npos ? std::string() : s.substr(0, slash + 1);
 }

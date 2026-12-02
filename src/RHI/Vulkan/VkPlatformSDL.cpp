@@ -85,6 +85,21 @@ void EnumDisplayModes(std::vector<DisplayMode>& kOut)
     // WSLg and some Wayland compositors list nothing: offer the desktop mode.
     if (kOut.empty())
         kOut.push_back(GetCurrentDisplayMode());
+    // Fullscreen is the scaled desktop, so common sizes that fit it work too; macOS lists only the panel's own modes.
+    static const uint32_t kSizes[][2] = {{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 800}, {1280, 960},
+                                         {1280, 1024}, {1366, 768}, {1440, 900}, {1600, 900}, {1600, 1200},
+                                         {1680, 1050}, {1920, 1080}, {1920, 1200}, {2560, 1440}, {2560, 1600}};
+    const DisplayMode kDesk = GetCurrentDisplayMode();
+    for (const uint32_t* wh : kSizes)
+    {
+        if (wh[0] > kDesk.width || wh[1] > kDesk.height)
+            continue;
+        bool bHave = false;
+        for (const DisplayMode& o : kOut)
+            bHave |= o.width == wh[0] && o.height == wh[1] && o.bitsPerPixel == kDesk.bitsPerPixel;
+        if (!bHave)
+            kOut.push_back({wh[0], wh[1], kDesk.refreshRate, kDesk.bitsPerPixel});
+    }
     std::sort(kOut.begin(), kOut.end(), [](const DisplayMode& a, const DisplayMode& b) {
         if (a.width != b.width)
             return a.width < b.width;

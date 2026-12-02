@@ -232,7 +232,11 @@ const char* TESRace::ppHeadPartNames[9] = { "FaceGenFace", "FaceGenEars", "FaceG
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+#ifdef TES4_OBSE
+void TESRace::SetVoiceRace(SEX aeSex, TESRace* apRace)   // out of line: OBSE calls it from other units
+#else
 inline void TESRace::SetVoiceRace(SEX aeSex, TESRace* apRace)
+#endif
 {
     pVoiceRace[aeSex] = apRace;
 }

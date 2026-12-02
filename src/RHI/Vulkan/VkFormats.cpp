@@ -64,8 +64,21 @@ static const FormatInfo kFormats[] = {
 static FormatInfo s_kUnknown = {D3DFMT_UNKNOWN, VK_FORMAT_UNDEFINED, ID, 0, 1, 0, false, false,
                                 FormatConversion::None};
 
+static const FormatInfo kExpanded4444[] = {
+    {D3DFMT_A4R4G4B4, VK_FORMAT_B8G8R8A8_UNORM, ID, 2, 1, 4, false, false, FormatConversion::A4R4G4B4ToBGRA8},
+    {D3DFMT_X4R4G4B4, VK_FORMAT_B8G8R8A8_UNORM, SW(IDENTITY, IDENTITY, IDENTITY, ONE), 2, 1, 4, false, false,
+     FormatConversion::A4R4G4B4ToBGRA8},
+};
+static bool s_bPacked4444 = true;
+
+void SetPacked4444(bool bEnabled) { s_bPacked4444 = bEnabled; }
+
 const FormatInfo& GetFormatInfo(D3DFORMAT eFormat)
 {
+    if (!s_bPacked4444)
+        for (const FormatInfo& k : kExpanded4444)
+            if (k.d3d == eFormat)
+                return k;
     for (const FormatInfo& k : kFormats)
         if (k.d3d == eFormat)
             return k;
@@ -96,6 +109,18 @@ void ConvertRows(const FormatInfo& kInfo, const uint8_t* pSrc, uint32_t uiSrcPit
     {
         const uint8_t* s = pSrc + (size_t)y * uiSrcPitch;
         uint8_t* d = pDst + (size_t)y * uiDstPitch;
+        if (kInfo.conversion == FormatConversion::A4R4G4B4ToBGRA8)
+        {
+            for (uint32_t x = 0; x < uiWidth; x++)
+            {
+                const uint16_t v = (uint16_t)(s[x * 2] | (s[x * 2 + 1] << 8));
+                d[x * 4 + 0] = (uint8_t)((v & 0xF) * 17);
+                d[x * 4 + 1] = (uint8_t)(((v >> 4) & 0xF) * 17);
+                d[x * 4 + 2] = (uint8_t)(((v >> 8) & 0xF) * 17);
+                d[x * 4 + 3] = (uint8_t)((v >> 12) * 17);
+            }
+            continue;
+        }
         for (uint32_t x = 0; x < uiWidth; x++)
         {
             d[x * 4 + 0] = s[x * 3 + 0];
@@ -104,6 +129,28 @@ void ConvertRows(const FormatInfo& kInfo, const uint8_t* pSrc, uint32_t uiSrcPit
             d[x * 4 + 3] = 255;
         }
     }
+}
+
+void ConvertRowBack(const FormatInfo& kInfo, const uint8_t* pSrc, uint8_t* pDst, uint32_t uiWidth)
+{
+    if (kInfo.conversion == FormatConversion::R8G8B8ToBGRA8)
+    {
+        for (uint32_t x = 0; x < uiWidth; x++)
+            memcpy(pDst + x * 3, pSrc + x * 4, 3);
+        return;
+    }
+    if (kInfo.conversion == FormatConversion::A4R4G4B4ToBGRA8)
+    {
+        for (uint32_t x = 0; x < uiWidth; x++)
+        {
+            const uint8_t* s = pSrc + x * 4;
+            const uint16_t v = (uint16_t)((s[3] >> 4) << 12 | (s[2] >> 4) << 8 | (s[1] >> 4) << 4 | (s[0] >> 4));
+            pDst[x * 2] = (uint8_t)v;
+            pDst[x * 2 + 1] = (uint8_t)(v >> 8);
+        }
+        return;
+    }
+    memcpy(pDst, pSrc, FormatPitch(kInfo, uiWidth));
 }
 
 // ---- DDS ----------------------------------------------------------------------------------------------------------

@@ -168,7 +168,15 @@ void HK_CALL hkString::printf(const char* fmt, ...)
     while (true)
     {
         const int size = getRep().getSize();
+#ifdef _WIN32
         const int count = hkString::vsnprintf(m_string, size / 2, fmt, args);
+#else
+        // A copy per try (vsnprintf consumes it), passed by address: aarch64's va_list is a struct, not an array.
+        va_list copy;
+        va_copy(copy, args);
+        const int count = hkString::vsnprintf(m_string, size / 2, fmt, &copy);
+        va_end(copy);
+#endif
         if (count >= 0 && count < size)
         {
             getRep().m_length = count;

@@ -12,6 +12,8 @@
 //   product, an acknowledgment in the product documentation would be appreciated but is not required.
 //   2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the
 //   original software. 3. This notice may not be removed or altered from any source distribution.
+#include "RHI/Vulkan/VkBaseline.h"
+#include "RHI/Vulkan/VkFormats.h"
 #include "RHI/Vulkan/VkDevice.h"
 #include "RHI/Vulkan/VkPlatform.h"
 
@@ -179,9 +181,9 @@ bool VulkanInstance::Init(std::string& error)
         error = "no Vulkan loader (vulkan-1)";
         return false;
     }
-    if (volkGetInstanceVersion() < VK_API_VERSION_1_3)
+    if (volkGetInstanceVersion() < VK_API_VERSION_1_2)
     {
-        error = "Vulkan loader older than 1.3";
+        error = "Vulkan loader older than 1.2";
         return false;
     }
     const ValidationMode* pMode = ParseValidationMode(getenv("VK_RHI_VALIDATION"));
@@ -283,7 +285,7 @@ bool VulkanInstance::Init(std::string& error)
     VkApplicationInfo kApp = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
     kApp.pApplicationName = "Oblivion";
     kApp.pEngineName = "Gamebryo RHI";
-    kApp.apiVersion = VK_API_VERSION_1_3;
+    kApp.apiVersion = VK_API_VERSION_1_2;   // VkBaseline.h
     VkInstanceCreateInfo kInfo = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     kInfo.pApplicationInfo = &kApp;
     kInfo.enabledExtensionCount = (uint32_t)kEnable.size();
@@ -314,7 +316,7 @@ bool VulkanInstance::Init(std::string& error)
         vkCreateDebugUtilsMessengerEXT(m_hInstance, &kMsg, 0, &m_hMessenger);
     }
 
-    // Physical device: the first discrete GPU with Vulkan 1.3, else the first 1.3 device.
+    // Physical device: the first discrete GPU with what VkBaseline.h needs, else the first other one.
     vkEnumeratePhysicalDevices(m_hInstance, &uiCount, 0);
     std::vector<VkPhysicalDevice> kDevs(uiCount);
     vkEnumeratePhysicalDevices(m_hInstance, &uiCount, kDevs.data());
@@ -323,8 +325,12 @@ bool VulkanInstance::Init(std::string& error)
     {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(kDevs[i], &p);
-        if (p.apiVersion < VK_API_VERSION_1_3)
+        baseline::Support kCore = baseline::Query(kDevs[i]);
+        if (!kCore.bOk)
+        {
+            Log("Vulkan: skipping %s: missing %s", p.deviceName, kCore.kMissing.c_str());
             continue;
+        }
         int iScore = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : 1;
         if (iScore > iBestScore)
         {
@@ -334,11 +340,12 @@ bool VulkanInstance::Init(std::string& error)
     }
     if (iBest < 0)
     {
-        error = "no Vulkan 1.3 GPU";
+        error = "no GPU with Vulkan 1.2, dynamic rendering, synchronization2 and extended dynamic state";
         return false;
     }
     m_hPhysical = kDevs[iBest];
     vkGetPhysicalDeviceProperties(m_hPhysical, &m_kProps);
+    SetPacked4444(baseline::Query(m_hPhysical).b4444);
     Log("Vulkan: GPU %s, driver 0x%08X, API %u.%u.%u", m_kProps.deviceName, m_kProps.driverVersion,
         VK_API_VERSION_MAJOR(m_kProps.apiVersion), VK_API_VERSION_MINOR(m_kProps.apiVersion),
         VK_API_VERSION_PATCH(m_kProps.apiVersion));

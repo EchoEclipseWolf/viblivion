@@ -66,7 +66,7 @@ def main():
         f.write('*\n')
     tmp = tempfile.mkdtemp(prefix='deps-')
     try:
-        for name, (url, sha, prefixes) in ZIPS.items():
+        for name, (url, sha, prefixes) in (ZIPS.items() if os.name == 'nt' else ()):   # elsewhere from the system
             dest = os.path.join(DEPS, name)
             if os.path.isdir(dest) and not a.force:
                 continue

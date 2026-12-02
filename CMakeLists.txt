@@ -4,6 +4,8 @@
 #            -DCMAKE_LINKER=lld-link (SDL2/OpenAL from toolchain/get_deps.py)
 #   Linux:   cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 #            (SDL2 and OpenAL Soft from the system; minimp3 from toolchain/deps; Vulkan headers, volk and VMA vendored)
+#   macOS:   cmake -G Ninja -B build/macos -DCMAKE_PREFIX_PATH=$(brew --prefix openal-soft)
+#            (Apple clang and ld64; SDL2, OpenAL Soft, MoltenVK and shaderc from Homebrew)
 cmake_minimum_required(VERSION 3.20)
 project(Oblivion C CXX)
 
@@ -28,7 +30,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 
 set(SRC ${CMAKE_SOURCE_DIR}/src)
 set(DEPS ${CMAKE_SOURCE_DIR}/toolchain/deps)
-set(TES4_DEFINES TES4_FPS_UNLOCK TES4_X64 TES4_PTR64 TES4_SDL)
+set(TES4_DEFINES TES4_FPS_UNLOCK TES4_OBSE TES4_X64 TES4_PTR64 TES4_SDL)
 set(TES4_INCLUDES ${SRC} ${DEPS}/minimp3-48e3a08)
 
 if(WIN32)
@@ -45,14 +47,25 @@ if(WIN32)
     set(TES4_OPTIONS /Zc:threadSafeInit- /Zc:wchar_t /Zc:forScope /GF /Gy /Oi /bigobj
         -fno-delayed-template-parsing -fno-strict-aliasing -Wno-everything)
 else()
+    if(APPLE)
+        set(CMAKE_FIND_FRAMEWORK LAST)   # OpenAL Soft, not Apple's deprecated OpenAL.framework (no alext.h)
+    endif()
     find_package(SDL2 REQUIRED)
     find_package(OpenAL REQUIRED)
     # The vcprojs' WIN32 (cmake_sources.py drops it with _WIN32): Gamebryo then takes its Windows paths, which
     # Win32Compat.h covers; its other branches were never built. _WIN32 stays undefined.
     list(APPEND TES4_DEFINES WIN32)
-    list(APPEND TES4_INCLUDES ${SDL2_INCLUDE_DIRS} ${OPENAL_INCLUDE_DIR})
+    # OPENAL_INCLUDE_DIR ends in AL/ (FindOpenAL); the code includes <AL/al.h>.
+    get_filename_component(TES4_OPENAL_PARENT ${OPENAL_INCLUDE_DIR} DIRECTORY)
+    list(APPEND TES4_INCLUDES ${SDL2_INCLUDE_DIRS} ${OPENAL_INCLUDE_DIR} ${TES4_OPENAL_PARENT})
     # Win32Compat.h stands in for the Win32 API (Port/Posix/include for the system header names).
     list(PREPEND TES4_INCLUDES ${SRC}/Port/Posix/include)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+        list(PREPEND TES4_INCLUDES ${SRC}/Port/Posix/include-aarch64)   # x86 intrinsics headers -> sse2neon
+    endif()
+    if(APPLE)
+        list(PREPEND TES4_INCLUDES ${SRC}/Port/Posix/include-macos)     # glibc header names
+    endif()
     # MS compatibility as clang-cl has it (dependent-base lookup, false as a null pointer, duplicate explicit
     # instantiations); this version keeps char16_t and defines no _MSC_VER, and the GNU version keeps glibc working.
     # C units (zlib, volk) take only the MS extensions: MS compatibility drops __STDC__, which glibc needs.
@@ -60,6 +73,11 @@ else()
         "$<IF:$<COMPILE_LANGUAGE:CXX>,-fms-compatibility;-fms-compatibility-version=19.40,-fms-extensions>"
         -fgnuc-version=4.2.1 -fsigned-char -fno-strict-aliasing -fwrapv
         -fno-delete-null-pointer-checks -Wno-everything -Werror=return-type)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+        # Volatile as MSVC: acquire loads and release stores. The engine's lock-free code (hazard pointers, flags
+        # spun on) was written for x86 ordering and has no fences of its own.
+        list(APPEND TES4_OPTIONS -fms-volatile)
+    endif()
 endif()
 
 function(tes4_target name)
@@ -103,13 +121,20 @@ if(WIN32)
     set(FFMPEG_LIBRARIES ${FFMPEG_DIR}/lib/avformat.lib ${FFMPEG_DIR}/lib/avcodec.lib ${FFMPEG_DIR}/lib/avutil.lib
         ${FFMPEG_DIR}/lib/swscale.lib)
 else()
-    set(FFMPEG_DIR ${CMAKE_SOURCE_DIR}/toolchain/ffmpeg-linux-${CMAKE_SYSTEM_PROCESSOR} CACHE PATH "build_ffmpeg.sh prefix")
+    if(APPLE)
+        set(TES4_FFMPEG_TARGET macos-${CMAKE_SYSTEM_PROCESSOR})
+        set(TES4_SO .dylib)
+    else()
+        set(TES4_FFMPEG_TARGET linux-${CMAKE_SYSTEM_PROCESSOR})
+        set(TES4_SO .so)
+    endif()
+    set(FFMPEG_DIR ${CMAKE_SOURCE_DIR}/toolchain/ffmpeg-${TES4_FFMPEG_TARGET} CACHE PATH "build_ffmpeg.sh prefix")
     if(NOT EXISTS ${FFMPEG_DIR}/include/libavcodec/avcodec.h)
-        message(FATAL_ERROR "no FFmpeg in ${FFMPEG_DIR}: run toolchain/tools/build_ffmpeg.sh linux-${CMAKE_SYSTEM_PROCESSOR} ${FFMPEG_DIR}")
+        message(FATAL_ERROR "no FFmpeg in ${FFMPEG_DIR}: run toolchain/tools/build_ffmpeg.sh ${TES4_FFMPEG_TARGET} ${FFMPEG_DIR}")
     endif()
     set(FFMPEG_INCLUDE_DIRS ${FFMPEG_DIR}/include)
-    set(FFMPEG_LIBRARIES ${FFMPEG_DIR}/lib/libavformat.so ${FFMPEG_DIR}/lib/libavcodec.so ${FFMPEG_DIR}/lib/libavutil.so
-        ${FFMPEG_DIR}/lib/libswscale.so)
+    set(FFMPEG_LIBRARIES ${FFMPEG_DIR}/lib/libavformat${TES4_SO} ${FFMPEG_DIR}/lib/libavcodec${TES4_SO}
+        ${FFMPEG_DIR}/lib/libavutil${TES4_SO} ${FFMPEG_DIR}/lib/libswscale${TES4_SO})
 endif()
 set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY COMPILE_DEFINITIONS TES4_FFMPEG)
 set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY INCLUDE_DIRECTORIES ${FFMPEG_INCLUDE_DIRS})
@@ -128,8 +153,11 @@ target_compile_options(RHI PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${TES4_OPTIONS}>" 
 list(APPEND TES4_LIBS RHI)
 
 if(NOT WIN32)
-    # #pragma init_seg(lib) in these (MSVC only): their objects go first, as ELF runs initialisers in link order.
-    set(TES4_INIT_FIRST ${SRC}/TESShared/Settings/XGameSetting.cpp ${SRC}/TESShared/Settings/XINISetting.cpp
+    # #pragma init_seg(lib) in these (MSVC only): their objects go first, as ELF and Mach-O run initialisers in link
+    # order. The POSIX layer goes before them: game initialisers already open files, which takes its locks (Darwin
+    # rejects a not yet constructed mutex where glibc accepts the zeroed one).
+    set(TES4_INIT_FIRST ${SRC}/Port/Posix/Win32Posix.cpp ${SRC}/Port/Posix/FilesPosix.cpp
+        ${SRC}/TESShared/Settings/XGameSetting.cpp ${SRC}/TESShared/Settings/XINISetting.cpp
         ${SRC}/TESShared/Settings/XRegSetting.cpp)
     list(REMOVE_ITEM Oblivion_SOURCES ${TES4_INIT_FIRST})
     list(PREPEND Oblivion_SOURCES ${TES4_INIT_FIRST})
@@ -152,6 +180,29 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OAL_DIR}/bin/Win64/soft_oal.dll
                 $<TARGET_FILE_DIR:Oblivion>/OpenAL32.dll
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${FFMPEG_DIR}/bin $<TARGET_FILE_DIR:Oblivion>)
+elseif(APPLE)
+    # ld64 resolves archives that reference each other without groups. No --wrap: Win32Compat.h renames fopen.
+    # LinkFixes.cpp's folds as -alias lines, made from elf_aliases.rsp with Mach-O's leading underscore.
+    file(STRINGS ${SRC}/Port/Posix/elf_aliases.rsp TES4_ELF_ALIASES)
+    set(TES4_MACHO_ALIASES "")
+    foreach(l ${TES4_ELF_ALIASES})
+        if(l MATCHES "^--defsym=([^=]+)=(.+)$")
+            string(APPEND TES4_MACHO_ALIASES "-alias _${CMAKE_MATCH_2} _${CMAKE_MATCH_1}\n")
+        endif()
+    endforeach()
+    file(WRITE ${CMAKE_BINARY_DIR}/macho_aliases.txt "${TES4_MACHO_ALIASES}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SRC}/Port/Posix/elf_aliases.rsp)
+    target_link_libraries(Oblivion PRIVATE ${TES4_LIBS} ${SDL2_LIBRARIES} ${OPENAL_LIBRARY} ${FFMPEG_LIBRARIES})
+    target_link_options(Oblivion PRIVATE -Wl,@${CMAKE_BINARY_DIR}/macho_aliases.txt -Wl,-dead_strip)
+    # FFmpeg's dylibs (install names @rpath) go next to the binary.
+    set_target_properties(Oblivion PROPERTIES INSTALL_RPATH "@executable_path" BUILD_WITH_INSTALL_RPATH ON)
+    file(GLOB TES4_FFMPEG_SOS ${FFMPEG_DIR}/lib/*.*.dylib)
+    # The Vulkan loader too (it finds MoltenVK through its ICD manifest); the game loads it from its own folder.
+    find_library(TES4_VULKAN_LOADER NAMES vulkan.1 vulkan REQUIRED)
+    add_custom_command(TARGET Oblivion POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TES4_FFMPEG_SOS} $<TARGET_FILE_DIR:Oblivion>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TES4_VULKAN_LOADER}
+                $<TARGET_FILE_DIR:Oblivion>/libvulkan.1.dylib)
 else()
     # Libraries reference each other in both directions (the vcproj build links them as one set).
     target_link_libraries(Oblivion PRIVATE -Wl,--start-group ${TES4_LIBS} -Wl,--end-group
@@ -176,6 +227,12 @@ target_include_directories(shader_precompile PRIVATE ${SRC}/RHI/Vulkan ${TP}/sha
 target_compile_definitions(shader_precompile PRIVATE NOMINMAX)
 if(WIN32)
     target_compile_options(shader_precompile PRIVATE /EHsc)
+elseif(APPLE)
+    # shaderc loads at run time from next to the binaries (dyld does not search Homebrew's lib for bare names).
+    find_library(TES4_SHADERC NAMES shaderc_shared REQUIRED)
+    add_custom_command(TARGET shader_precompile POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TES4_SHADERC}
+                $<TARGET_FILE_DIR:shader_precompile>/libshaderc_shared.1.dylib)
 else()
     target_link_libraries(shader_precompile PRIVATE dl pthread)
     target_link_options(shader_precompile PRIVATE -fuse-ld=lld)

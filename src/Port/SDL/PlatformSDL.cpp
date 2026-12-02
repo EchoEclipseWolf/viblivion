@@ -5,6 +5,9 @@
 #include "Port/PortLog.h"
 #include "Port/SDL/PortSDL.h"
 #include <SDL.h>
+#ifdef __APPLE__
+#include <pthread.h>
+#endif
 #include <SDL_syswm.h>
 #include <SDL_vulkan.h>
 
@@ -41,7 +44,19 @@ namespace port
             return 0;
         }
         // The Vulkan backend loads its entry points through SDL's loader (VkPlatformSDL.cpp).
-        if (SDL_Vulkan_LoadLibrary(0) < 0)
+        const char* pVulkan = 0;
+#ifdef __APPLE__
+        // The loader next to the binary (CMakeLists.txt copies it): dyld does not search there for bare names.
+        std::string kVulkan;
+        if (char* pBase = SDL_GetBasePath())
+        {
+            kVulkan = std::string(pBase) + "libvulkan.1.dylib";
+            SDL_free(pBase);
+            if (access(kVulkan.c_str(), R_OK) == 0)
+                pVulkan = kVulkan.c_str();
+        }
+#endif
+        if (SDL_Vulkan_LoadLibrary(pVulkan) < 0)
             PortLog("SDL_Vulkan_LoadLibrary: %s\n", SDL_GetError());
         s_pWindow = SDL_CreateWindow(apTitle, 0, 0, 320, 240, SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN);
         if (!s_pWindow)
@@ -52,6 +67,9 @@ namespace port
         int iLeft, iTop;
         FrameBorders(iLeft, iTop);
         SDL_SetWindowPosition(s_pWindow, iLeft, iTop);
+#ifdef __APPLE__
+        SDL_RaiseWindow(s_pWindow);   // a process started from a shell is not activated; Windows focuses a new window
+#endif
         SDL_StopTextInput();   // keys come as scancodes; no IME
         SDL_ShowCursor(SDL_DISABLE);   // hidden over the client area only, as WinProc's WM_NCHITTEST did
         SDL_SysWMinfo kInfo;
@@ -80,7 +98,10 @@ namespace port
     {
         Uint64 uiStart = SDL_GetPerformanceCounter();
         // One pump, then drain: SDL_PollEvent would pump again for every event.
-        SDL_PumpEvents();
+#ifdef __APPLE__
+        if (pthread_main_np())   // Cocoa pumps on the main thread only; its waits pump for other threads
+#endif
+            SDL_PumpEvents();
         SDL_Event e;
         while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0)
         {
@@ -95,6 +116,17 @@ namespace port
                 switch (e.window.event)
                 {
                 case SDL_WINDOWEVENT_FOCUS_GAINED:
+#ifdef __APPLE__
+                    // Cocoa captures a relative mouse only with the cursor over the window: bring it in.
+                    if (SDL_GetRelativeMouseMode() && !(SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_MOUSE_FOCUS))
+                    {
+                        int iW, iH;
+                        SDL_GetWindowSize(s_pWindow, &iW, &iH);
+                        SDL_SetRelativeMouseMode(SDL_FALSE);
+                        SDL_WarpMouseInWindow(s_pWindow, iW / 2, iH / 2);
+                        SDL_SetRelativeMouseMode(SDL_TRUE);
+                    }
+#endif
                     if (s_kCallbacks.pfnActivate && !(SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_MINIMIZED))
                         s_kCallbacks.pfnActivate(true);
                     break;

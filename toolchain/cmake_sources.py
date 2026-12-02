@@ -53,12 +53,12 @@ def main(out):
             base = defines(tool)
             eh = tool.get('ExceptionHandling', '1') in ('1', 'TRUE', 'true', '2')
             rtti = tool.get('RuntimeTypeInfo', 'true').lower() not in ('false', '0')
-            srcs, props, csrcs = [], [], []
+            srcs, props, csrcs, stds = [], [], [], []
             for fe in root.iter('File'):
                 rel_src = fe.get('RelativePath')
                 if not rel_src.lower().endswith(('.cpp', '.c')):
                     continue
-                excluded, extra, as_c = False, [], tool.get('CompileAs') == '1'
+                excluded, extra, as_c, std = False, [], tool.get('CompileAs') == '1', None
                 for fc in fe.iter('FileConfiguration'):
                     if fc.get('Name') == cfgname:
                         excluded = truthy(fc.get('ExcludedFromBuild'))
@@ -69,6 +69,9 @@ def main(out):
                                 extra = [d for d in defines(t) if d not in base]
                             if t.get('CompileAs'):
                                 as_c = t.get('CompileAs') == '1'
+                            m = re.search(r'/std:(c\+\+\w+)', t.get('AdditionalOptions') or '')
+                            if m:
+                                std = m.group(1)   # the OBSE units: c++20
                 if excluded:
                     continue
                 src = resolve(os.path.join(pdir, rel_src))
@@ -77,6 +80,8 @@ def main(out):
                     csrcs.append(src)   # C under a .cpp name (zlib)
                 if extra:
                     props.append((src, extra))
+                if std:
+                    stds.append((src, std))
             names.append(name)
             lines.append('set(%s_SOURCES\n    %s)' % (name, cmake_list(srcs)))
             lines.append('set(%s_C_SOURCES\n    %s)' % (name, cmake_list(csrcs)))
@@ -86,6 +91,9 @@ def main(out):
             for src, extra in props:
                 lines.append('set_property(SOURCE "%s" APPEND PROPERTY COMPILE_DEFINITIONS %s)'
                              % (src.replace('\\', '/'), ' '.join(extra)))
+            for src, std in stds:   # after the target's own -std, so it wins; GNU mode: libstdc++ takes __int128 as integral
+                lines.append('set_property(SOURCE "%s" APPEND PROPERTY COMPILE_OPTIONS "$<IF:$<BOOL:${WIN32}>,/std:%s,-std=gnu%s>")'
+                             % (src.replace('\\', '/'), std, std[1:]))
     lines.insert(0, 'set(TES4_PROJECTS %s)' % ' '.join(names))
     new = '\n'.join(lines) + '\n'
     if not os.path.exists(out) or open(out).read() != new:

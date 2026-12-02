@@ -10,12 +10,51 @@
 #include <map>
 #include <mutex>
 #include <dlfcn.h>
-#include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
 #include <sys/mman.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <malloc.h>   // Port/Posix/include-macos
+#include <sys/sysctl.h>
+#define MAP_FIXED_NOREPLACE 0   // a hint; the address check after mmap keeps it exact
+#else
+#include <malloc.h>
 #include <sys/syscall.h>
 #include <sys/sysinfo.h>
+#endif
+
+namespace
+{
+    DWORD OsThreadId()
+    {
+#ifdef __APPLE__
+        uint64_t id = 0;
+        pthread_threadid_np(0, &id);
+        return (DWORD)id;
+#else
+        return (DWORD)syscall(SYS_gettid);
+#endif
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// MSVC's rand and srand in place of libc's (31-bit on glibc and Darwin): same generator, 15-bit results, state per
+// thread starting at 1, as the CRT keeps it.
+#ifdef __GLIBC__
+#define PORT_LIBC_NOTHROW __THROW
+#else
+#define PORT_LIBC_NOTHROW
+#endif
+static __thread unsigned int t_uiRandState = 1;
+
+extern "C" void srand(unsigned int uiSeed) PORT_LIBC_NOTHROW { t_uiRandState = uiSeed; }
+
+extern "C" int rand(void) PORT_LIBC_NOTHROW
+{
+    t_uiRandState = t_uiRandState * 214013u + 2531011u;
+    return (int)((t_uiRandState >> 16) & 0x7FFF);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Errors
@@ -355,7 +394,7 @@ namespace
         t_pThread = p;
         {
             std::unique_lock<std::mutex> l(p->kLock);
-            p->uiId = (DWORD)syscall(SYS_gettid);
+            p->uiId = OsThreadId();
             p->kCond.notify_all();
             p->kCond.wait(l, [p] { return p->bStarted; });
         }
@@ -457,7 +496,7 @@ DWORD GetCurrentThreadId()
 {
     static __thread DWORD s_uiId;
     if (!s_uiId)
-        s_uiId = (DWORD)syscall(SYS_gettid);
+        s_uiId = OsThreadId();
     return s_uiId;
 }
 
@@ -499,7 +538,32 @@ BOOL DuplicateHandle(HANDLE, HANDLE hSource, HANDLE, LPHANDLE lpTarget, DWORD, B
 DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds)
 {
     Waitable* w = AsWaitable(hHandle);
-    return w ? w->Wait(dwMilliseconds) : WAIT_FAILED;
+    if (!w)
+        return WAIT_FAILED;
+#ifdef __APPLE__
+    // Cocoa delivers events on the main thread only: a long wait there keeps moving them into SDL's queue for the
+    // thread that drains it meanwhile (the movie player). Pumping runs no game code.
+    if (pthread_main_np() && dwMilliseconds > 16 && SDL_WasInit(SDL_INIT_VIDEO))
+    {
+        const ULONGLONG uiEnd = GetTickCount64() + dwMilliseconds;
+        for (;;)
+        {
+            DWORD uiSlice = 16;
+            if (dwMilliseconds != INFINITE)
+            {
+                const ULONGLONG uiNow = GetTickCount64();
+                if (uiNow >= uiEnd)
+                    return WAIT_TIMEOUT;
+                uiSlice = (DWORD)(uiEnd - uiNow < 16 ? uiEnd - uiNow : 16);
+            }
+            const DWORD r = w->Wait(uiSlice);
+            if (r != WAIT_TIMEOUT)
+                return r;
+            SDL_PumpEvents();
+        }
+    }
+#endif
+    return w->Wait(dwMilliseconds);
 }
 
 DWORD WaitForSingleObjectEx(HANDLE hHandle, DWORD dwMilliseconds, BOOL)
@@ -883,6 +947,46 @@ SIZE_T HeapSize(HANDLE, DWORD, LPCVOID lpMem) { return malloc_usable_size((void*
 BOOL HeapValidate(HANDLE, DWORD, LPCVOID) { return TRUE; }
 SIZE_T HeapCompact(HANDLE, DWORD) { return 0; }
 
+#ifdef __APPLE__
+void GlobalMemoryStatus(LPMEMORYSTATUS p)
+{
+    memset(p, 0, sizeof(*p));
+    p->dwLength = sizeof(*p);
+    uint64_t uiTotal = 0;
+    size_t uiLen = sizeof(uiTotal);
+    sysctlbyname("hw.memsize", &uiTotal, &uiLen, 0, 0);
+    vm_statistics64_data_t kVm;
+    mach_msg_type_number_t uiCount = HOST_VM_INFO64_COUNT;
+    uint64_t uiFree = 0;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&kVm, &uiCount) == KERN_SUCCESS)
+        uiFree = (uint64_t)(kVm.free_count + kVm.inactive_count + kVm.purgeable_count) * vm_page_size;
+    p->dwTotalPhys = (SIZE_T)uiTotal;
+    p->dwAvailPhys = (SIZE_T)(uiFree < uiTotal ? uiFree : uiTotal);
+    p->dwTotalPageFile = p->dwTotalPhys;
+    p->dwAvailPageFile = p->dwAvailPhys;
+    p->dwTotalVirtual = (SIZE_T)1 << 47;
+    p->dwAvailVirtual = p->dwTotalVirtual;
+    p->dwMemoryLoad = p->dwTotalPhys ? (DWORD)(100 - p->dwAvailPhys * 100 / p->dwTotalPhys) : 0;
+}
+
+BOOL GetProcessMemoryInfo(HANDLE, PROCESS_MEMORY_COUNTERS* p, DWORD cb)
+{
+    memset(p, 0, cb);
+    p->cb = cb;
+    mach_task_basic_info_data_t kBasic;
+    mach_msg_type_number_t uiCount = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&kBasic, &uiCount) == KERN_SUCCESS)
+    {
+        p->WorkingSetSize = (SIZE_T)kBasic.resident_size;
+        p->PeakWorkingSetSize = (SIZE_T)kBasic.resident_size_max;
+    }
+    task_vm_info_data_t kVm;
+    uiCount = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&kVm, &uiCount) == KERN_SUCCESS)
+        p->PagefileUsage = p->PeakPagefileUsage = p->PrivateUsage = (SIZE_T)kVm.phys_footprint;
+    return TRUE;
+}
+#else
 void GlobalMemoryStatus(LPMEMORYSTATUS p)
 {
     struct sysinfo si;
@@ -923,6 +1027,7 @@ BOOL GetProcessMemoryInfo(HANDLE, PROCESS_MEMORY_COUNTERS* p, DWORD cb)
     }
     return TRUE;
 }
+#endif
 
 uintptr_t _beginthreadex(void*, unsigned stack, _beginthreadex_proc_type start, void* arg, unsigned flags, unsigned* id)
 {
@@ -937,9 +1042,16 @@ void _endthreadex(unsigned code) { ExitThread(code); }
 
 BOOL HeapSummary(HANDLE, DWORD, HEAP_SUMMARY* p)
 {
+#ifdef __APPLE__
+    malloc_statistics_t m;
+    malloc_zone_statistics(0, &m);
+    p->cbAllocated = m.size_in_use;
+    p->cbCommitted = p->cbReserved = m.size_allocated;
+#else
     struct mallinfo2 m = mallinfo2();
     p->cbAllocated = m.uordblks + m.hblkhd;
     p->cbCommitted = p->cbReserved = m.arena + m.hblkhd;
+#endif
     p->cbMaxReserve = 0;
     return TRUE;
 }

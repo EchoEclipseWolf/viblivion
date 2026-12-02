@@ -15,11 +15,21 @@
 #include <unordered_map>
 #include <vector>
 #include <sys/statvfs.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#define st_mtim st_mtimespec
+#define st_atim st_atimespec
+#endif
 
 #undef fopen
 // The link wraps fopen (-Wl,--wrap=fopen): the macro in Win32Compat.h is undone by <cstdio>, so every fopen in
 // the game's objects reaches OpenFile through __wrap_fopen; __real_fopen is libc's.
+#ifdef __APPLE__
+// No --wrap in ld64; libc++ keeps the Win32Compat.h macro, so only this file reaches libc's fopen.
+static FILE* __real_fopen(const char* apPath, const char* apMode) { return fopen(apPath, apMode); }
+#else
 extern "C" FILE* __real_fopen(const char* apPath, const char* apMode);
+#endif
 
 namespace
 {
@@ -889,11 +899,20 @@ UINT GetTempFileNameA(LPCSTR lpPathName, LPCSTR lpPrefixString, UINT uUnique, LP
 
 DWORD GetModuleFileNameA(HMODULE, LPSTR lpFilename, DWORD nSize)
 {
+#ifdef __APPLE__
+    char acRaw[PATH_MAX], acReal[PATH_MAX];
+    uint32_t uiSize = sizeof(acRaw);
+    if (_NSGetExecutablePath(acRaw, &uiSize) || !realpath(acRaw, acReal) || strlen(acReal) >= nSize)
+        return 0;
+    strcpy(lpFilename, acReal);
+    return (DWORD)strlen(acReal);
+#else
     ssize_t n = readlink("/proc/self/exe", lpFilename, nSize ? nSize - 1 : 0);
     if (n < 0)
         return 0;
     lpFilename[n] = 0;
     return (DWORD)n;
+#endif
 }
 
 BOOL GetDiskFreeSpaceExA(LPCSTR lpDirectoryName, PULARGE_INTEGER lpFree, PULARGE_INTEGER lpTotal, PULARGE_INTEGER lpTotalFree)
@@ -1010,7 +1029,8 @@ void _makepath(char* path, const char* drive, const char* dir, const char* fname
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Shell folders. Documents and Local AppData both live in $XDG_DATA_HOME/viblivion (TES4_USER_DIR overrides), so
+// Shell folders. Documents and Local AppData both live in $XDG_DATA_HOME/viblivion (macOS: Application Support;
+// TES4_USER_DIR overrides), so
 // saves land in .../viblivion/My Games/Oblivion and plugins.txt in .../viblivion/Local/Oblivion.
 static void MakePath(const std::string& p)
 {
@@ -1024,10 +1044,15 @@ HRESULT SHGetFolderPathA(HWND, int csidl, HANDLE, DWORD, LPSTR pszPath)
     std::string kBase;
     if (const char* e = getenv("TES4_USER_DIR"))
         kBase = e;
+#ifdef __APPLE__
+    else if (const char* h = getenv("HOME"))
+        kBase = std::string(h) + "/Library/Application Support/viblivion";
+#else
     else if (const char* x = getenv("XDG_DATA_HOME"))
         kBase = std::string(x) + "/viblivion";
     else if (const char* h = getenv("HOME"))
         kBase = std::string(h) + "/.local/share/viblivion";
+#endif
     else
         return E_FAIL;
     switch (csidl & 0xFF)

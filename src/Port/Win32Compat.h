@@ -27,8 +27,12 @@
 #include <time.h>
 #include <xmmintrin.h>
 #include <emmintrin.h>
+// MSVC's rand range: the game scales rand() by 32767 throughout; rand and srand are the CRT's (Win32Posix.cpp).
+#undef RAND_MAX
+#define RAND_MAX 0x7FFF
 #ifdef __cplusplus
 #include <new>
+#include <type_traits>
 #endif
 
 #ifdef __cplusplus
@@ -45,6 +49,9 @@ namespace port
     FILE* OpenFile(const char* apPath, const char* apMode);
 }
 // fopen resolves the path like every other file call.
+#ifdef __APPLE__
+#include <fstream>   // libc++ calls fopen inline here; parse it before the macro
+#endif
 #define fopen(p, m) port::OpenFile((p), (m))
 #endif
 
@@ -122,14 +129,26 @@ namespace port
 #define PORT_DECLSPEC_empty_bases
 
 // Structured exception handling: the guarded block always runs; handlers never do. Not with C++ exceptions on
-// (the RHI): libstdc++ uses __try itself there.
-#ifndef __cpp_exceptions
+// (the RHI) under libstdc++, which uses __try itself there.
+#if !defined(__cpp_exceptions) || defined(_LIBCPP_VERSION)
 #define __try if (1)
 #define __except(x) else if (0)
 #define __finally
 #define __leave
 #endif
 #define EXCEPTION_EXECUTE_HANDLER 1
+
+#ifdef __cplusplus
+// winnt.h: bitwise operators for a flags enum.
+#define DEFINE_ENUM_FLAG_OPERATORS(E)                                                                              \
+    inline E operator|(E a, E b) { return E((std::underlying_type<E>::type)a | (std::underlying_type<E>::type)b); } \
+    inline E& operator|=(E& a, E b) { return a = a | b; }                                                          \
+    inline E operator&(E a, E b) { return E((std::underlying_type<E>::type)a & (std::underlying_type<E>::type)b); } \
+    inline E& operator&=(E& a, E b) { return a = a & b; }                                                          \
+    inline E operator~(E a) { return E(~(std::underlying_type<E>::type)a); }                                       \
+    inline E operator^(E a, E b) { return E((std::underlying_type<E>::type)a ^ (std::underlying_type<E>::type)b); } \
+    inline E& operator^=(E& a, E b) { return a = a ^ b; }
+#endif
 #define EXCEPTION_CONTINUE_SEARCH 0
 #define GetExceptionCode() 0
 
@@ -906,6 +925,7 @@ BOOL PostMessageA(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 BOOL SwapMouseButton(BOOL fSwap);
 UINT GetDoubleClickTime();
 int GetSystemMetrics(int nIndex);
+int GetKeyNameTextA(LONG lParam, LPSTR lpString, int cchSize);   // Port/SDL/InputSDL.cpp
 SHORT GetAsyncKeyState(int vKey);
 SHORT GetKeyState(int vKey);
 #define PostMessage PostMessageA
@@ -917,6 +937,7 @@ SHORT GetKeyState(int vKey);
 #define SW_RESTORE 9
 #define SM_CXSCREEN 0
 #define SM_CYSCREEN 1
+#define SM_SWAPBUTTON 23
 #define WM_NULL 0x0000
 #define WM_CREATE 0x0001
 #define WM_DESTROY 0x0002
@@ -1082,8 +1103,28 @@ int _kbhit();
 #define ltoa _ltoa
 #define ultoa _ultoa
 #define gcvt _gcvt
+#ifdef __cplusplus
+// MSVC's secure CRT, with its array-size template forms (truncating rather than failing).
+inline int strcpy_s(char* d, size_t n, const char* s) { strncpy(d, s, n); d[n - 1] = 0; return 0; }
+template <size_t N> inline int strcpy_s(char (&d)[N], const char* s) { return strcpy_s(d, N, s); }
+inline int strcat_s(char* d, size_t n, const char* s) { strncat(d, s, n - strlen(d) - 1); return 0; }
+template <size_t N> inline int strcat_s(char (&d)[N], const char* s) { return strcat_s(d, N, s); }
+inline int fopen_s(FILE** pp, const char* p, const char* m) { *pp = fopen(p, m); return *pp ? 0 : errno; }
+inline unsigned char* _mbstok_s(unsigned char* s, const unsigned char* d, unsigned char** ctx)
+{
+    return (unsigned char*)strtok_r((char*)s, (const char*)d, (char**)ctx);
+}
+#define sscanf_s sscanf   // only numeric conversions are used: no buffer sizes to drop
+// Multibyte code pages are not emulated: every byte is a single-byte character.
+#define _MBC_SINGLE 0
+#define _MBC_LEAD 1
+#define _MBC_TRAIL 2
+inline int _mbsbtype(const unsigned char*, size_t) { return _MBC_SINGLE; }
+inline size_t _mbclen(const unsigned char*) { return 1; }
+#else
 #define strcpy_s(d, n, s) (strncpy((d), (s), (n)), (d)[(n) - 1] = 0, 0)
 #define strcat_s(d, n, s) (strncat((d), (s), (n) - strlen(d) - 1), 0)
+#endif
 #define sprintf_s snprintf
 static inline int strncpy_s(char* d, size_t n, const char* s, size_t c)
 {
@@ -1097,8 +1138,15 @@ static inline int strncpy_s(char* d, size_t n, const char* s, size_t c)
 #define vsprintf_s vsnprintf
 #if defined(__cplusplus) && !defined(NOMINMAX)
 // windows.h's min and max, as functions: macros would break the C++ headers.
-template <class A, class B> inline auto max(A a, B b) -> decltype(a > b ? a : b) { return a > b ? a : b; }
-template <class A, class B> inline auto min(A a, B b) -> decltype(a < b ? a : b) { return a < b ? a : b; }
+// By value: decltype of the conditional on two named parameters is a reference to one of them.
+template <class A, class B> inline auto max(A a, B b) -> typename std::decay<decltype(a > b ? a : b)>::type
+{
+    return a > b ? a : b;
+}
+template <class A, class B> inline auto min(A a, B b) -> typename std::decay<decltype(a < b ? a : b)>::type
+{
+    return a < b ? a : b;
+}
 #endif
 #define _snprintf_s(b, n, c, ...) snprintf((b), (n), __VA_ARGS__)
 #define _vsnprintf_s(b, n, c, f, a) vsnprintf((b), (n), (f), (a))

@@ -6,6 +6,10 @@
 #include "OBSE/Script.h"
 #include "OBSE/GameOSDepend.h"
 #include <algorithm>
+#ifndef _WIN32
+#include <cxxabi.h>
+#include <typeinfo>
+#endif
 #include "OBSE/Hooks_Input.h"
 void PrintItemType(TESForm * form)
 {
@@ -52,6 +56,21 @@ const char * GetObjectClassName(void * objBase)
 {
 	const char	* result = "<no rtti>";
 
+#ifndef _WIN32
+	// Itanium ABI: the type_info sits before the vtable; its name is mangled. One buffer per thread, as callers
+	// use the result right away.
+	static thread_local char s_acName[256];
+	if (!objBase)
+		return result;
+	const std::type_info* pType = (*(const std::type_info***)objBase)[-1];
+	if (!pType)
+		return result;
+	int iStatus = 0;
+	char* pName = abi::__cxa_demangle(pType->name(), 0, 0, &iStatus);
+	snprintf(s_acName, sizeof(s_acName), "%s", iStatus == 0 && pName ? pName : pType->name());
+	free(pName);
+	return s_acName;
+#else
 	__try
 	{
 		void		** obj = (void **)objBase;
@@ -80,6 +99,7 @@ const char * GetObjectClassName(void * objBase)
 	}
 
 	return result;
+#endif
 }
 void DumpClass(void * theClassPtr, UInt32 nIntsToDump)
 {
@@ -98,15 +118,19 @@ void DumpClass(void * theClassPtr, UInt32 nIntsToDump)
 		if (curPtr) {
 			curPtrName = GetObjectClassName((void*)curPtr);
 
+#ifdef _WIN32
 			__try
+#endif
 			{
 				otherPtr = *curPtr;
 				otherFloat = *(float*)(curPtr);
 			}
+#ifdef _WIN32
 			__except(EXCEPTION_EXECUTE_HANDLER)
 			{
 				//
 			}
+#endif
 
 			if (otherPtr) {
 				otherPtrName = GetObjectClassName((void*)otherPtr);

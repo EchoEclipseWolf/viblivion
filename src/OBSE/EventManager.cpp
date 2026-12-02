@@ -635,15 +635,19 @@ bool RemoveHandler(const char* id, EventCallback& handler)
 bool TryGetReference(TESObjectREFR* refr)
 {
 	bool bIsRefr = false;
+#ifdef _WIN32
 	__try
+#endif
 	{
 		// GameEvent derives the ref from an extra list, which may not belong to a ref at all
 		bIsRefr = refr && dynamic_cast<TESObjectREFR*>((TESForm*)refr) != NULL && LookupFormByID(refr->GetFormID()) == refr;
 	}
+#ifdef _WIN32
 	__except(EXCEPTION_EXECUTE_HANDLER)
 	{
 		bIsRefr = false;
 	}
+#endif
 
 	return bIsRefr;
 }

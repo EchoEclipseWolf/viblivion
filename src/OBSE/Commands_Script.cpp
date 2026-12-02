@@ -590,7 +590,7 @@ static bool Cmd_SetEventHandler_Parse(UInt16 numParams, const ParamInfo* paramIn
 		size_t pos_end = internal_inner.rfind("\"");
 		if (pos != std::string::npos && pos_end != std::string::npos) internal_inner = internal_inner.substr(pos + 1, pos_end - 1);
 
-		bool valid = internal_inner._Equal("first") || internal_inner._Equal("ref") || internal_inner._Equal("second") || internal_inner._Equal("object");
+		bool valid = internal_inner == "first" || internal_inner == "ref" || internal_inner == "second" || internal_inner == "object";
 		if (!valid) {
 			CompilerMessages::Show(CompilerMessages::kError_InvalidEventFilter, scriptBuf, internal_inner.data());
 			res = false;

@@ -11,7 +11,8 @@ the exe imports no D3D9 or D3DX DLL.
 
 ## Vulkan backend
 
-Vulkan 1.3 (dynamic rendering, synchronization2, extended dynamic state), `VK_KHR_push_descriptor`, and
+Vulkan 1.2 with dynamic rendering, synchronization2 and extended dynamic state 1 and 2 through their extensions on
+every device (`Vulkan/VkBaseline.h`: a 1.2 application may not use 1.3 core), `VK_KHR_push_descriptor`, and
 `VK_EXT_graphics_pipeline_library` when present. volk loads the loader at run time; VMA allocates memory.
 
 - `VkInstance.cpp`: instance, adapter/mode queries, format support, the SM3 caps report (ported from DXVK).
@@ -81,14 +82,15 @@ RenderDoc/Nsight captures show the passes; render targets are named.
 The backend sticks to valid usage and to what the implementation reports; nothing relies on driver leniency.
 
 - Requirements are written down as a Vulkan profile, `Vulkan/viblivion_profiles.json` (`VP_VIBLIVION_minimum`):
-  Vulkan 1.3 with `dynamicRendering`, `synchronization2` and `timelineSemaphore`, `VK_KHR_swapchain`, `VK_KHR_push_descriptor`,
+  Vulkan 1.2 with `timelineSemaphore`, the dynamic rendering, synchronization2 and extended dynamic state 1 and 2
+  extensions and features, `VK_KHR_swapchain`, `VK_KHR_push_descriptor`,
   `shaderClipDistance`, `textureCompressionBC` (until DXT is transcoded) and a few limits (20 push descriptors, 17 vertex
   bindings, 4 dynamic uniform buffers, 4 colour attachments). Compared with `VP_KHR_roadmap_2022` it needs far less
   (no descriptor indexing, 4096 textures, no storage or sample-rate features) but adds push descriptors, which the
   roadmap profile lacks. Device creation checks all of it and fails with a message naming what is missing.
 - Optional and used only when present: graphics pipeline libraries, `samplerAnisotropy` (clamped to
   `maxSamplerAnisotropy`), `fillModeNonSolid`, `independentBlend` (otherwise one write mask for all targets),
-  `maintenance4`, `VK_EXT_memory_priority`, `VK_EXT_pageable_device_local_memory`, linear filtering and blit support
+  `maintenance4`, `VK_EXT_4444_formats` (otherwise A4R4G4B4 expands to BGRA8), `VK_EXT_memory_priority`, `VK_EXT_pageable_device_local_memory`, linear filtering and blit support
   per format (present, `StretchRect` and mip generation fall back to nearest or skip with a log line), the first
   depth/stencil format the device supports, swapchain composite alpha and present mode from the surface caps.
 - Portability (MoltenVK): `VK_KHR_portability_enumeration` and `VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR` when
@@ -137,6 +139,12 @@ prewarm, `vk_final2` after it. Other sessions shared the GPU during both Vulkan 
 | city | 284 / 112 / 5 / 1056 | 302 / 85 / 5 / 1094 | 394 / 165 / 1 / 1071 |
 | travel | 291 / 169 / 2 / 931 | 253 / 67 / 7 / 1019 | 280 / 85 / 2 / 1000 |
 | interior | 443 / 139 / 1 / 1132 | 554 / 182 / 3 / 1064 | 584 / 184 / 7 / 1111 |
+
+macOS on MoltenVK (Apple M4 Pro, 1280x720 windowed: the 1920x1080 suite size exceeds the desktop), avg / 1% low /
+frames > 33 ms: city 218 / 124 / 12, travel 237 / 149 / 5, interior 229 / 112 / 5. Settled p99 is 5 to 10 ms in
+every cell; the long frames are first arrivals (Arena 483 ms, Waterfront 283 ms). With `bVkProfile=1` in travel the
+GPU takes 2.9 ms of a 3.7 to 4.2 ms frame (scene 1.8, water 0.7, post 0.3): close to GPU-bound, and the render worker's
+present time is the wait for it. `MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0` only moves that wait to the fence.
 
 Travel hitches, profiled with `--profile` and `bVkProfile=1` before the prewarm: in frames over 25 ms the RHI created
 almost no pipelines (0 to 31 links, under 0.6 ms in total) and spent 1 to 3 ms in draw submission; the time went to

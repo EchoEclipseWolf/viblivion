@@ -681,9 +681,8 @@ void VulkanDevice::W_ReadbackSub(TexStorage& s, uint32_t uiSub, uint8_t* pDst, u
         {
             const uint8_t* pSrc = kBuf.mapped + ((size_t)z * uiRows + y) * uiVkPitch;
             uint8_t* pOut = pDst + ((size_t)z * uiRows + y) * uiPitch;
-            if (f.conversion == FormatConversion::R8G8B8ToBGRA8)
-                for (uint32_t x = 0; x < w; x++)
-                    memcpy(pOut + x * 3, pSrc + x * 4, 3);
+            if (f.conversion != FormatConversion::None)
+                ConvertRowBack(f, pSrc, pOut, w);
             else
                 memcpy(pOut, pSrc, uiBytes);
         }

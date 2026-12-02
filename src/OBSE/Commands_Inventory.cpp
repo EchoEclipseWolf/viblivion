@@ -393,11 +393,6 @@ static TESForm* CloneForm(TESForm* formToClone)
 
 // ---- container contents
 
-static void PrintItemType(TESForm * form)
-{
-	Console_Print("%s (%s)", GetFullName(form), GetObjectClassName(form));
-}
-
 typedef std::vector<ItemChange*> ExtraDataVec;
 typedef std::map<TESForm*, UInt32> ExtraContainerMap;
 

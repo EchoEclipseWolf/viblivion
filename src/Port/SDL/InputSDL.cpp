@@ -69,6 +69,15 @@ namespace port
     static bool s_bPadsChanged;
     static bool s_bPadsInBackground;   // harness test only
 
+    // DIK code -> SDL key name, for GetKeyNameTextA.
+    static const char* DikName(UInt8 ucDik)
+    {
+        for (UInt32 i = 0; i < sizeof(s_akKeyMap) / sizeof(s_akKeyMap[0]); ++i)
+            if (s_akKeyMap[i].ucDik == ucDik)
+                return SDL_GetScancodeName((SDL_Scancode)s_akKeyMap[i].usScancode);
+        return "";
+    }
+
     void InputInit(bool abExclusiveMouse)
     {
         for (UInt32 i = 0; i < sizeof(s_akKeyMap) / sizeof(s_akKeyMap[0]); ++i)
@@ -356,5 +365,18 @@ namespace port
         return true;
     }
 }
+
+#ifndef _WIN32
+// Win32's key name from a scan code in lParam bits 16-23 (bit 24: extended), as DIK codes are.
+int GetKeyNameTextA(LONG lParam, LPSTR lpString, int cchSize)
+{
+    const UInt8 ucDik = (UInt8)(((lParam >> 16) & 0x7F) | ((lParam & (1 << 24)) ? 0x80 : 0));
+    const char* pName = port::DikName(ucDik);
+    if (!pName[0] || cchSize <= 0)
+        return 0;
+    snprintf(lpString, cchSize, "%s", pName);
+    return (int)strlen(lpString);
+}
+#endif
 
 #endif

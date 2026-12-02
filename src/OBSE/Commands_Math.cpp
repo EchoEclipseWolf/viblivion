@@ -1,3 +1,4 @@
+#include <stdexcept>
 #include "OBSE/obse_prefix.h"
 #include "OBSE/Commands_Math.h"
 #include "OBSE/ParamInfos.h"
@@ -766,7 +767,7 @@ public:
 
 	double getFirstElement() {
 		if ( !isMat )
-			throw std::exception("Not Matrix");
+			throw std::runtime_error("Not Matrix");
 
 		x = 0;
 		y = 0;
@@ -774,14 +775,14 @@ public:
 		ArrayElement* val = rows[x]->Get(y, false);
 		if ( !val || !(val->GetAsNumber(&v)) ) {
 			isMat = false;
-			throw std::exception("Element not number");
+			throw std::runtime_error("Element not number");
 		}
 		return v;
 	}
 
 	double getNextElement() {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 
 		++x;
 		if ( x >= w ) {
@@ -790,14 +791,14 @@ public:
 			if ( !is2d || y >= h ) {
 				x = 0;
 				y = 0;
-				throw std::exception("Done");
+				throw std::runtime_error("Done");
 			}
 		}
 		double v;
 		ArrayElement* val = rows[y]->Get(x, false);
 		if ( !val || !(val->GetAsNumber(&v)) ) {
 			isMat = false;
-			throw std::exception("Element not number");
+			throw std::runtime_error("Element not number");
 		}
 		return v;
 	}
@@ -807,9 +808,9 @@ public:
 	// returns the value of the first element of the original Matrix.
 	double copyEditStart(Matrix& copy) {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( copy.arr )
-			throw std::exception("Copy not empty");
+			throw std::runtime_error("Copy not empty");
 		copy.isMat = true;
 		copy.id = g_ArrayMap.CreateArray(arr->m_owningModIndex);
 		copy.arr = g_ArrayMap.Get(copy.id);
@@ -850,7 +851,7 @@ public:
 
 	Matrix copy() {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		Matrix copy = Matrix();
 		double v = copyEditStart(copy);
 		while ( y < h && x < w ) {
@@ -866,9 +867,9 @@ public:
 
 	double magnitude() {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( !isVector() )
-			throw std::exception("Not vector");
+			throw std::runtime_error("Not vector");
 
 		double mag = pow(getFirstElement(),2);
 		while ( x < w && y < h ) {
@@ -889,11 +890,11 @@ public:
 	// returns the dot (scalar) product of two vectors
 	double dot(Matrix factor) {
 		if ( !isMat || !(factor.isMat) )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( !isVector() || !(factor.isVector()) )
-			throw std::exception("Dot product defined only for vectors");
+			throw std::runtime_error("Dot product defined only for vectors");
 		if ( !(this->dimEqual(factor)) )
-			throw std::exception("Matrix dimensions incompatible");
+			throw std::runtime_error("Matrix dimensions incompatible");
 
 		double v = getFirstElement()*factor.getFirstElement();
 		while ( x < w && y < h ) {
@@ -914,11 +915,11 @@ public:
 	// returns the cross (vector) product of two vectors
 	Matrix cross(Matrix factor) {
 		if ( !isMat || !(factor.isMat) )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( !isVector() || !(factor.isVector()) )
-			throw std::exception("Cross product defined only for vectors");
+			throw std::runtime_error("Cross product defined only for vectors");
 		if ( lenVector() != 3 || factor.lenVector() != 3 )
-			throw std::exception("Cross product defined only in exactly 3 dimensions");
+			throw std::runtime_error("Cross product defined only in exactly 3 dimensions");
 		Matrix cross = Matrix(arr->m_owningModIndex, 3);
 		double a;
 		double b;
@@ -949,9 +950,9 @@ public:
 	// turns a 1d array into a 2d array with a single row.
 	Matrix rowVector() {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( is2d )
-			throw std::exception("Not vector");
+			throw std::runtime_error("Not vector");
 
 		ArrayID vecID = g_ArrayMap.CreateArray(arr->m_owningModIndex);
 		ArrayVar* vec = g_ArrayMap.Get(vecID);
@@ -971,9 +972,9 @@ public:
 	// turns a 1d array into a 2d array with a single column.
 	Matrix colVector() {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( is2d )
-			throw std::exception("Not vector");
+			throw std::runtime_error("Not vector");
 
 		ArrayID vecID = g_ArrayMap.CreateArray(arr->m_owningModIndex);
 		ArrayVar* vec = g_ArrayMap.Get(vecID);
@@ -993,7 +994,7 @@ public:
 	// returns the transpose of a matrix.
 	Matrix transpose() {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		ArrayID transID = g_ArrayMap.CreateArray(arr->m_owningModIndex);
 		ArrayVar* transpose = g_ArrayMap.Get(transID);
 		if ( !is2d )
@@ -1029,9 +1030,9 @@ public:
 	// returns the sum along the diagonal of a square matrix
 	double trace() {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( h != w )
-			throw std::exception("Not square");
+			throw std::runtime_error("Not square");
 		if ( !is2d ) {
 			if ( h == 1 ) {
 				double v;
@@ -1039,7 +1040,7 @@ public:
 				return v;
 			}
 			else
-				throw std::exception("Not square");
+				throw std::runtime_error("Not square");
 		}
 		else {
 			double tr = 0;
@@ -1055,9 +1056,9 @@ public:
 	// returns the determinant of a square matrix
 	double determinant() {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( h != w )
-			throw std::exception("Not square");
+			throw std::runtime_error("Not square");
 
 		// determinant of a 1x1 matrix is just whatever the number is
 		if ( h == 1 ) {
@@ -1066,7 +1067,7 @@ public:
 			return v;
 		}
 		else if ( !is2d )
-			throw std::exception("Not square");
+			throw std::runtime_error("Not square");
 
 		// easy formula for 2x2 matrix
 		else if ( h == 2 ) {
@@ -1160,7 +1161,7 @@ public:
 	// switches the positions of two rows in a matrix.
 	void swapRows(double i, double j) {
 		if ( i > h || j > h )
-			throw std::exception("Index out of bounds");
+			throw std::runtime_error("Index out of bounds");
 		if ( i != j ) {
 			ArrayVar* tmp = rows[j];
 			rows[j] = rows[i];
@@ -1177,9 +1178,9 @@ public:
 	// the pointer will be nulled.
 	Matrix rref(Matrix* inv = NULL) {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( !is2d )
-			throw std::exception("RREF on 1d arrays ambiguous");
+			throw std::runtime_error("RREF on 1d arrays ambiguous");
 		Matrix rref = copy();
 
 		if ( rref.isVector() ) {
@@ -1338,13 +1339,13 @@ public:
 		if ( invPtr )
 			return inv;
 		else
-			throw std::exception("Matrix not invertible");
+			throw std::runtime_error("Matrix not invertible");
 	}
 
 	// scales a matrix
 	Matrix operator*(double scalar) {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		Matrix product = Matrix();
 		double v = copyEditStart(product) * scalar;
 		while ( x < w && y < h ) {
@@ -1361,16 +1362,16 @@ public:
 	// short-hand for scaling a matrix by a reciprocal.
 	Matrix operator/(double scalar) {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		return *this * (1/scalar);
 	}
 
 	// adds two matrices together
 	Matrix operator+(Matrix addend) {
 		if ( !isMat || !(addend.isMat) )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( !(this->dimEqual(addend)) )
-			throw std::exception("Matrix dimensions incompatible");
+			throw std::runtime_error("Matrix dimensions incompatible");
 		Matrix sum = Matrix();
 		double v = copyEditStart(sum) + addend.getFirstElement();
 		while ( x < w && y < h ) {
@@ -1387,9 +1388,9 @@ public:
 	// subtracts one matrix from another
 	Matrix operator-(Matrix subtrahend) {
 		if ( !isMat || !(subtrahend.isMat) )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( !(this->dimEqual(subtrahend)) )
-			throw std::exception("Matrix dimensions incompatible");
+			throw std::runtime_error("Matrix dimensions incompatible");
 		Matrix difference = Matrix();
 		double v = copyEditStart(difference) - subtrahend.getFirstElement();
 		while ( x < w && y < h ) {
@@ -1406,9 +1407,9 @@ public:
 	// returns the matrix multiplication of two matrices
 	Matrix operator*(Matrix factor) {
 		if ( !isMat )
-			throw std::exception("Not matrix");
+			throw std::runtime_error("Not matrix");
 		if ( !is2d && !(factor.is2d) )
-			throw std::exception("Matrix dimensions ambiguous");
+			throw std::runtime_error("Matrix dimensions ambiguous");
 
 		double height;
 		double width;
@@ -1430,7 +1431,7 @@ public:
 			length = 1;
 		}
 		else
-			throw std::exception("Matrix dimensions incompatible");
+			throw std::runtime_error("Matrix dimensions incompatible");
 
 		ArrayID prodID = g_ArrayMap.CreateArray(arr->m_owningModIndex);
 		ArrayVar* product = g_ArrayMap.Get(prodID);

@@ -2,6 +2,7 @@
 // plain state setters. Resources are in VkResources.cpp, draws in VkDraw.cpp.
 #define VMA_IMPLEMENTATION
 #include "RHI/Vulkan/VkDevice.h"
+#include "RHI/Vulkan/VkBaseline.h"
 #include "RHI/Vulkan/VkPlatform.h"
 
 #include <vulkan/vulkan_beta.h>  // VK_KHR_portability_subset
@@ -223,25 +224,21 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         return false;
     }
 
-    // Features.
-    VkPhysicalDeviceVulkan13Features k13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    // Features: Vulkan 1.2 core plus extensions (VkBaseline.h).
+    const baseline::Support kCore = baseline::Query(m_hPhysical);
     VkPhysicalDeviceVulkan12Features k12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-    k12.pNext = &k13;
     VkPhysicalDeviceFeatures2 kF2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     kF2.pNext = &k12;
     vkGetPhysicalDeviceFeatures2(m_hPhysical, &kF2);
-    if (!k13.dynamicRendering || !k13.synchronization2 || !k12.timelineSemaphore)
+    if (!kCore.bOk || !k12.timelineSemaphore)
     {
-        error = "dynamicRendering/synchronization2/timelineSemaphore missing";
+        error = "missing: " + kCore.kMissing + (k12.timelineSemaphore ? "" : "timelineSemaphore");
         return false;
     }
-    VkPhysicalDeviceVulkan13Features e13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
-    e13.dynamicRendering = VK_TRUE;
-    e13.synchronization2 = VK_TRUE;
-    e13.maintenance4 = k13.maintenance4;  // relaxed vertex/fragment interface matching
+    baseline::Enable kCoreEnable;
     VkPhysicalDeviceVulkan12Features e12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     e12.timelineSemaphore = VK_TRUE;
-    e12.pNext = &e13;
+    e12.pNext = baseline::Chain(kCoreEnable, kCore, 0);
     VkPhysicalDeviceFeatures2 eF2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     eF2.pNext = &e12;
     const VkPhysicalDeviceFeatures& a = kF2.features;
@@ -306,6 +303,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     akQueues[1].queueCount = 1;
     akQueues[1].pQueuePriorities = afPriority + 1;
     std::vector<const char*> kExt = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME};
+    kExt.insert(kExt.end(), kCore.kExtensions.begin(), kCore.kExtensions.end());
     // Graphics pipeline libraries: shaders compile when the engine creates them, draws only link.
     uint32_t uiExtCount = 0;
     vkEnumerateDeviceExtensionProperties(m_hPhysical, 0, &uiExtCount, 0);
@@ -383,13 +381,13 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         kExt.push_back(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
         kExt.push_back(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME);
         kGplEnable.graphicsPipelineLibrary = VK_TRUE;
-        kGplEnable.pNext = e13.pNext;
-        e13.pNext = &kGplEnable;
+        kGplEnable.pNext = e12.pNext;
+        e12.pNext = &kGplEnable;
     }
     if (bPortability)
     {
-        kPortQuery.pNext = e13.pNext;  // enable exactly what is supported
-        e13.pNext = &kPortQuery;
+        kPortQuery.pNext = e12.pNext;  // enable exactly what is supported
+        e12.pNext = &kPortQuery;
     }
     // Memory priorities (render targets stay resident longest) and letting the OS page device memory.
     VkPhysicalDeviceMemoryPriorityFeaturesEXT kPrio = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT};
@@ -409,14 +407,14 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         if (m_bMemoryPriority)
         {
             kExt.push_back(VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME);
-            kPrio.pNext = e13.pNext;
-            e13.pNext = &kPrio;
+            kPrio.pNext = e12.pNext;
+            e12.pNext = &kPrio;
         }
         if (bPageable)
         {
             kExt.push_back(VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME);
-            kPage.pNext = e13.pNext;
-            e13.pNext = &kPage;
+            kPage.pNext = e12.pNext;
+            e12.pNext = &kPage;
         }
     }
     VkDeviceCreateInfo kInfo = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
@@ -432,6 +430,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
         return false;
     }
     volkLoadDevice(m_hDevice);
+    baseline::LoadEntryPoints(kCore);
     vkGetDeviceQueue(m_hDevice, m_uiQueueFamily, 0, &m_hQueue);
     vkGetDeviceQueue(m_hDevice, m_uiXferFamily, uiXferIndex, &m_hXferQueue);
     Log("Vulkan: uploads on %s (family %u, queue %u)%s",
@@ -445,7 +444,7 @@ bool VulkanDevice::Init(HWND hFocusWindow, D3DPRESENT_PARAMETERS* pParams, std::
     kAlloc.physicalDevice = m_hPhysical;
     kAlloc.device = m_hDevice;
     kAlloc.instance = m_hInstance;
-    kAlloc.vulkanApiVersion = VK_API_VERSION_1_3;
+    kAlloc.vulkanApiVersion = VK_API_VERSION_1_2;
     // Smaller blocks than VMA's 256 MB: less committed-but-unused memory after cells unload.
     kAlloc.preferredLargeHeapBlockSize = (VkDeviceSize)(m_kLimits.heapBlockMB ? m_kLimits.heapBlockMB : 16) << 20;
     // Empty blocks kept for reuse: freeing them and allocating new ones at a cell change leaves both committed while
