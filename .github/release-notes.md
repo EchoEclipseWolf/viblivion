@@ -1,5 +1,5 @@
-You need a legal copy of Oblivion. Each archive has a VIBLIVION-README.txt with these steps. Every platform needs
-Vulkan 1.2.
+Needs the original 2006 Oblivion (Game of the Year Deluxe, Steam or GOG), not Oblivion Remastered, and Vulkan 1.2.
+Steps are also in each archive's VIBLIVION-README.txt.
 
 Windows: extract into your Oblivion folder and run Oblivion64.exe.
 

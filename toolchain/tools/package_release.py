@@ -20,12 +20,16 @@ PLATFORMS = ('windows-x64', 'linux-x86_64', 'linux-aarch64', 'macos-arm64')
 HOW_TO = {
     'windows': """viblivion {version}
 
+Needs the original 2006 Oblivion, not Oblivion Remastered.
+
 1. Extract this archive into your Oblivion folder, next to Oblivion.exe and Data.
 2. Run Oblivion64.exe.
 
 Saves are the original game's. Needs Vulkan 1.2.
 """,
     'linux': """viblivion {version}
+
+Needs the original 2006 Oblivion, not Oblivion Remastered.
 
 1. Install SDL2, OpenAL Soft 1.23+ and shaderc:
      Debian, Ubuntu: sudo apt install libsdl2-2.0-0 libopenal1 libshaderc1
@@ -38,6 +42,8 @@ Saves are the original game's. Needs Vulkan 1.2.
 Saves go to ~/.local/share/viblivion. Needs Vulkan 1.2.
 """,
     'macos': """viblivion {version}
+
+Needs the original 2006 Oblivion, not Oblivion Remastered.
 
 1. Extract this archive into a folder holding the game's Data.
 2. Run this once in Terminal:

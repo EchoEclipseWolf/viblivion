@@ -6,15 +6,18 @@ built from a source reconstruction of the original game.
 Built on [tes4decomp-public](https://github.com/SurDno/tes4decomp-public) by [SurDno](https://github.com/SurDno). All
 decompilation credit goes to that project.
 
-You need a legal copy of Oblivion. This repository contains no game data.
+Needs the original 2006 Oblivion (Game of the Year Deluxe, Steam or GOG), not Oblivion Remastered. No game data
+included.
 
 ## Highlights
 
-- Runs natively on Windows, Linux, Mac and Nintendo Switch.
-- No frame cap, and physics that stays stable at any frame rate.
-- Full controller support in every menu, with an on-screen keyboard.
-- Mods that use OBSE scripts work without installing OBSE.
-- Plays handheld on the Switch at 45 to 60 fps.
+- Native on Windows, Linux, Mac and Switch.
+- 64-bit: big mod lists no longer run out of memory.
+- Fewer open-world stutters.
+- No frame cap, stable physics at any frame rate.
+- Controller support in every menu, with an on-screen keyboard.
+- OBSE script mods work without OBSE.
+- 45 to 60 fps handheld on Switch.
 
 ## Building
 
