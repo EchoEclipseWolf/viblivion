@@ -8,14 +8,13 @@ decompilation credit goes to that project.
 
 You need a legal copy of Oblivion. This repository contains no game data.
 
-## Features
+## Highlights
 
-- Vulkan renderer in place of Direct3D 9.
-- SDL2 input and windowing, OpenAL Soft audio.
-- Gamepad support in every menu, with an on-screen keyboard.
-- OBSE built in.
-- Uncapped frame rate with fixed-step physics.
-- Nintendo Switch homebrew build, 45 to 60 fps handheld.
+- Runs natively on Windows, Linux, Mac and Nintendo Switch.
+- No frame cap, and physics that stays stable at any frame rate.
+- Full controller support in every menu, with an on-screen keyboard.
+- Mods that use OBSE scripts work without installing OBSE.
+- Plays handheld on the Switch at 45 to 60 fps.
 
 ## Building
 
