@@ -394,6 +394,10 @@ MemoryPool* MemoryPool::pMemoryPoolsBySize[0x81];
 // FUNCTION PC1.2.1 0x00401F40 XB1.2.1 0x82111748 PC1.2 0x00401F50 PC1.1 0x00401FE0 PC1.0 0x00401F60 XB1.0 ?.
 void MemoryHeap::CreatePool(UInt32 blockSize, UInt32 poolSize, const char* name)
 {
+#ifdef TES4_PTR64
+    if (bNoPools)
+        return;   // a failed pool's destructor frees its never-set page table
+#endif
     if (blockSize >= 8)
     {
         UInt32 align = iDefaultAlignment;
