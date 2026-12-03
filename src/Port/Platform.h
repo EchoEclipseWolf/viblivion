@@ -82,6 +82,11 @@ namespace port
     struct XPadState { UInt16 usButtons; UInt8 ucLeftTrigger, ucRightTrigger; SInt16 sThumbLX, sThumbLY, sThumbRX, sThumbRY; };
     bool InputPollXPad(UInt32 auiPad, XPadState& akState);
     void InputRumbleXPad(UInt32 auiPad, UInt16 ausLow, UInt16 ausHigh);   // zero stops it
+    // Whose button art a controller wears, for the prompt glyphs (GamepadUI::GlyphTexture).
+    enum PadFamily { PAD_FAMILY_XBOX, PAD_FAMILY_PLAYSTATION, PAD_FAMILY_NINTENDO, PAD_FAMILY_STEAMDECK, PAD_FAMILY_GENERIC };
+    PadFamily InputPadFamily(UInt32 auiPad);   // an InputPollXPad slot; Xbox when empty
+    // The prompt glyphs the port ships, as a folder path ending in a separator; "" when they are missing.
+    const char* GlyphDir();
     // Harness: a scripted virtual controller (attached on first use; reports while the window is inactive).
     // aiButton is an SDL_GameControllerButton, aiAxis an SDL_GameControllerAxis (-32768..32767).
     bool InputVirtualPadButton(int aiButton, bool abDown);

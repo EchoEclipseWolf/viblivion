@@ -265,6 +265,7 @@ elseif(NX)
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${NX_ROMFS}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${NX_ROMFS}
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/toolchain/switch/preset.txt ${NX_ROMFS}/preset.txt
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/toolchain/glyphs ${NX_ROMFS}/Glyphs
         COMMAND ${NX_TOOLS}/elf2nro $<TARGET_FILE:Oblivion> ${CMAKE_BINARY_DIR}/Oblivion.nro --icon=${NX_ICON}
                 --nacp=${CMAKE_BINARY_DIR}/Oblivion.nacp --romfsdir=${NX_ROMFS}
         DEPENDS Oblivion ${CMAKE_BINARY_DIR}/Oblivion.nacp ${NX_ICON} ${CMAKE_SOURCE_DIR}/toolchain/switch/preset.txt
@@ -282,6 +283,11 @@ else()
     file(GLOB TES4_FFMPEG_SOS ${FFMPEG_DIR}/lib/*.so.*)
     add_custom_command(TARGET Oblivion POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TES4_FFMPEG_SOS} $<TARGET_FILE_DIR:Oblivion>)
+endif()
+if(NOT NX)
+    # Controller prompt glyphs (GamepadUI::GlyphTexture) beside the binary; the Switch carries them in romfs.
+    add_custom_command(TARGET Oblivion POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/toolchain/glyphs $<TARGET_FILE_DIR:Oblivion>/Glyphs)
 endif()
 
 # Build-time SPIR-V of the game's shader packages into VkShaders next to the binary, as build_x64.py does, so a first

@@ -27,8 +27,17 @@
 #include "TESShared/MenuGameSettings.h"
 #ifdef TES4_GAMEPAD_UI
 #include "Port/Platform.h"
+#include "TESShared/FileIO/FileFinder.h"
+#include <math.h>
 #endif
 extern SettingT<GameSettingCollection> sNo;
+#ifdef TES4_GAMEPAD_UI
+// A UI mod's loose controls_menu.xml is up: the retail per-device pages run on it instead of the built-in table.
+static bool s_bModLayout;
+// The built-in first page's stick look slider and its marker (horiz_floating_scroll's user6).
+enum { PAD_SLIDER_ID = 99, PAD_SLIDER_MARKER_ID = 100 };
+extern SettingT<INISettingCollection> fJoystickLookSensitivity;
+#endif
 extern SettingT<GameSettingCollection> sNoDevice;
 
 // FUNCTION PC1.2.1 0x00587520 XB1.2.1 0x822E7988 PC1.2 0x005874F0 PC1.1 0x0057A950 PC1.0 0x0057AB20 XB1.0 ?.
@@ -57,6 +66,20 @@ void ControlsMenu::DoStillDown(SInt32 aiID, Tile* apTarget)
         apTarget->Set(Tile::eUser9, (float)(int)fmarker);
         apTarget->Set(Tile::eUser9, 0.0f);
     }
+#ifdef TES4_GAMEPAD_UI
+    else if (aiID == PAD_SLIDER_MARKER_ID && !s_bModLayout)   // dragged as the mouse slider's marker
+    {
+        Tile* pSlider = Tile::SearchForTileByID(pMenu, PAD_SLIDER_ID);
+        InterfaceManager* pim = InterfaceManager::Instance(false, true);
+        if (pSlider)
+        {
+            float fmarker = ((float)pim->GetCursorX() - pSlider->GetRealX()) / apTarget->GetFloat(Tile::eUser8);
+            apTarget->Set(Tile::eUser9, -1000000000.0f);
+            apTarget->Set(Tile::eUser9, (float)(int)fmarker);
+            apTarget->Set(Tile::eUser9, 0.0f);
+        }
+    }
+#endif
     else if (GetIndex(aiID) == eVerticalScrollMarker)
     {
         InterfaceManager* pim = InterfaceManager::Instance(false, true);
@@ -109,6 +132,14 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
 {
     if (pActive)
         return;
+#ifdef TES4_GAMEPAD_UI
+    if (aiID > 0xD && !s_bModLayout)
+    {
+        if (aiID < CELL_END && !bSuppress)
+            BeginBinding(apTarget);
+        return;
+    }
+#endif
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     if (aiID > 0 && aiID <= 0xD)
 #endif
@@ -119,10 +150,18 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
             pMenu->Set(Tile::eUser0, 1.0f);
         else
         {
+#ifdef TES4_GAMEPAD_UI  // retail's ends on a curve: the default sits near the middle, not low on a line
+            fMouseSensitivity.uValue.f = 0.0005f * powf(20.0f, pTiles[4]->GetFloat(Tile::eUser7) / 100.0f);
+#else
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
             fMouseSensitivity.uValue.f = pTiles[4]->GetFloat(Tile::eUser7) * 0.000095f + 0.0005f;
 #else
             fMouseSensitivity.uValue.f = pTiles[4]->GetFloat(Tile::eUser7) / 100.0 * 0.0095f + 0.0005f;
+#endif
+#endif
+#ifdef TES4_GAMEPAD_UI  // the stick's slider: a quarter to four times the default, the default mid-way
+            if (Tile* pPadSlider = s_bModLayout ? 0 : Tile::SearchForTileByID(pMenu, PAD_SLIDER_ID))
+                fJoystickLookSensitivity.uValue.f = 0.002f * powf(4.0f, (pPadSlider->GetFloat(Tile::eUser7) - 50.0f) / 50.0f);
 #endif
             appMain->GetControls()->SaveControls();
 #ifdef TES4_GAMEPAD_UI
@@ -136,9 +175,18 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
     {
         InterfaceManager::PlayMenuSound(MENU_SOUND_OK);
         BSStringT<char> strconfirm;
+#ifdef TES4_GAMEPAD_UI  // one table for every device: they all reset
+        char tmp[96];
+        if (!s_bModLayout)
+            _snprintf(tmp, sizeof(tmp) - 1, "%s / %s / %s", *psDevice[DEVICE_KEYBOARD], *psDevice[DEVICE_MOUSE], *psDevice[DEVICE_JOYSTICK]);
+        else
+            strncpy(tmp, psDevice[eCurrentDevice] ? *psDevice[eCurrentDevice] : "", sizeof(tmp) - 1);
+        tmp[sizeof(tmp) - 1] = 0;
+#else
         char tmp[16];
         const char** entry = psDevice[eCurrentDevice];
         strcpy(tmp, entry ? *entry : 0);
+#endif
         _mbsupr((unsigned char*)tmp);
         strconfirm.SPrintF("%s %s %s?", sConfirmReset1.String(), tmp, sConfirmReset2.String());
         Interface::CreateMessageMenu(strconfirm.m_data, ConfirmResetToDefaults, 1, sNo.String(), sYes.String(), 0);
@@ -160,6 +208,10 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
     case 9:
         InterfaceManager::PlayMenuSound(MENU_SOUND_OK);
         this->pMenu->Set(Tile::eUser0, 2.0f);
+#ifdef TES4_GAMEPAD_UI
+        if (Controls::PadUI() && !s_bModLayout)
+            FocusCell(GetCell((SInt32)pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser7), false));
+#endif
         break;
     case 8:
         InterfaceManager::PlayMenuSound(MENU_SOUND_NEXT_PREVIOUS);
@@ -188,21 +240,92 @@ bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVal
         return false;
     if (pActive)
     {
-        if (eCurrentDevice != DEVICE_JOYSTICK && aeButton == Interface::eButtonB)
-            bUpdate = 1;   // a key or mouse row: B gives up waiting
-        return aeButton != Interface::eButtonNone;   // on the joystick page the press is DoIdle's new binding
+        bool bKeysWait = s_bModLayout ? eCurrentDevice != DEVICE_JOYSTICK : pActive->GetFloat(Tile::eID) < CELL_PAD;
+        if (bKeysWait && aeButton == Interface::eButtonB)
+            bUpdate = 1;   // a key or mouse wait: B gives up
+        return aeButton != Interface::eButtonNone;   // a pad wait: the press is the new binding
     }
+    bool bTable = pMenu->GetFloat(Tile::eUser0) == 2.0f;
     if (aeButton == Interface::eButtonB)
     {
         DoClick(1, pTiles[eReturnButton]);
+        if (bTable && !s_bModLayout)   // off the hidden table; the next d-pad press picks a tile on the first page
+            InterfaceManager::Instance(false, true)->SetCurrentFocusTarget(0, 0xFDD, 0);
         return true;
     }
-    if (aeButton == Interface::eButtonY && pMenu->GetFloat(Tile::eUser0) == 2.0f)
+    if (aeButton == Interface::eButtonY && bTable)
     {
         DoClick(10, pTiles[eDefaults]);
         return true;
     }
-    return false;
+    if (s_bModLayout)   // the retail pages take B and Y only
+        return false;
+    if (!bTable)
+    {
+        if (aeButton != Interface::eButtonX)
+            return false;
+        DoClick(9, pTiles[eMore]);
+        return true;
+    }
+    Tile* pFocus = InterfaceManager::Instance(false, true)->GetCurrentFocusTarget();
+    SInt32 iID = pFocus && pFocus->GetMenu() == this ? (SInt32)pFocus->GetFloat(Tile::eID) : 0;
+    bool bCell = iID >= CELL_KEYS && iID < CELL_END;
+    if (aeButton == Interface::eButtonX)
+    {
+        if (bCell)
+            ClearBinding(pFocus);
+        return true;
+    }
+    SInt32 iTop = (SInt32)pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser7);
+    SInt32 iPage = (SInt32)pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser8);
+    SInt32 iStep;
+    switch (aeButton)
+    {
+    case Interface::eButtonDPadUp:
+        iStep = -1;
+        break;
+    case Interface::eButtonDPadDown:
+        iStep = 1;
+        break;
+    case Interface::eButtonLB:
+        iStep = -iPage;
+        break;
+    case Interface::eButtonRB:
+        iStep = iPage;
+        break;
+    case Interface::eButtonDPadLeft:
+    case Interface::eButtonDPadRight:
+        iStep = 0;
+        break;
+    default:
+        return false;
+    }
+    if (!bCell)   // nothing in the table focused: its top row showing
+    {
+        FocusCell(GetCell(iTop, false));
+        return true;
+    }
+    bool bPad = iID >= CELL_PAD;
+    SInt32 iRow = (SInt32)pFocus->GetParent()->GetFloat(Tile::eUser0);
+    Tile* pNext;
+    if (!iStep)
+        pNext = GetCell(iRow, aeButton == Interface::eButtonDPadRight);
+    else
+    {
+        SInt32 iRows = (SInt32)pTiles[eListRect]->GetFloat(Tile::eChildCount);
+        SInt32 iTo = iRow + iStep;
+        if (iTo < 0)
+            iTo = 0;
+        if (iTo > iRows - 1)
+            iTo = iRows - 1;
+        pNext = GetCell(iTo, bPad);
+    }
+    if (pNext && pNext != pFocus && pNext->GetFloat(Tile::eTarget) == 2.0f)
+    {
+        InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);
+        FocusCell(pNext);
+    }
+    return true;
 }
 #endif
 #endif
@@ -368,6 +491,13 @@ void ControlsMenu::DoIdle()
         OptionsMenu::Show();
     }
 #else
+#ifdef TES4_GAMEPAD_UI
+    if (!s_bModLayout)
+    {
+        IdleBindings();
+        return;
+    }
+#endif
     if (bUpdate)
     {
         const char** control = psDevice[eCurrentDevice];
@@ -529,7 +659,11 @@ void ControlsMenu::ConfirmResetToDefaults()
         ControlsMenu* pMenu = dynamic_cast<ControlsMenu*>(pTile ? pTile->GetMenu() : 0);
         if (pMenu)
         {
+#ifdef TES4_GAMEPAD_UI
+            appMain->GetControls()->ResetControlMap(s_bModLayout ? (SInt32)pMenu->eCurrentDevice : 3);   // the table: every device
+#else
             appMain->GetControls()->ResetControlMap(pMenu->eCurrentDevice);
+#endif
             pMenu->bUpdate = 1;
         }
     }
@@ -689,6 +823,895 @@ extern SettingT<INISettingCollection> fMouseSensitivity;
 // GLOBAL PC1.2.1 0x00B14F38 XB1.2.1 ? PC1.2 0x00B14F38 PC1.1 0x00AFDF9C PC1.0 0x00AE4844 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> bInvertYValues;
 
+#ifdef TES4_GAMEPAD_UI
+// Built-in layout (game art and prefabs); split because MSVC caps one string literal at 16 KB.
+static const char kacControlsXML[] = R"XML(
+<menu name="ControlsMenu">
+	<class> &ControlsMenu; </class>
+	<stackingtype> &no_click_past; </stackingtype>
+	<alpha> 0 </alpha>
+	<locus> &true; </locus>
+	<explorefade> 0.25 </explorefade>
+	<user0> 1 </user0>
+	<user1> 60 </user1>
+	<user2> <copy src="strings()" trait="_move"/> </user2>
+	<user3> <copy src="strings()" trait="_look"/> </user3>
+	<user4> &true; </user4>
+	<user5> </user5>
+	<user6> </user6>
+	<user7> </user7>
+	<user8> </user8>
+	<user9> </user9>
+	<user10> </user10>
+	<user11> </user11>
+	<user12> 300 </user12>
+	<user13> 240 </user13>
+	<user14> 140 </user14>
+	<red> 117 </red>
+	<green> 59 </green>
+	<blue> 33 </blue>
+	<_button_buffer> 50 </_button_buffer>
+	<rect name="controls_background">
+		<include src="generic_background.xml"/>
+		<user0> <copy src="screen()" trait="width"/> <sub> 160 </sub> <min> 1160 </min> </user0>
+		<user1> 760 </user1>
+		<_top1> <copy src="me()" trait="height"/> <sub> 560 </sub> <div> 2 </div> </_top1>
+		<_left1> <copy src="me()" trait="width"/> <div> 2 </div> <sub> 230 </sub> </_left1>
+		<_right1> <copy src="me()" trait="width"/> <div> 2 </div> <add> 190 </add> </_right1>
+		<x> <copy src="screen()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+		<y> <copy src="screen()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
+		<_page1> <copy src="ControlsMenu" trait="user0"/> <eq> 1 </eq> </_page1>
+		<_page2> <copy src="ControlsMenu" trait="user0"/> <eq> 2 </eq> </_page2>
+		<_page2_idle> <copy src="me()" trait="_page2"/> <and src="ControlsMenu" trait="user4"/> </_page2_idle>
+
+		<text name="controls_sensitivity_label">
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<string> <copy src="strings()" trait="_mousesensitivity"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+			<y> <copy src="parent()" trait="_top1"/> <add> 40 </add> </y>
+		</text>
+		<image name="controls_sensitivity_marker">
+			<id> &generic; </id>
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<target> &true; </target>
+			<filename> Menus\Dialog\dialog_selection_full.dds </filename>
+			<alpha>
+				<copy> 255 </copy>
+				<mul>
+					<copy src="me()" trait="mouseover"/>
+					<add src="controls_sensitivity_slider" trait="_mouseover_any"/>
+					<min> 1 </min>
+				</mul>
+			</alpha>
+			<width> 640 </width>
+			<height> 64 </height>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+			<y> <copy src="controls_sensitivity_label" trait="y"/> <add src="controls_sensitivity_label" trait="height"/> </y>
+			<locus> &true; </locus>
+			<xdefault> &true; </xdefault>
+			<xleft> <ref src="child(horizontal_scroll_left)" trait="clicked"/> </xleft>
+			<xright> <ref src="child(horizontal_scroll_right)" trait="clicked"/> </xright>
+			<xbuttonlb> <ref src="child(horizontal_scroll_leftside)" trait="clicked"/> </xbuttonlb>
+			<xbuttonrb> <ref src="child(horizontal_scroll_rightside)" trait="clicked"/> </xbuttonrb>
+			<image name="controls_sensitivity_marker_end">
+				<depth> 2 </depth>
+				<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
+				<alpha> <copy src="parent()" trait="alpha"/> </alpha>
+				<width> 104 </width>
+				<height> 64 </height>
+				<x> <copy src="parent()" trait="width"/> <sub> 100 </sub> </x>
+				<y> 0 </y>
+			</image>
+			<image name="controls_sensitivity_slider">
+				<include src="horiz_floating_scroll.xml"/>
+				<id> 5 </id>
+				<depth> 3 </depth>
+				<x> 120 </x>
+				<y> 24 </y>
+				<user6> 6 </user6>
+				<user8> &false; </user8>
+			</image>
+		</image>
+
+		<text name="controls_pad_sensitivity_label">
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<string> <copy src="ControlsMenu" trait="user11"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+			<y> <copy src="parent()" trait="_top1"/> <add> 170 </add> </y>
+		</text>
+		<image name="controls_pad_sensitivity_marker">
+			<id> &generic; </id>
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<target> &true; </target>
+			<filename> Menus\Dialog\dialog_selection_full.dds </filename>
+			<alpha>
+				<copy> 255 </copy>
+				<mul>
+					<copy src="me()" trait="mouseover"/>
+					<add src="controls_pad_sensitivity_slider" trait="_mouseover_any"/>
+					<min> 1 </min>
+				</mul>
+			</alpha>
+			<width> 640 </width>
+			<height> 64 </height>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+			<y> <copy src="controls_pad_sensitivity_label" trait="y"/> <add src="controls_pad_sensitivity_label" trait="height"/> </y>
+			<locus> &true; </locus>
+			<xleft> <ref src="child(horizontal_scroll_left)" trait="clicked"/> </xleft>
+			<xright> <ref src="child(horizontal_scroll_right)" trait="clicked"/> </xright>
+			<xbuttonlb> <ref src="child(horizontal_scroll_leftside)" trait="clicked"/> </xbuttonlb>
+			<xbuttonrb> <ref src="child(horizontal_scroll_rightside)" trait="clicked"/> </xbuttonrb>
+			<image name="controls_pad_sensitivity_marker_end">
+				<depth> 2 </depth>
+				<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
+				<alpha> <copy src="parent()" trait="alpha"/> </alpha>
+				<width> 104 </width>
+				<height> 64 </height>
+				<x> <copy src="parent()" trait="width"/> <sub> 100 </sub> </x>
+				<y> 0 </y>
+			</image>
+			<image name="controls_pad_sensitivity_slider">
+				<include src="horiz_floating_scroll.xml"/>
+				<id> 99 </id>
+				<depth> 3 </depth>
+				<x> 120 </x>
+				<y> 24 </y>
+				<user6> 100 </user6>
+				<user8> &false; </user8>
+			</image>
+		</image>
+
+		<text name="controls_invert_y_label">
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<string> <copy src="strings()" trait="_inverty"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="_left1"/> </x>
+			<y> <copy src="parent()" trait="_top1"/> <add> 300 </add> </y>
+		</text>
+		<rect name="controls_invert_y_button">
+			<include src="button_floating_2.xml"/>
+			<id> 7 </id>
+			<depth> 3 </depth>
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<_center_x> <copy src="parent()" trait="_right1"/> </_center_x>
+			<_top> <copy src="controls_invert_y_label" trait="y"/> <sub> 12 </sub> </_top>
+			<string> <copy src="strings()" trait="_onoff"/> </string>
+		</rect>
+		<rect name="controls_swap_button">
+			<include src="button_floating_2.xml"/>
+			<id> 8 </id>
+			<depth> 3 </depth>
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<_center_x> <copy src="parent()" trait="width"/> <div> 2 </div> </_center_x>
+			<_top> <copy src="parent()" trait="_top1"/> <add> 360 </add> </_top>
+			<string> <copy src="strings()" trait="_swapstickcontrols"/> </string>
+		</rect>
+		<text name="controls_left_stick_label">
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<string> <copy src="strings()" trait="_leftstick"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="_left1"/> </x>
+			<y> <copy src="parent()" trait="_top1"/> <add> 430 </add> </y>
+		</text>
+		<text name="controls_left_stick_setting">
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<string> <copy src="ControlsMenu" trait="user2"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="_right1"/> <sub> <copy src="me()" trait="width"/> <div> 2 </div> </sub> </x>
+			<y> <copy src="controls_left_stick_label" trait="y"/> </y>
+		</text>
+		<text name="controls_right_stick_label">
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<string> <copy src="strings()" trait="_rightstick"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="_left1"/> </x>
+			<y> <copy src="controls_left_stick_label" trait="y"/> <add src="controls_left_stick_label" trait="height"/> <add> 8 </add> </y>
+		</text>
+		<text name="controls_right_stick_setting">
+			<visible> <copy src="parent()" trait="_page1"/> </visible>
+			<string> <copy src="ControlsMenu" trait="user3"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<x> <copy src="parent()" trait="_right1"/> <sub> <copy src="me()" trait="width"/> <div> 2 </div> </sub> </x>
+			<y> <copy src="controls_right_stick_label" trait="y"/> </y>
+		</text>
+		<image name="controls_more_button">
+			<include src="button_long.xml"/>
+			<id> 9 </id>
+			<depth> 3 </depth>
+			<user3> <copy src="parent()" trait="_page1"/> </user3>
+			<x> <copy src="ControlsMenu" trait="_button_buffer"/> </x>
+			<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <sub> 25 </sub> </y>
+			<user0> <copy src="strings()" trait="_controls"/> </user0>
+			<user20> &xbuttonx; </user20>
+			<xdefault> &xboxhint; </xdefault>
+		</image>
+		<image name="controls_return_button_2">
+			<include src="button_long.xml"/>
+			<id> 1 </id>
+			<depth> 3 </depth>
+			<user3> <copy src="parent()" trait="_page1"/> </user3>
+			<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <sub src="ControlsMenu" trait="_button_buffer"/> </x>
+			<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <sub> 25 </sub> </y>
+			<clicksound> 2 </clicksound>
+			<user0> <copy src="strings()" trait="_return"/> </user0>
+			<user20> &xbuttonb; </user20>
+			<xdefault> &xboxhint; </xdefault>
+		</image>
+
+)XML" R"XML(
+		<image name="controls_device_left">
+			<id> 12 </id>
+			<visible> &false; </visible>
+			<width> 0 </width>
+			<height> 0 </height>
+		</image>
+		<image name="controls_device_right">
+			<id> 13 </id>
+			<visible> &false; </visible>
+			<width> 0 </width>
+			<height> 0 </height>
+		</image>
+		<text name="controls_keys_header">
+			<visible> <copy src="parent()" trait="_page2"/> </visible>
+			<string> <copy src="ControlsMenu" trait="user6"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<wrapwidth> <copy src="ControlsMenu" trait="user13"/> <sub> 8 </sub> </wrapwidth>
+			<x>
+				<copy src="ControlsMenu" trait="user13"/> <sub src="me()" trait="width"/> <div> 2 </div> <max> 0 </max>
+				<add> 46 </add> <add src="ControlsMenu" trait="user12"/>
+			</x>
+			<y> <copy> 74 </copy> <sub src="me()" trait="height"/> </y>
+		</text>
+		<text name="controls_pad_header">
+			<visible> <copy src="parent()" trait="_page2"/> </visible>
+			<string> <copy src="ControlsMenu" trait="user7"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<wrapwidth> <copy src="ControlsMenu" trait="user14"/> <sub> 8 </sub> </wrapwidth>
+			<x>
+				<copy src="ControlsMenu" trait="user14"/> <sub src="me()" trait="width"/> <div> 2 </div> <max> 0 </max>
+				<add> 52 </add> <add src="ControlsMenu" trait="user12"/> <add src="ControlsMenu" trait="user13"/>
+			</x>
+			<y> <copy> 74 </copy> <sub src="me()" trait="height"/> </y>
+		</text>
+		<rect name="controls_main_rect">
+			<id> 97 </id>
+			<target> &true; </target>
+			<visible> <copy src="parent()" trait="_page2"/> </visible>
+			<depth> 3 </depth>
+			<x> 40 </x>
+			<y> 80 </y>
+			<width> <copy src="parent()" trait="width"/> <sub> 104 </sub> </width>
+			<height> <copy src="ControlsMenu" trait="user1"/> <mul> 9 </mul> </height>
+			<alpha> 0 </alpha>
+			<locus> &true; </locus>
+			<clipwindow> &true; </clipwindow>
+			<image name="controls_border_top">
+				<filename> Menus\Shared\shared_border_horizontal_1.dds </filename>
+				<x> -24 </x>
+				<y> <copy> 0 </copy> <sub src="me()" trait="height"/> </y>
+				<width> <copy src="parent()" trait="width"/> <sub src="me()" trait="x"/> <sub> 32 </sub> </width>
+				<height> 6 </height>
+			</image>
+			<image name="controls_border_keys">
+				<filename> Menus\Shared\shared_border_vertical_2.dds </filename>
+				<x> <copy src="ControlsMenu" trait="user12"/> </x>
+				<y> 0 </y>
+				<width> 4 </width>
+				<height> <copy src="parent()" trait="height"/> </height>
+			</image>
+			<image name="controls_border_pad">
+				<filename> Menus\Shared\shared_border_vertical_2.dds </filename>
+				<x> <copy src="ControlsMenu" trait="user12"/> <add src="ControlsMenu" trait="user13"/> <add> 8 </add> </x>
+				<y> 0 </y>
+				<width> 4 </width>
+				<height> <copy src="parent()" trait="height"/> </height>
+			</image>
+			<image name="controls_border_bottom">
+				<filename> Menus\Shared\shared_border_horizontal_1.dds </filename>
+				<x> -24 </x>
+				<y> <copy src="parent()" trait="height"/> </y>
+				<width> <copy src="parent()" trait="width"/> <sub src="me()" trait="x"/> <sub> 32 </sub> </width>
+				<height> 6 </height>
+			</image>
+			<image name="controls_vertical_scroll">
+				<include src="vert_floating_scroll.xml"/>
+				<id> 2 </id>
+				<x> <copy src="parent()" trait="width"/> </x>
+				<y> <copy src="child(vertical_scroll_top)" trait="height"/> </y>
+				<depth> 3 </depth>
+				<height>
+					<copy src="parent()" trait="height"/>
+					<sub src="child(vertical_scroll_top)" trait="height"/>
+					<sub src="child(vertical_scroll_bottom)" trait="height"/>
+				</height>
+				<user1> 0 </user1>
+				<user2> <copy src="controls_list_pane" trait="childcount"/> <sub src="me()" trait="user8"/> </user2>
+				<user3> 1 </user3>
+				<user4> 9 </user4>
+				<user5> 0 </user5>
+				<user6> 3 </user6>
+				<user8> 9 </user8>
+			</image>
+			<rect name="controls_list_pane">
+				<id> 4 </id>
+				<alpha> 0 </alpha>
+				<locus> &true; </locus>
+				<clips> &true; </clips>
+				<target> &false; </target>
+				<width> <copy src="parent()" trait="width"/> </width>
+				<height> <copy src="me()" trait="childcount"/> <mul src="ControlsMenu" trait="user1"/> </height>
+				<x> 0 </x>
+				<y> <copy> 0 </copy> <sub src="controls_vertical_scroll" trait="user7"/> <mul src="ControlsMenu" trait="user1"/> </y>
+			</rect>
+		</rect>
+		<image name="controls_defaults_button">
+			<include src="button_long.xml"/>
+			<id> 10 </id>
+			<depth> 3 </depth>
+			<user3> <copy src="parent()" trait="_page2_idle"/> </user3>
+			<x> <copy src="ControlsMenu" trait="_button_buffer"/> </x>
+			<y> <copy src="controls_return_button" trait="y"/> </y>
+			<user0> <copy src="strings()" trait="_defaults"/> </user0>
+			<user20> &xbuttony; </user20>
+			<xdefault> &xboxhint; </xdefault>
+		</image>
+		<image name="controls_clear_button">
+			<include src="button_long.xml"/>
+			<id> 98 </id>
+			<depth> 3 </depth>
+			<user3> <copy src="parent()" trait="_page2_idle"/> <and> &xbox; </and> </user3>
+			<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+			<y> <copy src="controls_return_button" trait="y"/> </y>
+			<user0> <copy src="ControlsMenu" trait="user9"/> </user0>
+			<user20> &xbuttonx; </user20>
+			<xdefault> &xboxhint; </xdefault>
+		</image>
+		<text name="controls_clear_hint">
+			<visible> <copy src="parent()" trait="_page2_idle"/> <and> <not> &xbox; </not> </and> </visible>
+			<string> <copy src="ControlsMenu" trait="user10"/> </string>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<depth> 3 </depth>
+			<justify> &center; </justify>
+			<x> <copy src="parent()" trait="width"/> <div> 2 </div> </x>
+			<y> <copy src="controls_return_button" trait="y"/> <sub> 34 </sub> </y>
+		</text>
+		<image name="controls_return_button">
+			<include src="button_long.xml"/>
+			<id> 1 </id>
+			<depth> 3 </depth>
+			<user3> <copy src="parent()" trait="_page2_idle"/> </user3>
+			<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <sub src="ControlsMenu" trait="_button_buffer"/> </x>
+			<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <sub> 25 </sub> </y>
+			<clicksound> 2 </clicksound>
+			<user0> <copy src="strings()" trait="_return"/> </user0>
+			<user20> &xbuttonb; </user20>
+			<xdefault> &xboxhint; </xdefault>
+		</image>
+		<text name="controls_instructions">
+			<id> 11 </id>
+			<visible> <copy src="parent()" trait="_page2"/> <and> <not src="ControlsMenu" trait="user4"/> </and> </visible>
+			<depth> 3 </depth>
+			<justify> &center; </justify>
+			<red> <copy src="ControlsMenu" trait="red"/> </red>
+			<green> <copy src="ControlsMenu" trait="green"/> </green>
+			<blue> <copy src="ControlsMenu" trait="blue"/> </blue>
+			<alpha> 255 </alpha>
+			<x> <copy src="parent()" trait="width"/> <div> 2 </div> </x>
+			<y> <copy src="controls_return_button" trait="y"/> <sub> 30 </sub> </y>
+			<wrapwidth> <copy src="parent()" trait="width"/> <sub> 80 </sub> </wrapwidth>
+		</text>
+	</rect>
+)XML" R"XML(
+	<template name="controls_template">
+		<rect name="controls_template_item">
+			<x> 0 </x>
+			<y> <copy src="me()" trait="user0"/> <mul src="me()" trait="height"/> </y>
+			<depth> 1 </depth>
+			<width> <copy src="parent()" trait="width"/> </width>
+			<locus> &true; </locus>
+			<clips> &true; </clips>
+			<red> </red>
+			<green> </green>
+			<blue> </blue>
+			<user0> </user0>
+			<user1> </user1>
+			<user3> </user3>
+			<user4> </user4>
+			<user5> </user5>
+			<user6> &false; </user6>
+			<user8> </user8>
+			<text name="controls_template_label">
+				<depth> 3 </depth>
+				<alpha> 255 </alpha>
+				<clips> &true; </clips>
+				<string> <copy src="parent()" trait="user1"/> </string>
+				<red> <copy src="parent()" trait="red"/> </red>
+				<green> <copy src="parent()" trait="green"/> </green>
+				<blue> <copy src="parent()" trait="blue"/> </blue>
+				<x> 12 </x>
+				<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
+			</text>
+			<rect name="controls_template_keys">
+				<target> &true; </target>
+				<locus> &true; </locus>
+				<clips> &true; </clips>
+				<depth> 1 </depth>
+				<x> <copy src="ControlsMenu" trait="user12"/> <add> 6 </add> </x>
+				<y> 0 </y>
+				<width> <copy src="ControlsMenu" trait="user13"/> </width>
+				<height> <copy src="parent()" trait="height"/> </height>
+				<red> <copy src="parent()" trait="red"/> </red>
+				<green> <copy src="parent()" trait="green"/> </green>
+				<blue> <copy src="parent()" trait="blue"/> </blue>
+				<image name="controls_template_keys_floating">
+					<visible> <copy src="parent()" trait="mouseover"/> <gt> 0 </gt> </visible>
+					<filename> Menus\Dialog\dialog_selection_full.dds </filename>
+					<clips> &true; </clips>
+					<width> <copy src="parent()" trait="width"/> <sub> 32 </sub> </width>
+					<height> 64 </height>
+					<depth> 1 </depth>
+					<x> 0 </x>
+					<y> <copy src="parent()" trait="height"/> <sub> 64 </sub> <div> 2 </div> </y>
+					<image name="controls_template_keys_floating_end">
+						<depth> 2 </depth>
+						<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
+						<clips> &true; </clips>
+						<width> 104 </width>
+						<height> 64 </height>
+						<x> <copy src="parent()" trait="width"/> <add> 8 </add> <sub src="me()" trait="width"/> </x>
+						<y> 0 </y>
+					</image>
+				</image>
+				<text name="controls_template_keys_text">
+					<depth> 3 </depth>
+					<alpha> <copy> 128 </copy> <add> <copy> 127 </copy> <onlyif src="parent()" trait="target"/> </add> </alpha>
+					<clips> &true; </clips>
+					<string> <copy src="parent()" trait="_text"/> </string>
+					<red> <copy src="parent()" trait="red"/> </red>
+					<green> <copy src="parent()" trait="green"/> </green>
+					<blue> <copy src="parent()" trait="blue"/> </blue>
+					<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+					<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
+				</text>
+				<_text> <copy src="parent()" trait="user3"/> </_text>
+			</rect>
+			<rect name="controls_template_pad">
+				<target> &true; </target>
+				<locus> &true; </locus>
+				<clips> &true; </clips>
+				<depth> 1 </depth>
+				<x> <copy src="ControlsMenu" trait="user12"/> <add src="ControlsMenu" trait="user13"/> <add> 12 </add> </x>
+				<y> 0 </y>
+				<width> <copy src="ControlsMenu" trait="user14"/> </width>
+				<height> <copy src="parent()" trait="height"/> </height>
+				<red> <copy src="parent()" trait="red"/> </red>
+				<green> <copy src="parent()" trait="green"/> </green>
+				<blue> <copy src="parent()" trait="blue"/> </blue>
+				<_text> <copy src="parent()" trait="user4"/> </_text>
+				<_icon_file> <copy src="parent()" trait="user5"/> </_icon_file>
+				<_icon> <copy src="parent()" trait="user6"/> </_icon>
+				<image name="controls_template_pad_floating">
+					<visible> <copy src="parent()" trait="mouseover"/> <gt> 0 </gt> </visible>
+					<filename> Menus\Dialog\dialog_selection_full.dds </filename>
+					<clips> &true; </clips>
+					<width> <copy src="parent()" trait="width"/> <sub> 32 </sub> </width>
+					<height> 64 </height>
+					<depth> 1 </depth>
+					<x> 0 </x>
+					<y> <copy src="parent()" trait="height"/> <sub> 64 </sub> <div> 2 </div> </y>
+					<image name="controls_template_pad_floating_end">
+						<depth> 2 </depth>
+						<filename> Menus\Dialog\dialog_selection_cut.dds </filename>
+						<clips> &true; </clips>
+						<width> 104 </width>
+						<height> 64 </height>
+						<x> <copy src="parent()" trait="width"/> <add> 8 </add> <sub src="me()" trait="width"/> </x>
+						<y> 0 </y>
+					</image>
+				</image>
+				<image name="controls_template_pad_icon">
+					<visible> <copy src="parent()" trait="_icon"/> </visible>
+					<filename> <copy src="parent()" trait="_icon_file"/> </filename>
+					<clips> &true; </clips>
+					<depth> 3 </depth>
+					<width> 32 </width>
+					<height> 32 </height>
+					<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
+					<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
+				</image>
+				<text name="controls_template_pad_text">
+					<depth> 3 </depth>
+					<alpha> 255 </alpha>
+					<clips> &true; </clips>
+					<string> <copy src="parent()" trait="_text"/> </string>
+					<red> <copy src="parent()" trait="red"/> </red>
+					<green> <copy src="parent()" trait="green"/> </green>
+					<blue> <copy src="parent()" trait="blue"/> </blue>
+					<x>
+						<copy src="parent()" trait="width"/>
+						<sub src="me()" trait="width"/>
+						<div> 2 </div>
+						<onlyifnot src="parent()" trait="_icon"/>
+						<add> <copy src="parent()" trait="width"/> <div> 2 </div> <add> 20 </add> <onlyif src="parent()" trait="_icon"/> </add>
+					</x>
+					<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
+				</text>
+			</rect>
+		</rect>
+	</template>
+</menu>
+)XML";
+
+// Glyphs of an Xbox-layout pad's joystick buttons (Port/SDL/InputSDL.cpp order).
+static const char* const kapPadIcon[12] = {
+    "Menus\\Icons\\icon_xbox_a.dds", "Menus\\Icons\\icon_xbox_b.dds", "Menus\\Icons\\icon_xbox_x.dds",
+    "Menus\\Icons\\icon_xbox_y.dds", "Menus\\Icons\\icon_xbox_lb.dds", "Menus\\Icons\\icon_xbox_rb.dds",
+    "Menus\\Icons\\icon_xbox_back.dds", "Menus\\Icons\\icon_xbox_forward.dds", "Menus\\Icons\\icon_xbox_ls.dds",
+    "Menus\\Icons\\icon_xbox_rs.dds", "Menus\\Icons\\icon_xbox_lt.dds", "Menus\\Icons\\icon_xbox_rt.dds" };
+static const SInt32 kiPadStart = 7;
+static const float kfTextRed = 117.0f, kfTextGreen = 59.0f, kfTextBlue = 33.0f;   // the menu's text colour
+// Text the game has no string for (the rest comes from its GMSTs).
+static const char* const kpPadHeader = "Controller";
+static const char* const kpPadDevice = "controller";
+static const char* const kpPadSensitivity = "Controller Sensitivity";
+static const char* const kpClear = "Clear";
+static const char* const kpDeleteHint = "Delete clears the binding under the mouse.";
+static const char* const kpPadCancel = "Start or Esc: cancel";
+static const char* const kpKeysCancel = "Esc or B: cancel";
+// Idle frames left to fit the columns: text widths settle a frame or two after the strings change.
+static SInt32 s_iFitFrames;
+static const SInt32 kaiStickDir[4] = { 0, 4, 6, 2 };   // forward, back, left, right as psJoystick's directions
+static const SInt32 kaiColumnTrait[3] = { Tile::eUser12, Tile::eUser13, Tile::eUser14 };
+
+// The hotkeys keep their keys (Controls::SetControl refuses 1-8 and F1-F4): their keyboard cells only show them.
+static bool IsHotkeyAction(SInt32 aiAction)
+{
+    return aiAction >= UACTN_QUICKMENU && aiAction <= UACTN_QUICK8;
+}
+
+void ControlsMenu::RefreshBindings()
+{
+    Controls* pControls = appMain->GetControls();
+    bool bLeftMoves = iJoystickMoveLeftRight.uValue.i == 1;
+    for (NiTListIterator node = pTiles[eListRect]->xChildren.GetHeadPos(); node;)
+    {
+        Tile* pRow = pTiles[eListRect]->xChildren.GetNext(node);
+        USERACTIONS eAction = (USERACTIONS)(SInt32)pRow->GetFloat(Tile::eUser8);
+        UInt8 ucKey = pControls->GetControl(eAction, DEVICE_KEYBOARD);
+        UInt8 ucMouse = pControls->GetControl(eAction, DEVICE_MOUSE);
+        char acKey[16];
+        const char* pKey = 0;
+        if (ucKey < 0xEE && psKeyboard[ucKey] && *psKeyboard[ucKey]->uValue.str)
+            pKey = psKeyboard[ucKey]->uValue.str;
+        else if (ucKey != 0xFF)
+        {
+            sprintf(acKey, "%d", ucKey);
+            pKey = acKey;
+        }
+        const char* pMouse = ucMouse < 9 && psMouse[ucMouse] ? psMouse[ucMouse]->uValue.str : 0;
+        BSStringT<char> strKeys;
+        if (pKey && pMouse)
+            strKeys.SPrintF("%s / %s", pKey, pMouse);
+        else
+            strKeys.Set(pKey ? pKey : pMouse ? pMouse : "--", 0);
+        pRow->Set(Tile::eUser3, strKeys.m_data);
+
+        UInt8 ucPad = pControls->GetControl(eAction, DEVICE_JOYSTICK);
+        const char* pIcon = 0;
+        BSStringT<char> strPad;
+        if (ucPad == 0xFF && eAction <= UACTN_SLDRIGHT)
+        {
+            pIcon = kapPadIcon[bLeftMoves ? 8 : 9];   // the move stick, unbound actions it drives
+            strPad.Set(psJoystick[kaiStickDir[eAction]] ? psJoystick[kaiStickDir[eAction]]->uValue.str : "", 0);
+        }
+        else if (ucPad == 0xFF)
+            strPad.Set("--", 0);
+        else if (ucPad < 12)   // the Xbox layout numbering; the glyph art follows the pad (GamepadUI::GlyphTexture)
+            pIcon = kapPadIcon[ucPad];
+        else if (ucPad < pControls->GetButtonCount(0))
+            strPad.SPrintF("%s %d", sButton.String(), ucPad + 1);
+        else if (ucPad >= HAT_UP && ucPad < HAT_UP + 8 && psJoystick[ucPad - HAT_UP])
+            strPad.Set(psJoystick[ucPad - HAT_UP]->uValue.str, 0);
+        else
+            strPad.Set("--", 0);
+        pRow->Set(Tile::eUser4, strPad.m_data ? strPad.m_data : "");
+        pRow->Set(Tile::eUser5, pIcon ? pIcon : "");
+        pRow->Set(Tile::eUser6, pIcon ? 2.0f : 1.0f);
+
+        Tile* pKeys = pRow->GetChildByName("controls_template_keys");
+        Tile* pPad = pRow->GetChildByName("controls_template_pad");
+        if (pKeys)
+            pKeys->Set(Tile::eTarget, IsHotkeyAction(eAction) ? 1.0f : 2.0f);
+        if (pPad)
+            pPad->Set(Tile::eTarget, 2.0f);
+        pRow->Set(Tile::eRed, kfTextRed);
+        pRow->Set(Tile::eGreen, kfTextGreen);
+        pRow->Set(Tile::eBlue, kfTextBlue);
+    }
+    s_iFitFrames = 3;
+    if (bLeftMoves)
+    {
+        pMenu->Set(Tile::eUser2, sMove.String());
+        pMenu->Set(Tile::eUser3, sLook.String());
+    }
+    else
+    {
+        pMenu->Set(Tile::eUser2, sLook.String());
+        pMenu->Set(Tile::eUser3, sMove.String());
+    }
+    if (pActive)
+    {
+        bool bFocused = InterfaceManager::Instance(false, true)->GetCurrentFocusTarget() == pActive;
+        pActive->Set(Tile::eMouseOver, bFocused ? 1.0f : 0.0f);
+        pTiles[eVerticalScrollBar]->Set(Tile::eUser3, fSaveValue[0]);
+        pTiles[eVerticalScrollBar]->Set(Tile::eUser4, fSaveValue[1]);
+        pMenu->Set(Tile::eUser4, 2.0f);
+        pActive = 0;
+    }
+    bUpdate = 0;
+}
+
+// Column widths (menu user12-14) from the widest texts.
+static void FitColumns(Tile* apMenuTile, Tile* apList)
+{
+    Tile* pTable = apList->GetParent();
+    float fRoom = pTable ? pTable->GetFloat(Tile::eWidth) - 32.0f - 12.0f : 0.0f;
+    if (fRoom <= 0.0f)
+        return;
+    float afNeed[3] = { 160.0f, 160.0f, 120.0f };
+    for (NiTListIterator node = apList->xChildren.GetHeadPos(); node;)
+    {
+        Tile* pRow = apList->xChildren.GetNext(node);
+        Tile* pLabel = pRow->GetChildByName("controls_template_label");
+        Tile* pKeys = pRow->GetChildByName("controls_template_keys");
+        Tile* pPad = pRow->GetChildByName("controls_template_pad");
+        Tile* pKeysText = pKeys ? pKeys->GetChildByName("controls_template_keys_text") : 0;
+        Tile* pPadText = pPad ? pPad->GetChildByName("controls_template_pad_text") : 0;
+        float afWidth[3] = { pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f,
+                             pKeysText ? pKeysText->GetFloat(Tile::eWidth) + 40.0f : 0.0f,
+                             pPadText ? pPadText->GetFloat(Tile::eWidth) * 2.0f + 116.0f : 0.0f };   // glyph centred, label beside it
+        for (SInt32 i = 0; i < 3; i++)
+        {
+            if (afWidth[i] > afNeed[i])
+                afNeed[i] = afWidth[i];
+        }
+    }
+    float fScale = fRoom / (afNeed[0] + afNeed[1] + afNeed[2]);
+    for (SInt32 i = 0; i < 3; i++)
+    {
+        float fWidth = (float)(SInt32)(afNeed[i] * fScale);
+        if (fabsf(apMenuTile->GetFloat(kaiColumnTrait[i]) - fWidth) >= 1.0f)
+            apMenuTile->Set(kaiColumnTrait[i], fWidth);
+    }
+}
+
+void ControlsMenu::IdleBindings()
+{
+    Controls* pControls = appMain->GetControls();
+    if (s_iFitFrames > 0)
+    {
+        s_iFitFrames--;
+        FitColumns(pMenu, pTiles[eListRect]);
+    }
+    if (bUpdate)
+        RefreshBindings();
+    else if (pControls->GetMouseButton(0, 2))
+        bSuppress = 0;
+    if (!pActive)
+    {
+        Tile* pOver = InterfaceManager::Instance(false, true)->GetCurrentFocusTarget();
+        SInt32 iID = pOver && pOver->GetMenu() == this ? (SInt32)pOver->GetFloat(Tile::eID) : 0;
+        if (iID >= CELL_KEYS && iID < CELL_END && pMenu->GetFloat(Tile::eUser0) == 2.0f && pControls->GetKeyboardButton(0xD3, 1))
+            ClearBinding(pOver);   // Delete
+        return;
+    }
+    pActive->Set(Tile::eMouseOver, 1.0f);
+    SInt32 iID = (SInt32)pActive->GetFloat(Tile::eID);
+    if (iID >= CELL_PAD)
+    {
+        USERACTIONS eAction = (USERACTIONS)(iID - CELL_PAD);
+        bool bXboxPad = port::InputPadIsController(0);
+        if (pControls->GetKeyboardButton(0x01, 1) || (bXboxPad && pControls->GetJoystickButton(0, kiPadStart, 1)))
+        {
+            bUpdate = 1;   // Escape or Start: no change
+            InterfaceManager::PlayMenuSound(MENU_SOUND_CANCEL);
+            return;
+        }
+        if (GetTickCount() < g_uiNextJoystickBindTime)
+            return;
+        for (SInt32 nButton = 0; nButton < pControls->GetButtonCount(0); nButton++)
+        {
+            if (pControls->GetJoystickButton(0, nButton, 1) && !(bXboxPad && nButton == kiPadStart))
+            {
+                bUpdate = pControls->SetControl(eAction, DEVICE_JOYSTICK, (UInt8)nButton);
+                InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
+                return;
+            }
+        }
+        for (SInt32 nHat = 0; nHat < pControls->GetHatCount(0); nHat++)
+        {
+            HAT_POSITION eHat = pControls->GetJoystickHat(0, nHat);
+            if (eHat != HAT_NONE)
+            {
+                bUpdate = pControls->SetControl(eAction, DEVICE_JOYSTICK, (UInt8)eHat);
+                InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
+                return;
+            }
+        }
+        return;
+    }
+    USERACTIONS eAction = (USERACTIONS)(iID - CELL_KEYS);
+    for (SInt32 nButton = 0; nButton < pControls->GetMouseButtonCount(); nButton++)
+    {
+        if (pControls->GetMouseButton(nButton, 1))
+        {
+            bUpdate = pControls->SetControl(eAction, DEVICE_MOUSE, (UInt8)nButton);
+            InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
+            if (!nButton)
+                bSuppress = 1;   // its release would click the cell again
+            return;
+        }
+    }
+    for (SInt32 nKey = 1; nKey < 0x100; nKey++)
+    {
+        if (pControls->GetKeyboardButton(nKey, 1))
+        {
+            bUpdate = (nKey == 0x01 || pControls->SetControl(eAction, DEVICE_KEYBOARD, (UInt8)nKey)) ? 1 : 0;
+            InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
+            if (!bUpdate)
+                Interface::CreateMessageMenu(sKeyLocked.String(), 0, 1, sOk.String(), 0);
+            return;
+        }
+    }
+}
+
+void ControlsMenu::BeginBinding(Tile* apCell)
+{
+    if (!apCell || apCell->GetFloat(Tile::eTarget) != 2.0f)
+        return;
+    g_uiNextJoystickBindTime = GetTickCount() + 250;   // the pad button that picked the cell binds nothing
+    Tile* pRow = apCell->GetParent();
+    for (NiTListIterator node = pTiles[eListRect]->xChildren.GetHeadPos(); node;)
+    {
+        Tile* pChild = pTiles[eListRect]->xChildren.GetNext(node);
+        Tile* pKeys = pChild->GetChildByName("controls_template_keys");
+        Tile* pPad = pChild->GetChildByName("controls_template_pad");
+        if (pKeys && pKeys != apCell)
+            pKeys->Set(Tile::eTarget, 1.0f);
+        if (pPad && pPad != apCell)
+            pPad->Set(Tile::eTarget, 1.0f);
+        if (pChild != pRow)
+        {
+            pChild->Set(Tile::eRed, 128.0f);
+            pChild->Set(Tile::eGreen, 128.0f);
+            pChild->Set(Tile::eBlue, 128.0f);
+        }
+    }
+    fSaveValue[0] = pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser3);
+    fSaveValue[1] = pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser4);
+    pTiles[eVerticalScrollBar]->Set(Tile::eUser3, 0.0f);
+    pTiles[eVerticalScrollBar]->Set(Tile::eUser4, 0.0f);
+    pMenu->Set(Tile::eUser4, 1.0f);
+    char acDevice[96];
+    const char* pCancel;
+    if (apCell->GetFloat(Tile::eID) >= CELL_PAD)
+    {
+        strncpy(acDevice, kpPadDevice, sizeof(acDevice) - 1);
+        pCancel = kpPadCancel;
+    }
+    else
+    {
+        _snprintf(acDevice, sizeof(acDevice) - 1, "%s / %s", *psDevice[DEVICE_KEYBOARD], *psDevice[DEVICE_MOUSE]);
+        _mbslwr((unsigned char*)acDevice);
+        pCancel = kpKeysCancel;
+    }
+    acDevice[sizeof(acDevice) - 1] = 0;
+    BSStringT<char> strInstructions;
+    strInstructions.SPrintF("%s %s %s  (%s)", sInstructions1.String(), acDevice, sInstructions2.String(), pCancel);
+    pTiles[eInstructions]->Set(Tile::eString, strInstructions.m_data);
+    pActive = apCell;
+}
+
+void ControlsMenu::ClearBinding(Tile* apCell)
+{
+    if (!apCell || apCell->GetFloat(Tile::eTarget) != 2.0f)
+        return;
+    SInt32 iID = (SInt32)apCell->GetFloat(Tile::eID);
+    Controls* pControls = appMain->GetControls();
+    if (iID >= CELL_PAD)
+        pControls->SetActionMapping((USERACTIONS)(iID - CELL_PAD), DEVICE_JOYSTICK, 0xFF);
+    else
+    {
+        pControls->SetActionMapping((USERACTIONS)(iID - CELL_KEYS), DEVICE_KEYBOARD, 0xFF);
+        pControls->SetActionMapping((USERACTIONS)(iID - CELL_KEYS), DEVICE_MOUSE, 0xFF);
+    }
+    InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
+    bUpdate = 1;
+}
+
+Tile* ControlsMenu::GetCell(SInt32 aiRow, bool abPad)
+{
+    for (NiTListIterator node = pTiles[eListRect]->xChildren.GetHeadPos(); node;)
+    {
+        Tile* pRow = pTiles[eListRect]->xChildren.GetNext(node);
+        if ((SInt32)pRow->GetFloat(Tile::eUser0) != aiRow)
+            continue;
+        Tile* pKeys = abPad ? 0 : pRow->GetChildByName("controls_template_keys");
+        if (pKeys && pKeys->GetFloat(Tile::eTarget) == 2.0f)
+            return pKeys;
+        return pRow->GetChildByName("controls_template_pad");
+    }
+    return 0;
+}
+
+void ControlsMenu::ScrollToRow(SInt32 aiRow)
+{
+    SInt32 iTop = (SInt32)pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser7);
+    SInt32 iShown = (SInt32)pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser8);
+    SInt32 iDelta = 0;
+    if (aiRow < iTop)
+        iDelta = aiRow - iTop;
+    else if (aiRow >= iTop + iShown)
+        iDelta = aiRow - (iTop + iShown - 1);
+    if (iDelta)   // as DoWheelMove
+    {
+        pTiles[eVerticalScrollMarker]->Set(Tile::eUser9, (float)iDelta);
+        pTiles[eVerticalScrollMarker]->Set(Tile::eUser9, 0.0f);
+    }
+}
+
+void ControlsMenu::FocusCell(Tile* apCell)
+{
+    if (!apCell)
+        return;
+    ScrollToRow((SInt32)apCell->GetParent()->GetFloat(Tile::eUser0));
+    InterfaceManager::Instance(false, true)->SetCurrentFocusTarget(apCell, 0xFDD, 0);
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0059BA40 XB1.2.1 0x82302B48 PC1.2 0x0059B960 PC1.1 0x0058E4E0 PC1.0 0x0058E6E0 XB1.0 ?.
 bool ControlsMenu::Create()
@@ -698,8 +1721,16 @@ bool ControlsMenu::Create()
         delete pOld;
     InterfaceManager* pManager = InterfaceManager::Instance(false, true);
     float fDepth = Tile::GetMaximumDepth();
+#ifdef TES4_GAMEPAD_UI
+    // loose beats the archives as the game resolves it (FileFinder, then Menu::CompressAndStoreXML's archive type)
+    s_bModLayout = FileFinder::Locate("Data\\Menus\\Options\\controls_menu.xml", 0, 0, 4) == FileFinder::HARDDRIVE;
+    Tile* pTile = s_bModLayout ? pManager->GetMenusRoot()->ReadFile("Data\\Menus\\Options\\controls_menu.xml")
+                               : pManager->GetMenusRoot()->ReadXMLText("controls_menu.xml", kacControlsXML);
+    Menu* pBase = pTile ? pTile->GetMenu() : 0;
+#else
     Tile* pTile = pManager->GetMenusRoot()->ReadFile("Data\\Menus\\Options\\controls_menu.xml");
     Menu* pBase = pTile->GetMenu();
+#endif
     if (!pBase)
         return false;
     if (pBase->GetClass() == 0x3FD)
@@ -754,13 +1785,54 @@ bool ControlsMenu::Create()
         }
         if (pTile->GetFloat(Tile::eStackingType) == 6006.0f || pTile->GetFloat(Tile::eStackingType) == 102.0f)
             pTile->Set(Tile::eDepth, fDepth);
+#ifdef TES4_GAMEPAD_UI
+        float fMousePos = fMouseSensitivity.uValue.f > 0.0f ? 100.0f * logf(fMouseSensitivity.uValue.f / 0.0005f) / logf(20.0f) : 0.0f;
+        pMenu->pTiles[4]->Set(Tile::eUser5, fMousePos < 0.0f ? 0.0f : fMousePos > 100.0f ? 100.0f : fMousePos);
+#else
         pMenu->pTiles[4]->Set(Tile::eUser5, (float)((fMouseSensitivity.uValue.f - 0.0005000000237487257f) / 0.009499999694526196f * 100.0f));
+#endif
         pMenu->pTiles[4]->Set(Tile::eUser5, 0.0f);
         pMenu->SetOnOffText(pMenu->pTiles[6], bInvertYValues.uValue.b);
         if (!appMain->GetControls()->GetJoystickCount())
             pMenu->pTiles[7]->Set(Tile::eTarget, 1.0f);
         SInt32 iRow = 0;
+#ifdef TES4_GAMEPAD_UI  // every action, a cell per device
+        for (SInt32 i = 0; i < 0x1D && !s_bModLayout; i++)
+        {
+            Tile* pRow = pMenu->RenderTemplate(pMenu->pTiles[3], "controls_template", 0);
+            if (!pRow)
+                continue;
+            pRow->Set(Tile::eUser8, (float)i);
+            pRow->Set(Tile::eUser0, (float)iRow);
+            iRow++;
+            pRow->Set(Tile::eUser1, psUserActions[i] ? *psUserActions[i] : 0);
+            pRow->Set(Tile::eHeight, pTile->GetFloat(Tile::eUser1));
+            Tile* pKeys = pRow->GetChildByName("controls_template_keys");
+            Tile* pPad = pRow->GetChildByName("controls_template_pad");
+            if (pKeys)
+                pKeys->Set(Tile::eID, (float)(i + CELL_KEYS));
+            if (pPad)
+                pPad->Set(Tile::eID, (float)(i + CELL_PAD));
+        }
+        char acKeys[96];
+        _snprintf(acKeys, sizeof(acKeys) - 1, "%s & %s", *psDevice[DEVICE_KEYBOARD], *psDevice[DEVICE_MOUSE]);
+        acKeys[sizeof(acKeys) - 1] = 0;
+        pTile->Set(Tile::eUser6, acKeys);
+        pTile->Set(Tile::eUser7, kpPadHeader);
+        pTile->Set(Tile::eUser9, kpClear);
+        pTile->Set(Tile::eUser10, kpDeleteHint);
+        pTile->Set(Tile::eUser11, kpPadSensitivity);
+        if (Tile* pPadSlider = s_bModLayout ? 0 : Tile::SearchForTileByID(pTile, PAD_SLIDER_ID))
+        {
+            float fRatio = fJoystickLookSensitivity.uValue.f / 0.002f;
+            float fPos = fRatio > 0.0f ? 50.0f + 50.0f * logf(fRatio) / logf(4.0f) : 0.0f;
+            pPadSlider->Set(Tile::eUser5, fPos < 0.0f ? 0.0f : fPos > 100.0f ? 100.0f : fPos);
+            pPadSlider->Set(Tile::eUser5, 0.0f);
+        }
+        for (SInt32 i = 0; i < 0x1D && s_bModLayout; i++)
+#else
         for (SInt32 i = 0; i < 0x1D; i++)
+#endif
         {
             if (!(UInt8)IsRemappableControl(i))
                 continue;

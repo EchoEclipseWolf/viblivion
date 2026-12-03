@@ -201,6 +201,7 @@ def main():
                 sys.exit(f'missing {f}')
             leaf = os.path.basename(f)
             copy(f, os.path.join(stage, exe if leaf in ('Oblivion.exe', 'Oblivion') else leaf))
+        shutil.copytree(os.path.join(TC, 'glyphs'), os.path.join(stage, 'Glyphs'))   # controller prompt art
         open(os.path.join(stage, 'VIBLIVION-README.txt'), 'w', newline='\r\n' if family == 'windows' else '\n').write(
             HOW_TO[family].format(version=a.version, platform=a.platform))
 

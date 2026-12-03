@@ -14,6 +14,9 @@
 #include "Oblivion/Interface/TileImage.h"
 #include "TESShared/BSScissorTriShape.h"
 #include "Types.h"
+#ifdef TES4_GAMEPAD_UI
+#include "Oblivion/Interface/GamepadUI.h"
+#endif
 extern void (Error)(const char* format, ...);
 
 // Name & args src: EXE.
@@ -101,6 +104,25 @@ NiPointer<NiTexture> TileImage::AddToTesTextures(const char* apFilename, BSStrin
     NiPointer<NiTexture> pimage;
     if (!apDataImage)
     {
+#ifdef TES4_GAMEPAD_UI  // the controller in use's own button art, shipped beside the binary
+        char acGlyph[MAX_PATH];   // FileFinder's buffers
+        if (GamepadUI::GlyphTexture(apFilename, acGlyph, sizeof(acGlyph)))
+        {
+            if (ppal)
+                pimage = ppal->GetTexture(acGlyph, 0);
+            if (!pimage && FileFinder::pFinder->Exist(acGlyph, 0, 0, 0xFFFFFFFF))
+            {
+                pimage = NiSourceTexture::Create(acGlyph, NiSourceTexture::ms_kDefaultPrefs, true);
+                if (pimage && ppal)
+                    ppal->SetTexture(acGlyph, pimage);
+            }
+            if (pimage)
+            {
+                afScale = 1.0f;
+                return pimage;
+            }
+        }
+#endif
         char pfname[0x104] = "";
         TileImage::ConvertToActualFilename(apFilename, afScale, afZoom, pfname);
         if (pfname[0])

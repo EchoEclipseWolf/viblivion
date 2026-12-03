@@ -1532,6 +1532,7 @@ extern SettingT<INISettingCollection> fJoystickLookUDMult;
 extern SettingT<INISettingCollection> fJoystickLookLRMult;
 extern SettingT<INISettingCollection> fJoystickMoveFBMult;
 extern SettingT<INISettingCollection> fJoystickMoveLRMult;
+extern SettingT<INISettingCollection> fJoystickLookSensitivity;
 
 // An Xbox-layout pad with nothing bound (the shipped INI binds no joystick buttons) gets the 360 layout.
 #ifdef __SWITCH__
@@ -1585,6 +1586,9 @@ void Controls::SaveControls()
     {
         Controls::fControlVersion.uValue.f = CONTROLS_INI_VERSION;
         pCollection->WriteSetting(Controls::fControlVersion);
+#ifdef TES4_GAMEPAD_UI
+        pCollection->WriteSetting(fJoystickLookSensitivity);   // the Controls menu's stick look slider
+#endif
         for (SInt32 i = 0; i < 0x1D; ++i)
         {
             sprintf(message, "%08X", GetControlValue((USERACTIONS)i));

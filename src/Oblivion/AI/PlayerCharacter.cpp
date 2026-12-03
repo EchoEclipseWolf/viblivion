@@ -416,6 +416,10 @@ SettingT<INISettingCollection> fJoystickLookUDMult("fJoystickLookUDMult:Controls
 // DEST PC1.2.1 0x00A25B60 XB1.2.1 ? PC1.2 0x00A25880 PC1.1 0x009F9F80 PC1.0 0x009E88F0 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14F08 XB1.2.1 ? PC1.2 0x00B14F08 PC1.1 0x00AFDEF4 PC1.0 0x00AE486C XB1.0 ?. Name src: OR PDB
 SettingT<INISettingCollection> fJoystickLookLRMult("fJoystickLookLRMult:Controls", 0.02f);
+#ifdef TES4_GAMEPAD_UI
+// Stick look's own sensitivity (Controls menu), in place of fMouseSensitivity; the default is that one's.
+SettingT<INISettingCollection> fJoystickLookSensitivity("fJoystickLookSensitivity:Controls", 0.002f);
+#endif
 // INIT PC1.2.1 0x009FE120 XB1.2.1 ? PC1.2 0x009FDE40 PC1.1 0x009D1440 PC1.0 0x009C1270 XB1.0 ?.
 // DEST PC1.2.1 0x00A25B90 XB1.2.1 ? PC1.2 0x00A258B0 PC1.1 0x009F9F90 PC1.0 0x009E8910 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B14F10 XB1.2.1 ? PC1.2 0x00B14F10 PC1.1 0x00AFE054 PC1.0 0x00AE48FC XB1.0 ?. Name src: OR PDB
@@ -4948,16 +4952,31 @@ void PlayerCharacter::Update(float afDelta)
     SInt32 imouseX = pControls->GetMouseAxis(1);
     SInt32 imouseY = pControls->GetMouseAxis(2);
     SInt32 imouseZ = pControls->GetMouseAxis(3);
+#ifdef TES4_GAMEPAD_UI  // the stick stays a float delta, turned by fJoystickLookSensitivity where the mouse's applies
+    float fStickX = pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f;
+    float fStickY = pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f;
+    imouseX += (SInt32)fStickX;
+    imouseY += (SInt32)fStickY;
+#else
     imouseX += (SInt32)(pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f);
     imouseY += (SInt32)(pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f);
+#endif
     if (this->bUFOMode)
     {
         imouseY = 0;
         imouseX = 0;
         imouseZ = 0;
+#ifdef TES4_GAMEPAD_UI
+        fStickX = fStickY = 0.0f;
+#endif
     }
     if (bInvertYValues.uValue.b)
         imouseY = -imouseY;
+#ifdef TES4_GAMEPAD_UI
+    if (bInvertYValues.uValue.b)
+        fStickY = -fStickY;
+    SInt32 iMouseOnlyX = imouseX - (SInt32)fStickX, iMouseOnlyY = imouseY - (SInt32)fStickY;
+#endif
     {
         float zoom = (float)imouseZ;
         if (zoom != 0.0f)
@@ -5008,9 +5027,15 @@ void PlayerCharacter::Update(float afDelta)
     }
     else
     {
+#ifdef TES4_GAMEPAD_UI
+        if (imouseX || fStickX != 0.0f || pHorse)
+        {
+            float turn = iMouseOnlyX * fMouseSensitivity.uValue.f + fStickX * fJoystickLookSensitivity.uValue.f;
+#else
         if (imouseX || pHorse)
         {
             float turn = imouseX * fMouseSensitivity.uValue.f;
+#endif
             if (imouseX)
             {
                 if (0.0f <= turn)
@@ -5056,8 +5081,13 @@ void PlayerCharacter::Update(float afDelta)
                 }
             }
         }
+#ifdef TES4_GAMEPAD_UI
+        if (imouseY || fStickY != 0.0f)
+            ModLooking(iMouseOnlyY * fMouseSensitivity.uValue.f + fStickY * fJoystickLookSensitivity.uValue.f);
+#else
         if (imouseY)
             ModLooking(imouseY * fMouseSensitivity.uValue.f);
+#endif
         if (static_cast<HighProcess*>(pCurrentProcess)->FadeUpdate(this))
         {
             if (spGrabSpring)
@@ -5167,6 +5197,10 @@ void PlayerCharacter::Update(float afDelta)
                     pControls->ForceUserAction(UACTN_BACK);
                 fPCMoveScale = (float)(absY * 0.02f);
             }
+#ifdef TES4_GAMEPAD_UI
+            else
+                fPCMoveScale = 1.0f;   // stick at rest: keys move at full speed, not the stick's last tilt
+#endif
             if (fPCMoveScale > 1.0f)
                 fPCMoveScale = 1.0f;
             if (absX > 0x62 || absY > 0x62)

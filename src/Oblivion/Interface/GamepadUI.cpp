@@ -10,6 +10,7 @@
 #include "Oblivion/Interface/Menus/MessageMenu.h"
 #include "Oblivion/Interface/Tile.h"
 #include "Oblivion/Misc/Main.h"
+#include "Port/Platform.h"
 #include "TESShared/BSTimer.h"
 #include <stdio.h>
 #include <string.h>
@@ -329,11 +330,70 @@ const char* GamepadUI::PadEntityTrait(const char* apEntity, const char* apFile)
     return 0;
 }
 
+// The pad family whose glyphs show (port::PadFamily); the last pad used keeps it while the keys are in use.
+static SInt32 s_iGlyphFamily = port::PAD_FAMILY_XBOX;
+static const char* const kapGlyphFolder[] = { 0, "steamdeck", "nintendo", "steamdeck", "steamdeck" };   // Xbox keeps the game's art
+
+// The game file name of a glyph texture (a path's last part), or 0.
+static const char* GlyphName(const char* apFile)
+{
+    if (!apFile)
+        return 0;
+    const char* pBase = apFile;
+    for (const char* p = apFile; *p; p++)
+    {
+        if (*p == '\\' || *p == '/')
+            pBase = p + 1;
+    }
+    if (!_stricmp(pBase, "all_xbox_buttons.dds") || !_strnicmp(pBase, "icon_xbox_", 10))
+        return pBase;
+    return 0;
+}
+
+bool GamepadUI::GlyphTexture(const char* apFile, char* apOut, UInt32 auiSize)
+{
+    const char* pFolder = kapGlyphFolder[s_iGlyphFamily];
+    const char* pName = pFolder ? GlyphName(apFile) : 0;
+    const char* pDir = pName ? port::GlyphDir() : "";
+    if (!*pDir)
+        return false;
+    char acName[64];
+    strncpy(acName, pName, sizeof(acName) - 1);
+    acName[sizeof(acName) - 1] = 0;
+    _strlwr(acName);
+    SInt32 iLen = _snprintf(apOut, auiSize, "%s%s/%s", pDir, pFolder, acName);
+    return iLen >= 0 && (UInt32)iLen < auiSize;   // a cut path loads nothing
+}
+
+static const SInt32 kiTextureReload = 0x20;   // Tile::bfNeedsUpdate: reload the image's texture
+
+// Marks the glyph images under apTile for a texture reload (Tile::UpdateTile reads the new family's file).
+static void ReloadGlyphs(Tile* apTile)
+{
+    if (apTile->GetType() == Tile::eImage && GlyphName(apTile->GetString(Tile::eFilename)))
+        apTile->SetNeedsUpdate(apTile->GetNeedsUpdate() | kiTextureReload);
+    for (NiTListItem<Tile*>* pNode = apTile->xChildren.m_pkHead; pNode; pNode = pNode->m_pkNext)
+    {
+        if (pNode->m_element)
+            ReloadGlyphs(pNode->m_element);
+    }
+}
+
 void GamepadUI::UpdateHints(Tile* apRoot, bool abForce)
 {
     Tile* pRoot = apRoot;
     if (!pRoot)
         return;
+    Controls* pControls = appMain ? appMain->GetControls() : 0;
+    if (pControls && pControls->IsPadInUse())
+    {
+        SInt32 iFamily = port::InputPadFamily(pControls->uiActivePad);
+        if (iFamily != s_iGlyphFamily)
+        {
+            s_iGlyphFamily = iFamily;
+            ReloadGlyphs(pRoot);
+        }
+    }
     SInt32 iShown = Controls::PadUI() ? 1 : 0;
     if (iShown == s_iHintsShown && !abForce)
         return;

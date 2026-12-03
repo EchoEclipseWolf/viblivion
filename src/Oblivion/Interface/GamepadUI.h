@@ -32,6 +32,9 @@ namespace GamepadUI
     void UpdateHints(Tile* apRoot, bool abForce);
     // The pad hints are showing.
     bool HintsShown();
+
+    // The last pad's family copy of a game glyph texture (same name and layout); false keeps the Xbox art.
+    bool GlyphTexture(const char* apFile, char* apOut, UInt32 auiSize);
 }
 #endif
 

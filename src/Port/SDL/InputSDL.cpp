@@ -5,6 +5,7 @@
 #include "Port/SDL/PortSDL.h"
 #include <SDL.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
 extern "C" __declspec(dllimport) unsigned int __stdcall GetDoubleClickTime(void);
@@ -390,6 +391,76 @@ namespace port
     {
         if (auiPad < 4 && s_apXPad[auiPad])
             SDL_GameControllerRumble(s_apXPad[auiPad], ausLow, ausHigh, (ausLow || ausHigh) ? 5000 : 0);   // XInputManager stops it
+    }
+
+#ifdef __linux__
+    static SInt32 s_iSteamDeck = -1;
+
+    static bool ReadDmi(const char* apName, char* apOut, size_t auiSize)
+    {
+        char acPath[64];
+        snprintf(acPath, sizeof(acPath), "/sys/devices/virtual/dmi/id/%s", apName);
+        FILE* pFile = fopen(acPath, "r");
+        if (!pFile)
+            return false;
+        size_t n = fread(apOut, 1, auiSize - 1, pFile);
+        fclose(pFile);
+        while (n && (apOut[n - 1] == '\n' || apOut[n - 1] == ' '))
+            n--;
+        apOut[n] = 0;
+        return true;
+    }
+#endif
+
+#ifndef __SWITCH__
+    // Steam Input hides a Deck's own controls behind its virtual pad: only the machine (Jupiter, Galileo) tells.
+    static bool IsSteamDeck()
+    {
+#ifdef __linux__
+        if (s_iSteamDeck < 0)
+        {
+            char acVendor[64], acProduct[64];
+            s_iSteamDeck = ReadDmi("sys_vendor", acVendor, sizeof(acVendor)) && ReadDmi("product_name", acProduct, sizeof(acProduct))
+                && !strcmp(acVendor, "Valve") && (!strcmp(acProduct, "Jupiter") || !strcmp(acProduct, "Galileo"));
+        }
+        return s_iSteamDeck == 1;
+#else
+        return false;
+#endif
+    }
+#endif
+
+    PadFamily InputPadFamily(UInt32 auiPad)
+    {
+#ifdef __SWITCH__
+        return PAD_FAMILY_NINTENDO;   // Face() gives the game's A the A label
+#else
+        SDL_GameController* pPad = auiPad < 4 ? s_apXPad[auiPad] : 0;
+        if (!pPad)
+            return PAD_FAMILY_XBOX;
+        Uint16 usProduct = SDL_GameControllerGetProduct(pPad);
+        if (SDL_GameControllerGetVendor(pPad) == 0x28DE && (usProduct == 0x1205 || (usProduct == 0x11FF && IsSteamDeck())))
+            return PAD_FAMILY_STEAMDECK;
+        switch (SDL_GameControllerGetType(pPad))
+        {
+        case SDL_CONTROLLER_TYPE_XBOX360:
+        case SDL_CONTROLLER_TYPE_XBOXONE:
+            return PAD_FAMILY_XBOX;
+        case SDL_CONTROLLER_TYPE_PS3:
+        case SDL_CONTROLLER_TYPE_PS4:
+        case SDL_CONTROLLER_TYPE_PS5:
+            return PAD_FAMILY_PLAYSTATION;
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+#endif
+            return PAD_FAMILY_NINTENDO;
+        default:
+            return PAD_FAMILY_GENERIC;
+        }
+#endif
     }
 
     static bool VirtualPad()

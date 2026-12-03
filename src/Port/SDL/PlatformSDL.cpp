@@ -239,6 +239,37 @@ namespace port
         }
         return false;
     }
+
+    static char s_acGlyphDir[260];   // MAX_PATH: FileFinder copies the full glyph path
+    static bool s_bGlyphDirChecked;
+
+    const char* GlyphDir()
+    {
+        if (s_bGlyphDirChecked)
+            return s_acGlyphDir;
+        s_bGlyphDirChecked = true;
+#ifdef __SWITCH__
+        SDL_strlcpy(s_acGlyphDir, "romfs:/Glyphs/", sizeof(s_acGlyphDir));
+#else
+        char* pBase = SDL_GetBasePath();
+        if (!pBase)
+            return s_acGlyphDir;
+#ifdef _WIN32
+        SDL_snprintf(s_acGlyphDir, sizeof(s_acGlyphDir), "%sGlyphs\\", pBase);
+#else
+        SDL_snprintf(s_acGlyphDir, sizeof(s_acGlyphDir), "%sGlyphs/", pBase);
+#endif
+        SDL_free(pBase);
+#endif
+        char acProbe[sizeof(s_acGlyphDir) + 32];
+        SDL_snprintf(acProbe, sizeof(acProbe), "%ssteamdeck/icon_xbox_a.dds", s_acGlyphDir);
+        SDL_RWops* pProbe = SDL_RWFromFile(acProbe, "rb");
+        if (pProbe)
+            SDL_RWclose(pProbe);
+        else
+            s_acGlyphDir[0] = 0;
+        return s_acGlyphDir;
+    }
 }
 
 #endif
