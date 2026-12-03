@@ -839,6 +839,13 @@ public:
     VkSurfaceObj* m_pDS = nullptr;
     VkSurfaceObj* m_pBackBuffer = nullptr;
     VkSurfaceObj* m_pAutoDepth = nullptr;
+    // Multisampled back buffer: once the scene is resolved out of it, the rest of the frame (image space, HUD) draws
+    // into these single-sample images, swapped into the back buffer's storage until Present.
+    VkSurfaceObj* m_pBackBuffer1x = nullptr;
+    VkSurfaceObj* m_pAutoDepth1x = nullptr;
+    bool m_bBackBufferSingle = false;
+    bool m_bDepth1xClear = false;  // the single-sample depth starts the frame cleared
+    void SwapBackBufferSamples();
 
     // swapchain
     HWND m_hWnd = 0;
@@ -915,6 +922,8 @@ public:
     VkPipelineCache m_hPipelineCache = VK_NULL_HANDLE;
     std::string m_kPipelineCachePath;
     PipelineMap m_kPipelines;
+    std::unordered_map<VkPipeline, uint64_t> m_kPipelineUse;  // present count when last bound
+    void EvictPipelines();
     // Pipelines (VkPipelines.cpp): graphics pipeline libraries + background link-time optimisation.
     bool m_bGPL = false;
     PipelineMap m_kVertexInputLibs, m_kPreRasterLibs, m_kFragmentLibs, m_kOutputLibs;
@@ -999,6 +1008,7 @@ public:
         VkDeviceSize offset = 0, range = 0;
     } m_kVSConstUpload, m_kPSConstUpload, m_kRSUpload, m_kFFUpload;
     uint32_t m_uiVSConstUploadCount = 0, m_uiPSConstUploadCount = 0;
+    bool m_bVSConstHeader = false, m_bPSConstHeader = false;  // the current upload carries the int/bool registers
     ShaderCompiler m_kCompiler;
     bool InitDrawResources(std::string& error);
     void DestroyDrawResources();
@@ -1171,6 +1181,7 @@ public:
         Surface* rt[kMaxRenderTargets];
         Surface* ds;
         VkVertexBufferObj* vb[kMaxStreams];
+        UINT vbOffset[kMaxStreams], vbStride[kMaxStreams];
         VkIndexBufferObj* ib;
         float vsF[256][4];
         int vsI[16][4];

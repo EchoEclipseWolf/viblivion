@@ -267,6 +267,7 @@ void VulkanDevice::DestroyDrawResources()
     for (auto& kv : m_kPipelines)
         vkDestroyPipeline(m_hDevice, kv.second, 0);
     m_kPipelines.clear();
+    m_kPipelineUse.clear();
     for (auto& kv : m_kSamplers)
         vkDestroySampler(m_hDevice, kv.second, 0);
     m_kSamplers.clear();
@@ -583,6 +584,40 @@ static VkBuffer s_hIB;
 static VkDeviceSize s_uiIBOffset;
 static VkIndexType s_eIBType;
 
+// Cap reached: the least recently bound quarter goes (rebuilt on demand from the libraries/pipeline cache).
+void VulkanDevice::EvictPipelines()
+{
+    std::vector<std::pair<uint64_t, PipelineKey>> kAge;
+    kAge.reserve(m_kPipelines.size());
+    for (auto& kv : m_kPipelines)
+    {
+        auto it = m_kPipelineUse.find(kv.second);
+        kAge.push_back(std::make_pair(it != m_kPipelineUse.end() ? it->second : 0, kv.first));
+    }
+    size_t n = std::max<size_t>(1, kAge.size() / 4);
+    std::nth_element(kAge.begin(), kAge.begin() + (n - 1), kAge.end(),
+                     [](const std::pair<uint64_t, PipelineKey>& a, const std::pair<uint64_t, PipelineKey>& b) {
+                         return a.first < b.first;
+                     });
+    VkDevice hDevice = m_hDevice;
+    for (size_t i = 0; i < n; i++)
+    {
+        auto it = m_kPipelines.find(kAge[i].second);
+        if (it == m_kPipelines.end())
+            continue;
+        VkPipeline h = it->second;
+        if (h)
+        {
+            m_kPipelineUse.erase(h);
+            Defer([=]() { vkDestroyPipeline(hDevice, h, 0); });
+        }
+        m_kPipelines.erase(it);
+    }
+    m_hLastKeyPipeline = VK_NULL_HANDLE;
+    m_hBoundPipeline = VK_NULL_HANDLE;
+    Log("Vulkan: pipeline cap (%u) reached, %zu least recently used evicted", m_kLimits.maxPipelines, n);
+}
+
 bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
 {
     DrawBindings& db = s_kDraw;
@@ -782,20 +817,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     {
         int64_t tCreate = Ticks();
         if (m_kLimits.maxPipelines && m_kPipelines.size() >= m_kLimits.maxPipelines)
-        {
-            // Cap reached: drop the in-memory pipelines (rebuilt on demand from the libraries/pipeline cache).
-            VkDevice hDevice = m_hDevice;
-            for (auto& kv : m_kPipelines)
-                if (kv.second)
-                {
-                    VkPipeline hOld = kv.second;
-                    Defer([=]() { vkDestroyPipeline(hDevice, hOld, 0); });
-                }
-            m_kPipelines.clear();
-            m_hLastKeyPipeline = VK_NULL_HANDLE;
-            m_hBoundPipeline = VK_NULL_HANDLE;
-            Log("Vulkan: pipeline cap (%u) reached, cache flushed", m_kLimits.maxPipelines);
-        }
+            EvictPipelines();
         hPipeline = CreatePipeline(k);
         m_kProf.pipelineTicks += Ticks() - tCreate;
         m_kProf.pipelinesCreated++;
@@ -811,6 +833,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
     {
         vkCmdBindPipeline(hCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hPipeline);
         m_hBoundPipeline = hPipeline;
+        m_kPipelineUse[hPipeline] = m_uiPresents;
         m_kProf.pipelineBinds++;
     }
 
@@ -905,35 +928,47 @@ SkipDynamic:
 
     // Uniform blocks.
     int64_t tConst0 = m_bProfile ? Ticks() : 0;
-    if (m_bVSConstDirty || m_kVSConstUpload.buffer == VK_NULL_HANDLE || m_uiVSConstUploadCount < db.vs->info.floatConstCount)
+    bool bVSHeader = db.vs->info.usesIntConsts || db.vs->info.usesBoolConsts;
+    if (m_bVSConstDirty || m_kVSConstUpload.buffer == VK_NULL_HANDLE ||
+        m_uiVSConstUploadCount < db.vs->info.floatConstCount || (bVSHeader && !m_bVSConstHeader))
     {
         uint32_t n = std::max<uint32_t>(1, std::min<uint32_t>(256, db.vs->info.floatConstCount));
         VkDeviceSize uiSize = kConstHeaderBytes + 16 * n;
         uint8_t* p;
         if (RingAlloc(uiSize, m_kProps.limits.minUniformBufferOffsetAlignment, m_kVSConstUpload.buffer, m_kVSConstUpload.offset, p))
         {
-            memcpy(p, m_aiVSConstI, 256);
-            uint32_t b[4] = {m_uiVSConstB, 0, 0, 0};
-            memcpy(p + 256, b, 16);
+            if (bVSHeader)
+            {
+                memcpy(p, m_aiVSConstI, 256);
+                uint32_t b[4] = {m_uiVSConstB, 0, 0, 0};
+                memcpy(p + 256, b, 16);
+            }
             memcpy(p + kConstHeaderBytes, m_afVSConstF, 16 * n);
             m_kVSConstUpload.range = uiSize;
             m_uiVSConstUploadCount = n;
+            m_bVSConstHeader = bVSHeader;
             m_bVSConstDirty = false;
         }
     }
-    if (m_bPSConstDirty || m_kPSConstUpload.buffer == VK_NULL_HANDLE || m_uiPSConstUploadCount < db.ps->info.floatConstCount)
+    bool bPSHeader = db.ps->info.usesIntConsts || db.ps->info.usesBoolConsts;
+    if (m_bPSConstDirty || m_kPSConstUpload.buffer == VK_NULL_HANDLE ||
+        m_uiPSConstUploadCount < db.ps->info.floatConstCount || (bPSHeader && !m_bPSConstHeader))
     {
         uint32_t n = std::max<uint32_t>(1, std::min<uint32_t>(224, db.ps->info.floatConstCount));
         VkDeviceSize uiSize = kConstHeaderBytes + 16 * n;
         uint8_t* p;
         if (RingAlloc(uiSize, m_kProps.limits.minUniformBufferOffsetAlignment, m_kPSConstUpload.buffer, m_kPSConstUpload.offset, p))
         {
-            memcpy(p, m_aiPSConstI, 256);
-            uint32_t b[4] = {m_uiPSConstB, 0, 0, 0};
-            memcpy(p + 256, b, 16);
+            if (bPSHeader)
+            {
+                memcpy(p, m_aiPSConstI, 256);
+                uint32_t b[4] = {m_uiPSConstB, 0, 0, 0};
+                memcpy(p + 256, b, 16);
+            }
             memcpy(p + kConstHeaderBytes, m_afPSConstF, 16 * n);
             m_kPSConstUpload.range = uiSize;
             m_uiPSConstUploadCount = n;
+            m_bPSConstHeader = bPSHeader;
             m_bPSConstDirty = false;
         }
     }

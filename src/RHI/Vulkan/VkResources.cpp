@@ -1258,6 +1258,41 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
         s_bLogged = true;
         return D3D_OK;
     }
+    bool bSameSize = (sr.right - sr.left) == (dr.right - dr.left) && (sr.bottom - sr.top) == (dr.bottom - dr.top);
+    if (si.samples > 1 && bSameSize && si.format == di.format)
+    {
+        // Same size and format: resolve straight into the destination.
+        Transition(hCmd, si, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        Transition(hCmd, di, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageResolve r = {};
+        r.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        r.srcOffset = {sr.left, sr.top, 0};
+        r.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, d->Level(), d->Face(), 1};
+        r.dstOffset = {dr.left, dr.top, 0};
+        r.extent = {(uint32_t)(sr.right - sr.left), (uint32_t)(sr.bottom - sr.top), 1};
+        vkCmdResolveImage(hCmd, si.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, di.image,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+        bool bWhole = r.extent.width == s->Width() && r.extent.height == s->Height() && d->Width() == s->Width() &&
+                      d->Height() == s->Height();
+        if (bWhole && m_pBackBuffer1x && !m_bBackBufferSingle && s->m_pStorage == m_pBackBuffer->m_pStorage)
+        {
+            // The scene left the back buffer: the rest of the frame draws single-sample, starting from the resolve.
+            SwapBackBufferSamples();
+            GpuImage& kBB = m_pBackBuffer->m_pStorage->img;
+            Transition(hCmd, di, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            Transition(hCmd, kBB, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkImageCopy c = {};
+            c.srcSubresource = r.dstSubresource;
+            c.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            c.extent = r.extent;
+            vkCmdCopyImage(hCmd, di.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, kBB.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+            kBB.lastUse = kBB.lastMainUse = m_uiSerial;
+            m_bDepth1xClear = true;
+        }
+        Transition(hCmd, di, SampledLayout(di));
+        return D3D_OK;
+    }
     GpuImage& kSrcImg = si.samples > 1 ? *ResolveForRead(hCmd, si) : si;
     bool bSameImage = si.image == di.image;
     if (bSameImage)
@@ -1270,7 +1305,6 @@ HRESULT VulkanDevice::W_StretchRect(Surface* pSrc, const RECT* pSrcRect, Surface
     }
     VkImageLayout eSrcL = bSameImage ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     VkImageLayout eDstL = bSameImage ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    bool bSameSize = (sr.right - sr.left) == (dr.right - dr.left) && (sr.bottom - sr.top) == (dr.bottom - dr.top);
     if (bSameSize && si.format == di.format)
     {
         VkImageCopy c = {};

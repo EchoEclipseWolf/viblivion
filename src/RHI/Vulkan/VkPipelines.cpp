@@ -380,6 +380,13 @@ void VulkanDevice::SwapInOptimizedPipelines()
         it->second = d.second;
         if (m_hLastKeyPipeline == hOld)
             m_hLastKeyPipeline = d.second;
+        auto use = m_kPipelineUse.find(hOld);
+        if (use != m_kPipelineUse.end())
+        {
+            uint64_t uiUse = use->second;
+            m_kPipelineUse.erase(use);
+            m_kPipelineUse[d.second] = uiUse;
+        }
         VkDevice hDevice = m_hDevice;
         if (hOld)
             Defer([=]() { vkDestroyPipeline(hDevice, hOld, 0); });

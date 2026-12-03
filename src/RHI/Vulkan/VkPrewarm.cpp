@@ -189,6 +189,7 @@ VkPipeline VulkanDevice::CreatePrewarmPipeline(const PipelineKey& k)
     memset(&kFrag, 0, sizeof(kFrag));
     kFrag.ps = k.ps;
     kFrag.samples = k.samples ? k.samples : 1;
+    kFrag.alphaTest = k.alphaTest;   // the draw path keys the fragment library on it too
     VkPipeline ahLibs[4] = {
         GetLibrary(m_kVertexInputLibs, kVI, VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT),
         GetLibrary(m_kPreRasterLibs, kPre, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT),

@@ -655,7 +655,15 @@ HRESULT VulkanDevice::SetStreamSource(UINT StreamNumber, VertexBuffer* pStreamDa
     if (StreamNumber >= kMaxStreams)
         return D3DERR_INVALIDCALL;
     VkVertexBufferObj* p = static_cast<VkVertexBufferObj*>(pStreamData);
+    if (m_kApi.vb[StreamNumber] == p && m_kApi.vbOffset[StreamNumber] == OffsetInBytes &&
+        m_kApi.vbStride[StreamNumber] == Stride)
+    {
+        m_uiApiDedupe++;
+        return D3D_OK;
+    }
     SetRef(m_kApi.vb[StreamNumber], p);
+    m_kApi.vbOffset[StreamNumber] = OffsetInBytes;
+    m_kApi.vbStride[StreamNumber] = Stride;
     CsRef<VertexBuffer> kRef(pStreamData);
     Emit([this, StreamNumber, kRef = std::move(kRef), OffsetInBytes, Stride]() { W_SetStreamSource(StreamNumber, kRef.p, OffsetInBytes, Stride); });
     return D3D_OK;

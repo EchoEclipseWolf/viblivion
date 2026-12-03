@@ -108,10 +108,16 @@ VulkanDevice::~VulkanDevice()
             m_pPS->Release();
         for (auto& kv : m_kFVFDecls)
             kv.second->Release();
+        if (m_bBackBufferSingle)
+            SwapBackBufferSamples();
         if (m_pBackBuffer)
             m_pBackBuffer->Release();
         if (m_pAutoDepth)
             m_pAutoDepth->Release();
+        if (m_pBackBuffer1x)
+            m_pBackBuffer1x->Release();
+        if (m_pAutoDepth1x)
+            m_pAutoDepth1x->Release();
         for (FrameSlot& f : m_akFrames)
         {
             for (auto& fn : f.deferred)
@@ -1214,6 +1220,12 @@ void VulkanDevice::BeginRenderingIfNeeded()
         kDepth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         kDepth.loadOp = bFresh ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD;
         kDepth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        if (m_bDepth1xClear && m_bBackBufferSingle && m_pDS->m_pStorage == m_pAutoDepth->m_pStorage)
+        {
+            kDepth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            kDepth.clearValue.depthStencil = {1.0f, 0};
+            m_bDepth1xClear = false;
+        }
         kStencil = kDepth;
         if (kClear.depth)
         {
@@ -1456,6 +1468,32 @@ bool VulkanDevice::CreateBackBuffer(std::string& error)
         m_pAutoDepth = static_cast<VkSurfaceObj*>(p);
         DropDeviceRef(*m_pAutoDepth->m_pStorage);
     }
+    m_bBackBufferSingle = false;
+    if (m_pBackBuffer->m_pStorage->samples > 1)
+    {
+        // Optional: without them the frame stays multisampled to the end, as before.
+        p = 0;
+        if (SUCCEEDED(CreateStandaloneSurface(m_kParams.BackBufferWidth, m_kParams.BackBufferHeight, eFormat,
+                                              D3DPOOL_DEFAULT, D3DUSAGE_RENDERTARGET, D3DMULTISAMPLE_NONE, &p)))
+        {
+            m_pBackBuffer1x = static_cast<VkSurfaceObj*>(p);
+            DropDeviceRef(*m_pBackBuffer1x->m_pStorage);
+        }
+        p = 0;
+        if (m_pBackBuffer1x && m_pAutoDepth &&
+            SUCCEEDED(CreateStandaloneSurface(m_kParams.BackBufferWidth, m_kParams.BackBufferHeight,
+                                              m_kParams.AutoDepthStencilFormat, D3DPOOL_DEFAULT, D3DUSAGE_DEPTHSTENCIL,
+                                              D3DMULTISAMPLE_NONE, &p)))
+        {
+            m_pAutoDepth1x = static_cast<VkSurfaceObj*>(p);
+            DropDeviceRef(*m_pAutoDepth1x->m_pStorage);
+        }
+        if (m_pBackBuffer1x && m_pAutoDepth && !m_pAutoDepth1x)
+        {
+            m_pBackBuffer1x->Release();
+            m_pBackBuffer1x = 0;
+        }
+    }
     W_SetRenderTarget(0, m_pBackBuffer);
     for (uint32_t i = 1; i < kMaxRenderTargets; i++)
         W_SetRenderTarget(i, 0);
@@ -1619,6 +1657,20 @@ bool VulkanDevice::CreateSwapchain()
     return true;
 }
 
+void VulkanDevice::SwapBackBufferSamples()
+{
+    EndRendering();
+    auto Swap = [](VkSurfaceObj* a, VkSurfaceObj* b) {
+        std::swap(a->m_pStorage->img, b->m_pStorage->img);
+        std::swap(a->m_pStorage->attachmentViews, b->m_pStorage->attachmentViews);
+    };
+    Swap(m_pBackBuffer, m_pBackBuffer1x);
+    if (m_pAutoDepth && m_pAutoDepth1x)
+        Swap(m_pAutoDepth, m_pAutoDepth1x);
+    m_bBackBufferSingle = !m_bBackBufferSingle;
+    m_bKeyStateDirty = m_bDynDirty = true;
+}
+
 static void RawBarrier(VkCommandBuffer hCmd, VkImage hImage, VkImageLayout eOld, VkImageLayout eNew)
 {
     VkImageMemoryBarrier2 b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
@@ -1694,6 +1746,8 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
         if (r != VK_ERROR_OUT_OF_DATE_KHR)
             ReportVkError("vkAcquireNextImageKHR", r, __FILE__, __LINE__);
         m_bSwapchainDirty = true;
+        if (m_bBackBufferSingle)
+            SwapBackBufferSamples();
         m_bSubmittingFrame = true;
         Submit(false, VK_NULL_HANDLE);
         m_bSubmittingFrame = false;
@@ -1735,6 +1789,8 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     vkCmdBlitImage(hCmd, kBack.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                    1, &kBlit, bLinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
     RawBarrier(hCmd, hSwap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    if (m_bBackBufferSingle)
+        SwapBackBufferSamples();  // the next frame's scene is multisampled again
     VkSemaphore hPresentSem = m_kPresentSems[uiImage];
     int64_t tPresent = Ticks();
     m_bSubmittingFrame = true;
@@ -1827,11 +1883,17 @@ HRESULT VulkanDevice::W_Reset(D3DPRESENT_PARAMETERS* pParams)
         m_pDS->Release();
         m_pDS = 0;
     }
+    if (m_bBackBufferSingle)
+        SwapBackBufferSamples();
     if (m_pBackBuffer)
         m_pBackBuffer->Release();
     if (m_pAutoDepth)
         m_pAutoDepth->Release();
-    m_pBackBuffer = m_pAutoDepth = 0;
+    if (m_pBackBuffer1x)
+        m_pBackBuffer1x->Release();
+    if (m_pAutoDepth1x)
+        m_pAutoDepth1x->Release();
+    m_pBackBuffer = m_pAutoDepth = m_pBackBuffer1x = m_pAutoDepth1x = 0;
     m_kParams = *pParams;
     if (!m_kParams.BackBufferWidth || !m_kParams.BackBufferHeight)
     {
