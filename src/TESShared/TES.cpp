@@ -3468,6 +3468,63 @@ extern SettingT<INISettingCollection> bBackgroundCellLoads;
 static bool s_bQuestUpdateNextFrame;  // a grid step left the quest target update to the next frame
 #endif
 
+#ifdef TES4_FPS_UNLOCK
+// [General] fGridPrefetchSeconds: queue the next grid row this long ahead along the player's motion (0 = off).
+SettingT<INISettingCollection> fGridPrefetchSeconds("fGridPrefetchSeconds:General", 2.0f);
+static NiPoint3 s_kPrefetchLastPos;
+static LONGLONG s_iPrefetchLastTime;
+static float s_afPrefetchVel[2];
+
+// UpdateCurrentGridCell's queueing check on the predicted position; the queue state is left for the normal check.
+void TES::PrefetchGridRow(const NiPoint3* apPos, float afLoadDistance, double afHalf)
+{
+    LARGE_INTEGER inow;
+    QueryPerformanceCounter(&inow);
+    LARGE_INTEGER ifreq;
+    QueryPerformanceFrequency(&ifreq);
+    float fdt = s_iPrefetchLastTime ? (float)((double)(inow.QuadPart - s_iPrefetchLastTime) / (double)ifreq.QuadPart) : 0.0f;
+    if (fdt > 0.0f && fdt < 0.5f)
+    {
+        // Smoothed velocity; a jump (teleport) resets it.
+        float vx = (apPos->x - s_kPrefetchLastPos.x) / fdt, vy = (apPos->y - s_kPrefetchLastPos.y) / fdt;
+        if (vx * vx + vy * vy > 20000.0f * 20000.0f)
+            vx = vy = 0.0f;
+        float fk = fdt / (fdt + 0.25f);
+        s_afPrefetchVel[0] += (vx - s_afPrefetchVel[0]) * fk;
+        s_afPrefetchVel[1] += (vy - s_afPrefetchVel[1]) * fk;
+    }
+    else
+        s_afPrefetchVel[0] = s_afPrefetchVel[1] = 0.0f;
+    s_kPrefetchLastPos = *apPos;
+    s_iPrefetchLastTime = inow.QuadPart;
+    float ft = fGridPrefetchSeconds.uValue.f;
+    if (ft <= 0.0f || (s_afPrefetchVel[0] == 0.0f && s_afPrefetchVel[1] == 0.0f))
+        return;
+    SInt32 ix = FastFloatToInt(apPos->x + s_afPrefetchVel[0] * ft);
+    SInt32 iy = FastFloatToInt(apPos->y + s_afPrefetchVel[1] * ft);
+    float fdx = afLoadDistance - abs((SInt32)(ix - 4096u * iCurrentGridX - 2048u));
+    float fdy = afLoadDistance - abs((SInt32)(iy - 4096u * iCurrentGridY - 2048u));
+    if (!(fdx < afHalf || fdy < afHalf))
+        return;
+    SInt32 ihalfgrid = (SInt32)(uGridsToLoad.uValue.u >> 1);
+    SInt32 ideltax = (ix >> 12) - iCurrentQueuedX;
+    SInt32 ideltay = (iy >> 12) - iCurrentQueuedY;
+    if (abs(ideltax) > 1 || abs(ideltay) > 1)
+        return;
+    SInt32 iqueuex = iCurrentQueuedX + (ihalfgrid + 1) * ideltax;
+    SInt32 iqueuey = iCurrentQueuedY + (ihalfgrid + 1) * ideltay;
+    for (SInt32 i = -ihalfgrid; i <= ihalfgrid; ++i)
+    {
+        if (ideltax)
+            pExteriorCellLoader->QueueCellLoad(pWorldSpace, iqueuex, iCurrentQueuedY + i);
+        if (ideltay)
+            pExteriorCellLoader->QueueCellLoad(pWorldSpace, iCurrentQueuedX + ideltax + i, iqueuey);
+    }
+    if (ideltax && ideltay)
+        pExteriorCellLoader->QueueCellLoad(pWorldSpace, iqueuex, iqueuey);
+}
+#endif
+
 // Follows the player across the exterior grid.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00444FB0 XB1.2.1 0x8215C660 PC1.2 0x00445250 PC1.1 0x0043FD70 PC1.0 0x0043FDE0 XB1.0 ?.
@@ -3552,6 +3609,9 @@ SInt32 TES::UpdateCurrentGridCell(const NiPoint3* apPos, bool abAllowPartialRemo
                 if (ideltax && ideltay)
                     pExteriorCellLoader->QueueCellLoad(pWorldSpace, iqueuex, iRow);
             }
+#ifdef TES4_FPS_UNLOCK
+            PrefetchGridRow(apPos, floadDistance, fHalf);
+#endif
         }
         return false;
     }

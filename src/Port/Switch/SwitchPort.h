@@ -50,8 +50,7 @@ namespace nx
     // Engine side (SwitchIni.cpp): creates Oblivion.ini from Oblivion_default.ini and romfs:/preset.txt on first
     // run, then sizes the display for the dock state.
     void PrepareIni();
-    // Per launch, after the command-line overrides: resolution, GPU clock and the preset's Docked. lines for the dock
-    // state, as session values. SWITCH_FORCE_DOCKED=1 runs the docked profile on the handheld screen.
+    // Per launch: dock-state resolution, GPU clock and Docked. lines as session values; SWITCH_FORCE_DOCKED=1 tests it.
     void ApplyDockProfile();
 }
 }

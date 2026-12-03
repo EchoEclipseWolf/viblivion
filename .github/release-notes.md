@@ -20,6 +20,6 @@ Install SDL2, OpenAL Soft 1.23+ and shaderc, extract into your Oblivion folder a
 sudo apt install libsdl2-2.0-0 libopenal1 libshaderc1
 ```
 
-### Switch (Atmosphère)
+### Switch (Atmosphere)
 
 Extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew Menu, opened by holding R while starting a game.

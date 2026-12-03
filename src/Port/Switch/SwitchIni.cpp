@@ -9,8 +9,7 @@ namespace
 {
     const char kIni[] = ".\\Oblivion.ini";
 
-    // "Section:Key=Value" lines, '#' comments (the format of toolchain/tools/presets); "Docked." lines apply only
-    // while docked, as session values (ApplyDockProfile).
+    // "Section:Key=Value" lines, # comments; "Docked." lines become session values while docked.
     void ApplyPreset(const char* apPath, bool abDocked = false)
     {
         FILE* f = fopen(apPath, "r");

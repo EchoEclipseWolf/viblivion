@@ -9,6 +9,9 @@
 #include <hkdynamics/world/hkWorld.h>
 #include <hkdynamics/world/util/hkWorldAgentUtil.h>
 #include <hkdynamics/world/util/hkWorldOperationUtil.h>
+#ifdef TES4_FPS_UNLOCK
+#include <stdio.h>
+#endif
 #include <hkinternal/collide/agent3/machine/nn/hkAgentNnMachine.h>
 
 // Name src: OR PDB.
@@ -115,6 +118,23 @@ void HK_CALL hkWorldAgentUtil::removeAgent(hkAgentNnEntry* agent)
 	hkSimulationIsland* islandA = entityA->getSimulationIsland();
 	hkSimulationIsland* islandB = entityB->getSimulationIsland();
 
+#ifdef TES4_FPS_UNLOCK
+	// A partner already out of its island (actor unloading mid motion-type change) holds no track: use the other.
+	if (!islandA || !islandB)
+	{
+		static int s_iLogged;
+		if (s_iLogged++ < 4)
+			fprintf(stderr, "Havok: removeAgent with no island (A %p type %d, B %p type %d)\n", (void*)islandA,
+				entityA->getMotion()->getType(), (void*)islandB, entityB->getMotion()->getType());
+		theIsland = islandA ? islandA : islandB;
+		if (!theIsland)
+			return;
+		hkContactMgr* manager = agent->m_contactMgr;
+		hkAgentNnMachine_DestroyAgent(theIsland->m_agentTrack, agent, theIsland->getWorld()->getCollisionDispatcher());
+		manager->cleanup();
+		return;
+	}
+#endif
 	if (islandA == islandB)
 	{
 		theIsland = islandA;
