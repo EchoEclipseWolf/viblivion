@@ -47,11 +47,19 @@ namespace nx
     // Once a frame from the event pump: logs memory now and then and notes docking changes.
     void Tick();
 
-    // Engine side (SwitchIni.cpp): creates Oblivion.ini from Oblivion_default.ini and romfs:/preset.txt on first
-    // run, then sizes the display for the dock state.
+    // The dock state changed since the last call (Tick notes it); false while SWITCH_FORCE_DOCKED holds the profile.
+    bool TakeDockChange(bool& abDocked);
+
+    // Engine side (SwitchIni.cpp): creates Oblivion.ini from Oblivion_default.ini and the preset; newer presets merge.
     void PrepareIni();
-    // Per launch: dock-state resolution, GPU clock and Docked. lines as session values; SWITCH_FORCE_DOCKED=1 tests it.
+    // Per launch: profile, size and GPU clock for the dock state (SWITCH_FORCE_DOCKED=1 forces docked).
     void ApplyDockProfile();
+    // Moves a profile into the ini's main sections and sets the automatic size; false if already active.
+    bool SwapProfile(bool abDocked);
+    // The profile's keys as "Section:Key", the automatic iSize included.
+    unsigned long ProfileKeyCount();
+    const char* ProfileKey(unsigned long auiIndex);
+    bool DockForced();
 }
 }
 

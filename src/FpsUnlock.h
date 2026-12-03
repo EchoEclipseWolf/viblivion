@@ -60,6 +60,14 @@ namespace FpsUnlock
     void DrawStats();
     // Set while DrawStats prints, so its lines show without the debug text (tdt).
     extern bool bStatsPrinting;
+    // The image-space world target's size for a back buffer size at a scale (0: iSceneScale or adaptive resolution's).
+    void SceneTargetSize(UInt32& auiWidth, UInt32& auiHeight, int aiScale = 0);
+    // A scene scale within 50-100% (0 or out of range above: 100).
+    int ClampSceneScale(int aiScale);
+    // Frees the spare pooled scene target of a scale no longer used.
+    void FreeSceneTarget(int aiScale);
+    // The world target is not the back buffer's size (the multisampled back buffer path is then skipped).
+    bool QSceneScaled();
     // Audio events, logged to Harness.log at the harness quit to compare audio backends.
     enum AudioEvent
     {

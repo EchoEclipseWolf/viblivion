@@ -253,6 +253,11 @@
 #include <windows.h>
 #include <xmmintrin.h>
 #include "Oblivion/Misc/Main.h"
+#ifdef TES4_PTR64
+#include "Port/Platform.h"
+#include "RHI/RHI.h"
+#include "FpsUnlock.h"
+#endif
 
 UInt16 VideoMenu::ucMessageFlags;
 
@@ -349,6 +354,14 @@ VideoMenu::VideoMenu()
 
 // GLOBAL PC1.2.1 0x00B147F8 XB1.2.1 ? PC1.2 0x00B147F8 PC1.1 0x00AD5228 PC1.0 0x00ABFC38 XB1.0 ?. Name src: OR PDB
 SInt32 VideoMenu::iMsgNum = -1;
+#ifdef TES4_PTR64
+extern SettingT<INISettingCollection> bNativeResolution;   // Renderer.cpp
+// The port's own value words (the game has no string for them).
+static const char* const kacWindowed = "Windowed";
+static const char* const kacBorderless = "Borderless";
+static const char* const kacNative = "Native";
+static const char* const kacUltra = "Ultra";
+#endif
 #ifdef XENON
 // GLOBAL PC1.2.1 ? XB1.2.1 0x82AF15CC PC1.2 - PC1.1 - PC1.0 - XB1.0 ?. Name src: inferred
 float VideoMenu::fOpenGamma;
@@ -397,6 +410,18 @@ void VideoMenu::Show()
             pMenu->StartFadeIn();
     }
 }
+
+#ifdef TES4_FPS_UNLOCK
+void VideoMenu::HarnessScroll(SInt32 aiRows)
+{
+    Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eVideoMenu);
+    VideoMenu* pMenu = pTile ? dynamic_cast<VideoMenu*>(pTile->GetMenu()) : 0;
+    if (!pMenu || !pMenu->pTiles[2])
+        return;
+    pMenu->pTiles[2]->Set(Tile::eUser9, (float)aiRows);
+    pMenu->pTiles[2]->Set(Tile::eUser9, 0.0f);
+}
+#endif
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005DE280 XB1.2.1 0x823644A0 PC1.2 0x005DE070 PC1.1 0x005CFA50 PC1.0 0x005CFBD0 XB1.0 ?.
@@ -626,11 +651,13 @@ extern SettingT<GameSettingCollection> sOk;
 // FUNCTION PC1.2.1 0x005DE960 XB1.2.1 ? PC1.2 0x005DE750 PC1.1 0x005D00E0 PC1.0 0x005D0260 XB1.0 ?.
 void VideoMenu::ShowRestartMessage()
 {
+#ifndef TES4_PTR64 // nothing in the port's video menu waits for a restart
     if (VideoMenu::iMsgNum >= 0 && !(VideoMenu::ucMessageFlags & (1 << VideoMenu::iMsgNum)))
     {
         Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
         VideoMenu::ucMessageFlags |= MF_DIST_BUILD << VideoMenu::iMsgNum;
     }
+#endif
     VideoMenu::iMsgNum = -1;
 }
 
@@ -661,9 +688,17 @@ void VideoMenu::SetResolutionText()
 {
     BSStringT<char> text;
     UInt32* size = &xResolutions.Get(pCurrentRes).uiWidth;
+#ifdef TES4_PTR64
+    // Short enough for the field between the arrows; 0 x 0 is native, the window's own pixels.
+    if (size[0])
+        text.SPrintF("%dx%d", size[0], size[1]);
+    else
+        text.SPrintF("%s", kacNative);
+#else
     text.SPrintF("%d x %d", size[0], size[1]);
     if (size[0] * 3 > size[1] * 4)
         text.operator+=(" (*)");
+#endif
     pMenu->Set(Tile::eUser4, text.m_data);
 }
 
@@ -828,6 +863,458 @@ VideoMenu::~VideoMenu()
 {
 }
 
+#ifdef TES4_PTR64
+extern SettingT<INISettingCollection> iMaxFPS;
+extern SettingT<INISettingCollection> iSceneScale;
+extern SettingT<INISettingCollection> iMaxAnisotropy;
+extern SettingT<INISettingCollection> uGridDistantCount;
+extern SettingT<INISettingCollection> uGridDistantTreeRange;
+extern SettingT<INISettingCollection> iMinGrassSize;
+extern SettingT<INISettingCollection> bAdaptiveResolution;
+extern SettingT<INISettingCollection> iUIScale;
+extern SettingT<GameSettingCollection> sNormal;
+
+// Port rows: tile ids 49 + 3 * row (left arrow, right arrow, rect), value text in user10 + row.
+enum PortRow
+{
+    ROW_WINDOW, ROW_VSYNC, ROW_FPS, ROW_SCALE, ROW_FOV, ROW_ANISO, ROW_LODRANGE, ROW_GRASS, ROW_SHADOWMAP, ROW_ADAPTIVE,
+    ROW_UISCALE, ROW_COUNT
+};
+static const SInt32 kiPortFirstID = 49;
+static const SInt32 kiRetailRows = 27;
+struct PortRowInfo
+{
+    const char* pName;
+    const char* pLabel;
+    bool bDesktopOnly;
+};
+static const PortRowInfo kaPortRows[ROW_COUNT] = {
+    {"window", "Window Mode", true},
+    {"vsync", "VSync", true},
+    {"fps", "Frame Limit", false},
+    {"scale", "Resolution Scale", false},
+    {"fov", "Field of View", false},
+    {"aniso", "Anisotropy", false},
+    {"lodrange", "LOD Range", false},
+    {"grassdensity", "Grass Density", false},   // "grass" is the retail grass distance row
+    {"shadowmap", "Shadow Map", false},
+    {"adaptive", "Adaptive Res.", false},
+    {"uiscale", "UI Scale", false},
+};
+static const UInt32 kauiFpsSteps[] = {0, 30, 40, 45, 60, 75, 90, 120, 144, 165, 240};
+static const UInt32 kauiScaleSteps[] = {50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
+static const UInt32 kauiUIScaleSteps[] = {75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150};
+static const UInt32 kauiFovSteps[] = {55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110};
+static const UInt32 kauiAnisoSteps[] = {0, 2, 4, 8, 16};
+static const UInt32 kauiLODSteps[] = {5, 10, 15, 20, 25};
+static const UInt32 kauiGrassSteps[] = {60, 80, 100, 140, 200};   // iMinGrassSize: smaller is denser
+static const UInt32 kauiShadowSteps[] = {256, 512, 1024, 2048};
+
+// Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
+static SInt32 s_iWindowMode;
+
+static bool PortRowShown(SInt32 aiRow)
+{
+#ifdef __SWITCH__
+    return !kaPortRows[aiRow].bDesktopOnly;   // the console's output is the whole screen, synced to it
+#else
+    return true;
+#endif
+}
+
+static SInt32 PortRowTrait(SInt32 aiRow)
+{
+    return Tile::eUser10 + aiRow;
+}
+
+// Next or previous step of a sorted list, stopping at the ends.
+static UInt32 StepValue(const UInt32* apSteps, SInt32 aiCount, UInt32 auiValue, bool abUp)
+{
+    if (abUp)
+    {
+        for (SInt32 i = 0; i < aiCount; i++)
+            if (apSteps[i] > auiValue)
+                return apSteps[i];
+        return apSteps[aiCount - 1];
+    }
+    for (SInt32 i = aiCount - 1; i >= 0; i--)
+        if (apSteps[i] < auiValue)
+            return apSteps[i];
+    return apSteps[0];
+}
+#define STEP(steps, value, up) StepValue(steps, sizeof(steps) / sizeof(steps[0]), value, up)
+
+// A port row in the anti-aliasing row's shape: label, highlight rect, arrows either side of the value text.
+static std::string PortRowXML(const char* apName, SInt32 aiIndex, SInt32 aiLeft, const char* apLabel, SInt32 aiTrait,
+    const std::string& akUp, const std::string& akDown)
+{
+    char ac[8192];
+    int iLen = snprintf(ac, sizeof(ac),
+        "<text name=\"video_%s_label\">"
+        "<visible><copy src=\"me()\" trait=\"y\"/><gte>0</gte><and><copy src=\"me()\" trait=\"y\"/>"
+        "<add src=\"me()\" trait=\"height\"/><lte src=\"parent()\" trait=\"height\"/></and><and><not>&xbox;</not></and></visible>"
+        "<string>%s:</string><alpha>255</alpha>"
+        "<red><copy src=\"VideoMenu\" trait=\"red\"/></red><green><copy src=\"VideoMenu\" trait=\"green\"/></green>"
+        "<blue><copy src=\"VideoMenu\" trait=\"blue\"/></blue><x>0</x>"
+        "<y><copy>%d</copy><sub src=\"video_vertical_scroll\" trait=\"user7\"/><mult src=\"VideoMenu\" trait=\"user2\"/></y>"
+        "</text>"
+        "<rect name=\"video_%s_rect\"><id>%d</id><target><copy src=\"video_%s_label\" trait=\"visible\"/></target>"
+        "<depth>3</depth><alpha>0</alpha>"
+        "<x><copy src=\"video_%s_floating\" trait=\"x\"/></x><y><copy src=\"video_%s_floating\" trait=\"y\"/></y>"
+        "<width><copy src=\"video_%s_floating\" trait=\"width\"/></width>"
+        "<height><copy src=\"video_%s_floating\" trait=\"height\"/></height>"
+        "<xdefault>&false;</xdefault><xup>%s</xup><xdown>%s</xdown>"
+        "<xleft><ref src=\"video_%s_left\" trait=\"clicked\"/></xleft><xright><ref src=\"video_%s_right\" trait=\"clicked\"/></xright>"
+        "</rect>"
+        "<image name=\"video_%s_floating\"><locus>&true;</locus><visible>&true;</visible>"
+        "<alpha><copy>255</copy><onlyif><copy src=\"video_%s_rect\" trait=\"mouseover\"/><eq>1</eq>"
+        "<or><copy src=\"video_%s_left\" trait=\"mouseover\"/><eq>1</eq></or>"
+        "<or><copy src=\"video_%s_right\" trait=\"mouseover\"/><eq>1</eq></or></onlyif></alpha>"
+        "<filename>Menus\\Dialog\\dialog_selection_full.dds</filename><width>512</width><height>64</height>"
+        "<x><copy src=\"video_%s_left\" trait=\"x\"/><sub>10</sub></x>"
+        "<y><copy src=\"video_%s_left\" trait=\"y\"/><add><copy src=\"video_%s_left\" trait=\"height\"/>"
+        "<sub src=\"me()\" trait=\"height\"/><div>2</div></add></y>"
+        "<image name=\"video_%s_floating_end\"><depth>2</depth><filename>Menus\\Dialog\\dialog_selection_cut.dds</filename>"
+        "<alpha><copy src=\"parent()\" trait=\"alpha\"/></alpha><width>104</width><height>64</height>"
+        "<x><copy src=\"parent()\" trait=\"width\"/><add>8</add><sub src=\"me()\" trait=\"width\"/></x><y>0</y></image>"
+        "</image>"
+        "<image name=\"video_%s_left\"><id>%d</id><target>&true;</target>"
+        "<visible><copy src=\"video_%s_label\" trait=\"visible\"/></visible>"
+        "<filename>\\Menus\\Shared\\shared_arrow_left.dds</filename><width>121</width><height>36</height><depth>5</depth>"
+        "<x>288</x><y><copy src=\"video_%s_text\" trait=\"y\"/><add><copy src=\"video_%s_text\" trait=\"height\"/>"
+        "<sub src=\"me()\" trait=\"height\"/><div>2</div></add></y><clicksound>3</clicksound></image>"
+        "<text name=\"video_%s_text\"><visible><copy src=\"video_%s_label\" trait=\"visible\"/></visible>"
+        "<justify>&center;</justify><depth>1</depth><x><copy src=\"parent()\" trait=\"user0\"/></x>"
+        "<y><copy src=\"video_%s_label\" trait=\"y\"/></y><string><copy src=\"VideoMenu\" trait=\"user%d\"/></string></text>"
+        "<image name=\"video_%s_right\"><id>%d</id><target>&true;</target>"
+        "<visible><copy src=\"video_%s_label\" trait=\"visible\"/></visible>"
+        "<filename>\\Menus\\Shared\\shared_arrow_right.dds</filename><width>121</width><height>36</height><depth>5</depth>"
+        "<x><copy src=\"video_%s_text\" trait=\"x\"/><add><copy src=\"video_%s_text\" trait=\"x\"/>"
+        "<sub src=\"video_%s_left\" trait=\"x\"/></add><sub src=\"me()\" trait=\"width\"/></x>"
+        "<y><copy src=\"video_%s_left\" trait=\"y\"/></y><clicksound>3</clicksound></image>",
+        apName, apLabel, aiIndex,
+        apName, aiLeft + 2, apName, apName, apName, apName, apName, akUp.c_str(), akDown.c_str(), apName, apName,
+        apName, apName, apName, apName, apName, apName, apName, apName,
+        apName, aiLeft, apName, apName, apName,
+        apName, apName, apName, aiTrait - Tile::eUser0,
+        apName, aiLeft + 1, apName, apName, apName, apName, apName);
+    return iLen > 0 && iLen < (int)sizeof(ac) ? std::string(ac) : std::string();
+}
+
+// The list in order of importance, retail and port rows mixed: a retail row by its label (video_<key>_label) and
+// focus tile, a port row by its PortRow.
+struct VideoRow
+{
+    const char* pKey;
+    const char* pFocus;
+    SInt32 iPort;
+};
+static const VideoRow kaVideoRows[] = {
+    {"resolution", "video_resolution_rect", -1},
+    {0, 0, ROW_SCALE},
+    {0, 0, ROW_UISCALE},
+    {0, 0, ROW_WINDOW},
+    {0, 0, ROW_VSYNC},
+    {0, 0, ROW_FPS},
+    {0, 0, ROW_ADAPTIVE},
+    {"antialias", "video_antialias_rect", -1},
+    {"hdr", "video_hdr_button", -1},
+    {"bloom", "video_bloom_button", -1},
+    {"gamma", "video_gamma_slider_marker", -1},
+    {0, 0, ROW_FOV},
+    {"viewdist", "video_viewdist_slider_marker", -1},
+    {"LOD", "video_LOD_button", -1},
+    {"distbuild", "video_distbuild_button", -1},
+    {"disttrees", "video_disttrees_button", -1},
+    {0, 0, ROW_LODRANGE},
+    {"texsize", "video_texsize_button", -1},
+    {0, 0, ROW_ANISO},
+    {"tree_lod", "video_tree_lod_slider_marker", -1},
+    {"actor_lod", "video_actor_lod_slider_marker", -1},
+    {"item_lod", "video_item_lod_slider_marker", -1},
+    {"object_lod", "video_object_lod_slider_marker", -1},
+    {"grass", "video_grass_slider_marker", -1},
+    {0, 0, ROW_GRASS},
+    {"intshad", "video_intshad_slider_marker", -1},
+    {"extshad", "video_extshad_slider_marker", -1},
+    {"self_shadows", "video_self_shadows_button", -1},
+    {"grass_shadows", "video_grass_shadows_button", -1},
+    {"canopy", "video_canopy_button", -1},
+    {"shadow_filter", "video_shadow_filter_button", -1},
+    {0, 0, ROW_SHADOWMAP},
+    {"speclight", "video_speclight_slider_marker", -1},
+    {"water_detail", "video_water_detail_button", -1},
+    {"water_reflections", "video_water_reflections_button", -1},
+    {"water_displacement", "video_water_displacement_button", -1},
+    {"window_reflections", "video_window_reflections_button", -1},
+    {"blood", "video_blood_button", -1},
+};
+static const SInt32 kiVideoRows = sizeof(kaVideoRows) / sizeof(kaVideoRows[0]);
+
+static bool VideoRowShown(const VideoRow& akRow)
+{
+#ifdef __SWITCH__
+    if (akRow.pKey && !strcmp(akRow.pKey, "resolution"))
+        return false;   // the size follows the dock state
+#endif
+    return akRow.iPort < 0 || PortRowShown(akRow.iPort);
+}
+
+static std::string FocusRef(const VideoRow& akRow)
+{
+    std::string kName = akRow.pFocus ? std::string(akRow.pFocus)
+                                     : std::string("video_") + kaPortRows[akRow.iPort].pName + "_rect";
+    return "<ref src=\"" + kName + "\" trait=\"mouseover\"/>";
+}
+
+// Replaces a pad-navigation trait (<xup>, <xdown>) of a named tile; false when the tile or trait is missing.
+static bool SetNavTrait(std::string& akText, const char* apTile, const char* apTrait, const std::string& akRef)
+{
+    size_t uiName = akText.find(std::string("name=\"") + apTile + "\"");
+    if (uiName == std::string::npos)
+        return false;
+    size_t uiNext = akText.find(" name=\"", uiName + 6);
+    std::string kOpen = std::string("<") + apTrait + ">", kClose = std::string("</") + apTrait + ">";
+    size_t uiOpen = akText.find(kOpen, uiName);
+    size_t uiClose = uiOpen == std::string::npos ? uiOpen : akText.find(kClose, uiOpen);
+    if (uiClose == std::string::npos || (uiNext != std::string::npos && uiClose > uiNext))
+        return false;
+    akText.replace(uiOpen + kOpen.size(), uiClose - uiOpen - kOpen.size(), " " + akRef + " ");
+    return true;
+}
+
+Tile* VideoMenu::ReadWithPortRows(Tile* apRoot)
+{
+    static const char kacPath[] = "Data\\Menus\\Options\\video_menu.xml";
+    BSFile* pFile = FileFinder::GetBSFile(kacPath, NiFile::READ_ONLY, 0x2800, 4);
+    if (!pFile || !*pFile)
+    {
+        if (pFile)
+            delete pFile;
+        return 0;
+    }
+    UInt32 uiSize = pFile->GetSize();
+    std::string kText(uiSize, '\0');
+    unsigned int uiRead = 1;
+    pFile->BinaryRead(&kText[0], uiSize, &uiRead, 1);
+    delete pFile;
+    kText.resize(strlen(kText.c_str()));
+    // The retail shape: 27 rows counted in the menu's user0; a file that already has port rows is left alone.
+    static const char kacCount[] = "<copy>27</copy>";
+    size_t uiUser0 = kText.find("<user0>"), uiUser0End = kText.find("</user0>");
+    size_t uiCount = uiUser0 == std::string::npos ? uiUser0 : kText.find(kacCount, uiUser0);
+    if (uiCount == std::string::npos || uiUser0End == std::string::npos || uiCount > uiUser0End
+        || kText.find("name=\"video_resolution_footnote\"") == std::string::npos
+        || kText.find("name=\"video_scale_") != std::string::npos)
+        return 0;
+    // New list positions: each retail label's index marker is rewritten, hidden rows go off the list.
+    SInt32 aiIndex[kiVideoRows];
+    SInt32 iShown = 0;
+    for (SInt32 i = 0; i < kiVideoRows; i++)
+        aiIndex[i] = VideoRowShown(kaVideoRows[i]) ? iShown++ : -100;
+    static const char kacMarker[] = "<!-- Index on list goes here";
+    SInt32 iRetailFound = 0;
+    for (size_t uiPos = kText.find(kacMarker); uiPos != std::string::npos; uiPos = kText.find(kacMarker, uiPos + 1))
+    {
+        size_t uiCopy = kText.rfind("<copy>", uiPos);
+        size_t uiEnd = uiCopy == std::string::npos ? uiCopy : kText.find("</copy>", uiCopy);
+        size_t uiLabel = kText.rfind("<text name=\"video_", uiPos);
+        if (uiEnd == std::string::npos || uiEnd > uiPos || uiLabel == std::string::npos)
+            continue;
+        std::string kNumber = kText.substr(uiCopy + 6, uiEnd - uiCopy - 6);
+        char* pEnd = 0;
+        strtol(kNumber.c_str(), &pEnd, 10);
+        if (pEnd == kNumber.c_str())
+            continue;   // "??": a row the retail file comments out
+        size_t uiKey = uiLabel + strlen("<text name=\"video_");
+        size_t uiKeyEnd = kText.find("_label\"", uiKey);
+        if (uiKeyEnd == std::string::npos || uiKeyEnd > uiCopy)
+            continue;
+        std::string kKey = kText.substr(uiKey, uiKeyEnd - uiKey);
+        for (SInt32 i = 0; i < kiVideoRows; i++)
+            if (kaVideoRows[i].pKey && kKey == kaVideoRows[i].pKey)
+            {
+                char acIndex[16];
+                snprintf(acIndex, sizeof(acIndex), " %d ", (int)aiIndex[i]);
+                kText.replace(uiCopy + 6, uiEnd - uiCopy - 6, acIndex);
+                uiPos += strlen(acIndex) - (uiEnd - uiCopy - 6);   // the marker moved with the new number
+                iRetailFound++;
+                break;
+            }
+    }
+    if (iRetailFound != kiRetailRows)
+        return 0;   // not the retail rows: load the file as it is
+    // Pad navigation follows the list; the first row is reached from the scroll arrow, the last leads to it.
+    SInt32 aiShown[kiVideoRows];
+    SInt32 n = 0;
+    for (SInt32 i = 0; i < kiVideoRows; i++)
+        if (aiIndex[i] >= 0)
+            aiShown[n++] = i;
+    std::string kRows;
+    bool bNav = true;
+    for (SInt32 k = 0; k < n; k++)
+    {
+        const VideoRow& kRow = kaVideoRows[aiShown[k]];
+        std::string kUp = k ? FocusRef(kaVideoRows[aiShown[k - 1]]) : std::string("<ref src=\"vertical_scroll_top\" trait=\"clicked\"/>");
+        std::string kDown = k + 1 < n ? FocusRef(kaVideoRows[aiShown[k + 1]])
+                                      : std::string("<ref src=\"vertical_scroll_bottom\" trait=\"clicked\"/>");
+        if (kRow.iPort >= 0)
+        {
+            std::string kXML = PortRowXML(kaPortRows[kRow.iPort].pName, k, kiPortFirstID + 3 * kRow.iPort,
+                kaPortRows[kRow.iPort].pLabel, PortRowTrait(kRow.iPort), kUp, kDown);
+            bNav &= !kXML.empty();
+            kRows += kXML;
+        }
+        else
+            bNav &= SetNavTrait(kText, kRow.pFocus, "xup", kUp) && SetNavTrait(kText, kRow.pFocus, "xdown", kDown);
+    }
+    bNav &= SetNavTrait(kText, "video_defaults_button", "xup", FocusRef(kaVideoRows[aiShown[n - 1]]));
+    bNav &= SetNavTrait(kText, "video_return_button", "xup", FocusRef(kaVideoRows[aiShown[n - 1]]));
+    if (!bNav)
+        return 0;   // not the retail tiles: load the file as it is
+#ifdef __SWITCH__
+    // The first row takes the default focus the resolution row had.
+    size_t uiRect = kText.find("name=\"video_resolution_rect\"");
+    size_t uiDefault = uiRect == std::string::npos ? uiRect : kText.find("<xdefault>&true;</xdefault>", uiRect);
+    if (uiDefault != std::string::npos && uiDefault - uiRect < 1024)
+        kText.replace(uiDefault, strlen("<xdefault>&true;</xdefault>"), "<xdefault>&false;</xdefault>");
+#endif
+    // The rows go at the end of the list's rect, which closes just before the footnote.
+    size_t uiMainEnd = kText.rfind("</rect>", kText.find("name=\"video_resolution_footnote\""));
+    kText.insert(uiMainEnd, kRows);
+    char acCount[32];
+    snprintf(acCount, sizeof(acCount), "<copy>%d</copy>", (int)n);
+    uiCount = kText.find(kacCount, kText.find("<user0>"));
+    kText.replace(uiCount, strlen(kacCount), acCount);
+    XMLStorage* pCompressed = Menu::CompressAndStoreXML(kacPath, kText.c_str());
+    if (!pCompressed)
+        return 0;
+    Tile* pTile = apRoot->ReadXMLText(kacPath, pCompressed->pXMLData);
+    delete pCompressed;
+    return pTile;
+}
+
+void VideoMenu::SetPortRowText()
+{
+    char ac[32];
+    for (SInt32 i = 0; i < ROW_COUNT; i++)
+    {
+        const char* pText = ac;
+        switch (i)
+        {
+        case ROW_WINDOW:
+            pText = s_iWindowMode ? kacBorderless : kacWindowed;
+            break;
+        case ROW_VSYNC:
+            pText = Renderer::iPresentInterval.uValue.u ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
+            break;
+        case ROW_FPS:
+            snprintf(ac, sizeof(ac), "%u", iMaxFPS.uValue.u);
+            if (!iMaxFPS.uValue.u)
+                pText = sOff.uValue.str;
+            break;
+        case ROW_SCALE:
+            snprintf(ac, sizeof(ac), "%d%%", FpsUnlock::ClampSceneScale(iSceneScale.uValue.i));
+            break;
+        case ROW_FOV:
+            snprintf(ac, sizeof(ac), "%.0f", SceneGraph::fDefaultFOV.uValue.f);
+            break;
+        case ROW_ANISO:
+            snprintf(ac, sizeof(ac), "%dx", iMaxAnisotropy.uValue.i);
+            if (iMaxAnisotropy.uValue.i <= 1)
+                pText = sOff.uValue.str;
+            break;
+        case ROW_LODRANGE:
+            snprintf(ac, sizeof(ac), "%u", uGridDistantCount.uValue.u);
+            break;
+        case ROW_GRASS:
+        {
+            SInt32 iMin = iMinGrassSize.uValue.i;
+            pText = iMin >= 200 ? sLow.uValue.str : iMin >= 140 ? sMedium.uValue.str : iMin >= 100 ? sNormal.uValue.str
+                    : iMin >= 80 ? sHigh.uValue.str : kacUltra;
+            break;
+        }
+        case ROW_SHADOWMAP:
+            snprintf(ac, sizeof(ac), "%u", Renderer::iShadowMapResolution.uValue.u);
+            break;
+        case ROW_UISCALE:
+            snprintf(ac, sizeof(ac), "%d%%", (int)(InterfaceManager::QUIScale() * 100.0f + 0.5f));
+            break;
+        case ROW_ADAPTIVE:
+            pText = bAdaptiveResolution.uValue.b ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
+            break;
+        }
+        pMenu->Set(PortRowTrait(i), pText);
+    }
+}
+
+bool VideoMenu::DoPortClick(SInt32 aiID)
+{
+    SInt32 iRow = (aiID - kiPortFirstID) / 3;
+    if (aiID < kiPortFirstID || iRow >= ROW_COUNT)
+        return false;
+    bool bUp = (aiID - kiPortFirstID) % 3 != 0;   // the right arrow, or the rect (A on the pad)
+    switch (iRow)
+    {
+    case ROW_WINDOW:
+        s_iWindowMode = !s_iWindowMode;   // the row is not on the Switch list
+        break;
+    case ROW_VSYNC:
+        // Live: the swapchain is recreated at the next Present.
+        Renderer::iPresentInterval.uValue.u = Renderer::iPresentInterval.uValue.u ? 0 : 1;
+        rhi::SetVSync(Renderer::iPresentInterval.uValue.u ? 1 : 0);
+        break;
+    case ROW_FPS:
+        iMaxFPS.uValue.u = STEP(kauiFpsSteps, iMaxFPS.uValue.u, bUp);   // FpsUnlock::LimitFrame reads it each frame
+        break;
+    case ROW_SCALE:
+    {
+        // Live from the next frame; adaptive resolution stays at or below it.
+        SInt32 iOld = FpsUnlock::ClampSceneScale(iSceneScale.uValue.i);
+        iSceneScale.uValue.i = (SInt32)STEP(kauiScaleSteps, (UInt32)iOld, bUp);
+        if (iSceneScale.uValue.i != iOld)
+            FpsUnlock::FreeSceneTarget(iOld);
+        break;
+    }
+    case ROW_FOV:
+        SceneGraph::fDefaultFOV.uValue.f = (float)STEP(kauiFovSteps, (UInt32)(SceneGraph::fDefaultFOV.uValue.f + 0.5f), bUp);
+        break;
+    case ROW_ANISO:
+        iMaxAnisotropy.uValue.i = (SInt32)STEP(kauiAnisoSteps, iMaxAnisotropy.uValue.i > 1 ? iMaxAnisotropy.uValue.i : 0, bUp);
+        rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
+        break;
+    case ROW_LODRANGE:
+        // Trees reach 3/5 of the grid, the retail 25/15 ratio.
+        uGridDistantCount.uValue.u = STEP(kauiLODSteps, uGridDistantCount.uValue.u, bUp);
+        uGridDistantTreeRange.uValue.u = uGridDistantCount.uValue.u * 3 / 5;
+        break;
+    case ROW_GRASS:
+        iMinGrassSize.uValue.i = (SInt32)STEP(kauiGrassSteps, (UInt32)iMinGrassSize.uValue.i, !bUp);
+        break;
+    case ROW_SHADOWMAP:
+        Renderer::iShadowMapResolution.uValue.u = STEP(kauiShadowSteps, Renderer::iShadowMapResolution.uValue.u, bUp);
+        break;
+    case ROW_UISCALE:
+    {
+        // Live: the canvas shrinks or grows at once; past the size the largest menus fit, the scale holds.
+        float fBefore = InterfaceManager::QUIScale();
+        UInt32 uiCur = (UInt32)(fBefore * 100.0f + 0.5f);
+        iUIScale.uValue.i = (SInt32)STEP(kauiUIScaleSteps, uiCur, bUp);
+        if (InterfaceManager::QUIScale() == fBefore)
+            iUIScale.uValue.i = (SInt32)uiCur;
+        if (InterfaceManager* pInterface = InterfaceManager::Instance(false, false))
+            pInterface->UpdateScreenShape(0, 0);
+        break;
+    }
+    case ROW_ADAPTIVE:
+        bAdaptiveResolution.uValue.b = !bAdaptiveResolution.uValue.b;   // FpsUnlock reads it each second
+        break;
+    }
+    SetPortRowText();
+    return true;
+}
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x005DF160 XB1.2.1 0x82364100 PC1.2 0x005DEF50 PC1.1 0x005D0BA0 PC1.0 0x005D0D20 XB1.0 ?.
 void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
@@ -850,16 +1337,39 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         break;
     }
 #else
+#ifdef TES4_PTR64
+    if (aiID > NUM_TILES && DoPortClick(aiID))
+        return;
+#endif
     bool on;
     switch (aiID)
     {
     case 1:
     {
         UInt32* size = &xResolutions.Get(pCurrentRes).uiWidth;
+#ifdef TES4_PTR64
+        // Applied live after this frame (Renderer::ApplyDisplaySettings): no restart message.
+        Renderer::bFullScreen.uValue.b = s_iWindowMode != 0;
+        Renderer::bApplyDisplay = true;
+#else
         if (size[0] != Renderer::iScreenWidth || size[1] != Renderer::iScreenHeight)
             Interface::CreateMessageMenu(sVideoChange.uValue.str, 0, 1, sOk.uValue.str, 0);
+#endif
+#if defined(TES4_PTR64) && defined(__SWITCH__)
+        (void)size;   // the size follows the dock state
+#elif defined(TES4_PTR64)
+        // Native follows the window; a size keeps iSize (the window's size when windowed).
+        bNativeResolution.uValue.b = !size[0];
+        if (size[0])
+            Renderer::SetNewResolution(size[0], size[1]);
+#else
         Renderer::SetNewResolution(size[0], size[1]);
+#endif
+#ifdef TES4_PTR64
+        Renderer::iTexMipMapSkip.uValue.i = eCurrentTextureSize;   // Main::ApplyVideoSettings reloads the textures
+#else
         Renderer::iTexMipMapSkip.uValue.i = g_iTexMipMapSkip = eCurrentTextureSize;
+#endif
         BSShaderManager::uiObjectTypeShadowMask = (Renderer::QDoActorShadows() ? 8 : 0) | (Renderer::QDoStaticAndArchShadows() ? 2 : 0);
         Renderer::bDrawShadows.uValue.b = BSShaderManager::uiObjectTypeShadowMask != 0;
         if (Renderer::QDoCanopyShadowPass())
@@ -944,6 +1454,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
     }
     case 45:
     case 46:
+#ifndef TES4_FPS_UNLOCK // HDR and anti-aliasing together (Renderer::Init)
         if (!this->eCurrentAntiAliasingLevel && Renderer::GetHighDynamicRange())
         {
             bValidate = 0;
@@ -958,6 +1469,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 VideoMenu::iMsgNum = 4;
             }
         }
+#endif
         if (GetIndex(aiID) == eAntiAliasingLeft)
         {
             do
@@ -991,11 +1503,13 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
             } while (!IsMultiSampleTypeSupported(this->eCurrentAntiAliasingLevel));
         }
         SetAntiAliasingText();
+#ifndef TES4_PTR64 // the port resets the device on Return
         if (VideoMenu::iMsgNum == -1 && !(VideoMenu::ucMessageFlags & 0x10))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
             VideoMenu::ucMessageFlags |= 0x10;
         }
+#endif
         return;
     case 9:
         bDisplayLODLandINI.uValue.b = BSShaderManager::bDisplayLODLand = !BSShaderManager::bDisplayLODLand;
@@ -1015,6 +1529,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         Renderer::SetDoCanopyShadowPass(on);
         break;
     case 38:
+#ifndef TES4_FPS_UNLOCK // HDR, bloom and anti-aliasing combine freely
         if (this->bValidate && !Renderer::GetHighDynamicRange())
         {
             if (this->eCurrentAntiAliasingLevel)
@@ -1045,13 +1560,16 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 }
             }
         }
+#endif
         on = !Renderer::GetHighDynamicRange();
         Renderer::bHighDynamicRange.uValue.b = on;
+#ifndef TES4_PTR64 // the port swaps the shaders on Return
         if (VideoMenu::iMsgNum == -1 && this->bValidate && !(VideoMenu::ucMessageFlags & MF_DIST_BUILD))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
             VideoMenu::ucMessageFlags |= MF_DIST_BUILD;
         }
+#endif
         break;
     case 40:
         TESWaterSystem::bUseWaterReflections.uValue.b = !TESWaterSystem::bUseWaterReflections.uValue.b;
@@ -1068,11 +1586,13 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
             }
         } while (this->eCurrentTextureSize >= VideoMenu::TS_NUM_SIZES);
         SetTextureSize();
+#ifndef TES4_PTR64 // the port reloads the textures on Return
         if (!(VideoMenu::ucMessageFlags & MF_ONOFF4))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
             VideoMenu::ucMessageFlags |= MF_ONOFF4;
         }
+#endif
         return;
     case 43:
         do
@@ -1116,20 +1636,24 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
     case 30:
         bDisplayLODBuildings.uValue.b = !bDisplayLODBuildings.uValue.b;
         on = bDisplayLODBuildings;
+#ifndef TES4_PTR64 // the port reloads the distant LOD on Return
         if (!(VideoMenu::ucMessageFlags & MF_DIST_TREE))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
             VideoMenu::ucMessageFlags |= MF_DIST_TREE;
         }
+#endif
         break;
     case 31:
         bDisplayLODTrees.uValue.b = !bDisplayLODTrees.uValue.b;
         on = bDisplayLODTrees;
+#ifndef TES4_PTR64 // the port reloads the distant LOD on Return
         if (!(VideoMenu::ucMessageFlags & MF_ANTIALIASING))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
             VideoMenu::ucMessageFlags |= MF_ANTIALIASING;
         }
+#endif
         break;
     case 41:
         TESWaterSystem::bUseWaterDisplacements.uValue.b = !TESWaterSystem::bUseWaterDisplacements.uValue.b;
@@ -1140,6 +1664,7 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         BSShaderManager::bDynamicWindowReflections = on;
         break;
     case 47:
+#ifndef TES4_FPS_UNLOCK // bloom runs after the HDR tone map
         if (!Renderer::GetUseBlurShader() && Renderer::GetHighDynamicRange())
         {
             this->bValidate = 0;
@@ -1154,13 +1679,16 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 VideoMenu::iMsgNum = 9;
             }
         }
+#endif
         on = !Renderer::GetUseBlurShader();
         Renderer::bUseBlurShader.uValue.b = on;
+#ifndef TES4_PTR64 // live on Return
         if (VideoMenu::iMsgNum == -1 && !(VideoMenu::ucMessageFlags & 0x200))
         {
             Interface::CreateMessageMenu(sMustRestart.uValue.str, 0, 0, sOk.uValue.str, 0);
             VideoMenu::ucMessageFlags |= 0x200;
         }
+#endif
         break;
     case 4:
     {
@@ -1207,8 +1735,28 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
             pTiles[0x29]->Set(Tile::eString, sOnButtonText.uValue.str);
         SetOnOffText(pTiles[0x2E], Renderer::GetUseBlurShader());
         VideoRes kRes;
+#ifdef TES4_PTR64
+        // Native size, vsync on, no frame limit.
+        kRes.uiWidth = 0;   // native
+        kRes.uiHeight = 0;
+        Renderer::iPresentInterval.uValue.u = 1;
+        rhi::SetVSync(1);
+        iMaxFPS.uValue.u = 0;
+        SceneGraph::fDefaultFOV.uValue.f = 75.0f;
+        iMaxAnisotropy.uValue.i = 0;
+        rhi::SetAnisotropy(0);
+#ifndef __SWITCH__ // the Switch keeps its preset's scale and LOD
+        iSceneScale.uValue.i = 100;
+        uGridDistantCount.uValue.u = 25;
+        uGridDistantTreeRange.uValue.u = 15;
+        iMinGrassSize.uValue.i = 80;
+        Renderer::iShadowMapResolution.uValue.u = 1024;
+#endif
+        SetPortRowText();
+#else
         kRes.uiWidth = 640;
         kRes.uiHeight = 480;
+#endif
         pCurrentRes = xResolutions.FindPos(kRes);
         if (!pCurrentRes)
             pCurrentRes = xResolutions.GetHeadPos();
@@ -1401,7 +1949,14 @@ bool VideoMenu::Create()
         delete pOld;
     InterfaceManager* pManager = InterfaceManager::Instance(false, true);
     float fDepth = Tile::GetMaximumDepth();
+#ifdef TES4_PTR64
+    // Port rows; a menu of another shape (a mod's) loads as it is, without them.
+    Tile* pTile = ReadWithPortRows(pManager->GetMenusRoot());
+    if (!pTile)
+        pTile = pManager->GetMenusRoot()->ReadFile("Data\\Menus\\Options\\video_menu.xml");
+#else
     Tile* pTile = pManager->GetMenusRoot()->ReadFile("Data\\Menus\\Options\\video_menu.xml");
+#endif
     Menu* pBase = pTile->GetMenu();
     if (!pBase)
         return false;
@@ -1453,6 +2008,11 @@ bool VideoMenu::Create()
         if (!IsMultiSampleTypeSupported(pMenu->eCurrentAntiAliasingLevel))
             pMenu->eCurrentAntiAliasingLevel = (_D3DMULTISAMPLE_TYPE)0;
         pMenu->SetAntiAliasingText();
+#ifdef TES4_PTR64
+        s_iWindowMode = Renderer::QFullScreen() ? 1 : 0;
+        pMenu->SetPortRowText();
+        Main::SnapshotVideoSettings();
+#endif
 #ifndef XENON // Xenon has a fixed output mode: no adapter mode list
         UInt32 uiModes = g_pkD3D9->GetAdapterModeCount(Renderer::iAdapter.uValue.u, D3DFMT_X8R8G8B8);
         for (UInt32 i = 0; i < uiModes; i++)
@@ -1469,7 +2029,29 @@ bool VideoMenu::Create()
         VideoRes kScreen;
         kScreen.uiWidth = Renderer::iScreenWidth;
         kScreen.uiHeight = Renderer::iScreenHeight;
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+        // Native first in the list, and the choice while it is on.
+        VideoRes kNative;
+        kNative.uiWidth = 0;
+        kNative.uiHeight = 0;
+        pMenu->xResolutions.AddHead(kNative);
+        if (bNativeResolution.uValue.b)
+            kScreen = kNative;
+        else
+        {
+            kScreen.uiWidth = Renderer::iINIScreenWidth.uValue.u;
+            kScreen.uiHeight = Renderer::iINIScreenHeight.uValue.u;
+        }
+#endif
         pMenu->pCurrentRes = pMenu->xResolutions.FindPos(kScreen);
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+        // A size no mode has (a resized window) is listed as it is.
+        if (!pMenu->pCurrentRes && kScreen.uiWidth >= 640 && kScreen.uiHeight >= 480)
+        {
+            pMenu->xResolutions.AddTail(kScreen);
+            pMenu->pCurrentRes = pMenu->xResolutions.GetTailPos();
+        }
+#endif
         if (!pMenu->pCurrentRes)
             pMenu->pCurrentRes = pMenu->xResolutions.GetHeadPos();
         pMenu->SetResolutionText();

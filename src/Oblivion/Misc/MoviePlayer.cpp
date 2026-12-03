@@ -970,6 +970,21 @@ bool Movie::LoadBink(const char* apFileName, bool abSkipWarning, bool abPreloadB
     return true;
 }
 
+#ifdef TES4_PTR64
+void Movie::FitToScreen()
+{
+    if (!pBink || !pBink->Width || !pBink->Height)
+        return;
+    float fW = (float)Renderer::GetScreenWidth(), fH = (float)Renderer::GetScreenHeight();
+    float fScaleW = fW / (float)pBink->Width, fScaleH = fH / (float)pBink->Height;
+    // The menu background fills the screen, cropping the long side; other movies fit inside it.
+    bool bFill = GetPlayingBackground();
+    fScale = (fScaleW > fScaleH) == bFill ? fScaleW : fScaleH;
+    fXCoordOffset = (fW - fScale * pBink->Width) * 0.5f;
+    fYCoordOffset = (fH - fScale * pBink->Height) * 0.5f;
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004105F0 XB1.2.1 INLINEE PC1.2 0x004105C0 PC1.1 0x0040FF90 PC1.0 0x004100F0 XB1.0 ?.
 bool Movie::PlayBackground(const char* apPath, bool abAsync)
@@ -1106,6 +1121,9 @@ bool Movie::Pass(bool abSkippable, bool abLoop)
     device->Clear(0, 0, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);
     if (renderer->m_eFrameState != 1)
         ((rhi::Device*)this->dxDevice)->BeginScene();
+#ifdef TES4_PTR64
+    FitToScreen();
+#endif
     Draw_Bink_textures(this->pTextureSet, fXCoordOffset, fYCoordOffset, fScale, fScale);
     if (renderer->m_eFrameState != 1)
         ((rhi::Device*)dxDevice)->EndScene();
@@ -1291,6 +1309,9 @@ bool Movie::Pass(bool abSkippable, bool abLoop)
         } while (!bFlag);
     }
     dxDevice->Clear(0, 0, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);
+#ifdef TES4_PTR64
+    FitToScreen();
+#endif
     Draw_Bink_textures(dxDevice, pTextureSet, pBink->Width, pBink->Height, fXCoordOffset, fYCoordOffset, fScale, fScale, 1.0f);
     if (ePlayingState != MOVIE_PLAYING_BACKGROUND)
         EndAndDisplayFrame();

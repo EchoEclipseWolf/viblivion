@@ -903,15 +903,97 @@ bool InterfaceManager::IsMenuInStack(UInt32 aiMenuID)
 
 InterfaceManager* InterfaceManager::pInstance;
 
+#ifdef TES4_PTR64
+SettingT<INISettingCollection> iUIScale("iUIScale:Display", 100);
+
+// The retail canvas: 960 units tall (1280 wide when the screen is taller than wide).
+static void BaseCanvas(float& afWidth, float& afHeight)
+{
+    float fW = (float)Renderer::GetScreenWidth(), fH = (float)Renderer::GetScreenHeight();
+    afWidth = fW > fH ? fW / fH * 960.0f : 1280.0f;
+    afHeight = fH > fW ? fH / fW * 1280.0f : 960.0f;
+}
+
+float InterfaceManager::QUIScale()
+{
+    return (iUIScale.uValue.i < 75 ? 75 : iUIScale.uValue.i > 150 ? 150 : iUIScale.uValue.i) / 100.0f;
+}
+
+float InterfaceManager::QMenuFit(Tile* apTile)
+{
+    if (QUIScale() <= 1.0f)
+        return 1.0f;
+    InterfaceManager* pManager = InterfaceManager::Instance(false, false);
+    Tile* pRoot = pManager ? pManager->GetMenusRoot() : 0;
+    Tile* pMenu = apTile;
+    while (pMenu && pMenu->GetParent() != pRoot)
+        pMenu = pMenu->GetParent();
+    if (!pRoot || !pMenu)
+        return 1.0f;
+    // The menu's extent: its own size, else its children's.
+    float fW = pMenu->GetFloat(Tile::eWidth), fH = pMenu->GetFloat(Tile::eHeight);
+    if (fW <= 0.0f || fH <= 0.0f)
+    {
+        for (NiTListItem<Tile*>* pItem = pMenu->xChildren.m_pkHead; pItem; pItem = pItem->m_pkNext)
+        {
+            Tile* pChild = pItem->m_element;
+            float fRight = pChild->GetFloat(Tile::eX) + pChild->GetFloat(Tile::eWidth);
+            float fBottom = pChild->GetFloat(Tile::eY) + pChild->GetFloat(Tile::eHeight);
+            fW = fRight > fW ? fRight : fW;
+            fH = fBottom > fH ? fBottom : fH;
+        }
+    }
+    float fCanvasW = GetScreenWidth(), fCanvasH = GetScreenHeight();
+    // Screen-sized layouts (the HUD, full-screen menus) anchor to the canvas edges and take the whole scale.
+    if (fW <= 0.0f || fH <= 0.0f || fabsf(fW - fCanvasW) < 2.0f || fabsf(fH - fCanvasH) < 2.0f)
+        return 1.0f;
+    float fFit = (fCanvasW - 2.0f * GetScreenSafeX()) / fW;
+    float fFitH = (fCanvasH - 2.0f * GetScreenSafeY()) / fH;
+    fFit = fFitH < fFit ? fFitH : fFit;
+    return fFit < 1.0f ? (fFit > 0.25f ? fFit : 0.25f) : 1.0f;
+}
+
+void InterfaceManager::ApplyUIScale()
+{
+    // The menu camera sees the base canvas at fOneToOneDistance; the roots scale it up to the smaller canvas.
+    float fW, fH;
+    BaseCanvas(fW, fH);
+    fOneToOneDistance = (float)cos(0.65449846f) * (float)(fW * 0.5f / sin((double)0.65449846f));
+    float fScale = QUIScale();
+    // Menus fit themselves again (Tile::UpdateTile scales a menu that would not fit the new canvas).
+    if (pMenusRoot)
+        for (NiTListItem<Tile*>* pItem = pMenusRoot->xChildren.m_pkHead; pItem; pItem = pItem->m_pkNext)
+        {
+            pItem->m_element->SetNeedsUpdate(pItem->m_element->GetNeedsUpdate() | 1);
+            pItem->m_element->UpdateClipwindows();
+        }
+    NiNode* apRoots[2] = {pInterfaceRoot, pCursorRoot};
+    for (NiNode* pRoot : apRoots)
+    {
+        if (!pRoot)
+            continue;
+        pRoot->SetTranslate(NiPoint3(0.0f, fOneToOneDistance, 0.0f));
+        pRoot->SetScale(fScale);
+        pRoot->Update(0.0f, false);
+    }
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0057D7F0 XB1.2.1 0x822DF688 PC1.2 0x0057D720 PC1.1 0x00570950 PC1.0 0x00570B60 XB1.0 ?.
 float InterfaceManager::GetScreenHeight()
 {
+#ifdef TES4_PTR64
+    float fW, fH;
+    BaseCanvas(fW, fH);
+    return fH / QUIScale();
+#else
     float width = GetRealScreenWidth();
     float height = GetRealScreenHeight();
     if (height > width)
         return height / width * 1280.0f;
     return 960.0f;
+#endif
 }
 
 // Name & args src: OR PDB.
@@ -930,11 +1012,17 @@ void InterfaceManager::SetCursorTexture(char* acFilename, bool abTextureOnly)
 // FUNCTION PC1.2.1 0x0057D7A0 XB1.2.1 0x822DF628 PC1.2 0x0057D6D0 PC1.1 0x00570910 PC1.0 0x00570B20 XB1.0 ?.
 float InterfaceManager::GetScreenWidth()
 {
+#ifdef TES4_PTR64
+    float fW, fH;
+    BaseCanvas(fW, fH);
+    return fW / QUIScale();
+#else
     float width = GetRealScreenWidth();
     float height = GetRealScreenHeight();
     if (width > height)
         return (float)(width / height * 960.0f);
     return 1280.0f;
+#endif
 }
 
 // Name src: OR PDB.
@@ -1280,6 +1368,12 @@ void InterfaceManager::UpdateScreenShape(SInt32 isizex, SInt32 isizey)
     }
     pMenusRoot->Set(Tile::eCropx, GetScreenSafeX());
     pMenusRoot->Set(Tile::eCropy, GetScreenSafeY());
+#ifdef TES4_PTR64
+    // The canvas follows the screen's aspect and the UI scale; the menu camera and roots follow it.
+    pMenusRoot->Set(Tile::eWidth, GetScreenWidth());
+    pMenusRoot->Set(Tile::eHeight, GetScreenHeight());
+    ApplyUIScale();
+#else
     float fWidth = (float)Renderer::GetScreenWidth();
     float fHeight = (float)Renderer::GetScreenHeight();
     float fValue;
@@ -1296,6 +1390,7 @@ void InterfaceManager::UpdateScreenShape(SInt32 isizex, SInt32 isizey)
     else
         fValue2 = 960.0f;
     pMenusRoot->Set(Tile::eHeight, fValue2);
+#endif
 }
 
 // GLOBAL PC1.2.1 0x00B3A6E4 XB1.2.1 ? PC1.2 0x00B3A6E4 PC1.1 0x00AFAA44 PC1.0 0x00AE14F4 XB1.0 ?. Name src: OR PDB
@@ -1386,6 +1481,9 @@ InterfaceManager::InterfaceManager()
     this->pTimers->pPrev = this->pTimers;
     this->pJailSpeaker = 0;
     pPayFineSpeaker = 0;
+#ifdef TES4_PTR64
+    ApplyUIScale();
+#endif
 }
 
 // Name & locals src: OR PDB.
@@ -2743,6 +2841,10 @@ void InterfaceManager::Init(bool abInitialLoad)
     GetMenusRoot()->Set(Tile::eLocus, 2.0f);
     GetMenusRoot()->Set(0x1771, 1003.0f);
     pMenusRoot->Set(Tile::eAlpha, 0.0f);
+#ifdef TES4_PTR64
+    pMenusRoot->Set(Tile::eWidth, GetScreenWidth());   // the UI scale's canvas
+    pMenusRoot->Set(Tile::eHeight, GetScreenHeight());
+#else
     float fWidth = (float)Renderer::GetScreenWidth();
     float fHeight = (float)Renderer::GetScreenHeight();
     float fValue;
@@ -2759,6 +2861,7 @@ void InterfaceManager::Init(bool abInitialLoad)
     else
         fValue2 = 960.0f;
     pMenusRoot->Set(Tile::eHeight, fValue2);
+#endif
     pMenusRoot->Set(Tile::eCropx, GetScreenSafeX());
     pMenusRoot->Set(Tile::eCropy, GetScreenSafeY());
 #ifdef TES4_GAMEPAD_UI

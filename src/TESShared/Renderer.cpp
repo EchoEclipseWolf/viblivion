@@ -448,6 +448,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
 #include "Oblivion/Misc/Main.h"
 #include "FpsUnlock.h"
 #include "Port/Platform.h"
+#ifdef TES4_PTR64
+#include "RHI/RHI.h"
+#endif
 
 __declspec(noreturn) void ThrowVectorLengthError();
 extern SettingT<GameSettingCollection> fMagicCostScale;
@@ -613,6 +616,273 @@ void Renderer::DoResize()
     Interface::Init(false);
     Interface::InitSecond();
     MainMenu::Create();
+}
+#endif
+
+#ifdef TES4_PTR64
+extern SettingT<INISettingCollection> iMaxAnisotropy;   // Main.cpp
+
+bool Renderer::bApplyDisplay;
+
+// The display's own size, the size every fallback lands on.
+static bool DesktopSize(UInt32& auiWidth, UInt32& auiHeight)
+{
+#ifdef TES4_SDL
+    return port::GetDesktopSize(auiWidth, auiHeight);
+#else
+    auiWidth = (UInt32)GetSystemMetrics(SM_CXSCREEN);
+    auiHeight = (UInt32)GetSystemMetrics(SM_CYSCREEN);
+    return auiWidth && auiHeight;
+#endif
+}
+
+// Anything outside this comes from a damaged or hand-edited ini.
+static bool IsSaneSize(SInt32 aiWidth, SInt32 aiHeight)
+{
+    return aiWidth >= 640 && aiHeight >= 480 && aiWidth <= 16384 && aiHeight <= 16384;
+}
+
+// Native: the back buffer follows the window's drawable; off, fullscreen renders iSize scaled to fit.
+SettingT<INISettingCollection> bNativeResolution("bNativeResolution:Display",
+#ifdef __SWITCH__
+    false);   // 720p / 1080p times Switch:iRenderScale (SwitchIni.cpp)
+#else
+    true);
+#endif
+
+static bool FollowsDrawable()
+{
+#if defined(TES4_SDL) && !defined(__SWITCH__)
+    return bNativeResolution.uValue.b || !Renderer::QFullScreen();
+#else
+    return false;
+#endif
+}
+
+#if defined(TES4_SDL) && !defined(__SWITCH__)
+// The window state last applied, so Return only moves the window when the mode or size changed.
+static bool s_bWindowFull, s_bWindowNative;
+static UInt32 s_uiWindowW, s_uiWindowH;
+
+// Windowed: native fills the usable area, a size is the client area in pixels (centred when leaving fullscreen).
+static void PlaceWindow(SInt32 aiX, SInt32 aiY, UInt32 auiWidth, UInt32 auiHeight, bool abCentre)
+{
+    if (bNativeResolution.uValue.b)
+        port::FillUsableArea();
+    else
+        port::SetWindowClientRect(aiX, aiY, auiWidth, auiHeight, abCentre);
+}
+
+static void RecordWindowState(bool abFull, UInt32 auiWidth, UInt32 auiHeight)
+{
+    s_bWindowFull = abFull;
+    s_bWindowNative = bNativeResolution.uValue.b;
+    s_uiWindowW = auiWidth;
+    s_uiWindowH = auiHeight;
+}
+#endif
+
+// The size the back buffer should have now: the drawable's when it follows the window, else the one passed in.
+static void TargetSize(SInt32& aiWidth, SInt32& aiHeight)
+{
+#ifdef TES4_SDL
+    UInt32 uiW, uiH;
+    if (FollowsDrawable() && port::GetDrawableSize(uiW, uiH) && uiW >= 64 && uiH >= 64)
+    {
+        aiWidth = (SInt32)uiW;
+        aiHeight = (SInt32)uiH;
+    }
+#endif
+}
+
+NiDX9Renderer::FramebufferMode Renderer::QSettingsFramebufferMode()
+{
+#ifdef TES4_FPS_UNLOCK
+    SInt32 iMode = Renderer::iMultiSamples.uValue.i <= 1 ? 0 : Renderer::iMultiSamples.uValue.i;   // HDR keeps it too
+#else
+    SInt32 iMode = (BSShaderManager::bHDR || Renderer::iMultiSamples.uValue.i <= 1) ? 0 : Renderer::iMultiSamples.uValue.i;
+#endif
+    if (Renderer::bAllowScreenShot.uValue.b && !iMode)
+        iMode = NiDX9Renderer::FBMODE_LOCKABLE;
+    return (NiDX9Renderer::FramebufferMode)iMode;
+}
+
+// Startup: native fullscreen starts at the desktop size; an unusable iSize falls back to it.
+void Renderer::ValidateStartupSize()
+{
+    // Fullscreen is borderless at the desktop mode and scales the back buffer, so any size works there.
+    UInt32 uiW, uiH;
+    if (bNativeResolution.uValue.b && Renderer::QFullScreen() && DesktopSize(uiW, uiH))
+    {
+        // The drawable is known once fullscreen; FollowDrawableSize corrects this guess.
+        Renderer::iScreenWidth = (SInt32)uiW;
+        Renderer::iScreenHeight = (SInt32)uiH;
+        return;
+    }
+    bool bBad = !IsSaneSize(Renderer::iScreenWidth, Renderer::iScreenHeight);
+    if (!bBad || !DesktopSize(uiW, uiH))
+        return;
+    rhi::Log("Display: iSize %dx%d unusable, using the desktop size %ux%u", Renderer::iScreenWidth, Renderer::iScreenHeight,
+        uiW, uiH);
+    Renderer::iScreenWidth = Renderer::iINIScreenWidth.uValue.i = (SInt32)uiW;
+    Renderer::iScreenHeight = Renderer::iINIScreenHeight.uValue.i = (SInt32)uiH;
+}
+
+bool Renderer::ApplyDisplaySettings(bool abWindow)
+{
+    NiDX9Renderer* pRenderer = Renderer::spRenderer.m_pObject;
+    if (!pRenderer)
+        return false;
+    if (!IsSaneSize(Renderer::iINIScreenWidth.uValue.i, Renderer::iINIScreenHeight.uValue.i))
+    {
+        Renderer::iINIScreenWidth.uValue.i = Renderer::iScreenWidth;
+        Renderer::iINIScreenHeight.uValue.i = Renderer::iScreenHeight;
+    }
+    // The window first: the swapchain follows its drawable at the next Present.
+#if defined(TES4_SDL) && !defined(__SWITCH__)
+    bool bWindowChanged = Renderer::QFullScreen() != s_bWindowFull || bNativeResolution.uValue.b != s_bWindowNative
+        || (!bNativeResolution.uValue.b && (Renderer::iINIScreenWidth.uValue.u != s_uiWindowW
+                                             || Renderer::iINIScreenHeight.uValue.u != s_uiWindowH));
+    if (abWindow && bWindowChanged)
+    {
+        if (Renderer::QFullScreen())
+            port::SetWindowFullscreen(true);
+        else
+        {
+            // Leaving fullscreen is immediate (no Space on macOS): the window is placed at once, centred.
+            bool bWasFull = port::IsWindowFullscreen();
+            PlaceWindow(Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i, Renderer::iINIScreenWidth.uValue.u,
+                Renderer::iINIScreenHeight.uValue.u, bWasFull);
+        }
+        RecordWindowState(Renderer::QFullScreen(), Renderer::iINIScreenWidth.uValue.u, Renderer::iINIScreenHeight.uValue.u);
+    }
+#endif
+    SInt32 iW = Renderer::iINIScreenWidth.uValue.i, iH = Renderer::iINIScreenHeight.uValue.i;
+    TargetSize(iW, iH);
+    rhi::SetVSync(Renderer::iPresentInterval.uValue.u ? 1 : 0);
+    NiDX92DBufferData* pData = (NiDX92DBufferData*)pRenderer->GetDefaultRenderTargetGroup()->GetBuffer(0)->GetRendererData();
+    NiDX9OnscreenBufferData* pOnscreen = pData ? NiDynamicCast(NiDX9OnscreenBufferData, pData) : 0;
+    if (!pOnscreen)
+        return false;
+    D3DPRESENT_PARAMETERS& kParams = pOnscreen->m_kD3DPresentParams;
+    NiDX9Renderer::FramebufferMode eNewMode = Renderer::QSettingsFramebufferMode();
+    D3DMULTISAMPLE_TYPE eSamples = NiDX9Renderer::GetMultiSampleType(eNewMode);
+    DWORD uiFlags = eNewMode == NiDX9Renderer::FBMODE_LOCKABLE ? D3DPRESENTFLAG_LOCKABLE_BACKBUFFER : 0;
+    bool bOk = true;
+    // HDR with anti-aliasing renders the world into a float back buffer (Renderer::Init).
+    DWORD uiBackFormat = BSShaderManager::bHDR && eNewMode >= 2 ? D3DFMT_A16B16G16R16F : 0;
+    DWORD uiOldBackFormat = rhi::GetBackBufferFormat();
+    if (kParams.BackBufferWidth != (UINT)iW || kParams.BackBufferHeight != (UINT)iH || kParams.MultiSampleType != eSamples
+        || kParams.Flags != uiFlags || uiBackFormat != uiOldBackFormat)
+    {
+        rhi::SetBackBufferFormat(uiBackFormat);
+        // As a lost device; pool targets are borrowed by size, so new ones follow.
+        BSShaderManager::GetAccumulator()->ClearAllQueries();
+        D3DPRESENT_PARAMETERS kSaved = kParams;
+        kParams.BackBufferWidth = (UINT)iW;
+        kParams.BackBufferHeight = (UINT)iH;
+        kParams.MultiSampleType = eSamples;
+        kParams.MultiSampleQuality = 0;
+        kParams.Flags = uiFlags;
+        bOk = pRenderer->Recreate();
+        if (bOk)
+            Renderer::eMode = eNewMode;
+        else
+        {
+            rhi::Log("Display: reset to %dx%d, mode %d failed; keeping %ux%u", iW, iH, (int)eNewMode,
+                kSaved.BackBufferWidth, kSaved.BackBufferHeight);
+            kParams = kSaved;
+            rhi::SetBackBufferFormat(uiOldBackFormat);
+            pRenderer->Recreate();
+            if (!FollowsDrawable())
+            {
+                Renderer::iINIScreenWidth.uValue.i = (SInt32)kSaved.BackBufferWidth;
+                Renderer::iINIScreenHeight.uValue.i = (SInt32)kSaved.BackBufferHeight;
+            }
+            Renderer::iMultiSamples.uValue.i = Renderer::eMode >= 2 && Renderer::eMode <= 16 ? (SInt32)Renderer::eMode : 0;
+#ifdef TES4_SDL
+            if (!Renderer::QFullScreen() && !FollowsDrawable())
+                port::SetWindowClientRect(Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i,
+                    kSaved.BackBufferWidth, kSaved.BackBufferHeight);
+#endif
+        }
+    }
+    Renderer::iScreenWidth = (SInt32)kParams.BackBufferWidth;
+    Renderer::iScreenHeight = (SInt32)kParams.BackBufferHeight;
+    Renderer::bWidescreen = 0.75f != (double)Renderer::iScreenHeight / Renderer::iScreenWidth;
+    // Cameras and the menu root take their aspect from the screen size.
+    if (Main::spWorldRoot)
+        Main::spWorldRoot->UpdateCameraFOV();
+    if (Main::spMenuRoot)
+        Main::spMenuRoot->UpdateCameraFOV();
+    if (Main::sp3DMenuRoot)
+        Main::sp3DMenuRoot->UpdateCameraFOV();
+    if (InterfaceManager* pInterface = InterfaceManager::Instance(false, false))
+        pInterface->UpdateScreenShape(0, 0);
+    return bOk;
+}
+
+#ifdef TES4_FPS_UNLOCK
+void Renderer::HarnessWindowMode(bool abFullscreen)
+{
+    Renderer::bFullScreen.uValue.b = abFullscreen;
+    Renderer::bApplyDisplay = true;
+}
+
+void Renderer::HarnessDescribeDisplay(char* apBuffer, UInt32 auiSize)
+{
+    UInt32 uiW = 0, uiH = 0;
+#ifdef TES4_SDL
+    port::GetDrawableSize(uiW, uiH);
+#endif
+    snprintf(apBuffer, auiSize, "display: full %d native %d back buffer %dx%d drawable %ux%u iSize %dx%d",
+        (int)Renderer::QFullScreen(), (int)bNativeResolution.uValue.b, Renderer::iScreenWidth, Renderer::iScreenHeight, uiW, uiH,
+        Renderer::iINIScreenWidth.uValue.i, Renderer::iINIScreenHeight.uValue.i);
+}
+#endif
+
+void Renderer::FollowDrawableSize()
+{
+#if defined(TES4_SDL) && !defined(__SWITCH__)
+    // Event driven: a size change is acted on once the window has had three frames without one (a drag, a fullscreen
+    // animation or a Retina scale change settles first).
+    static bool s_bCheck = true;
+    static UInt32 s_uiQuietFrames;
+    if (!Renderer::spRenderer.m_pObject)
+        return;
+    UInt32 uiEvents = port::TakeWindowEvents();
+    if (uiEvents & port::WINDOW_SIZE_CHANGED)
+    {
+        s_bCheck = true;
+        s_uiQuietFrames = 0;
+    }
+    bool bWindowFull = port::IsWindowFullscreen();
+    if (bWindowFull != Renderer::QFullScreen() && !port::IsOwnResizeActive())
+    {
+        Renderer::bFullScreen.uValue.b = bWindowFull;   // the macOS green button: the Window Mode row shows it
+        RecordWindowState(bWindowFull, s_uiWindowW, s_uiWindowH);
+    }
+    if ((uiEvents & port::WINDOW_USER_RESIZED) && !Renderer::QFullScreen())
+    {
+        bNativeResolution.uValue.b = false;   // a window the user sized is a custom resolution
+        s_bWindowNative = false;
+    }
+    if (!s_bCheck || ++s_uiQuietFrames < 3)
+        return;
+    s_bCheck = false;
+    port::EndOwnResize();
+    UInt32 uiW, uiH;
+    if (!FollowsDrawable() || !port::GetDrawableSize(uiW, uiH) || uiW < 64 || uiH < 64
+        || ((SInt32)uiW == Renderer::iScreenWidth && (SInt32)uiH == Renderer::iScreenHeight))
+        return;
+    if (!bWindowFull)
+    {
+        // The window's size is the one to restore next time.
+        Renderer::iINIScreenWidth.uValue.u = s_uiWindowW = uiW;
+        Renderer::iINIScreenHeight.uValue.u = s_uiWindowH = uiH;
+    }
+    Renderer::ApplyDisplaySettings(false);
+#endif
 }
 #endif
 
@@ -857,7 +1127,11 @@ UInt32 Renderer::iBackBufferCount = 1;
 bool IsMultiSampleTypeSupported(SInt32 aiSamples)
 {
     NiDX9Renderer* pRenderer = Renderer::spRenderer.m_pObject;
+#ifdef TES4_FPS_UNLOCK
+    if (pRenderer)   // HDR multisamples too (a float back buffer, Renderer::Init)
+#else
     if (pRenderer && !Renderer::bHighDynamicRange.uValue.b)
+#endif
     {
         rhi::Instance* pD3D = g_pkD3D9;
         bool bWindowed = !Renderer::bFullScreen.uValue.b;
@@ -971,7 +1245,12 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
 #else
     Renderer::iScreenWidth = Renderer::iINIScreenWidth.uValue.i;
     Renderer::iScreenHeight = Renderer::iINIScreenHeight.uValue.i;
+#ifdef TES4_PTR64
+    Renderer::ValidateStartupSize();
+    if (Renderer::ValidateSettings(false))   // no exclusive mode to match: any size renders
+#else
     if (Renderer::ValidateSettings(true))
+#endif
     {
         if (Renderer::QFullScreen())
         {
@@ -985,6 +1264,19 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
             Renderer::hRendererWnd = Renderer::hParentWnd;
             port::SetWindowClientRect(Renderer::iLocationX.uValue.i, Renderer::iLocationY.uValue.i, Renderer::iScreenWidth,
                 Renderer::iScreenHeight);
+#ifdef TES4_PTR64
+            UInt32 uiNativeW, uiNativeH;
+            if (bNativeResolution.uValue.b)
+            {
+                // Native windowed: the largest window the display holds, rendered at its pixels.
+                port::FillUsableArea();
+                if (port::GetDrawableSize(uiNativeW, uiNativeH) && uiNativeW >= 640 && uiNativeH >= 480)
+                {
+                    Renderer::iScreenWidth = (SInt32)uiNativeW;
+                    Renderer::iScreenHeight = (SInt32)uiNativeH;
+                }
+            }
+#endif
 #else
             Renderer::hRendererWnd = CreateWindowExA(0, pAppClassName, 0, WS_CHILD | WS_VISIBLE, 0, 0, Renderer::iScreenWidth,
                 Renderer::iScreenHeight, Renderer::hParentWnd, 0, Renderer::hInstance, 0);
@@ -1005,17 +1297,31 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
                 iWidth, iHeight, SWP_SHOWWINDOW);
 #endif
         }
+#ifdef TES4_FPS_UNLOCK
+        // Retail dropped AA under HDR (no D3D9 float MSAA); here the back buffer becomes RGBA16F MSAA.
+        Renderer::eMode = Renderer::QSettingsFramebufferMode();
+        rhi::SetBackBufferFormat(Renderer::GetHighDynamicRange() && Renderer::eMode >= 2 ? D3DFMT_A16B16G16R16F : 0);
+#else
         Renderer::eMode = (NiDX9Renderer::FramebufferMode)(Renderer::GetHighDynamicRange() ? 0 : (Renderer::iMultiSamples.uValue.i <= 1 ? 0 : Renderer::iMultiSamples.uValue.i));
+#endif
         if (Renderer::bAllowScreenShot.uValue.b && !Renderer::eMode)
             Renderer::eMode = NiDX9Renderer::FBMODE_LOCKABLE;
 #ifdef TES4_FPS_UNLOCK
         // Retail never sets iRefreshRate (0 = driver default, often 60 Hz in fullscreen).
         Renderer::iRefreshRate = FpsUnlock::QRefreshRate(Renderer::iScreenWidth, Renderer::iScreenHeight);
 #endif
+#ifdef TES4_PTR64
+        // Gamebryo presents a windowed device immediately (D3D9 windows were composited): iPresentInterval decides here.
+        rhi::SetVSync(Renderer::iPresentInterval.uValue.u ? 1 : 0);
+        rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
+#endif
         Renderer::spRenderer = NiDX9Renderer::Create(Renderer::iScreenWidth, Renderer::iScreenHeight, Renderer::iFlags,
             Renderer::hRendererWnd, Renderer::hRendererWnd, Renderer::iAdapter.uValue.u, Renderer::eType,
             Renderer::eFrameBufferFormat, Renderer::eStencilFormat, Renderer::ePresentationInterval, Renderer::eSwapEffect, Renderer::eMode,
             Renderer::iBackBufferCount, Renderer::iRefreshRate);
+#if defined(TES4_PTR64) && defined(TES4_SDL) && !defined(__SWITCH__)
+        RecordWindowState(Renderer::QFullScreen(), Renderer::iINIScreenWidth.uValue.u, Renderer::iINIScreenHeight.uValue.u);
+#endif
     }
 #endif
     if (((NiD3DRenderer*)Renderer::spRenderer.m_pObject))
@@ -1076,7 +1382,11 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
     bool bNonPow2 = (pCaps->TextureCaps & D3DPTEXTURECAPS_POW2) == 0
         || (pCaps->TextureCaps & D3DPTEXTURECAPS_NONPOW2CONDITIONAL);
     BSShaderManager::bHDR = Renderer::GetHighDynamicRange() && Renderer::QDoImageSpaceEffects() && Renderer::bFloatBlend;
+#ifdef TES4_FPS_UNLOCK
+    BSShaderManager::bBlurShader = Renderer::QDoImageSpaceEffects() && Renderer::GetUseBlurShader();   // with HDR too
+#else
     BSShaderManager::bBlurShader = !BSShaderManager::bHDR && Renderer::QDoImageSpaceEffects() && Renderer::GetUseBlurShader();
+#endif
     g_bBlurP20Flag = bNonPow2 && !Renderer::bForcePow2Textures.uValue.b;
 #ifndef XENON
     g_iTexMipMapSkip = Renderer::iTexMipMapSkip.uValue.i;

@@ -851,6 +851,14 @@ void ShaderErrorWarning(const char* apMessage, NiAVObject* apObject)
     Warning(apMessage);
 }
 
+#ifdef TES4_PTR64
+// g_pfnShaderLog is variadic; called through it, ShaderErrorWarning read its object from a stray register (arm64).
+static void ShaderLogVarArgs(const char* apMessage, ...)
+{
+    ShaderErrorWarning(apMessage, 0);
+}
+#endif
+
 // Time value used by animated shaders: zero while paused, game seconds or real ticks.
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 ? PC1.2 - PC1.1 0x00404AB0 PC1.0 0x00404A90 XB1.0 ?.
@@ -911,7 +919,14 @@ bool Main::WmMouseMove(SInt32 aiX, SInt32 aiY)
 #endif
         && !Renderer::QFullScreen())
     {
+#ifdef TES4_PTR64
+        // Window points to the back buffer through the Retina scale and Present's fit; outside the image, ignored.
+        float fX, fY;
+        if (port::WindowToImage(aiX, aiY, (UInt32)Renderer::GetScreenWidth(), (UInt32)Renderer::GetScreenHeight(), fX, fY))
+            Interface::SetCursorPos(fX, fY);
+#else
         Interface::SetCursorPos((float)aiX / Renderer::GetScreenWidth(), (float)aiY / Renderer::GetScreenHeight());
+#endif
         return true;
     }
     return false;
@@ -2656,6 +2671,31 @@ void Main::OnIdle()
 #endif
         Renderer::bDoResize = false;
     }
+#ifdef TES4_PTR64
+    // Video menu changes, between frames as DoResize.
+    if (Renderer::bApplyDisplay)
+    {
+        Renderer::bApplyDisplay = false;
+        Main::ApplyVideoSettings(false);
+    }
+    else
+        Renderer::FollowDrawableSize();
+#ifdef __SWITCH__
+    // Docked or undocked: the other graphics profile, once the video menu and any loading screen are gone.
+    static bool s_bDockPending, s_bDockPendingDocked;
+    bool bDocked;
+    if (port::nx::TakeDockChange(bDocked))
+    {
+        s_bDockPending = true;
+        s_bDockPendingDocked = bDocked;
+    }
+    if (s_bDockPending && !Tile::GetMenuByClass(Interface::eVideoMenu) && !Interface::GetLoadingMenuVisible())
+    {
+        s_bDockPending = false;
+        Main::SwapSwitchProfile(s_bDockPendingDocked);
+    }
+#endif
+#endif
 }
 
 // Main::InitTES: startup of the sky, TES, the plugins, the player, the scripts and the sound system.
@@ -3076,7 +3116,12 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     Main::spWeatherRoot->Update(0.0f, false);
 
 #ifndef XENON
+#ifdef TES4_FPS_UNLOCK
+    // A scaled scene renders into its own target, without the multisampled back buffer.
+    bool bHighDetail = Renderer::eMode >= 2 && !(BSShaderManager::bImageSpaceEffects && FpsUnlock::QSceneScaled());
+#else
     bool bHighDetail = Renderer::eMode >= 2;
+#endif
 #endif
     BSRenderedTexture* pTarget = 0;
     if (BSShaderManager::bImageSpaceEffects)
@@ -3088,8 +3133,15 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         else
 #endif
         {
+#ifdef TES4_FPS_UNLOCK
+            // A scaled target is drawn whole; only a larger power-of-two target takes the back buffer's corner.
+            UInt32 uiSceneW = pRenderer->GetBackbufferWidth(), uiSceneH = pRenderer->GetBackbufferHeight();
+            FpsUnlock::SceneTargetSize(uiSceneW, uiSceneH);
+            if (uiSceneW != MAINRENDER_TARGET_WIDTH(pTarget) || uiSceneH != MAINRENDER_TARGET_HEIGHT(pTarget))
+#else
             if (pRenderer->GetBackbufferWidth() != MAINRENDER_TARGET_WIDTH(pTarget)
                 || pRenderer->GetBackbufferHeight() != MAINRENDER_TARGET_HEIGHT(pTarget))
+#endif
             {
                 float fRight = min((float)pRenderer->GetBackbufferWidth() * 1.05 / MAINRENDER_TARGET_WIDTH(pTarget), 1.0);
                 float fTop = min((float)pRenderer->GetBackbufferHeight() * 1.05 / MAINRENDER_TARGET_HEIGHT(pTarget), 1.0);
@@ -4390,7 +4442,11 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     BSFaceGenManager::InitializeSystem();
 
     SendInitFlowMessage("Initializing Shader System...");
+#ifdef TES4_PTR64
+    g_pfnShaderLog = ShaderLogVarArgs;
+#else
     g_pfnShaderLog = (void (*)(const char*, ...))ShaderErrorWarning;
+#endif
     BSShaderManager::bImageSpaceEffects = Renderer::QDoImageSpaceEffects();
     g_pTexturePalette = spTexturePalette;
     BSShaderManager::pTimerFunction = ShaderTimer;
@@ -4435,6 +4491,9 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
         g_fSpeedTreeSpecMult = Renderer::fIniSISpecularMult.uValue.f;
         g_fSIEmitMult = Renderer::fIniSIEmmisiveMult.uValue.f;
     }
+#ifdef TES4_FPS_UNLOCK
+    Main::ApplyBloomOverHDR();
+#endif
 
     appMain->InitSceneGraph();
     appMain->SetActive(true);
@@ -5221,6 +5280,9 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
         g_fSpeedTreeSpecMult = Renderer::fIniSISpecularMult.uValue.f;
         g_fSIEmitMult = Renderer::fIniSIEmmisiveMult.uValue.f;
     }
+#ifdef TES4_FPS_UNLOCK
+    Main::ApplyBloomOverHDR();
+#endif
 
     appMain->InitSceneGraph();
     appMain->SetActive(true);
@@ -5965,6 +6027,307 @@ UInt32 HandleOutOfMemory(void* apType, void* apSize, UInt32 auiPass, void* apRes
 // Device lost/reset callback registered by the main loop: before the reset it
 // releases the render resources (canopy shadow masks, the fade texture),
 // afterwards it restarts the main menu movie and the water system.
+#ifdef TES4_FPS_UNLOCK
+void Main::ApplyBloomOverHDR()
+{
+    // Bloom after the tone map; HDR keeps its blend type.
+    if (BSShaderManager::bHDR && BSShaderManager::bBlurShader)
+        BSShaderManager::SetImageSpaceGlowParam(Renderer::iIniBlendTypeHDR.uValue.u, Renderer::iIniBlurPasses.uValue.u,
+            Renderer::fIniBlurRadius.uValue.f, Renderer::fIniAlphaAddInterior.uValue.f,
+            Renderer::fIniAlphaAddExterior.uValue.f, Renderer::iIniBlurTexSize.uValue.u);
+}
+#endif
+
+#ifdef TES4_PTR64
+extern BSShaderManager::SDInfo* g_apShaderSDInfo[0x1C];
+extern SettingT<INISettingCollection> bDisplayLODBuildings;
+extern SettingT<INISettingCollection> bDisplayLODTrees;
+extern SettingT<INISettingCollection> uGridDistantCount;
+extern SettingT<INISettingCollection> uGridsToLoad;
+extern SettingT<INISettingCollection> iMinGrassSize;
+extern SettingT<INISettingCollection> fGrassEndDistance;
+extern SettingT<INISettingCollection> fGrassStartFadeDistance;
+SettingT<INISettingCollection> iMaxAnisotropy("iMaxAnisotropy:Display", 0);
+
+// What the running game was set up with, to tell which settings changed.
+static bool s_bVideoSnapshot;
+static bool s_bSnapLODBuildings, s_bSnapLODTrees;
+static UInt32 s_uiSnapGridDistant;
+static SInt32 s_iSnapMinGrass;
+static float s_fSnapFOV;
+static bool s_bSnapHDRSetting;
+static uint64_t s_uiSavedIniHash;
+
+// The ini settings' values, to tell whether there is anything to save.
+static uint64_t IniSettingsHash()
+{
+    uint64_t uiHash = 1469598103934665603ull;
+    INISettingCollection& kIni = SettingT<INISettingCollection>::stCollection;
+    for (BSSimpleList<Setting*>* pNode = &kIni.SettingsA; pNode && pNode->m_item; pNode = pNode->m_pkNext)
+    {
+        Setting* pSetting = pNode->m_item;
+        if (pSetting->DataType() == 6)   // a string
+        {
+            for (const char* p = pSetting->uValue.str; p && *p; ++p)
+                uiHash = (uiHash ^ (UInt8)*p) * 1099511628211ull;
+        }
+        else
+            uiHash = (uiHash ^ (uint64_t)pSetting->uValue.u) * 1099511628211ull;
+    }
+    return uiHash;
+}
+
+void Main::SnapshotVideoSettings()
+{
+    if (s_bVideoSnapshot)
+        return;
+    s_bVideoSnapshot = true;
+    s_bSnapLODBuildings = bDisplayLODBuildings.uValue.b;
+    s_bSnapLODTrees = bDisplayLODTrees.uValue.b;
+    s_uiSnapGridDistant = uGridDistantCount.uValue.u;
+    s_iSnapMinGrass = iMinGrassSize.uValue.i;
+    s_fSnapFOV = SceneGraph::fDefaultFOV.uValue.f;
+    s_bSnapHDRSetting = Renderer::GetHighDynamicRange();
+    s_uiSavedIniHash = IniSettingsHash();
+}
+
+// The image-space settings as Renderer::Init and Main's start resolve them.
+void Main::ApplyImageSpaceParams()
+{
+    if (BSShaderManager::bHDR)
+    {
+        g_fSpeedTreeSpecMult = Renderer::fIniSISpecularMultHDR.uValue.f;
+        g_fSIEmitMult = Renderer::fIniSIEmmisiveMultHDR.uValue.f;
+        BlurShader::iBlendType = (BlurShader::eBlendType)Renderer::iIniBlendTypeHDR.uValue.u;
+        HDRShader::iBlurPasses = Renderer::iIniBlurPassesHDR.uValue.i;
+        HDRShader::fBlurRadius = Renderer::fIniBlurRadiusHDR.uValue.f;
+        HDRShader::iBlurPassesInterior = Renderer::iIniBlurPassesHDRInterior.uValue.i;
+        HDRShader::fBlurRadiusInterior = Renderer::fIniBlurRadiusHDRInterior.uValue.f;
+        HDRShader::fBrightClamp = Renderer::fBrightClamp.uValue.f;
+        HDRShader::fBrightClampInterior = Renderer::fBrightClampInterior.uValue.f;
+        HDRShader::fBrightScale = Renderer::fBrightScale.uValue.f;
+        HDRShader::fBrightScaleInterior = Renderer::fBrightScaleInterior.uValue.f;
+        HDRShader::fEyeAdaptSpeed = Renderer::fEyeAdaptSpeed.uValue.f;
+        HDRShader::fEyeAdaptSpeedInterior = Renderer::fEyeAdaptSpeedInterior.uValue.f;
+        HDRShader::fEmissiveHDRMult = Renderer::fEmissiveHDRMult.uValue.f;
+        HDRShader::fEmissiveHDRMultInterior = Renderer::fEmissiveHDRMultInterior.uValue.f;
+        HDRShader::fUpperLUMClamp = Renderer::fUpperLUMClamp.uValue.f;
+        HDRShader::fUpperLUMClampInterior = Renderer::fUpperLUMClampInterior.uValue.f;
+        HDRShader::fTargetLUM = Renderer::fTargetLUM.uValue.f;
+        HDRShader::fTargetLUMInterior = Renderer::fTargetLUMInterior.uValue.f;
+        SkyShader::fSunBrightness = Renderer::fIniSunBrightnessHDR.uValue.f;
+        SkyShader::fSkyBrightness = Renderer::fIniSkyBrightnessHDR.uValue.f;
+    }
+    else
+    {
+        BSShaderManager::SetImageSpaceGlowParam(Renderer::iIniBlendType.uValue.u, Renderer::iIniBlurPasses.uValue.u,
+            Renderer::fIniBlurRadius.uValue.f, Renderer::fIniAlphaAddInterior.uValue.f,
+            Renderer::fIniAlphaAddExterior.uValue.f, Renderer::iIniBlurTexSize.uValue.u);
+        SkyShader::fSunBrightness = Renderer::fIniSunBrightness.uValue.f;
+        SkyShader::fSkyBrightness = Renderer::fIniSkyBrightness.uValue.f;
+        g_fSpeedTreeSpecMult = Renderer::fIniSISpecularMult.uValue.f;
+        g_fSIEmitMult = Renderer::fIniSIEmmisiveMult.uValue.f;
+    }
+    Main::ApplyBloomOverHDR();
+    BSShaderManager::fSunlightDimmer = Renderer::GetHighDynamicRange() ? Renderer::GetSunlightDimmerHDR() : Renderer::fSunlightDimmer.uValue.f;
+}
+
+// HDR loads the other shader package; each shader reloads its programs from it.
+static void ReloadShadersForHDR(bool abHDR)
+{
+    BSShaderManager::bHDR = abHDR;
+    g_pkInitTable = new ShaderBuffer(ShaderBuffer::GetShaderBufferLevel());
+    g_pkInitTable->Load(g_pkInitTable->pcFileName);
+    if (!g_pkInitTable->pData)
+    {
+        delete g_pkInitTable;
+        g_pkInitTable = 0;
+    }
+    for (int i = 1; i < 0x1C; i++)
+    {
+        BSShaderManager::SDInfo* pInfo = g_apShaderSDInfo[i];
+        BSShader* pShader = pInfo ? (BSShader*)(NiD3DShader*)pInfo->spShader : 0;
+        if (!pShader || (i == 8 && !abHDR))
+            continue;   // HDRShader's programs exist only in the HDR packages; off, it leaves the image-space chain
+        pShader->ReloadShaders();
+    }
+    if (abHDR)
+        BSShaderManager::GetSDInfo(8);
+    if (g_pkInitTable)
+    {
+        delete g_pkInitTable;
+        g_pkInitTable = 0;
+    }
+    // The image-space chain picks HDR or bloom when it is made.
+    if (g_pkShutdownCubeMapCameraData)
+    {
+        BSImageSpaceRenderer::Delete(g_pkShutdownCubeMapCameraData);
+        g_pkShutdownCubeMapCameraData = new BSImageSpaceRenderer;
+    }
+}
+
+// Re-reads every file texture at the current iTexMipMapSkip.
+void Main::ReloadFileTextures()
+{
+    NiDX9Renderer* pRenderer = Renderer::spRenderer;
+    if (!pRenderer)
+        return;
+    std::vector<NiPointer<NiTexture> > kTextures;
+    NiTexture::ms_kTextureListCriticalSection.Lock();
+    for (NiTexture* p = NiTexture::ms_pkHead; p; p = p->m_pkNext)
+        if (p->GetRefCount())   // a texture at 0 is being destroyed on another thread
+            kTextures.push_back(p);
+    NiTexture::ms_kTextureListCriticalSection.Unlock();
+    UInt32 uiReloaded = 0;
+    for (NiTexture* p : kTextures)
+    {
+        NiSourceTexture* pSource = NiDynamicCast(NiSourceTexture, p);
+        // Cube maps and textures built from pixel data (FaceGen, the map) have no file to read again.
+        if (!pSource || NiIsKindOf(NiSourceCubeMap, pSource) || pSource->GetSourcePixelData() || !pSource->GetRendererData())
+            continue;
+        const char* pName = pSource->GetFilename();
+        if (!pName || !*pName)
+            continue;
+        pRenderer->PurgeTexture(pSource);
+        pRenderer->CreateSourceTextureRendererData(pSource);
+        uiReloaded++;
+    }
+    rhi::Log("Display: %u textures reloaded at mip skip %d", uiReloaded, g_iTexMipMapSkip);
+}
+
+// Rebuilds and force-loads the distant grid, as SetLandLODEnableWithForceLoad does.
+void Main::ReloadDistantLOD(bool abResize)
+{
+    GridDistantArray* pGrid = tes ? tes->GetGridDistantArray() : 0;
+    if (!pGrid)
+        return;
+    if (abResize)
+    {
+        delete pGrid;   // cancels the pending distant loads (ClearItem)
+        pGrid = new GridDistantArray;
+        pGrid->Init();
+        tes->pGridDistantA = pGrid;
+    }
+    else
+        pGrid->DetachAll();
+    bool bExterior = tes->GetWorldSpace() && pPlayer && pPlayer->GetParentCell() && !pPlayer->GetParentCell()->GetInterior();
+    if (bExterior && TESTerrainLODManager::IsLandLODEnabled())
+        TESTerrainLODManager::SetLandLODEnableWithForceLoad(true);
+}
+
+// The grass position buffers are sized for iMinGrassSize when the first LOD manager is made.
+void Main::ApplyGrassDensity()
+{
+    SInt32 iMin = iMinGrassSize.uValue.i < 20 ? 20 : iMinGrassSize.uValue.i;
+    iMinGrassSize.uValue.i = iMin;
+    if (iMin < s_iSnapMinGrass)
+    {
+        SInt32 iCap = 0x800 / iMin;
+        delete[] TESTerrainLODManager::pLowpositions;
+        delete[] TESTerrainLODManager::pLowcolors;
+        TESTerrainLODManager::pLowpositions = new NiPoint3[iCap * iCap];
+        TESTerrainLODManager::pLowcolors = new float[iCap * iCap];
+        s_iSnapMinGrass = iMin;   // the buffers now fit this size and anything sparser
+    }
+    TallGrassShaderProperty::RemoveAllGrass();   // remade around the camera by the per-frame grass update
+}
+
+#ifdef __SWITCH__
+void Main::SwapSwitchProfile(bool abDocked)
+{
+    // Save first, so the outgoing profile keeps what was changed this session.
+    INISettingCollection& kIni = SettingT<INISettingCollection>::stCollection;
+    ((SettingCollection<Setting>*)&kIni)->WriteSettingsToFile(kIni.pSettingFile);
+    Main::SnapshotVideoSettings();
+    if (!port::nx::SwapProfile(abDocked))
+        return;
+    for (unsigned long i = 0; i < port::nx::ProfileKeyCount(); i++)
+    {
+        // "Section:Key" in the ini, "Key:Section" as a setting name.
+        const char* pKey = port::nx::ProfileKey(i);
+        const char* pColon = pKey ? strchr(pKey, ':') : 0;
+        if (!pColon)
+            continue;
+        char acName[128];
+        snprintf(acName, sizeof(acName), "%s:%.*s", pColon + 1, (int)(pColon - pKey), pKey);
+        Setting* pSetting = 0;
+        if (kIni.Get(acName, pSetting) && pSetting)
+            kIni.ReadSetting(*pSetting);
+    }
+    Main::ApplyVideoSettings(true);
+}
+#endif
+
+void Main::ApplyVideoSettings(bool abFromIni)
+{
+    Main::SnapshotVideoSettings();
+    if (abFromIni)
+    {
+        // What VideoMenu's Return hands to the engine itself.
+        BSShaderManager::bDisplayLODLand = bDisplayLODLandINI.uValue.b;
+        BSShaderManager::uiObjectTypeShadowMask = (Renderer::QDoActorShadows() ? 8 : 0) | (Renderer::QDoStaticAndArchShadows() ? 2 : 0);
+        Renderer::SetSpecularStart(Renderer::fSpecularLODStartFade.uValue.f);
+        SetShadowFilter(Renderer::iShadowFilter.uValue.i);
+        tes->GetWaterSystem()->ToggleWaterResolution();
+        BSShaderManager::bDynamicWindowReflections = Renderer::bDynamicWindowReflections.uValue.b;
+        BSTreeManager::ResetTreeLODLimits();
+    }
+    // Image space first: the device's multisampling depends on HDR.
+    bool bImageSpace = Renderer::QDoImageSpaceEffects() && BSShaderManager::eShaderLevel >= 2;
+    bool bHDR = Renderer::GetHighDynamicRange() && bImageSpace && Renderer::bFloatBlend;
+    bool bBlur = bImageSpace && Renderer::GetUseBlurShader();   // bloom runs after the HDR tone map when both are on
+    BSShaderManager::bBlurShader = bBlur;
+    // Only a changed setting swaps the shaders: startup may have resolved HDR differently (unsupported, say).
+    if (Renderer::GetHighDynamicRange() != s_bSnapHDRSetting)
+    {
+        s_bSnapHDRSetting = Renderer::GetHighDynamicRange();
+        if (bHDR != BSShaderManager::bHDR)
+            ReloadShadersForHDR(bHDR);
+    }
+    ApplyImageSpaceParams();
+    Renderer::ApplyDisplaySettings();
+    rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
+    if (Renderer::iTexMipMapSkip.uValue.i != g_iTexMipMapSkip)
+    {
+        g_iTexMipMapSkip = Renderer::iTexMipMapSkip.uValue.i;
+        ReloadFileTextures();
+    }
+    UInt16 usShadow = (UInt16)Renderer::iShadowMapResolution.uValue.u;
+    if (usShadow >= 128 && usShadow <= 4096 && usShadow != BSShaderManager::usShadowMapResolution && BSShaderManager::pTextureManager)
+    {
+        // Main::OnIdle refills the frustum shadow pool at the new size next frame.
+        UInt16 usOld = BSShaderManager::usShadowMapResolution;
+        BSShaderManager::pTextureManager->SetFrustumShadowTextureCount(NiRenderer::GetRenderer(), 0);
+        BSShaderManager::usShadowMapResolution = usShadow;
+        BSShaderManager::pTextureManager->ClearShadowDepthBuffer();
+        BSShaderManager::pTextureManager->FreeUnusedSized(usOld, usOld);
+    }
+    if (iMinGrassSize.uValue.i != s_iSnapMinGrass || abFromIni)
+        ApplyGrassDensity();
+    bool bResize = uGridDistantCount.uValue.u != s_uiSnapGridDistant;
+    if (bResize || bDisplayLODBuildings.uValue.b != s_bSnapLODBuildings || bDisplayLODTrees.uValue.b != s_bSnapLODTrees)
+    {
+        ReloadDistantLOD(bResize);
+        s_uiSnapGridDistant = uGridDistantCount.uValue.u;
+        s_bSnapLODBuildings = bDisplayLODBuildings.uValue.b;
+        s_bSnapLODTrees = bDisplayLODTrees.uValue.b;
+    }
+    if (SceneGraph::fDefaultFOV.uValue.f != s_fSnapFOV && pPlayer)
+    {
+        s_fSnapFOV = SceneGraph::fDefaultFOV.uValue.f;
+        pPlayer->SetFOV(s_fSnapFOV);
+    }
+    // Saved now when anything changed, not only at a clean quit.
+    uint64_t uiHash = IniSettingsHash();
+    if (uiHash != s_uiSavedIniHash)
+    {
+        s_uiSavedIniHash = uiHash;
+        INISettingCollection& kIni = SettingT<INISettingCollection>::stCollection;
+        ((SettingCollection<Setting>*)&kIni)->WriteSettingsToFile(kIni.pSettingFile);
+    }
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00405440 XB1.2.1 ? PC1.2 0x00405400 PC1.1 0x00406940 PC1.0 0x00406A70 XB1.0 ?.
 bool Main::ResetDeviceCallback(bool abBeforeReset, void* apData)

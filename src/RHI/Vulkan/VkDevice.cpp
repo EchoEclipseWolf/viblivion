@@ -1432,8 +1432,10 @@ HRESULT VulkanDevice::W_Clear(DWORD Count, const D3DRECT* pRects, DWORD Flags, D
 bool VulkanDevice::CreateBackBuffer(std::string& error)
 {
     Surface* p = 0;
+    // Present converts whatever the back buffer holds (a float one under HDR with anti-aliasing) to the swapchain.
+    D3DFORMAT eFormat = GetBackBufferFormat() ? (D3DFORMAT)GetBackBufferFormat() : m_kParams.BackBufferFormat;
     if (FAILED(CreateStandaloneSurface(m_kParams.BackBufferWidth, m_kParams.BackBufferHeight,
-                                       m_kParams.BackBufferFormat, D3DPOOL_DEFAULT, D3DUSAGE_RENDERTARGET,
+                                       eFormat, D3DPOOL_DEFAULT, D3DUSAGE_RENDERTARGET,
                                        m_kParams.MultiSampleType, &p)))
     {
         error = "back buffer";
@@ -1485,6 +1487,12 @@ bool VulkanDevice::CreateSwapchain()
         return false;
     }
     VkExtent2D kExtent = kCaps.currentExtent;
+    // The drawable's size where allowed: MoltenVK's currentExtent lags a resize, leaving the image in a corner.
+    uint32_t uiDrawW = 0, uiDrawH = 0;
+    if (kExtent.width != 0xFFFFFFFF && platform::GetWindowClientSize(m_hWnd, uiDrawW, uiDrawH)
+        && uiDrawW >= kCaps.minImageExtent.width && uiDrawW <= kCaps.maxImageExtent.width
+        && uiDrawH >= kCaps.minImageExtent.height && uiDrawH <= kCaps.maxImageExtent.height)
+        kExtent = {uiDrawW, uiDrawH};
     if (kExtent.width == 0xFFFFFFFF)
     {
         kExtent.width = std::min(std::max(m_kParams.BackBufferWidth, kCaps.minImageExtent.width), kCaps.maxImageExtent.width);
@@ -1542,7 +1550,8 @@ bool VulkanDevice::CreateSwapchain()
     std::vector<VkPresentModeKHR> kModes(uiCount);
     vkGetPhysicalDeviceSurfacePresentModesKHR(m_hPhysical, m_hSurface, &uiCount, kModes.data());
     VkPresentModeKHR eMode = VK_PRESENT_MODE_FIFO_KHR;
-    if (m_kParams.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE)
+    int iVSync = GetVSync(&m_uiVSyncSerial);
+    if (iVSync == 0 || (iVSync < 0 && m_kParams.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE))
     {
         for (VkPresentModeKHR m : kModes)
             if (m == VK_PRESENT_MODE_IMMEDIATE_KHR)
@@ -1659,6 +1668,10 @@ HRESULT VulkanDevice::W_Present(const RECT*, const RECT*, HWND, const RGNDATA*)
     }
     uint32_t w = 0, h = 0;
     bool bVisible = platform::GetWindowClientSize(m_hWnd, w, h);
+    uint32_t uiVSyncSerial = 0;
+    GetVSync(&uiVSyncSerial);
+    if (uiVSyncSerial != m_uiVSyncSerial)
+        m_bSwapchainDirty = true;
     if (bVisible && (m_bSwapchainDirty || !m_hSwapchain || w != m_kSwapExtent.width || h != m_kSwapExtent.height))
     {
         static int s_iLogged;

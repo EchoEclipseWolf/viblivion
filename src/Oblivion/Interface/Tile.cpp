@@ -678,6 +678,21 @@ static inline bool IsScissorShape(NiAVObject* apObject)
     return false;
 }
 
+#ifdef TES4_PTR64
+// Scissor rectangles in pixels follow a fitted menu's scale about the screen centre.
+static void FitScissor(Tile* apTile, float& afLeft, float& afTop, float& afRight, float& afBottom)
+{
+    float fFit = InterfaceManager::QMenuFit(apTile);
+    if (fFit == 1.0f)
+        return;
+    float fCX = InterfaceManager::GetRealScreenWidth() * 0.5f, fCY = InterfaceManager::GetRealScreenHeight() * 0.5f;
+    afLeft = fCX + (afLeft - fCX) * fFit;
+    afRight = fCX + (afRight - fCX) * fFit;
+    afTop = fCY + (afTop - fCY) * fFit;
+    afBottom = fCY + (afBottom - fCY) * fFit;
+}
+#endif
+
 // Sets the scissor rectangle of the scissored shapes of every child tile.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0058B670 XB1.2.1 0x822EE0F0 PC1.2 0x0058B5D0 PC1.1 0x0057D280 PC1.0 0x0057D420 XB1.0 ?.
@@ -716,7 +731,15 @@ void Tile::ReClipChildren(float afx, float afy, float afx2, float afy2)
                     ptri = isShape ? (BSScissorTriShape*)obj : 0;
                 }
                 if (ptri)
+                {
+#ifdef TES4_PTR64
+                    float fL = afx, fT = afy, fR = afx2, fB = afy2;
+                    FitScissor(pitem, fL, fT, fR, fB);
+                    ptri->SetScissorRect((SInt32)fL, (SInt32)fT, (SInt32)fR, (SInt32)fB);
+#else
                     ptri->SetScissorRect((SInt32)afx, (SInt32)afy, (SInt32)afx2, (SInt32)afy2);
+#endif
+                }
             }
         }
         pitem->ReClipChildren(afx, afy, afx2, afy2);
@@ -2057,7 +2080,7 @@ Tile* Tile::ReadFile(const char* apName)
 }
 #endif
 
-#ifdef TES4_GAMEPAD_UI
+#if defined(TES4_GAMEPAD_UI) || defined(TES4_PTR64)
 Tile* Tile::ReadXMLText(const char* apName, const char* apText)
 {
     gb_Parse_Error = false;
@@ -3405,6 +3428,13 @@ bool Tile::UpdateTile()
                             xpos.x = (float)((double)xpos.x - InterfaceManager::GetScreenWidth() * 0.5);
                             xpos.z = (float)((double)(InterfaceManager::GetScreenHeight() + xpos.z)
                                 - InterfaceManager::GetScreenHeight() * 0.5);
+#ifdef TES4_PTR64
+                            // A menu too big for the UI scale shrinks about the canvas centre (picking follows).
+                            float fFit = InterfaceManager::QMenuFit(this);
+                            xpos.x *= fFit;
+                            xpos.z *= fFit;
+                            pModel->SetScale(fFit);
+#endif
                         }
                         pModel->SetTranslate(xpos);
                         NiNode* pnode = pModel;
@@ -3458,6 +3488,9 @@ bool Tile::UpdateTile()
                         float fBottom = (fy + pparent->GetFloat(Tile::eHeight)) * fScaleY;
                         float fLeft = fx * fScaleX;
                         float fTop = fy * fScaleY;
+#ifdef TES4_PTR64
+                        FitScissor(this, fLeft, fTop, fRight, fBottom);
+#endif
                         pModel->CompactChildArray();
                         for (UInt32 a = 0; a < pModel->GetChildCount(); a++)
                         {

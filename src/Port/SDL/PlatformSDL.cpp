@@ -16,6 +16,8 @@
 namespace port
 {
     static SDL_Window* s_pWindow;
+    static UInt32 s_uiWindowEvents = WINDOW_SIZE_CHANGED;   // the first frame checks the drawable
+    static bool s_bOwnResize;   // set by our size and fullscreen calls until the renderer sees the size settle
     static WindowCallbacks s_kCallbacks;
     static Uint64 s_uiPumpTicks, s_uiPumpMax;
     static UInt32 s_uiPumpCalls;
@@ -36,6 +38,10 @@ namespace port
         SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "101");
         SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
         SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+#ifdef __APPLE__
+        // Fullscreen covers the whole screen, camera housing strip included, not a Space (read at SDL_Init).
+        SDL_SetHint("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0");
+#endif
 #ifdef _WIN32
         // Class name as retail, so the single-instance FindWindowA still finds a running game.
         SDL_RegisterApp(apTitle, 3 /* CS_VREDRAW | CS_HREDRAW */, ahInstance);
@@ -108,16 +114,178 @@ namespace port
         SDL_Quit();
     }
 
-    void SetWindowClientRect(SInt32 aiX, SInt32 aiY, UInt32 auiWidth, UInt32 auiHeight)
+    // Drawable pixels per window point: 2 on a Retina display (SDL_WINDOW_ALLOW_HIGHDPI), 1 elsewhere.
+    static float PixelDensity()
+    {
+#ifdef __SWITCH__
+        return 1.0f;
+#else
+        int iW = 0, iH = 0, iPixW = 0, iPixH = 0;
+        SDL_GetWindowSize(s_pWindow, &iW, &iH);
+        SDL_Vulkan_GetDrawableSize(s_pWindow, &iPixW, &iPixH);
+        return iW > 0 && iPixW > 0 ? (float)iPixW / (float)iW : 1.0f;
+#endif
+    }
+
+    void SetWindowClientRect(SInt32 aiX, SInt32 aiY, UInt32 auiWidth, UInt32 auiHeight, bool abCentre)
     {
 #ifndef __SWITCH__
         SDL_SetWindowResizable(s_pWindow, SDL_TRUE);   // Present letterboxes the back buffer into any size
+        if (SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_FULLSCREEN)
+            SDL_SetWindowFullscreen(s_pWindow, 0);
+        s_bOwnResize = true;
+        s_uiWindowEvents |= WINDOW_SIZE_CHANGED;   // settles (and ends) even if no size event comes
 #endif
-        SDL_SetWindowSize(s_pWindow, (int)auiWidth, (int)auiHeight);
-        int iLeft, iTop;
-        FrameBorders(iLeft, iTop);
-        SDL_SetWindowPosition(s_pWindow, aiX + iLeft, aiY + iTop);
+        // iSize is in pixels, SDL window sizes in points.
+        float fDensity = PixelDensity();
+        int iW = (int)((float)auiWidth / fDensity + 0.5f), iH = (int)((float)auiHeight / fDensity + 0.5f);
+        int iX = aiX, iY = aiY;
+        int iTop = 0, iLeft = 0, iBottom = 0, iRight = 0;
+        SDL_GetWindowBordersSize(s_pWindow, &iTop, &iLeft, &iBottom, &iRight);
+#ifndef __SWITCH__
+        SDL_Rect kUsable;
+        int iDisplay = SDL_GetWindowDisplayIndex(s_pWindow);
+        if (iW > 0 && iH > 0 && SDL_GetDisplayUsableBounds(iDisplay < 0 ? 0 : iDisplay, &kUsable) == 0)
+        {
+            int iMaxW = kUsable.w - iLeft - iRight, iMaxH = kUsable.h - iTop - iBottom;
+            if (iMaxW > 0 && iMaxH > 0 && (iW > iMaxW || iH > iMaxH))
+            {
+                // Keep the aspect so the letterbox stays empty.
+                if ((long long)iW * iMaxH > (long long)iH * iMaxW)
+                {
+                    iH = (int)((long long)iH * iMaxW / iW);
+                    iW = iMaxW;
+                }
+                else
+                {
+                    iW = (int)((long long)iW * iMaxH / iH);
+                    iH = iMaxH;
+                }
+            }
+            int iOuterW = iW + iLeft + iRight, iOuterH = iH + iTop + iBottom;
+            if (iX + iOuterW > kUsable.x + kUsable.w)
+                iX = kUsable.x + kUsable.w - iOuterW;
+            if (iY + iOuterH > kUsable.y + kUsable.h)
+                iY = kUsable.y + kUsable.h - iOuterH;
+            if (iX < kUsable.x)
+                iX = kUsable.x;
+            if (iY < kUsable.y)
+                iY = kUsable.y;
+        }
+#endif
+        SDL_SetWindowSize(s_pWindow, iW, iH);
+#ifndef __SWITCH__
+        if (abCentre)
+        {
+            int iDisplay = SDL_GetWindowDisplayIndex(s_pWindow);
+            SDL_SetWindowPosition(s_pWindow, SDL_WINDOWPOS_CENTERED_DISPLAY(iDisplay < 0 ? 0 : iDisplay),
+                SDL_WINDOWPOS_CENTERED_DISPLAY(iDisplay < 0 ? 0 : iDisplay));
+        }
+        else
+#endif
+            SDL_SetWindowPosition(s_pWindow, iX + iLeft, iY + iTop);
         SDL_ShowWindow(s_pWindow);
+    }
+
+    void FillUsableArea()
+    {
+#ifndef __SWITCH__
+        SDL_SetWindowResizable(s_pWindow, SDL_TRUE);
+        if (SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_FULLSCREEN)
+            SDL_SetWindowFullscreen(s_pWindow, 0);
+        s_bOwnResize = true;
+        s_uiWindowEvents |= WINDOW_SIZE_CHANGED;   // settles (and ends) even if no size event comes
+        int iTop = 0, iLeft = 0, iBottom = 0, iRight = 0;
+        SDL_GetWindowBordersSize(s_pWindow, &iTop, &iLeft, &iBottom, &iRight);
+        SDL_Rect kUsable;
+        int iDisplay = SDL_GetWindowDisplayIndex(s_pWindow);
+        if (SDL_GetDisplayUsableBounds(iDisplay < 0 ? 0 : iDisplay, &kUsable) != 0)
+            return;
+        SDL_SetWindowSize(s_pWindow, kUsable.w - iLeft - iRight, kUsable.h - iTop - iBottom);
+        SDL_SetWindowPosition(s_pWindow, kUsable.x + iLeft, kUsable.y + iTop);
+        SDL_ShowWindow(s_pWindow);
+#endif
+    }
+
+    bool IsWindowFullscreen()
+    {
+        return s_pWindow && (SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_FULLSCREEN) != 0;
+    }
+
+    bool WindowToImage(SInt32 aiX, SInt32 aiY, UInt32 auiImageWidth, UInt32 auiImageHeight, float& afX, float& afY)
+    {
+        int iDrawW = 0, iDrawH = 0;
+#ifdef __SWITCH__
+        SDL_GetWindowSize(s_pWindow, &iDrawW, &iDrawH);
+#else
+        SDL_Vulkan_GetDrawableSize(s_pWindow, &iDrawW, &iDrawH);
+#endif
+        if (iDrawW <= 0 || iDrawH <= 0 || !auiImageWidth || !auiImageHeight)
+            return false;
+        float fDensity = PixelDensity();
+        float fPX = aiX * fDensity, fPY = aiY * fDensity;
+        // The rectangle VulkanDevice::W_Present blits the back buffer into: fitted, aspect kept, centred.
+        float fDstW = (float)iDrawW, fDstH = (float)iDrawH;
+        if ((double)auiImageWidth * iDrawH > (double)auiImageHeight * iDrawW)
+            fDstH = (float)iDrawW * auiImageHeight / auiImageWidth;
+        else
+            fDstW = (float)iDrawH * auiImageWidth / auiImageHeight;
+        afX = (fPX - (iDrawW - fDstW) * 0.5f) / fDstW;
+        afY = (fPY - (iDrawH - fDstH) * 0.5f) / fDstH;
+        return afX >= 0.0f && afX <= 1.0f && afY >= 0.0f && afY <= 1.0f;
+    }
+
+    UInt32 TakeWindowEvents()
+    {
+        UInt32 uiEvents = s_uiWindowEvents;
+        s_uiWindowEvents = 0;
+        return uiEvents;
+    }
+
+    bool IsOwnResizeActive()
+    {
+        return s_bOwnResize;
+    }
+
+    void EndOwnResize()
+    {
+        s_bOwnResize = false;
+    }
+
+    void SetWindowFullscreen(bool abFullscreen)
+    {
+#ifndef __SWITCH__
+        s_bOwnResize = true;
+        s_uiWindowEvents |= WINDOW_SIZE_CHANGED;   // settles (and ends) even if no size event comes
+        SDL_SetWindowFullscreen(s_pWindow, abFullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+#endif
+    }
+
+    bool GetDrawableSize(UInt32& auiWidth, UInt32& auiHeight)
+    {
+        if (!s_pWindow || (SDL_GetWindowFlags(s_pWindow) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
+            return false;
+        int iW = 0, iH = 0;
+#ifdef __SWITCH__
+        SDL_GetWindowSize(s_pWindow, &iW, &iH);
+#else
+        SDL_Vulkan_GetDrawableSize(s_pWindow, &iW, &iH);
+#endif
+        if (iW <= 0 || iH <= 0)
+            return false;
+        auiWidth = (UInt32)iW;
+        auiHeight = (UInt32)iH;
+        return true;
+    }
+
+    bool GetDesktopSize(UInt32& auiWidth, UInt32& auiHeight)
+    {
+        SDL_DisplayMode kMode;
+        if (SDL_GetDesktopDisplayMode(0, &kMode) != 0 || kMode.w <= 0 || kMode.h <= 0)
+            return false;
+        auiWidth = (UInt32)kMode.w;
+        auiHeight = (UInt32)kMode.h;
+        return true;
     }
 
     void PumpEvents()
@@ -165,6 +333,16 @@ namespace port
                 case SDL_WINDOWEVENT_FOCUS_LOST:
                     if (s_kCallbacks.pfnActivate)
                         s_kCallbacks.pfnActivate(false);
+                    break;
+                case SDL_WINDOWEVENT_RESIZED:
+                    if (!s_bOwnResize && !(SDL_GetWindowFlags(s_pWindow) & SDL_WINDOW_FULLSCREEN))
+                        s_uiWindowEvents |= WINDOW_USER_RESIZED;
+                    break;
+                case SDL_WINDOWEVENT_SIZE_CHANGED:
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+                case SDL_WINDOWEVENT_DISPLAY_CHANGED:
+#endif
+                    s_uiWindowEvents |= WINDOW_SIZE_CHANGED;
                     break;
                 case SDL_WINDOWEVENT_MOVED:
                     if (s_kCallbacks.pfnMoved)

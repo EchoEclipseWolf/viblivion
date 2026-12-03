@@ -18,6 +18,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005DDCA0 XB1.2.1 ? PC1.2 0x005DDA90 PC1.1 0x005CFAB0 PC1.0 0x005CFC30 XB1.0 ?.
     static void Show();
+#ifdef TES4_FPS_UNLOCK
+    // Harness: scrolls the open video menu by rows (positive down), as the mouse wheel does.
+    static void HarnessScroll(SInt32 aiRows);
+#endif
 private:
     // GLOBAL PC1.2.1 0x00B3B744 XB1.2.1 ? PC1.2 0x00B3B744 PC1.1 0x00AFD1D8 PC1.0 0x00AE3BD8 XB1.0 ?. Name src: OR PDB
     static UInt16 ucMessageFlags;
@@ -191,6 +195,13 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005DE2E0 XB1.2.1 ? PC1.2 0x005DE0D0 PC1.1 0x005CFAE0 PC1.0 0x005CFC60 XB1.0 ?.
     void SetSliderValues();
+#ifdef TES4_PTR64
+    // Port rows appended to the retail list (tile ids 49 on).
+    void SetPortRowText();
+    bool DoPortClick(SInt32 aiID);
+    // The retail XML with the port rows added, or 0 when the file does not have the expected shape (a mod's menu).
+    static Tile* ReadWithPortRows(Tile* apRoot);
+#endif
 #ifdef XENON
     // Xbox has only the gamma slider: snaps it to the current gamma.
     // Name src: inferred.

@@ -850,6 +850,7 @@ public:
     VkExtent2D m_kSwapExtent = {0, 0};
     VkFormat m_eSwapFormat = VK_FORMAT_B8G8R8A8_UNORM;
     bool m_bSwapchainDirty = true;
+    uint32_t m_uiVSyncSerial = 0;   // rhi::GetVSync serial the swapchain was made for
     bool CreateSwapchain();
     void DestroySwapchain();
     bool CreateBackBuffer(std::string& error);

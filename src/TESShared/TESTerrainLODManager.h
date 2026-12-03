@@ -24,6 +24,9 @@ class TESTerrainLODManager
     friend class TESTerrainLODQuadRoot;
     friend class TESWaterSystem;
     friend class TESWorldSpace;
+#ifdef TES4_PTR64
+    friend class Main;   // grass density resizes the position buffers live
+#endif
 protected:
     // GLOBAL PC1.2.1 0x00B3608D XB1.2.1 ? PC1.2 0x00B3608D PC1.1 0x00AF393D PC1.0 0x00ADB5B5 XB1.0 ?. Name src: OR PDB
     static bool bGrassInitialized;

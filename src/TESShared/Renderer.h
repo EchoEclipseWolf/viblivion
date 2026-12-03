@@ -158,6 +158,22 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00497E70 XB1.2.1 - PC1.2 0x00497D30 PC1.1 0x004904D0 PC1.0 0x00490830 XB1.0 -.
     static void DoResize();
+#ifdef TES4_PTR64
+    // Applies size, window mode, multisampling and vsync live; main thread, between frames.
+    static bool ApplyDisplaySettings(bool abWindow = true);
+    // Each frame: resets a window-following back buffer to the drawable once it holds still 200 ms.
+    static void FollowDrawableSize();
+#ifdef TES4_FPS_UNLOCK
+    // Harness: the Window Mode row's Return, and the display state for Harness.log.
+    static void HarnessWindowMode(bool abFullscreen);
+    static void HarnessDescribeDisplay(char* apBuffer, UInt32 auiSize);
+#endif
+    static bool bApplyDisplay;   // ApplyDisplaySettings after this frame's Swap
+    // The framebuffer mode the multisample setting asks for.
+    static NiDX9Renderer::FramebufferMode QSettingsFramebufferMode();
+    // Renderer::Init: replaces an iSize the device cannot take with the desktop size.
+    static void ValidateStartupSize();
+#endif
 protected:
     // GLOBAL PC1.2.1 0x00B06C50 XB1.2.1 ? PC1.2 0x00B06C50 PC1.1 0x00AC8708 PC1.0 0x00AB3108 XB1.0 ?. Name src: OR PDB
     static SInt32 iScreenHeight;

@@ -315,7 +315,10 @@ static VkSamplerAddressMode AddressMode(DWORD d)
 VkSampler VulkanDevice::GetSampler(uint32_t uiStage)
 {
     const DWORD* s = m_adwSS[uiStage];
-    uint64_t uiKey = HashBytes(s + 1, 13 * sizeof(DWORD));
+    // The anisotropy override is part of the key: samplers made before a change stay valid for frames in flight.
+    int iForcedAniso = GetAnisotropy();
+    bool bForceAniso = iForcedAniso > 1 && s[D3DSAMP_MINFILTER] == D3DTEXF_LINEAR && s[D3DSAMP_MIPFILTER] != D3DTEXF_NONE;
+    uint64_t uiKey = HashBytes(s + 1, 13 * sizeof(DWORD)) ^ (bForceAniso ? (uint64_t)iForcedAniso << 56 : 0);
     auto it = m_kSamplers.find(uiKey);
     if (it != m_kSamplers.end())
         return it->second;
@@ -333,6 +336,11 @@ VkSampler VulkanDevice::GetSampler(uint32_t uiStage)
     {
         k.anisotropyEnable = VK_TRUE;
         k.maxAnisotropy = std::min((float)std::min<DWORD>(s[D3DSAMP_MAXANISOTROPY], 16), m_kProps.limits.maxSamplerAnisotropy);
+    }
+    else if (bForceAniso && m_bSamplerAnisotropy)
+    {
+        k.anisotropyEnable = VK_TRUE;
+        k.maxAnisotropy = std::min((float)std::min(iForcedAniso, 16), m_kProps.limits.maxSamplerAnisotropy);
     }
     k.minLod = (float)s[D3DSAMP_MAXMIPLEVEL];
     k.maxLod = s[D3DSAMP_MIPFILTER] == D3DTEXF_NONE ? k.minLod + 0.25f : VK_LOD_CLAMP_NONE;

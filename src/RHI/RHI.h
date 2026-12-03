@@ -363,6 +363,17 @@ void RequestScreenshot(const char* pPath);
 // Backends: returns the pending screenshot path and clears the request, or 0.
 const char* TakeScreenshotRequest();
 
+// Vsync in every window mode (D3D9 presented windowed immediately): 1 on, 0 off, -1 the device parameters.
+void SetVSync(int aiVSync);
+// The setting above and a counter that changes with it.
+int GetVSync(uint32_t* apuiSerial);
+// Anisotropy for mipmapped linear samplers: 0 or 1 off, else the sample count.
+void SetAnisotropy(int aiSamples);
+int GetAnisotropy();
+// Back buffer format override (0: the device parameters'), read at device creation and Reset.
+void SetBackBufferFormat(DWORD auiFormat);
+DWORD GetBackBufferFormat();
+
 // Starts the sampling profiler on the calling thread when RHI_PROFILE=1 (writes RHIProfile.txt at exit).
 void StartProfilerForCurrentThread();
 

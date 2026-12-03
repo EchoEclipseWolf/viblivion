@@ -13,6 +13,7 @@
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/Menus/MainMenu.h"
+#include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "TESShared/TESConditionItem.h"
 #include "Oblivion/Misc/Main.h"
@@ -28,6 +29,9 @@
 #include "TESShared/Settings/XINISetting.h"
 #include "TESShared/Settings/Setting.h"
 #include "RHI/RHI.h"
+#include "BSShader/BSTextureManager.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiRenderer.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiRenderTargetGroup.h"
 #include "TESShared/TESScript.h"
 #include "TESShared/TESScriptCompiler.h"
 namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
@@ -68,7 +72,7 @@ SettingT<INISettingCollection> bHarnessPadTest("bHarnessPadTest:General", false)
 // Screenshot times (s, comma-separated) after the harness is running; iHarnessShotMethod 0 = game .bmp, 1 = RHI .png.
 SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 // "seconds:command;..." console commands run in world, e.g. "10:ShowRaceMenu" (menus and features without input).
-// Harness-only commands: OpenInventory, CloseMenus, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
+// Harness-only commands: OpenInventory, OpenVideoMenu, ScrollVideoMenu <rows>, WindowMode <0|1>, LogDisplay, CloseMenus, Bloom <0|1>, Mark <label>, Heading <deg>, Face <x> <y>, RunScriptFile/Each/Loop <path>,
 // LogPlayerStats, TestCondition <func>, DumpObseCommands <path>.
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
 static ScriptCompiler* s_pHarnessCompiler;
@@ -513,20 +517,71 @@ void FpsUnlock::ProfMark(int aiMark)
 
 extern SettingT<INISettingCollection> iSceneScale;   // BSTextureManager.cpp
 extern int g_iSceneScaleDynamic;
-SettingT<INISettingCollection> bDynamicSceneScale("bDynamicSceneScale:Display", false);
-SettingT<INISettingCollection> iSceneScaleMin("iSceneScaleMin:Display", 60);
-SettingT<INISettingCollection> iSceneScaleMax("iSceneScaleMax:Display", 100);
-SettingT<INISettingCollection> fSceneScaleTargetMs("fSceneScaleTargetMs:Display", 16.9f);
 
-// Dynamic scene scale: 5% smaller per second while GPU-bound, 5% larger after two idle-GPU seconds.
-static void UpdateSceneScale()
+// Adaptive resolution (GPU-bound) and LOD fade (CPU-bound, ini only) only lower the user's values, never write them.
+SettingT<INISettingCollection> bAdaptiveResolution("bAdaptiveResolution:Display",
+#ifdef __SWITCH__
+    true);
+#else
+    false);
+#endif
+SettingT<INISettingCollection> fAdaptiveTargetFPS("fAdaptiveTargetFPS:Display", 0.0f);   // 0: iMaxFPS, else 60
+SettingT<INISettingCollection> iAdaptiveMinScale("iAdaptiveMinScale:Display", 60);
+
+int FpsUnlock::ClampSceneScale(int aiScale)
+{
+    // 100 at most: the image-space chain assumes a scene no larger than the screen.
+    return aiScale <= 0 || aiScale > 100 ? 100 : aiScale < 50 ? 50 : aiScale;
+}
+
+static int SceneScale()
+{
+    return FpsUnlock::ClampSceneScale(g_iSceneScaleDynamic ? g_iSceneScaleDynamic : iSceneScale.uValue.i);
+}
+
+void FpsUnlock::SceneTargetSize(UInt32& auiWidth, UInt32& auiHeight, int aiScale)
+{
+    int iScale = aiScale ? ClampSceneScale(aiScale) : SceneScale();
+    if (iScale == 100)
+        return;
+    auiWidth = (auiWidth * iScale / 100 + 7) & ~7u;
+    auiHeight = (auiHeight * iScale / 100 + 7) & ~7u;
+}
+
+bool FpsUnlock::QSceneScaled()
+{
+    return SceneScale() != 100;
+}
+
+void FpsUnlock::FreeSceneTarget(int aiScale)
+{
+    NiRenderTargetGroup* pGroup = NiRenderer::GetRenderer() ? NiRenderer::GetRenderer()->GetDefaultRenderTargetGroup() : 0;
+    if (!pGroup || !BSShaderManager::pTextureManager || ClampSceneScale(aiScale) == 100)
+        return;   // at 100% the pool's screen-sized targets are shared
+    UInt32 uiW = pGroup->GetWidth(0), uiH = pGroup->GetHeight(0);
+    SceneTargetSize(uiW, uiH, aiScale);
+    BSShaderManager::pTextureManager->FreeUnusedSized(uiW, uiH);
+}
+
+// Once a second, from the frame and GPU wait times since the last check.
+static void UpdateAdaptive()
 {
     static LONGLONG s_iStart;
     static uint64_t s_uiPresents;
     static double s_fGpuWait;
     static int s_iCalm;
-    if (!bDynamicSceneScale.uValue.b || !s_kFreq.QuadPart)
+    bool bScaling = bAdaptiveResolution.uValue.b;
+    if (!bScaling && g_iSceneScaleDynamic)
+    {
+        int iOld = g_iSceneScaleDynamic;
+        g_iSceneScaleDynamic = 0;
+        FpsUnlock::FreeSceneTarget(iOld);
+    }
+    if (!bScaling || !s_kFreq.QuadPart)
+    {
+        s_iStart = 0;
         return;
+    }
     LONGLONG iNow = Now();
     if (!s_iStart)
     {
@@ -546,38 +601,42 @@ static void UpdateSceneScale()
     s_iStart = iNow;
     s_uiPresents = uiPresents;
     s_fGpuWait = fGpuWait;
-    int iScale = g_iSceneScaleDynamic ? g_iSceneScaleDynamic : (iSceneScale.uValue.i > 0 ? iSceneScale.uValue.i : 100);
-    int iNew = iScale;
-    float fTarget = fSceneScaleTargetMs.uValue.f;
-    if (fFrameMs > fTarget * 1.04f && fWaitMs > 2.0)
+    float fFps = fAdaptiveTargetFPS.uValue.f > 0.0f ? fAdaptiveTargetFPS.uValue.f : iMaxFPS.uValue.u ? (float)iMaxFPS.uValue.u : 60.0f;
+    float fTarget = 1000.0f / fFps + 0.3f;   // a frame that just makes its interval is not over
+    bool bOver = fFrameMs > fTarget * 1.04f;
+    bool bGpuBound = fWaitMs > 2.0;
+    if (bScaling)
     {
-        iNew = iScale - 5;
-        s_iCalm = 0;
-    }
-    else if (fWaitMs < 0.5)
-    {
-        if (++s_iCalm >= 2)
+        // GPU-bound: 5% smaller per second; 5% larger after two seconds of an idle GPU (CPU-bound or fast); the user's scale is the ceiling.
+        int iUser = FpsUnlock::ClampSceneScale(iSceneScale.uValue.i);
+        int iScale = g_iSceneScaleDynamic ? g_iSceneScaleDynamic : iUser;
+        int iNew = iScale;
+        if (bOver && bGpuBound)
+        {
+            iNew = iScale - 5;
+            s_iCalm = 0;
+        }
+        else if (fWaitMs < 0.5 && ++s_iCalm >= 2)
         {
             iNew = iScale + 5;
             s_iCalm = 0;
         }
-    }
-    else
-        s_iCalm = 0;
-    if (iNew < iSceneScaleMin.uValue.i)
-        iNew = iSceneScaleMin.uValue.i;
-    if (iNew > iSceneScaleMax.uValue.i)
-        iNew = iSceneScaleMax.uValue.i;
-    if (iNew != iScale)
-    {
-        g_iSceneScaleDynamic = iNew;   // not the setting: the ini keeps the user's value
-        fprintf(stderr, "stats: scene scale %d%% (frame %.1f ms, gpu wait %.1f ms)\n", iNew, fFrameMs, fWaitMs);
+        else if (fWaitMs >= 0.5)
+            s_iCalm = 0;
+        int iMin = FpsUnlock::ClampSceneScale(iAdaptiveMinScale.uValue.i);
+        iNew = iNew < iMin ? iMin : iNew > iUser ? iUser : iNew;
+        if (iNew != iScale)
+        {
+            // Not the setting, so the ini keeps the user's value; the old size's spare target is freed.
+            g_iSceneScaleDynamic = iNew;
+            FpsUnlock::FreeSceneTarget(iScale);
+        }
     }
 }
 
 void FpsUnlock::DrawStats()
 {
-    UpdateSceneScale();
+    UpdateAdaptive();
     enum { kLines = 4 };
     static char s_aacLine[kLines][160];
     static bool s_bShown;
@@ -647,6 +706,8 @@ void FpsUnlock::DrawStats()
             float fP99 = uiN ? s_afMs[(uiN * 99) / 100 < uiN ? (uiN * 99) / 100 : uiN - 1] : 0.0f;
             sprintf(s_aacLine[0], "%.0f fps  %.1f ms  worst %.1f ms  p95 %.1f  p99 %.1f  missed %u", fAvg > 0 ? 1000.0 / fAvg : 0.0, fAvg,
                 s_fMaxMs, fP95, fP99, uiMissed);
+            if (bAdaptiveResolution.uValue.b)
+                sprintf(s_aacLine[0] + strlen(s_aacLine[0]), "  resolution %d%%", SceneScale());
             double af[8] = {};
             for (int i = 0; i < 8; i++)
                 af[i] = s_uiStatFrames ? (double)s_aiStatPhase[i] * fScale / s_uiStatFrames : 0.0;
@@ -1189,6 +1250,21 @@ void FpsUnlock::HarnessTick()
                     {
                         BSShaderManager::bBlurShader = atoi(acCmd + 6) != 0 && !BSShaderManager::bHDR;
                         fprintf(stderr, "stats: bloom %d\n", (int)BSShaderManager::bBlurShader);
+                    }
+                    else if (!_stricmp(acCmd, "OpenVideoMenu"))
+                    {
+                        if (VideoMenu::Create())
+                            VideoMenu::Show();
+                    }
+                    else if (!_strnicmp(acCmd, "ScrollVideoMenu ", 16))
+                        VideoMenu::HarnessScroll(atoi(acCmd + 16));
+                    else if (!_strnicmp(acCmd, "WindowMode ", 11))
+                        Renderer::HarnessWindowMode(atoi(acCmd + 11) != 0);
+                    else if (!_stricmp(acCmd, "LogDisplay"))
+                    {
+                        char acDisplay[200];
+                        Renderer::HarnessDescribeDisplay(acDisplay, sizeof(acDisplay));
+                        HarnessLog(acDisplay);
                     }
                     else if (!_stricmp(acCmd, "CloseMenus"))
                     {

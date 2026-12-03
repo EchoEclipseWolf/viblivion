@@ -122,6 +122,26 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00405440 XB1.2.1 ? PC1.2 0x00405400 PC1.1 0x00406940 PC1.0 0x00406A70 XB1.0 ?.
     static bool ResetDeviceCallback(bool abBeforeReset, void* apData);
+#ifdef TES4_FPS_UNLOCK
+    // With HDR and bloom both on: bloom's glow parameters over the HDR ones.
+    static void ApplyBloomOverHDR();
+#endif
+#ifdef TES4_PTR64
+    // Applies the video settings between frames; abFromIni also pushes what the video menu normally hands over.
+    static void ApplyVideoSettings(bool abFromIni);
+    // Records, once, the state the running game was set up with (the video menu calls it before changing anything).
+    static void SnapshotVideoSettings();
+#ifdef __SWITCH__
+    // A dock change: saves the ini, swaps the handheld and docked profiles and applies the new one.
+    static void SwapSwitchProfile(bool abDocked);
+#endif
+private:
+    static void ApplyImageSpaceParams();
+    static void ReloadFileTextures();
+    static void ReloadDistantLOD(bool abResize);
+    static void ApplyGrassDensity();
+public:
+#endif
 protected:
     // GLOBAL PC1.2.1 0x00B333EC XB1.2.1 ? PC1.2 0x00B333EC PC1.1 0x00AEAB04 PC1.0 0x00AD51F4 XB1.0 ?. Name src: OR PDB
     static NiPointer<NiScreenElements> spMenuBGGeometry;

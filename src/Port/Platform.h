@@ -25,8 +25,26 @@ namespace port
     void* CreateMainWindow(const char* apTitle, void* ahInstance, const WindowCallbacks& akCallbacks);
     // The SDL_Window* behind it, for the Vulkan surface.
     void* GetSDLWindow();
-    // Windowed mode: client area of the given size, outer frame at aiX, aiY; shows the window.
-    void SetWindowClientRect(SInt32 aiX, SInt32 aiY, UInt32 auiWidth, UInt32 auiHeight);
+    // Windowed: client area in pixels at outer frame aiX, aiY, clamped to the display's usable area.
+    void SetWindowClientRect(SInt32 aiX, SInt32 aiY, UInt32 auiWidth, UInt32 auiHeight, bool abCentre = false);
+    // Windowed: the largest client area the display's usable area holds.
+    void FillUsableArea();
+    // The window covers its display (the game's borderless mode or the macOS green button).
+    bool IsWindowFullscreen();
+    // Window events since the last call: the drawable's size or display changed, the user resized the window.
+    enum { WINDOW_SIZE_CHANGED = 1, WINDOW_USER_RESIZED = 2 };
+    UInt32 TakeWindowEvents();
+    // Our own size or fullscreen change is still settling (its resize events are not the user's).
+    bool IsOwnResizeActive();
+    void EndOwnResize();
+    // A window point (SDL points) as a fraction of the image Present fits into the drawable; false outside it.
+    bool WindowToImage(SInt32 aiX, SInt32 aiY, UInt32 auiImageWidth, UInt32 auiImageHeight, float& afX, float& afY);
+    // Leaves or enters borderless fullscreen on the window's display (the back buffer is scaled to it).
+    void SetWindowFullscreen(bool abFullscreen);
+    // The primary display's desktop size in pixels.
+    bool GetDesktopSize(UInt32& auiWidth, UInt32& auiHeight);
+    // The window's drawable size in pixels (below the notch in macOS fullscreen); false while minimised.
+    bool GetDrawableSize(UInt32& auiWidth, UInt32& auiHeight);
     // Replaces every PeekMessage/DispatchMessage loop. Never waits.
     void PumpEvents();
     // Time spent in PumpEvents so far, for the harness.

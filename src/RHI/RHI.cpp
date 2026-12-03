@@ -85,4 +85,41 @@ const char* TakeScreenshotRequest()
     return s_acTaken;
 }
 
+static volatile LONG s_lVSync = -1, s_lVSyncSerial;
+
+void SetVSync(int aiVSync)
+{
+    if (InterlockedExchange(&s_lVSync, aiVSync) != aiVSync)
+        InterlockedIncrement(&s_lVSyncSerial);
+}
+
+int GetVSync(uint32_t* apuiSerial)
+{
+    if (apuiSerial)
+        *apuiSerial = (uint32_t)s_lVSyncSerial;
+    return (int)s_lVSync;
+}
+
+static volatile LONG s_lAnisotropy, s_lBackBufferFormat;
+
+void SetBackBufferFormat(DWORD auiFormat)
+{
+    InterlockedExchange(&s_lBackBufferFormat, (LONG)auiFormat);
+}
+
+DWORD GetBackBufferFormat()
+{
+    return (DWORD)s_lBackBufferFormat;
+}
+
+void SetAnisotropy(int aiSamples)
+{
+    InterlockedExchange(&s_lAnisotropy, aiSamples);
+}
+
+int GetAnisotropy()
+{
+    return (int)s_lAnisotropy;
+}
+
 }  // namespace rhi

@@ -36,6 +36,7 @@ namespace
     std::atomic<unsigned long long> g_uiPeak{0};
     std::atomic<unsigned> g_uiNextCore{0};
     bool g_bDocked;
+    bool g_bDockChanged;   // read and cleared by TakeDockChange on the main thread
     unsigned long long g_uiLastMemLog;
 }
 
@@ -489,6 +490,15 @@ namespace nx
 
     bool IsDocked() { return appletGetOperationMode() == AppletOperationMode_Console; }
 
+    bool TakeDockChange(bool& abDocked)
+    {
+        abDocked = g_bDocked;
+        if (!g_bDockChanged || DockForced())
+            return false;
+        g_bDockChanged = false;
+        return true;
+    }
+
     void SetCpuBoost(bool abOn)
     {
         g_bCpuBoost = abOn;
@@ -543,8 +553,9 @@ namespace nx
         bool bDocked = IsDocked();
         if (bDocked != g_bDocked)
         {
-            // The swapchain keeps its size; the compositor scales it to the new output.
+            // The game swaps the graphics profile (TakeDockChange); until then the compositor scales the image.
             g_bDocked = bDocked;
+            g_bDockChanged = true;
             fprintf(stderr, "Switch: now %s\n", bDocked ? "docked" : "handheld");
         }
     }
