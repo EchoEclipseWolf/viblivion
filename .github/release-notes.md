@@ -17,7 +17,7 @@ Extract into your Oblivion folder and run Oblivion64.exe.
 
 ### macOS (Apple silicon)
 
-Extract into a folder holding the game's Data, run this once in Terminal, then double-click Oblivion64.
+Needs macOS 13.3 or newer. Extract into a folder holding the game's Data, run this once in Terminal, then double-click Oblivion64.
 
 ```
 xattr -dr com.apple.quarantine /path/to/that/folder

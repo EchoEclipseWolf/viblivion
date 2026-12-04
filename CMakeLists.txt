@@ -4,7 +4,8 @@
 #            -DCMAKE_LINKER=lld-link (SDL2/OpenAL from toolchain/get_deps.py)
 #   Linux:   cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 #            (SDL2 and OpenAL Soft from the system; minimp3 from toolchain/deps; Vulkan headers, volk and VMA vendored)
-#            Release: -DTES4_LINUX_DEPS=<toolchain/linux/build-deps.sh output>, static SDL2, OpenAL and glslang
+#   Release (Linux, macOS): -DTES4_STATIC_DEPS=<toolchain/tools/build_deps.sh output>, static SDL2, OpenAL Soft and
+#            glslang; macOS also -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
 #   macOS:   cmake -G Ninja -B build/macos -DCMAKE_PREFIX_PATH=$(brew --prefix openal-soft)
 #            (Apple clang and ld64; SDL2, OpenAL Soft, MoltenVK and shaderc from Homebrew)
 cmake_minimum_required(VERSION 3.20)
@@ -59,12 +60,21 @@ else()
         if(APPLE)
             set(CMAKE_FIND_FRAMEWORK LAST)   # OpenAL Soft, not Apple's deprecated OpenAL.framework (no alext.h)
         endif()
-        set(TES4_LINUX_DEPS "" CACHE PATH "static SDL2, OpenAL Soft and glslang (toolchain/linux/build-deps.sh)")
-        if(TES4_LINUX_DEPS)
-            set(SDL2_INCLUDE_DIRS ${TES4_LINUX_DEPS}/include/SDL2)
-            set(SDL2_LIBRARIES ${TES4_LINUX_DEPS}/lib/libSDL2.a m dl pthread rt)
-            set(OPENAL_INCLUDE_DIR ${TES4_LINUX_DEPS}/include/AL)
-            set(OPENAL_LIBRARY ${TES4_LINUX_DEPS}/lib/libopenal.a)
+        set(TES4_STATIC_DEPS "" CACHE PATH "static SDL2, OpenAL Soft and glslang (toolchain/tools/build_deps.sh)")
+        if(TES4_STATIC_DEPS)
+            set(SDL2_INCLUDE_DIRS ${TES4_STATIC_DEPS}/include/SDL2)
+            set(OPENAL_INCLUDE_DIR ${TES4_STATIC_DEPS}/include/AL)
+            set(OPENAL_LIBRARY ${TES4_STATIC_DEPS}/lib/libopenal.a)
+            if(APPLE)
+                # The frameworks libSDL2.a links (sdl2-config --static-libs, saved by build_deps.sh).
+                file(READ ${TES4_STATIC_DEPS}/lib/sdl2-static-libs.txt TES4_SDL2_LIBS)
+                separate_arguments(TES4_SDL2_LIBS UNIX_COMMAND "${TES4_SDL2_LIBS}")
+                list(FILTER TES4_SDL2_LIBS EXCLUDE REGEX "^-L|^-lSDL2$|libSDL2\\.a$")
+                set(SDL2_LIBRARIES ${TES4_STATIC_DEPS}/lib/libSDL2.a ${TES4_SDL2_LIBS})
+                list(APPEND OPENAL_LIBRARY "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
+            else()
+                set(SDL2_LIBRARIES ${TES4_STATIC_DEPS}/lib/libSDL2.a m dl pthread rt)
+            endif()
         else()
             find_package(SDL2 REQUIRED)
             find_package(OpenAL REQUIRED)
@@ -99,6 +109,8 @@ else()
         # glibc before 2.36 (Ubuntu 22.04, the release build's base) also rejects C++ units without __STDC__.
         list(APPEND TES4_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-D__STDC__=1>")
     endif()
+    # No build-machine paths in __FILE__ or the debug info.
+    list(APPEND TES4_OPTIONS -ffile-prefix-map=${CMAKE_SOURCE_DIR}/=)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
         # Volatile as MSVC: acquire loads and release stores. The engine's lock-free code (hazard pointers, flags
         # spun on) was written for x86 ordering and has no fences of its own.
@@ -186,9 +198,9 @@ if(NX)
     set(NX_GLSLANG_DIR ${CMAKE_SOURCE_DIR}/build/glslang-switch CACHE PATH "glslang: toolchain/switch/build-glslang.sh")
     target_compile_definitions(RHI PRIVATE TES4_GLSLANG)
     target_include_directories(RHI PRIVATE ${NX_GLSLANG_DIR}/include)
-elseif(TES4_LINUX_DEPS)
+elseif(TES4_STATIC_DEPS)
     target_compile_definitions(RHI PRIVATE TES4_GLSLANG)   # no shaderc to load on the player's system
-    target_include_directories(RHI PRIVATE ${TES4_LINUX_DEPS}/include)
+    target_include_directories(RHI PRIVATE ${TES4_STATIC_DEPS}/include)
 endif()
 target_compile_options(RHI PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${TES4_OPTIONS}>" $<$<BOOL:${WIN32}>:/EHsc>)
 list(APPEND TES4_LIBS RHI)
@@ -245,6 +257,9 @@ elseif(APPLE)
     file(WRITE ${CMAKE_BINARY_DIR}/macho_aliases.txt "${TES4_MACHO_ALIASES}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SRC}/Port/Posix/elf_aliases.rsp)
     target_link_libraries(Oblivion PRIVATE ${TES4_LIBS} ${SDL2_LIBRARIES} ${OPENAL_LIBRARY} ${FFMPEG_LIBRARIES})
+    if(TES4_STATIC_DEPS)
+        target_link_libraries(Oblivion PRIVATE ${TES4_STATIC_DEPS}/lib/libglslang-all.a)
+    endif()
     target_link_options(Oblivion PRIVATE -Wl,@${CMAKE_BINARY_DIR}/macho_aliases.txt -Wl,-dead_strip)
     # FFmpeg's dylibs (install names @rpath) go next to the binary.
     set_target_properties(Oblivion PROPERTIES INSTALL_RPATH "@executable_path" BUILD_WITH_INSTALL_RPATH ON)
@@ -294,9 +309,9 @@ else()
     # LinkFixes.cpp's folds as --defsym lines (toolchain/tools/gen_elf_aliases.py).
     target_link_options(Oblivion PRIVATE -fuse-ld=lld -Wl,--error-limit=0 -Wl,--wrap=fopen -Wl,@${SRC}/Port/Posix/elf_aliases.rsp
         -Wl,--disable-new-dtags)   # DT_RPATH: $ORIGIN also serves FFmpeg's libraries loading each other
-    if(TES4_LINUX_DEPS)
+    if(TES4_STATIC_DEPS)
         # Release: nothing beyond glibc and the FFmpeg libraries beside it (toolchain/linux/check-deps.sh).
-        target_link_libraries(Oblivion PRIVATE ${TES4_LINUX_DEPS}/lib/libglslang-all.a)
+        target_link_libraries(Oblivion PRIVATE ${TES4_STATIC_DEPS}/lib/libglslang-all.a)
         target_link_options(Oblivion PRIVATE -static-libstdc++ -static-libgcc -Wl,-z,noexecstack)
     endif()
     # FFmpeg's shared libraries go next to the binary, found through $ORIGIN.

@@ -151,11 +151,11 @@ jobs:
           docker exec build bash toolchain/tools/build_ffmpeg.sh linux-${{ matrix.arch }} \
             "$PWD/toolchain/ffmpeg-linux-${{ matrix.arch }}"
       - run: docker exec build python3 -I toolchain/tools/get_deps.py
-      - run: docker exec build sh toolchain/linux/build-deps.sh
+      - run: docker exec build sh toolchain/tools/build_deps.sh linux
       - name: Build
         run: |
           docker exec build cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-            -DTES4_LINUX_DEPS="$PWD/build/linux-deps"
+            -DTES4_STATIC_DEPS="$PWD/build/linux-deps"
           docker exec build ninja -C build/linux Oblivion
       - name: Package
         run: |
@@ -179,7 +179,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: brew install sdl2 openal-soft molten-vk vulkan-loader shaderc ninja
+      - run: brew install molten-vk ninja
       - id: cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -188,9 +188,10 @@ jobs:
       - if: steps.cache.outputs.cache-hit != 'true'
         run: bash toolchain/tools/build_ffmpeg.sh macos-arm64 "$PWD/toolchain/ffmpeg-macos-arm64"
       - run: python3 -I toolchain/tools/get_deps.py
+      - run: sh toolchain/tools/build_deps.sh macos
       - name: Build
         run: |
-          cmake -G Ninja -B build/macos -DCMAKE_PREFIX_PATH="$(brew --prefix openal-soft)"
+          cmake -G Ninja -B build/macos -DTES4_STATIC_DEPS="$PWD/build/macos-deps" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
           ninja -C build/macos Oblivion
       - name: Package
         run: |

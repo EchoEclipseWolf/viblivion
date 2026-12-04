@@ -49,8 +49,8 @@ ninja -C build/linux Oblivion
 ```
 
 Release builds link SDL2, OpenAL Soft and glslang statically and need only glibc 2.35: in an ubuntu:22.04 container,
-run toolchain/linux/install-deps.sh and toolchain/linux/build-deps.sh, then add
--DTES4_LINUX_DEPS=$PWD/build/linux-deps to the cmake line.
+run toolchain/linux/install-deps.sh and toolchain/tools/build_deps.sh linux, then add
+-DTES4_STATIC_DEPS=$PWD/build/linux-deps to the cmake line.
 
 ### macOS (Apple silicon)
 
@@ -62,6 +62,10 @@ python3 -I toolchain/tools/get_deps.py
 cmake -G Ninja -B build/macos -DCMAKE_PREFIX_PATH=$(brew --prefix openal-soft)
 ninja -C build/macos Oblivion
 ```
+
+Release builds link SDL2, OpenAL Soft and glslang statically and run on macOS 13.3 and later: run
+toolchain/tools/build_deps.sh macos, then configure with -DTES4_STATIC_DEPS=$PWD/build/macos-deps
+-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3.
 
 On Linux and macOS, set OBLIVION_DIR to the game folder when configuring to precompile the shaders.
 
@@ -88,8 +92,8 @@ Download your platform's archive from [Releases](https://github.com/new-coke/vib
 VIBLIVION-README.txt with the steps. Every platform needs Vulkan 1.2.
 
 - Windows: extract into your Oblivion folder and run Oblivion64.exe.
-- macOS: extract into a folder holding the game's Data, run xattr -dr com.apple.quarantine on that folder once, then
-  double-click Oblivion64.
+- macOS 13.3 or newer: extract into a folder holding the game's Data, run xattr -dr com.apple.quarantine on that folder
+  once, then double-click Oblivion64.
 - Linux: extract into your Oblivion folder and run ./Oblivion64. Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12,
   Fedora 36).
 - Switch: extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew

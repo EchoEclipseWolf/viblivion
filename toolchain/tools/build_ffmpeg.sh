@@ -42,7 +42,8 @@ switch)          # Horizon: static, no threads (one decoder at a time), libnx fo
                   "--extra-cflags=-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -D__SWITCH__ -I$DKP/libnx/include"
                   "--extra-ldflags=-specs=$DKP/libnx/switch.specs -fPIE -L$DKP/libnx/lib" --extra-libs=-lnx) ;;
 macos-arm64)     # native on the Mac
-    TARGET_FLAGS=(--target-os=darwin --arch=arm64 --enable-pthreads --install-name-dir=@rpath) ;;
+    TARGET_FLAGS=(--target-os=darwin --arch=arm64 --enable-pthreads --install-name-dir=@rpath
+                  --extra-cflags=-mmacosx-version-min=13.3 --extra-ldflags=-mmacosx-version-min=13.3) ;;
 *)
     echo "unknown target $TARGET" >&2; exit 2 ;;
 esac
@@ -64,10 +65,11 @@ mkdir -p "$CACHE/build-$TARGET"
 cd "$CACHE/build-$TARGET"
 
 FLAGS=("${COMMON[@]}" "${TARGET_FLAGS[@]}")
-"$SRC/configure" --prefix="$PREFIX" "${FLAGS[@]}" > configure.log
+# Prefix / and DESTDIR at install: libavutil keeps the configure line, so no build-machine path goes into it.
+"$SRC/configure" --prefix=/ "${FLAGS[@]}" > configure.log
 make -j"$JOBS" > make.log 2>&1 || { tail -30 make.log >&2; exit 1; }
 rm -rf "$PREFIX"
-make install > install.log 2>&1
+make install DESTDIR="$PREFIX" > install.log 2>&1
 rm -rf "$PREFIX/share" "$PREFIX/lib/pkgconfig"
 cp "$SRC/COPYING.LGPLv2.1" "$PREFIX/LICENSE.txt"
 printf 'FFmpeg %s %s\nsha256 %s\nconfigure %s\n' "$VER" "$URL" $SHA256 "${FLAGS[*]}" > "$PREFIX/VERSION.txt"

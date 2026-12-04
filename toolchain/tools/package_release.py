@@ -5,9 +5,9 @@
 # Platforms: windows-x64 (build/x64, toolchain/ffmpeg), linux-x86_64 and linux-aarch64 (build/linux,
 # toolchain/ffmpeg-linux-<arch>), macos-arm64 (build/macos, toolchain/ffmpeg-macos-arm64, Homebrew).
 # --extra adds run-time files built elsewhere (Windows: shaderc_shared.dll and the VC++ runtime DLLs it imports).
-# Linux links SDL2, OpenAL Soft and glslang statically (toolchain/linux/build-deps.sh) and needs only glibc 2.35.
-# macOS bundles the Homebrew dylibs with their install names rewritten to @loader_path, and MoltenVK as
-# libvulkan.1.dylib (the loader finds no ICD on a Mac without Homebrew).
+# Linux and macOS link SDL2, OpenAL Soft and glslang statically (toolchain/tools/build_deps.sh): Linux needs only glibc
+# 2.35, macOS 13.3. macOS bundles MoltenVK as libvulkan.1.dylib (the loader finds no ICD on a Mac without Homebrew) and
+# any other Homebrew dylib the binary links, with install names rewritten to @loader_path.
 # Writes <out>/viblivion-<version>-<platform>.zip (.tar.gz on Linux), laid out to extract straight into the game folder:
 # Oblivion64.exe (Oblivion64 on Linux and macOS), its libraries, VIBLIVION-README.txt and viblivion-licenses/.
 # Windows DLLs go in viblivion/, the only folder besides System32 the exe loads DLLs from.
@@ -48,7 +48,7 @@ Needs the original 2006 Oblivion, not Oblivion Remastered.
      xattr -dr com.apple.quarantine /path/to/that/folder
 3. Double-click Oblivion64.
 
-Saves go to ~/Library/Application Support/viblivion.
+Saves go to ~/Library/Application Support/viblivion. Needs macOS 13.3 or newer.
 """,
 }
 
@@ -110,11 +110,9 @@ def keg_licenses(dylib, lic):
 
 def bundle_macos(stage, lic):
     brew = lambda f: run('brew', '--prefix', f).strip()
-    shaderc = os.path.join(brew('shaderc'), 'lib', 'libshaderc_shared.1.dylib')
     moltenvk = os.path.join(brew('molten-vk'), 'lib', 'libMoltenVK.dylib')
-    copy(shaderc, os.path.join(stage, 'libshaderc_shared.1.dylib'))
     copy(moltenvk, os.path.join(stage, 'libvulkan.1.dylib'))
-    keg_licenses(moltenvk, lic)   # shaderc's are the pinned SHADERC_LICENSES
+    keg_licenses(moltenvk, lic)
     # Bundle every Homebrew dylib the binary and the bundled dylibs link, and point them at @loader_path.
     todo = [os.path.join(stage, f) for f in os.listdir(stage) if f == 'Oblivion64' or f.endswith('.dylib')]
     for f in todo:
@@ -174,7 +172,7 @@ def main():
             notices['sse2neon'] = 'sse2neon/sse2neon.h'
         for n, h in notices.items():
             open(os.path.join(lic, n + '-LICENSE.txt'), 'w', newline='\n').write(mit_notice(os.path.join(TP, h)))
-        if not a.platform.startswith('linux'):
+        if a.platform == 'windows-x64':   # shaderc_shared.dll; Linux and macOS link glslang
             for fn, (url, sha) in SHADERC_LICENSES.items():
                 open(os.path.join(lic, fn), 'wb').write(fetch(url, sha))
 
@@ -195,10 +193,10 @@ def main():
             files += sorted(p for p in glob.glob(os.path.join(ffmpeg, 'lib', 'lib*'))
                             if re.fullmatch(soname, os.path.basename(p)))
         shutil.copyfile(os.path.join(ffmpeg, 'LICENSE.txt'), os.path.join(lic, 'FFmpeg-LICENSE.txt'))
-        if a.platform.startswith('linux'):
-            deps = os.path.join(ROOT, 'build', 'linux-deps', 'licenses')   # the static libraries' texts
+        if family != 'windows':
+            deps = os.path.join(ROOT, 'build', family + '-deps', 'licenses')   # the static libraries' texts
             if not os.path.isdir(deps):
-                sys.exit(f'missing {deps}: run toolchain/linux/build-deps.sh')
+                sys.exit(f'missing {deps}: run toolchain/tools/build_deps.sh {family}')
             for f in sorted(os.listdir(deps)):
                 shutil.copyfile(os.path.join(deps, f), os.path.join(lic, f))
         for f in files + a.extra:
@@ -219,6 +217,7 @@ def main():
         if a.platform.startswith('linux'):
             run('strip', os.path.join(stage, exe))
         elif a.platform == 'macos-arm64':
+            run('strip', '-S', os.path.join(stage, exe))   # debug map: object paths of the build machine
             bundle_macos(stage, lic)
 
         os.makedirs(a.out, exist_ok=True)
