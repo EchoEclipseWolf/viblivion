@@ -14,3 +14,5 @@ dist/
 build/linux/
 build/linux-deps/
 build/macos-deps/
+/.idea/
+/.codex/
