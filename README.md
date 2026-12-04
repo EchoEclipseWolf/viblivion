@@ -121,6 +121,7 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Display] iUIScale=100: interface size in percent, 75 to 150
 - [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
+- [Controls] iConsoleKey=41: the console's key as a DirectInput code (41 is the key left of 1)
 - [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0
 
 On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
