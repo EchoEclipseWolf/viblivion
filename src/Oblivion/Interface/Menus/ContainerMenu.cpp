@@ -173,7 +173,11 @@ void ContainerMenu::DoWheelMove(SInt32 aiID, Tile* apTarget)
 // FUNCTION PC1.2.1 0x00598710 XB1.2.1 0x822FFA80 PC1.2 0x00598630 PC1.1 0x0058B300 PC1.0 0x0058B560 XB1.0 ?.
 void ContainerMenu::DoIdle()
 {
-    if ((appMain->GetControls()->GetUserAction(UACTN_ACTIVATE, TF_PRESSED) && appMain->GetControls()->cControlMap[0][5] != 0x1C)
+    if ((appMain->GetControls()->GetUserAction(UACTN_ACTIVATE, TF_PRESSED) && appMain->GetControls()->cControlMap[0][5] != 0x1C
+#ifdef TES4_GAMEPAD_UI
+            && !PAD_UI()   // a pad's Activate is the same button that takes the selected item
+#endif
+            )
         || (appMain->GetControls()->GetUserAction(UACTN_MENUMODE, TF_PRESSED) && appMain->GetControls()->cControlMap[0][0xF] != 0x1C))
     {
         if (Interface::IsTopMenuID(Interface::eContainerMenu) && !Interface::IsConsoleVisible())
