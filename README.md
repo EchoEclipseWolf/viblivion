@@ -113,6 +113,7 @@ all of these.
 Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:
 
 - [Display] iMaxFPS=0: frame cap, 0 for none
+- [Display] bShowFPS=0: show rolling FPS and average frame time in the top-right corner
 - [Display] iRefreshRate=0: fullscreen refresh rate in Hz, 0 for the driver default
 - [Display] bNativeResolution=1: render at the display's own resolution
 - [Display] iSceneScale=100: resolution scale in percent
