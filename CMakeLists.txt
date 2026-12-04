@@ -188,7 +188,9 @@ else()
     endif()
 endif()
 set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY COMPILE_DEFINITIONS TES4_FFMPEG)
-set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY INCLUDE_DIRECTORIES ${FFMPEG_INCLUDE_DIRS})
+if(APPLE OR WIN32 OR NX OR TES4_STATIC_DEPS)
+  set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY INCLUDE_DIRECTORIES ${FFMPEG_INCLUDE_DIRS})
+endif()
 
 # src/RHI and its Vulkan backend are not in the vcprojs: C++17 with the vendored Vulkan headers, volk and VMA, as in
 # build_x64.py. Vulkan entry points come through volk (SDL's loader in TES4_SDL builds); nothing links libvulkan.
