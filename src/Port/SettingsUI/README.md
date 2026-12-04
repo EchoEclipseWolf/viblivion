@@ -2,6 +2,8 @@
 
 F11 opens and closes the panel. Escape and controller B return to the previous screen. Click a switch to toggle it. Select a numeric row to show its decrease and increase buttons. Arrow keys and the D-pad move between rows and change values. Tab or either shoulder button switches pages.
 
+Video rows show each change immediately. The game applies pending graphics changes together two seconds after the last adjustment, or when you leave Video. Volume changes take effect as you adjust them.
+
 The document in `menu.rml` and the styles in `menu.rcss` are rendered by RmlUi into the game's Vulkan back buffer. The build embeds both files, the theme and the two fonts in the executable. The first build downloads the pinned RmlUi and FreeType sources through CMake.
 
 ## Adding an item

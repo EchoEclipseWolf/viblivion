@@ -10,6 +10,8 @@
 #include "TESShared/Renderer.h"
 
 namespace {
+constexpr UInt32 videoApplyDelayMs = 2000;
+
 // An empty modal gives the game its usual pause and input ownership. RmlUi draws every visible control.
 const char modal[] = "<menu name=\"QuickSettings\"><class>1031</class><stackingtype>&no_click_past;</stackingtype>"
                      "<explorefade>0.03</explorefade></menu>";
@@ -62,6 +64,8 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
             case settingsui::Action::Audio: if (menu->tab != Audio) menu->SetTab(Audio); break;
             default: break;
             }
+            if (menu->pendingVideoApply != VideoApply::None && GetTickCount() - menu->lastVideoEditMs >= videoApplyDelayMs)
+                menu->FlushVideoChanges();
             settingsui::RefreshValues();
         }
         return true;
@@ -103,11 +107,32 @@ SettingsMenu::~SettingsMenu()
 
 void SettingsMenu::ReleaseSource()
 {
+    FlushVideoChanges();
     items.clear();
     if (ownsSource && Tile::GetMenuByClass(tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu) == source)
         delete source;
     source = nullptr;
     ownsSource = false;
+}
+
+void SettingsMenu::QueueVideoApply(VideoApply change)
+{
+    // Applying the stock selection also schedules the renderer's display update.
+    if (pendingVideoApply != VideoApply::Selection)
+        pendingVideoApply = change;
+    lastVideoEditMs = GetTickCount();
+}
+
+void SettingsMenu::FlushVideoChanges()
+{
+    const VideoApply pending = pendingVideoApply;
+    pendingVideoApply = VideoApply::None;
+    if (pending == VideoApply::None || bClosingAllSupportMenus)
+        return;
+    if (pending == VideoApply::Selection && source && Tile::GetMenuByClass(Interface::eVideoMenu) == source)
+        static_cast<VideoMenu*>(source->GetMenu())->ApplySelection();
+    else
+        Renderer::bApplyDisplay = true;
 }
 
 void SettingsMenu::Close()
@@ -166,9 +191,11 @@ void SettingsMenu::AddSlider(const std::string& label, Tile* bar, bool percent, 
         return std::to_string((int)(bar->GetFloat(Tile::eUser7) + 0.5f)) + (percent ? "%" : "");
     }, [bar, percent, apply](int dir) {
         float step = percent ? 5.0f : 1.0f;
+        const float before = bar->GetFloat(Tile::eUser7);
         bar->Set(Tile::eUser5, dir * step);
         bar->Set(Tile::eUser5, 0.0f);
-        apply();
+        if (bar->GetFloat(Tile::eUser7) != before)
+            apply();
     }, [bar] { return bar->GetFloat(Tile::eUser13) != 1.0f; }});
 }
 
@@ -211,16 +238,17 @@ void SettingsMenu::AddVideoItems()
             bool window = !strcmp(key, "window");
             bool stepper = !window && strcmp(key, "showfps") && strcmp(key, "vsync") && strcmp(key, "adaptive");
             items.push_back({portLabel, stepper, [this, trait] { return Text(source, trait); },
-                [video, leftID, window](int dir) {
+                [this, video, leftID, window, trait](int dir) {
+                    const std::string before = Text(source, trait);
                     video->DoPortClick(leftID + (dir > 0));
-                    if (window) video->ApplySelection();
-                    else Renderer::bApplyDisplay = true;
+                    if (Text(source, trait) != before)
+                        QueueVideoApply(window ? VideoApply::Selection : VideoApply::Display);
                 }, {}, section});
             continue;
         }
         const std::string label = Label(source, prefix + "_label", key);
         auto find = [&](const char* suffix) { return Tile::SearchForTileByName(source, (prefix + suffix).c_str()); };
-        auto apply = [video] { video->DoIdle(); video->ApplySelection(); };
+        auto apply = [this, video] { video->DoIdle(); QueueVideoApply(VideoApply::Selection); };
         if (Tile* bar = find("_slider"))
         {
             AddSlider(label, bar, strcmp(key, "intshad") && strcmp(key, "extshad"), apply);
