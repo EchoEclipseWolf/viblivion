@@ -233,6 +233,7 @@ void BSTaskManager<T >::CancelTask(BSTask<T >* apTask)
 // Name src: Gamebryo 1.2.2.6.
 // FUNCTION PC1.2.1 0x004348B0 XB1.2.1 0x82155FC0 PC1.2 0x004BDAA0 PC1.1 - PC1.0 - XB1.0 ?.
 template class NiPointer<BSTask<__int64 > >;
+template void BSTaskManager<__int64 >::CancelTask(BSTask<__int64 >* apTask);   // used by ModelLoader: emitted even when inlined here
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00431FA0 XB1.2.1 ? PC1.2 0x00431CA0 PC1.1 - PC1.0 - XB1.0 ?.
