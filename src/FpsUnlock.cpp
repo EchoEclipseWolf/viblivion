@@ -1,8 +1,24 @@
 // See FpsUnlock.h.
+#if defined(TES4_PTR64) || defined(TES4_FPS_UNLOCK)
+#include "FpsUnlock.h"
+#include "TESShared/Settings/XINISetting.h"
+#include <windows.h>
+#include <intrin.h>
+
+SettingT<INISettingCollection> iMaxFPS("iMaxFPS:Display", 0);
+
+static LARGE_INTEGER s_kFreq;
+
+static LONGLONG Now()
+{
+    LARGE_INTEGER k;
+    QueryPerformanceCounter(&k);
+    return k.QuadPart;
+}
+
 #ifdef TES4_FPS_UNLOCK
 
 #include <algorithm>
-#include "FpsUnlock.h"
 #ifdef __SWITCH__
 #include "Port/Switch/SwitchPort.h"
 #endif
@@ -26,7 +42,6 @@
 #ifdef TES4_OBSE
 #include "OBSE/Hooks.h"
 #endif
-#include "TESShared/Settings/XINISetting.h"
 #include "TESShared/Settings/Setting.h"
 #include "RHI/RHI.h"
 #include "BSShader/BSTextureManager.h"
@@ -35,7 +50,6 @@
 #include "TESShared/TESScript.h"
 #include "TESShared/TESScriptCompiler.h"
 namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
-#include <windows.h>
 #include <psapi.h>
 #include <malloc.h>
 #include <mmsystem.h>
@@ -44,10 +58,8 @@ namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
-#include <intrin.h>
 #include "Port/Platform.h"
 
-extern SettingT<INISettingCollection> iMaxFPS;
 SettingT<INISettingCollection> bPhysicsInterpolation("bPhysicsInterpolation:HAVOK", true);
 SettingT<INISettingCollection> bFPSLog("bFPSLog:General", false);
 SettingT<INISettingCollection> iRefreshRateSetting("iRefreshRate:Display", 0);
@@ -101,15 +113,6 @@ static void HarnessSetHour()
 
 static int s_bHarnessInWorld;     // 0 = not in the world, else the tour stop (1 = where the save loads)
 
-static LARGE_INTEGER s_kFreq;
-
-static LONGLONG Now()
-{
-    LARGE_INTEGER k;
-    QueryPerformanceCounter(&k);
-    return k.QuadPart;
-}
-
 void FpsUnlock::Init()
 {
     timeBeginPeriod(1);
@@ -141,6 +144,43 @@ UInt32 FpsUnlock::QRefreshRate(UInt32 auiWidth, UInt32 auiHeight)
 #endif
 }
 
+#endif
+
+void FpsUnlock::LimitFrame()
+{
+    static LONGLONG s_iNext;
+    UInt32 uiFps = iMaxFPS.uValue.u;
+    if (!uiFps || uiFps > 1000)
+    {
+        s_iNext = 0;
+        return;
+    }
+    if (!s_kFreq.QuadPart && !QueryPerformanceFrequency(&s_kFreq))
+        return;
+    LONGLONG iPeriod = s_kFreq.QuadPart / uiFps;
+    LONGLONG inow = Now();
+    // First frame or over a period behind (load, hitch): restart the schedule rather than catch up.
+    if (!s_iNext || inow - s_iNext > iPeriod)
+    {
+        s_iNext = inow + iPeriod;
+        return;
+    }
+    for (;;)
+    {
+        LONGLONG iremain = s_iNext - Now();
+        if (iremain <= 0)
+            break;
+        double fms = (double)iremain * 1000.0 / (double)s_kFreq.QuadPart;
+        if (fms > 2.0)
+            Sleep((DWORD)(fms - 1.5));  // coarse wait, leaves ~1.5 ms for the spin
+        else
+            _mm_pause();
+    }
+    s_iNext += iPeriod;
+}
+#endif
+
+#ifdef TES4_FPS_UNLOCK
 void FpsUnlock::FrameStats(float afGameDelta, UInt32 auiPhysicsSteps)
 {
     static LONGLONG s_iWindowStart, s_iLast;

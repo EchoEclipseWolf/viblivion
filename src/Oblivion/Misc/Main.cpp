@@ -1318,47 +1318,6 @@ void GetAccumulatorStats(UInt32* apuiObjectCount, UInt32* apuiOccludedGeometry, 
             strcat(apBuffer, "Right ");                                           \
     } while (0)
 
-#if defined(TES4_PTR64) || defined(TES4_FPS_UNLOCK)
-SettingT<INISettingCollection> iMaxFPS("iMaxFPS:Display", 0);
-
-static void LimitFrame()
-{
-    static LARGE_INTEGER frequency;
-    static LONGLONG s_iNext;
-    UInt32 uiFps = iMaxFPS.uValue.u;
-    if (!uiFps || uiFps > 1000)
-    {
-        s_iNext = 0;
-        return;
-    }
-    if (!frequency.QuadPart && !QueryPerformanceFrequency(&frequency))
-        return;
-    LONGLONG iPeriod = frequency.QuadPart / uiFps;
-    LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
-    LONGLONG inow = now.QuadPart;
-    // First frame or over a period behind (load, hitch): restart the schedule rather than catch up.
-    if (!s_iNext || inow - s_iNext > iPeriod)
-    {
-        s_iNext = inow + iPeriod;
-        return;
-    }
-    for (;;)
-    {
-        QueryPerformanceCounter(&now);
-        LONGLONG iremain = s_iNext - now.QuadPart;
-        if (iremain <= 0)
-            break;
-        double fms = (double)iremain * 1000.0 / (double)frequency.QuadPart;
-        if (fms > 2.0)
-            Sleep((DWORD)(fms - 1.5));  // coarse wait, leaves ~1.5 ms for the spin
-        else
-            _mm_pause();
-    }
-    s_iNext += iPeriod;
-}
-#endif
-
 // Draws the debug text: follows the console's selected reference (else the player), cycles the debug page with the
 // page keys, prints the frame rate and then the current page, and blanks the lines left over from last frame.
 // Name src: OR PDB.
@@ -2425,7 +2384,7 @@ void Main::OnIdle()
 #endif
     {
 #if defined(TES4_PTR64) || defined(TES4_FPS_UNLOCK)
-        LimitFrame();
+        FpsUnlock::LimitFrame();
 #endif
 #ifdef TES4_FPS_UNLOCK
         appTimer.UpdateHiRes();
