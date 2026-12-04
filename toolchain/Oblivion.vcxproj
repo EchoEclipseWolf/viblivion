@@ -24,6 +24,13 @@
     <OutDir Condition="'$(Configuration)' == 'Debug'">$(ProjectDir)..\build\x64-debug\</OutDir>
     <IntDir>$(OutDir)msbuild\</IntDir>
     <NMakeOutput>$(OutDir)Oblivion.exe</NMakeOutput>
+    <!-- Header search paths for the IDE. build_x64.py supplies the compiler's /I switches. -->
+    <SourceRoot>$(ProjectDir)..\src</SourceRoot>
+    <NMakeIncludeSearchPath>$(SourceRoot);$(SourceRoot)\Havok\sdk\include\common;$(SourceRoot)\Havok\sdk\include\physics;$(NMakeIncludeSearchPath)</NMakeIncludeSearchPath>
+    <NMakeIncludeSearchPath>$(NMakeIncludeSearchPath);$(SourceRoot)\ThirdParty\vulkan-headers\include;$(SourceRoot)\ThirdParty\volk;$(SourceRoot)\ThirdParty\vma;$(SourceRoot)\ThirdParty\shaderc\include;$(ProjectDir)ffmpeg\include</NMakeIncludeSearchPath>
+    <NMakeIncludeSearchPath Condition="'$(TES4_SDL)' != '0'">$(NMakeIncludeSearchPath);$(ProjectDir)deps\SDL2-2.30.12\include;$(ProjectDir)deps\openal-soft-1.25.2-bin\include;$(ProjectDir)deps\minimp3-48e3a08</NMakeIncludeSearchPath>
+    <NMakePreprocessorDefinitions>$(NMakePreprocessorDefinitions);TES4_FPS_UNLOCK;TES4_OBSE;TES4_X64;TES4_PTR64;WIN32;_WINDOWS;NDEBUG;GOG;_CRT_SECURE_NO_DEPRECATE;_WIN32_WINNT=0x0601;WINVER=0x0601</NMakePreprocessorDefinitions>
+    <NMakePreprocessorDefinitions Condition="'$(TES4_SDL)' != '0'">$(NMakePreprocessorDefinitions);TES4_SDL;TES4_GAMEPAD_UI</NMakePreprocessorDefinitions>
     <NMakeBuildCommandLine>python -I "$(ProjectDir)build_x64.py" --config $(Configuration) --link</NMakeBuildCommandLine>
     <NMakeReBuildCommandLine>$(NMakeBuildCommandLine) --clean</NMakeReBuildCommandLine>
     <NMakeCleanCommandLine>python -I "$(ProjectDir)build_x64.py" --config $(Configuration) --clean-only</NMakeCleanCommandLine>
