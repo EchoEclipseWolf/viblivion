@@ -1,6 +1,7 @@
 # Release binaries. A v* tag builds every platform but macOS (built locally) and publishes a release with the
-# archives and .github/release-notes.md; a manual run builds the platforms ticked and uploads them as artifacts only. A platform job is added by uploading an
-# artifact named viblivion-<platform> and listing the job under the release job's needs.
+# archives and .github/release-notes.md; a manual run builds the platforms ticked and uploads them as artifacts
+# only. A platform job is added by uploading an artifact named viblivion-<platform> and listing the job under the
+# release job's needs.
 name: release
 
 on:
