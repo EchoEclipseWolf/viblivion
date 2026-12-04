@@ -120,6 +120,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    name: linux (${{ matrix.arch }}, Ubuntu 22.04)
     strategy:
       fail-fast: false
       matrix:
