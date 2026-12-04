@@ -777,6 +777,9 @@ class NiAVObject;
 #include "Oblivion/Misc/XGamerProfile.h"
 #include "BSShader/SkyShader.h"
 #include "Oblivion/Misc/Main.h"
+#ifdef TES4_PTR64
+#include "Oblivion/Interface/Menus/VideoMenu.h"
+#endif
 #include "TESShared/TESTerrainLODManager.h"
 #include "TESShared/MenuGameSettings.h"
 #include "Port/Platform.h"
@@ -2681,6 +2684,7 @@ void Main::OnIdle()
         Renderer::bDoResize = false;
     }
 #ifdef TES4_PTR64
+    VideoMenu::FlushOverlayEdits();
     // Video menu changes, between frames as DoResize.
     if (Renderer::bApplyDisplay)
     {
@@ -2701,6 +2705,7 @@ void Main::OnIdle()
     if (s_bDockPending && !Tile::GetMenuByClass(Interface::eVideoMenu) && !Interface::GetLoadingMenuVisible())
     {
         s_bDockPending = false;
+        VideoMenu::FlushOverlayEdits(VideoMenu::BeforeProfileChange);
         Main::SwapSwitchProfile(s_bDockPendingDocked);
     }
 #endif
@@ -4766,6 +4771,9 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     }
 
     // Shutdown.
+#if defined(TES4_PTR64) && !defined(XENON)
+    VideoMenu::FlushOverlayEdits(VideoMenu::BeforeShutdown);
+#endif
     appMain->bOnIdle = 0;
     if (NiParallelUpdateTaskManager::ms_pkManager)
         NiParallelUpdateTaskManager::Shutdown();
@@ -5562,6 +5570,9 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     }
 
     // Shutdown.
+#if defined(TES4_PTR64) && !defined(XENON)
+    VideoMenu::FlushOverlayEdits(VideoMenu::BeforeShutdown);
+#endif
     appMain->bOnIdle = 0;
     if (NiParallelUpdateTaskManager::ms_pkManager)
         NiParallelUpdateTaskManager::Shutdown();
@@ -6062,7 +6073,7 @@ SettingT<INISettingCollection> iMaxAnisotropy("iMaxAnisotropy:Display", 0);
 static bool s_bVideoSnapshot;
 static bool s_bSnapLODBuildings, s_bSnapLODTrees;
 static UInt32 s_uiSnapGridDistant;
-static SInt32 s_iSnapMinGrass;
+static SInt32 s_iSnapMinGrass, s_iGrassBufferMin;
 static float s_fSnapFOV;
 static bool s_bSnapHDRSetting;
 static uint64_t s_uiSavedIniHash;
@@ -6094,7 +6105,7 @@ void Main::SnapshotVideoSettings()
     s_bSnapLODBuildings = bDisplayLODBuildings.uValue.b;
     s_bSnapLODTrees = bDisplayLODTrees.uValue.b;
     s_uiSnapGridDistant = uGridDistantCount.uValue.u;
-    s_iSnapMinGrass = iMinGrassSize.uValue.i;
+    s_iGrassBufferMin = s_iSnapMinGrass = iMinGrassSize.uValue.i;
     s_fSnapFOV = SceneGraph::fDefaultFOV.uValue.f;
     s_bSnapHDRSetting = Renderer::GetHighDynamicRange();
     s_uiSavedIniHash = IniSettingsHash();
@@ -6206,8 +6217,13 @@ void Main::ReloadFileTextures()
     rhi::Log("Display: %u textures reloaded at mip skip %d", uiReloaded, g_iTexMipMapSkip);
 }
 
+static bool ShouldLoadDistantLand()
+{
+    return bDisplayLODLandINI.uValue.b && tes->GetWorldSpace()->GetDistantLODFlag(DLOD_HAS_LAND);
+}
+
 // Rebuilds and force-loads the distant grid, as SetLandLODEnableWithForceLoad does.
-void Main::ReloadDistantLOD(bool abResize)
+void Main::ReloadDistantLOD(bool abResize, bool applyLand)
 {
     GridDistantArray* pGrid = tes ? tes->GetGridDistantArray() : 0;
     if (!pGrid)
@@ -6222,8 +6238,8 @@ void Main::ReloadDistantLOD(bool abResize)
     else
         pGrid->DetachAll();
     bool bExterior = tes->GetWorldSpace() && pPlayer && pPlayer->GetParentCell() && !pPlayer->GetParentCell()->GetInterior();
-    if (bExterior && TESTerrainLODManager::IsLandLODEnabled())
-        TESTerrainLODManager::SetLandLODEnableWithForceLoad(true);
+    if (bExterior && (applyLand || TESTerrainLODManager::IsLandLODEnabled()))
+        TESTerrainLODManager::SetLandLODEnableWithForceLoad(!applyLand || ShouldLoadDistantLand());
 }
 
 // The grass position buffers are sized for iMinGrassSize when the first LOD manager is made.
@@ -6231,15 +6247,16 @@ void Main::ApplyGrassDensity()
 {
     SInt32 iMin = iMinGrassSize.uValue.i < 20 ? 20 : iMinGrassSize.uValue.i;
     iMinGrassSize.uValue.i = iMin;
-    if (iMin < s_iSnapMinGrass)
+    if (iMin < s_iGrassBufferMin)
     {
         SInt32 iCap = 0x800 / iMin;
         delete[] TESTerrainLODManager::pLowpositions;
         delete[] TESTerrainLODManager::pLowcolors;
         TESTerrainLODManager::pLowpositions = new NiPoint3[iCap * iCap];
         TESTerrainLODManager::pLowcolors = new float[iCap * iCap];
-        s_iSnapMinGrass = iMin;   // the buffers now fit this size and anything sparser
+        s_iGrassBufferMin = iMin;   // the buffers now fit this size and anything sparser
     }
+    s_iSnapMinGrass = iMin;
     TallGrassShaderProperty::RemoveAllGrass();   // remade around the camera by the per-frame grass update
 }
 
@@ -6269,7 +6286,13 @@ void Main::SwapSwitchProfile(bool abDocked)
 }
 #endif
 
-void Main::ApplyVideoSettings(bool abFromIni)
+void Main::ApplyBloom()
+{
+    BSShaderManager::bBlurShader = Renderer::QDoImageSpaceEffects() && BSShaderManager::eShaderLevel >= 2 && Renderer::GetUseBlurShader();
+    ApplyImageSpaceParams();
+}
+
+void Main::ApplyVideoSettings(bool abFromIni, UInt32 changes)
 {
     Main::SnapshotVideoSettings();
     if (abFromIni)
@@ -6283,28 +6306,27 @@ void Main::ApplyVideoSettings(bool abFromIni)
         BSShaderManager::bDynamicWindowReflections = Renderer::bDynamicWindowReflections.uValue.b;
         BSTreeManager::ResetTreeLODLimits();
     }
-    // Image space first: the device's multisampling depends on HDR.
-    bool bImageSpace = Renderer::QDoImageSpaceEffects() && BSShaderManager::eShaderLevel >= 2;
-    bool bHDR = Renderer::GetHighDynamicRange() && bImageSpace && Renderer::bFloatBlend;
-    bool bBlur = bImageSpace && Renderer::GetUseBlurShader();   // bloom runs after the HDR tone map when both are on
-    BSShaderManager::bBlurShader = bBlur;
-    // Only a changed setting swaps the shaders: startup may have resolved HDR differently (unsupported, say).
-    if (Renderer::GetHighDynamicRange() != s_bSnapHDRSetting)
+    if (changes & Display)
     {
-        s_bSnapHDRSetting = Renderer::GetHighDynamicRange();
-        if (bHDR != BSShaderManager::bHDR)
-            ReloadShadersForHDR(bHDR);
+        bool bHDR = Renderer::GetHighDynamicRange() && Renderer::QDoImageSpaceEffects() && BSShaderManager::eShaderLevel >= 2 && Renderer::bFloatBlend;
+        if (Renderer::GetHighDynamicRange() != s_bSnapHDRSetting)
+        {
+            s_bSnapHDRSetting = Renderer::GetHighDynamicRange();
+            if (bHDR != BSShaderManager::bHDR)
+                ReloadShadersForHDR(bHDR);
+        }
+        ApplyBloom();
+        Renderer::ApplyDisplaySettings();
     }
-    ApplyImageSpaceParams();
-    Renderer::ApplyDisplaySettings();
-    rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
-    if (Renderer::iTexMipMapSkip.uValue.i != g_iTexMipMapSkip)
+    if (changes == AllVideo)
+        rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
+    if ((changes & Textures) && Renderer::iTexMipMapSkip.uValue.i != g_iTexMipMapSkip)
     {
         g_iTexMipMapSkip = Renderer::iTexMipMapSkip.uValue.i;
         ReloadFileTextures();
     }
     UInt16 usShadow = (UInt16)Renderer::iShadowMapResolution.uValue.u;
-    if (usShadow >= 128 && usShadow <= 4096 && usShadow != BSShaderManager::usShadowMapResolution && BSShaderManager::pTextureManager)
+    if ((changes & ShadowMaps) && usShadow >= 128 && usShadow <= 4096 && usShadow != BSShaderManager::usShadowMapResolution && BSShaderManager::pTextureManager)
     {
         // Main::OnIdle refills the frustum shadow pool at the new size next frame.
         UInt16 usOld = BSShaderManager::usShadowMapResolution;
@@ -6313,28 +6335,42 @@ void Main::ApplyVideoSettings(bool abFromIni)
         BSShaderManager::pTextureManager->ClearShadowDepthBuffer();
         BSShaderManager::pTextureManager->FreeUnusedSized(usOld, usOld);
     }
-    if (iMinGrassSize.uValue.i != s_iSnapMinGrass || abFromIni)
+    if ((changes & GrassDensity) && (iMinGrassSize.uValue.i != s_iSnapMinGrass || abFromIni))
         ApplyGrassDensity();
     bool bResize = uGridDistantCount.uValue.u != s_uiSnapGridDistant;
-    if (bResize || bDisplayLODBuildings.uValue.b != s_bSnapLODBuildings || bDisplayLODTrees.uValue.b != s_bSnapLODTrees)
+    if ((changes & DistantLOD) && (bResize || bDisplayLODBuildings.uValue.b != s_bSnapLODBuildings || bDisplayLODTrees.uValue.b != s_bSnapLODTrees))
     {
-        ReloadDistantLOD(bResize);
+        ReloadDistantLOD(bResize, (changes & LandLOD) != 0);
         s_uiSnapGridDistant = uGridDistantCount.uValue.u;
         s_bSnapLODBuildings = bDisplayLODBuildings.uValue.b;
         s_bSnapLODTrees = bDisplayLODTrees.uValue.b;
     }
-    if (SceneGraph::fDefaultFOV.uValue.f != s_fSnapFOV && pPlayer)
+    else if ((changes & LandLOD) && tes && tes->GetWorldSpace() && pPlayer && pPlayer->GetParentCell() && !tes->GetInterior()
+        && TESTerrainLODManager::IsLandLODEnabled() != ShouldLoadDistantLand())
+        TESTerrainLODManager::SetLandLODEnableWithForceLoad(ShouldLoadDistantLand());
+    if (changes == AllVideo)
+        ApplyFOV();
+    SaveSettingsIfChanged();
+}
+
+void Main::ApplyFOV()
+{
+    if (SceneGraph::fDefaultFOV.uValue.f != s_fSnapFOV && pPlayer && spWorldRoot)
     {
         s_fSnapFOV = SceneGraph::fDefaultFOV.uValue.f;
         pPlayer->SetFOV(s_fSnapFOV);
     }
+}
+
+void Main::SaveSettingsIfChanged()
+{
     // Saved now when anything changed, not only at a clean quit.
     uint64_t uiHash = IniSettingsHash();
     if (uiHash != s_uiSavedIniHash)
     {
-        s_uiSavedIniHash = uiHash;
         INISettingCollection& kIni = SettingT<INISettingCollection>::stCollection;
-        ((SettingCollection<Setting>*)&kIni)->WriteSettingsToFile(kIni.pSettingFile);
+        if (((SettingCollection<Setting>*)&kIni)->WriteSettingsToFile(kIni.pSettingFile))
+            s_uiSavedIniHash = uiHash;
     }
 }
 #endif

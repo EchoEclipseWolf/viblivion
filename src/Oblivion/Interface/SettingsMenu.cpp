@@ -7,11 +7,8 @@
 #include "Oblivion/Interface/Menus/AudioMenu.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/Misc/Main.h"
-#include "TESShared/Renderer.h"
 
 namespace {
-constexpr UInt32 videoApplyDelayMs = 2000;
-
 // An empty modal gives the game its usual pause and input ownership. RmlUi draws every visible control.
 const char modal[] = "<menu name=\"QuickSettings\"><class>1031</class><stackingtype>&no_click_past;</stackingtype>"
                      "<explorefade>0.03</explorefade></menu>";
@@ -64,8 +61,6 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
             case settingsui::Action::Audio: if (menu->tab != Audio) menu->SetTab(Audio); break;
             default: break;
             }
-            if (menu->pendingVideoApply != VideoApply::None && GetTickCount() - menu->lastVideoEditMs >= videoApplyDelayMs)
-                menu->FlushVideoChanges();
             settingsui::RefreshValues();
         }
         return true;
@@ -95,6 +90,7 @@ void SettingsMenu::Open(InterfaceManager& ui)
     }
     menu->SetMenuTile(static_cast<TileMenu*>(root));
     root->Set(Tile::eDepth, depth);
+    Main::SnapshotVideoSettings();
     menu->SetTab(initial);
     menu->PrepForVisibility(false);
 }
@@ -107,32 +103,11 @@ SettingsMenu::~SettingsMenu()
 
 void SettingsMenu::ReleaseSource()
 {
-    FlushVideoChanges();
     items.clear();
     if (ownsSource && Tile::GetMenuByClass(tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu) == source)
         delete source;
     source = nullptr;
     ownsSource = false;
-}
-
-void SettingsMenu::QueueVideoApply(VideoApply change)
-{
-    // Applying the stock selection also schedules the renderer's display update.
-    if (pendingVideoApply != VideoApply::Selection)
-        pendingVideoApply = change;
-    lastVideoEditMs = GetTickCount();
-}
-
-void SettingsMenu::FlushVideoChanges()
-{
-    const VideoApply pending = pendingVideoApply;
-    pendingVideoApply = VideoApply::None;
-    if (pending == VideoApply::None || bClosingAllSupportMenus)
-        return;
-    if (pending == VideoApply::Selection && source && Tile::GetMenuByClass(Interface::eVideoMenu) == source)
-        static_cast<VideoMenu*>(source->GetMenu())->ApplySelection();
-    else
-        Renderer::bApplyDisplay = true;
 }
 
 void SettingsMenu::Close()
@@ -211,7 +186,8 @@ void SettingsMenu::AddAudioItems()
         AddSlider(Label(source, std::string("audio_") + volume.key + "_label", volume.label),
             audio->GetTileByID(volume.id), true, [audio] {
                 audio->DoIdle();
-                AudioMenu::SaveVolumes();
+                AudioMenu::SaveVolumes(); // Copies the live mixer levels into the shared settings.
+                VideoMenu::QueueSettingsSave();
             });
 }
 
@@ -238,37 +214,36 @@ void SettingsMenu::AddVideoItems()
             bool window = !strcmp(key, "window");
             bool stepper = !window && strcmp(key, "showfps") && strcmp(key, "vsync") && strcmp(key, "adaptive");
             items.push_back({portLabel, stepper, [this, trait] { return Text(source, trait); },
-                [this, video, leftID, window, trait](int dir) {
+                [this, video, leftID, trait](int dir) {
                     const std::string before = Text(source, trait);
-                    video->DoPortClick(leftID + (dir > 0));
+                    video->DoPortClick(leftID + (dir > 0), true);
                     if (Text(source, trait) != before)
-                        QueueVideoApply(window ? VideoApply::Selection : VideoApply::Display);
+                        VideoMenu::QueueSettingsSave();
                 }, {}, section});
             continue;
         }
         const std::string label = Label(source, prefix + "_label", key);
         auto find = [&](const char* suffix) { return Tile::SearchForTileByName(source, (prefix + suffix).c_str()); };
-        auto apply = [this, video] { video->DoIdle(); QueueVideoApply(VideoApply::Selection); };
         if (Tile* bar = find("_slider"))
         {
-            AddSlider(label, bar, strcmp(key, "intshad") && strcmp(key, "extshad"), apply);
+            AddSlider(label, bar, strcmp(key, "intshad") && strcmp(key, "extshad"), [video, bar] {
+                video->ApplyOverlayControl((int)bar->GetFloat(Tile::eID));
+            });
             items.back().section = section;
         }
         else if (Tile* button = find("_button"))
         {
-            items.push_back({label, false, [button] { return Text(button); }, [button, video, apply](int) {
-                video->DoClick((int)button->GetFloat(Tile::eID), button);
-                apply();
+            items.push_back({label, false, [button] { return Text(button); }, [button, video](int) {
+                video->ClickOverlayControl(button);
             }, [button] { return button->GetFloat(Tile::eUser1) != 1.0f; }, section});
         }
         else
         {
             Tile* left = find("_left"), *right = find("_right"), *value = find("_text");
             if (left && right && value)
-                items.push_back({label, true, [value] { return Text(value); }, [left, right, video, apply](int dir) {
+                items.push_back({label, true, [value] { return Text(value); }, [left, right, video](int dir) {
                     Tile* button = dir < 0 ? left : right;
-                    video->DoClick((int)button->GetFloat(Tile::eID), button);
-                    apply();
+                    video->ClickOverlayControl(button);
                 }, {}, section});
         }
     }

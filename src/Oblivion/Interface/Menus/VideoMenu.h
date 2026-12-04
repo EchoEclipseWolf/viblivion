@@ -195,16 +195,27 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005DE2E0 XB1.2.1 ? PC1.2 0x005DE0D0 PC1.1 0x005CFAE0 PC1.0 0x005CFC60 XB1.0 ?.
     void SetSliderValues();
+private:
+#ifndef XENON
+    void ApplySliderValue(TileIndex index);
+    void ApplyBloodDecals();
+    void ApplyShadowFilter();
+#endif
+#ifdef TES4_PTR64
+    static void CommitPortSelection(int row, bool releaseTarget = true);
+#endif
+public:
 #ifdef TES4_PTR64
     // Port rows appended to the retail list (tile ids 49 on).
     void SetPortRowText();
     // The visible rows, in the same order as the stock page. Port controls have three consecutive click IDs.
     static const char* SettingsRow(int index, const char*& portLabel, int& portLeft, int& valueTrait);
-    void ApplySelection();
-private:
-    void HandleClick(SInt32 id, Tile* target, bool returnToOptions);
-public:
-    bool DoPortClick(SInt32 aiID);
+    void ClickOverlayControl(Tile* button);
+    void ApplyOverlayControl(SInt32 id);
+    bool DoPortClick(SInt32 aiID, bool overlay = false);
+    static void QueueSettingsSave();
+    enum FlushMode { AfterIdle, BeforeProfileChange, BeforeShutdown };
+    static void FlushOverlayEdits(FlushMode mode = AfterIdle);
     // The retail XML with the port rows added, or 0 when the file does not have the expected shape (a mod's menu).
     static Tile* ReadWithPortRows(Tile* apRoot);
 #endif

@@ -128,7 +128,12 @@ public:
 #endif
 #ifdef TES4_PTR64
     // Applies the video settings between frames; abFromIni also pushes what the video menu normally hands over.
-    static void ApplyVideoSettings(bool abFromIni);
+    enum VideoChanges { Display = 1, Textures = 2, ShadowMaps = 4, GrassDensity = 8, DistantLOD = 16, LandLOD = 32,
+                        AllVideo = Display | Textures | ShadowMaps | GrassDensity | DistantLOD };
+    static void ApplyVideoSettings(bool abFromIni, UInt32 changes = AllVideo);
+    static void ApplyBloom();
+    static void ApplyFOV();
+    static void SaveSettingsIfChanged();
     // Records, once, the state the running game was set up with (the video menu calls it before changing anything).
     static void SnapshotVideoSettings();
 #ifdef __SWITCH__
@@ -138,7 +143,7 @@ public:
 private:
     static void ApplyImageSpaceParams();
     static void ReloadFileTextures();
-    static void ReloadDistantLOD(bool abResize);
+    static void ReloadDistantLOD(bool abResize, bool applyLand);
     static void ApplyGrassDensity();
 public:
 #endif

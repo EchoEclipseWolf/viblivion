@@ -872,6 +872,9 @@ extern SettingT<INISettingCollection> uGridDistantCount;
 extern SettingT<INISettingCollection> uGridDistantTreeRange;
 extern SettingT<INISettingCollection> iMinGrassSize;
 extern SettingT<INISettingCollection> bAdaptiveResolution;
+#ifdef TES4_FPS_UNLOCK
+extern int g_iSceneScaleDynamic;
+#endif
 extern SettingT<INISettingCollection> iUIScale;
 extern SettingT<GameSettingCollection> sNormal;
 
@@ -914,6 +917,80 @@ static const UInt32 kauiShadowSteps[] = {256, 512, 1024, 2048};
 
 // Pending until Return, as the retail size and anti-aliasing: 0 windowed, 1 borderless fullscreen.
 static SInt32 s_iWindowMode;
+
+// Keep selections which allocate resources between frames, independently of the lifetime of either menu.
+template<class T>
+struct DeferredSelection
+{
+    T value{};
+    bool pending = false;
+
+    T Get(T current) const { return pending ? value : current; }
+    void Set(T next) { value = next; pending = true; }
+    bool Take(T current)
+    {
+        bool changed = pending && !(value == current);
+        pending = false;
+        return changed;
+    }
+};
+
+static struct
+{
+    bool save, water, clearGrass;
+    UInt32 lastEditMs, changes;
+    DeferredSelection<VideoMenu::VideoRes> resolution;
+    DeferredSelection<int> window, vsync, scale, adaptive, grid, grassDensity, interiorShadows, exteriorShadows;
+    DeferredSelection<bool> canopy;
+} overlayEdits;
+
+void VideoMenu::QueueSettingsSave()
+{
+    overlayEdits.save = true;
+    overlayEdits.lastEditMs = GetTickCount();
+}
+
+// The stock menu applies these port rows on click. F11 can stage several steps and publish only the last one.
+void VideoMenu::CommitPortSelection(int row, bool releaseTarget)
+{
+    auto& e = overlayEdits;
+    switch (row)
+    {
+    case ROW_VSYNC:
+        if (e.vsync.Take(Renderer::iPresentInterval.uValue.u))
+            Renderer::iPresentInterval.uValue.u = e.vsync.value;
+        break;
+#ifdef TES4_FPS_UNLOCK
+    case ROW_SCALE:
+    {
+        int oldScale = FpsUnlock::ClampSceneScale(iSceneScale.uValue.i);
+        if (e.scale.Take(oldScale))
+        {
+            iSceneScale.uValue.i = e.scale.value;
+            if (releaseTarget)
+                FpsUnlock::FreeSceneTarget(oldScale);
+        }
+        break;
+    }
+    case ROW_ADAPTIVE:
+        if (e.adaptive.Take(bAdaptiveResolution.uValue.b))
+            bAdaptiveResolution.uValue.b = e.adaptive.value != 0;
+        break;
+#endif
+    case ROW_LODRANGE:
+        if (e.grid.Take(uGridDistantCount.uValue.u))
+        {
+            uGridDistantCount.uValue.u = e.grid.value;
+            uGridDistantTreeRange.uValue.u = e.grid.value * 3 / 5;
+        }
+        break;
+    case ROW_GRASS:
+        if (e.grassDensity.Take(iMinGrassSize.uValue.i))
+            iMinGrassSize.uValue.i = e.grassDensity.value;
+        break;
+    }
+}
+
 
 static bool PortRowShown(SInt32 aiRow)
 {
@@ -1230,7 +1307,7 @@ void VideoMenu::SetPortRowText()
             pText = s_iWindowMode ? kacBorderless : kacWindowed;
             break;
         case ROW_VSYNC:
-            pText = Renderer::iPresentInterval.uValue.u ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
+            pText = overlayEdits.vsync.Get(Renderer::iPresentInterval.uValue.u) ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
             break;
         case ROW_SHOW_FPS:
             pText = bShowFPS.uValue.b ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
@@ -1242,10 +1319,10 @@ void VideoMenu::SetPortRowText()
             break;
 #ifdef TES4_FPS_UNLOCK
         case ROW_SCALE:
-            snprintf(ac, sizeof(ac), "%d%%", FpsUnlock::ClampSceneScale(iSceneScale.uValue.i));
+            snprintf(ac, sizeof(ac), "%d%%", overlayEdits.scale.Get(FpsUnlock::ClampSceneScale(iSceneScale.uValue.i)));
             break;
         case ROW_ADAPTIVE:
-            pText = bAdaptiveResolution.uValue.b ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
+            pText = overlayEdits.adaptive.Get(bAdaptiveResolution.uValue.b) ? sOnButtonText.uValue.str : sOffButtonText.uValue.str;
             break;
 #endif
         case ROW_FOV:
@@ -1257,11 +1334,11 @@ void VideoMenu::SetPortRowText()
                 pText = sOff.uValue.str;
             break;
         case ROW_LODRANGE:
-            snprintf(ac, sizeof(ac), "%u", uGridDistantCount.uValue.u);
+            snprintf(ac, sizeof(ac), "%u", overlayEdits.grid.Get(uGridDistantCount.uValue.u));
             break;
         case ROW_GRASS:
         {
-            SInt32 iMin = iMinGrassSize.uValue.i;
+            SInt32 iMin = overlayEdits.grassDensity.Get(iMinGrassSize.uValue.i);
             pText = iMin >= 200 ? sLow.uValue.str : iMin >= 140 ? sMedium.uValue.str : iMin >= 100 ? sNormal.uValue.str
                     : iMin >= 80 ? sHigh.uValue.str : kacUltra;
             break;
@@ -1279,7 +1356,7 @@ void VideoMenu::SetPortRowText()
     }
 }
 
-bool VideoMenu::DoPortClick(SInt32 aiID)
+bool VideoMenu::DoPortClick(SInt32 aiID, bool overlay)
 {
     SInt32 iRow = (aiID - kiPortFirstID) / 3;
     if (aiID < kiPortFirstID || iRow >= ROW_COUNT)
@@ -1288,11 +1365,13 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
     switch (iRow)
     {
     case ROW_WINDOW:
-        s_iWindowMode = !s_iWindowMode;   // the row is not on the Switch list
+        s_iWindowMode = !s_iWindowMode;
+        if (overlay || overlayEdits.window.pending)
+            overlayEdits.window.Set(s_iWindowMode);
         break;
     case ROW_VSYNC:
         // Main::OnIdle applies this preference when gameplay resumes.
-        Renderer::iPresentInterval.uValue.u = Renderer::iPresentInterval.uValue.u ? 0 : 1;
+        overlayEdits.vsync.Set(!overlayEdits.vsync.Get(Renderer::iPresentInterval.uValue.u));
         break;
     case ROW_SHOW_FPS:
         bShowFPS.uValue.b = !bShowFPS.uValue.b;
@@ -1303,34 +1382,36 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
 #ifdef TES4_FPS_UNLOCK
     case ROW_SCALE:
     {
-        // Live from the next frame; adaptive resolution stays at or below it.
-        SInt32 iOld = FpsUnlock::ClampSceneScale(iSceneScale.uValue.i);
-        iSceneScale.uValue.i = (SInt32)STEP(kauiScaleSteps, (UInt32)iOld, bUp);
-        if (iSceneScale.uValue.i != iOld)
-            FpsUnlock::FreeSceneTarget(iOld);
+        int scale = overlayEdits.scale.Get(FpsUnlock::ClampSceneScale(iSceneScale.uValue.i));
+        overlayEdits.scale.Set(STEP(kauiScaleSteps, scale, bUp));
         break;
     }
     case ROW_ADAPTIVE:
-        bAdaptiveResolution.uValue.b = !bAdaptiveResolution.uValue.b;
+        overlayEdits.adaptive.Set(!overlayEdits.adaptive.Get(bAdaptiveResolution.uValue.b));
+        // Only turning off an active dynamic target needs to release it on the next frame.
+        if (overlay && (overlayEdits.adaptive.value || !g_iSceneScaleDynamic))
+            CommitPortSelection(iRow);
         break;
 #endif
     case ROW_FOV:
         SceneGraph::fDefaultFOV.uValue.f = (float)STEP(kauiFovSteps, (UInt32)(SceneGraph::fDefaultFOV.uValue.f + 0.5f), bUp);
+        if (overlay) Main::ApplyFOV();
         break;
     case ROW_ANISO:
         iMaxAnisotropy.uValue.i = (SInt32)STEP(kauiAnisoSteps, iMaxAnisotropy.uValue.i > 1 ? iMaxAnisotropy.uValue.i : 0, bUp);
         rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
         break;
     case ROW_LODRANGE:
-        // Trees reach 3/5 of the grid, the retail 25/15 ratio.
-        uGridDistantCount.uValue.u = STEP(kauiLODSteps, uGridDistantCount.uValue.u, bUp);
-        uGridDistantTreeRange.uValue.u = uGridDistantCount.uValue.u * 3 / 5;
+        overlayEdits.grid.Set(STEP(kauiLODSteps, overlayEdits.grid.Get(uGridDistantCount.uValue.u), bUp));
+        if (overlay) overlayEdits.changes |= Main::DistantLOD;
         break;
     case ROW_GRASS:
-        iMinGrassSize.uValue.i = (SInt32)STEP(kauiGrassSteps, (UInt32)iMinGrassSize.uValue.i, !bUp);
+        overlayEdits.grassDensity.Set(STEP(kauiGrassSteps, overlayEdits.grassDensity.Get(iMinGrassSize.uValue.i), !bUp));
+        if (overlay) overlayEdits.changes |= Main::GrassDensity;
         break;
     case ROW_SHADOWMAP:
         Renderer::iShadowMapResolution.uValue.u = STEP(kauiShadowSteps, Renderer::iShadowMapResolution.uValue.u, bUp);
+        if (overlay) overlayEdits.changes |= Main::ShadowMaps;
         break;
     case ROW_UISCALE:
     {
@@ -1347,26 +1428,219 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
     default:
         return false;
     }
+    if (!overlay)
+        CommitPortSelection(iRow);
     SetPortRowText();
     return true;
+}
+#endif
+
+#ifndef XENON
+static void ApplyCanopyShadows()
+{
+    if (Renderer::QDoCanopyShadowPass())
+    {
+        tes->GetGridCellA()->RecreateCanopyShadowMaskTexture();
+        BSShaderManager::iEnabledPasses |= 0x20;
+    }
+    else
+    {
+        SetGlobalCanopyShadowMaskTexture(0);
+        tes->GetGridCellA()->ClearCanopyShadowMaskTexture();
+        BSShaderManager::iEnabledPasses &= ~0x20;
+    }
+}
+
+static float SliderDistance(float value, float minimum, float maximum)
+{
+    return (float)((maximum - minimum) * (value / 100.0) + minimum);
+}
+
+void VideoMenu::ApplySliderValue(TileIndex index)
+{
+    const float value = pTiles[index]->GetFloat(Tile::eUser7);
+    switch (index)
+    {
+    case eTreeLOD:
+        NiBSLODNode::fLODMultTrees.uValue.f = SliderDistance(value, fTreeLODMin.uValue.f, fTreeLODMax.uValue.f);
+        BSTreeManager::ResetTreeLODLimits();
+        break;
+    case eActorLOD:
+        NiBSLODNode::fLODFadeOutMultActors.uValue.f = SliderDistance(value, fActorLODMin.uValue.f, fActorLODMax.uValue.f);
+        break;
+    case eItemLOD:
+        NiBSLODNode::fLODFadeOutMultItems.uValue.f = SliderDistance(value, fItemLODMin.uValue.f, fItemLODMax.uValue.f);
+        break;
+    case eObjectLOD:
+        NiBSLODNode::fLODFadeOutMultObjects.uValue.f = SliderDistance(value, fObjectLODMin.uValue.f, fObjectLODMax.uValue.f);
+        break;
+    case eGrassFadeDist:
+        fGrassEndDistance.uValue.f = value / 100.0 * 7600.0 + 400.0;
+        if (fGrassEndDistance.uValue.f <= 400.5f)
+            fGrassEndDistance.uValue.f = 0.0f;
+        fGrassStartFadeDistance.uValue.f = max(0.0f, fGrassEndDistance.uValue.f - 1000.0f);
+        break;
+    case eInteriorShadows: Renderer::iActorShadowCountInt.uValue.i = (SInt32)value; break;
+    case eExteriorShadows: Renderer::iActorShadowCountExt.uValue.i = (SInt32)value; break;
+    case eSpecularLighting:
+        Renderer::SetSpecularStart(SliderDistance(value, fSpecularStartMin.uValue.f, fSpecularStartMax.uValue.f));
+        break;
+    case eViewDistance: SceneGraph::fNoLODFarDistancePct.uValue.f = value / 100.0f; break;
+    default: break;
+    }
+}
+
+void VideoMenu::ApplyBloodDecals()
+{
+    TESObjectCELL::fDecalLifetime.uValue.f = eCurrentBloodDecalLevel == BD_OFF ? 0.0f : 10.0f;
+    Renderer::bDecalsOnSkinnedGeometry.uValue.b = eCurrentBloodDecalLevel == BD_HIGH;
+}
+
+void VideoMenu::ApplyShadowFilter()
+{
+    Renderer::iShadowFilter.uValue.i = eCurrentShadowFilterLevel;
+    SetShadowFilter(eCurrentShadowFilterLevel);
+}
+#endif
+
+#if defined(TES4_PTR64) && !defined(XENON)
+void VideoMenu::ClickOverlayControl(Tile* button)
+{
+    int id = (int)button->GetFloat(Tile::eID);
+    if (GetIndex(id) == eCanopyShadows)
+    {
+        bool enabled = !overlayEdits.canopy.Get(Renderer::QDoCanopyShadowPass());
+        overlayEdits.canopy.Set(enabled);
+        SetOnOffText(button, enabled);
+    }
+    else
+        DoClick(id, button);
+    ApplyOverlayControl(id);
+}
+
+void VideoMenu::ApplyOverlayControl(SInt32 id)
+{
+    TileIndex index = GetIndex(id);
+    auto& e = overlayEdits;
+    const bool landBefore = BSShaderManager::bDisplayLODLand;
+    Tile* active = pActive;
+    pActive = 0;
+    if (index == eItemLOD || index == eObjectLOD)
+        pActive = pTiles[index == eItemLOD ? eItemLODHighlight : eObjectLODHighlight];
+    DoIdle(); // Gamma and the native constraints between sliders.
+    pActive = active;
+    if (landBefore != BSShaderManager::bDisplayLODLand || index == eDistantLOD)
+    {
+        e.changes |= Main::LandLOD;
+        bOriginalLODStatus = BSShaderManager::bDisplayLODLand; // F11 owns this terrain refresh, also on a borrowed page.
+    }
+
+    switch (index)
+    {
+    case eResolutionLeft:
+    case eResolutionRight:
+        e.resolution.Set(xResolutions.Get(pCurrentRes));
+        break;
+    case eAntiAliasingLeft:
+    case eAntiAliasingRight:
+        SetMultiSamples(eCurrentAntiAliasingLevel);
+        e.changes |= Main::Display;
+        break;
+    case eHDRLighting: e.changes |= Main::Display; break;
+    case eTextureSize:
+        Renderer::iTexMipMapSkip.uValue.i = eCurrentTextureSize;
+        e.changes |= Main::Textures;
+        break;
+    case eDistantBuildings:
+    case eDistantTrees: e.changes |= Main::DistantLOD; break;
+    case eWaterDetail:
+        TESWaterSystem::bUseWaterHiRes.uValue.b = eCurrentWaterDetailLevel == WD_HIGH;
+        e.water = true;
+        break;
+    case eInteriorShadows: e.interiorShadows.Set((int)pTiles[index]->GetFloat(Tile::eUser7)); break;
+    case eExteriorShadows: e.exteriorShadows.Set((int)pTiles[index]->GetFloat(Tile::eUser7)); break;
+    case eItemLOD:
+    case eObjectLOD:
+        // The stock constraints can move the other slider too.
+        ApplySliderValue(eItemLOD);
+        ApplySliderValue(eObjectLOD);
+        break;
+    case eTreeLOD:
+    case eActorLOD:
+    case eSpecularLighting: ApplySliderValue(index); break;
+    case eGrassFadeDist:
+        ApplySliderValue(index);
+        e.clearGrass = fGrassEndDistance.uValue.f == 0.0f;
+        break;
+    case eDistantLOD: // Enabling distant land can move View Distance to its maximum.
+    case eViewDistance:
+        ApplySliderValue(eViewDistance);
+        if (pPlayer && pPlayer->GetParentCell())
+            pPlayer->UpdateCamera(1);
+        break;
+    case eShadowFiltering: ApplyShadowFilter(); break;
+    case eBloodDecals: ApplyBloodDecals(); break;
+    case eWindowReflections: Renderer::bDynamicWindowReflections.uValue.b = BSShaderManager::bDynamicWindowReflections; break;
+    case eBloom: Main::ApplyBloom(); break;
+    default: break; // The other switches write their live setting in DoClick.
+    }
+    QueueSettingsSave();
+}
+
+void VideoMenu::FlushOverlayEdits(FlushMode mode)
+{
+    auto& e = overlayEdits;
+    if (!e.save || (mode == AfterIdle && GetTickCount() - e.lastEditMs < 2000))
+        return;
+    e.save = false;
+    for (int row : {ROW_VSYNC, ROW_SCALE, ROW_ADAPTIVE, ROW_LODRANGE, ROW_GRASS})
+        CommitPortSelection(row, mode != BeforeShutdown);
+    if (e.window.Take(Renderer::QFullScreen()))
+    {
+        Renderer::bFullScreen.uValue.b = e.window.value != 0;
+        e.changes |= Main::Display;
+    }
+#ifndef __SWITCH__
+    VideoRes current = {Renderer::iINIScreenWidth.uValue.u, Renderer::iINIScreenHeight.uValue.u};
+    if (bNativeResolution.uValue.b)
+        current = {};
+    if (e.resolution.Take(current))
+    {
+        bNativeResolution.uValue.b = !e.resolution.value.uiWidth;
+        if (e.resolution.value.uiWidth)
+            Renderer::SetNewResolution(e.resolution.value.uiWidth, e.resolution.value.uiHeight);
+        e.changes |= Main::Display;
+    }
+#endif
+    if (e.interiorShadows.Take(Renderer::iActorShadowCountInt.uValue.i))
+        Renderer::iActorShadowCountInt.uValue.i = e.interiorShadows.value;
+    if (e.exteriorShadows.Take(Renderer::iActorShadowCountExt.uValue.i))
+        Renderer::iActorShadowCountExt.uValue.i = e.exteriorShadows.value;
+    if (e.canopy.Take(Renderer::QDoCanopyShadowPass()))
+    {
+        Renderer::SetDoCanopyShadowPass(e.canopy.value);
+        if (mode != BeforeShutdown && tes && tes->GetGridCellA())
+            ApplyCanopyShadows();
+    }
+    if (mode == BeforeShutdown)
+        return; // Normal shutdown writes these preferences after releasing the world.
+    if (e.water && tes && tes->GetWaterSystem() && TESWaterSystem::bUseWaterHiRes.uValue.b != WaterShaderHeightMap::bUseWaterHiRes)
+        tes->GetWaterSystem()->ToggleWaterResolution();
+    if (e.clearGrass && fGrassEndDistance.uValue.f == 0.0f)
+        TallGrassShaderProperty::RemoveAllGrass();
+    e.water = e.clearGrass = false;
+    UInt32 changes = e.changes;
+    e.changes = 0;
+    if (changes)
+        Main::ApplyVideoSettings(false, changes);
+    else
+        Main::SaveSettingsIfChanged();
 }
 #endif
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x005DF160 XB1.2.1 0x82364100 PC1.2 0x005DEF50 PC1.1 0x005D0BA0 PC1.0 0x005D0D20 XB1.0 ?.
 void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
-#ifdef TES4_PTR64
-{
-    HandleClick(aiID, apTarget, true);
-}
-
-void VideoMenu::ApplySelection()
-{
-    HandleClick(eReturnButton + 1, 0, false);
-}
-
-void VideoMenu::HandleClick(SInt32 aiID, Tile* apTarget, bool returnToOptions)
-#endif
 {
 #ifdef XENON
     // The Xbox menu only has the gamma slider, Done (1) and Defaults (4).
@@ -1398,6 +1672,13 @@ void VideoMenu::HandleClick(SInt32 aiID, Tile* apTarget, bool returnToOptions)
         UInt32* size = &xResolutions.Get(pCurrentRes).uiWidth;
 #ifdef TES4_PTR64
         // Applied live after this frame (Renderer::ApplyDisplaySettings): no restart message.
+        overlayEdits.window.pending = overlayEdits.resolution.pending = false;
+        overlayEdits.interiorShadows.pending = overlayEdits.exteriorShadows.pending = false;
+        if (overlayEdits.canopy.pending)
+        {
+            Renderer::SetDoCanopyShadowPass(overlayEdits.canopy.value);
+            overlayEdits.canopy.pending = false;
+        }
         Renderer::bFullScreen.uValue.b = s_iWindowMode != 0;
         Renderer::bApplyDisplay = true;
 #else
@@ -1421,66 +1702,26 @@ void VideoMenu::HandleClick(SInt32 aiID, Tile* apTarget, bool returnToOptions)
 #endif
         BSShaderManager::uiObjectTypeShadowMask = (Renderer::QDoActorShadows() ? 8 : 0) | (Renderer::QDoStaticAndArchShadows() ? 2 : 0);
         Renderer::bDrawShadows.uValue.b = BSShaderManager::uiObjectTypeShadowMask != 0;
-        if (Renderer::QDoCanopyShadowPass())
-        {
-            tes->GetGridCellA()->RecreateCanopyShadowMaskTexture();
-            BSShaderManager::iEnabledPasses |= 0x20;
-        }
-        else
-        {
-            SetGlobalCanopyShadowMaskTexture(0);
-            tes->GetGridCellA()->ClearCanopyShadowMaskTexture();
-            BSShaderManager::iEnabledPasses &= ~0x20;
-        }
-        NiBSLODNode::fLODMultTrees.uValue.f = (*fTreeLODMax.GetFloatPtr() - *fTreeLODMin.GetFloatPtr()) * (pTiles[0xB]->GetFloat(Tile::eUser7) / 100.0) + *fTreeLODMin.GetFloatPtr();
-        BSTreeManager::ResetTreeLODLimits();
-        NiBSLODNode::fLODFadeOutMultActors.uValue.f = (*fActorLODMax.GetFloatPtr() - *fActorLODMin.GetFloatPtr()) * (pTiles[0xD]->GetFloat(Tile::eUser7) / 100.0) + *fActorLODMin.GetFloatPtr();
-        NiBSLODNode::fLODFadeOutMultItems.uValue.f = (*fItemLODMax.GetFloatPtr() - *fItemLODMin.GetFloatPtr()) * (pTiles[0xF]->GetFloat(Tile::eUser7) / 100.0) + *fItemLODMin.GetFloatPtr();
-        NiBSLODNode::fLODFadeOutMultObjects.uValue.f = (*fObjectLODMax.GetFloatPtr() - *fObjectLODMin.GetFloatPtr()) * (pTiles[0x11]->GetFloat(Tile::eUser7) / 100.0) + *fObjectLODMin.GetFloatPtr();
-        fGrassEndDistance.uValue.f = pTiles[0x15]->GetFloat(Tile::eUser7) / 100.0 * 7600.0 + 400.0;
-        if (*fGrassEndDistance.GetFloatPtr() <= 400.5)
-        {
-            fGrassStartFadeDistance.uValue.f = fGrassEndDistance.uValue.f = 0.0f;
+        ApplyCanopyShadows();
+        ApplySliderValue(eTreeLOD);
+        ApplySliderValue(eActorLOD);
+        ApplySliderValue(eItemLOD);
+        ApplySliderValue(eObjectLOD);
+        ApplySliderValue(eGrassFadeDist);
+        if (fGrassEndDistance.uValue.f == 0.0f)
             TallGrassShaderProperty::RemoveAllGrass();
-        }
-        else
-        {
-            fGrassStartFadeDistance.uValue.f = *fGrassEndDistance.GetFloatPtr() - 1000.0;
-            if (*fGrassStartFadeDistance.GetFloatPtr() < 0.0f)
-                fGrassStartFadeDistance.uValue.f = 0.0f;
-        }
         if (InterfaceManager::Instance(false, false)->GetEnterStack(0) != 0x414)
             pPlayer->UpdateCamera(1);
-        Renderer::iActorShadowCountExt.uValue.i = (SInt32)pTiles[0x21]->GetFloat(Tile::eUser7);
-        Renderer::iActorShadowCountInt.uValue.i = (SInt32)pTiles[0x1F]->GetFloat(Tile::eUser7);
-        Renderer::SetSpecularStart((*fSpecularStartMax.GetFloatPtr() - *fSpecularStartMin.GetFloatPtr()) * (pTiles[0x23]->GetFloat(Tile::eUser7) / 100.0) + *fSpecularStartMin.GetFloatPtr());
-        SceneGraph::fNoLODFarDistancePct.uValue.f = pTiles[0x1B]->GetFloat(Tile::eUser7) / 100.0 + 0.0;
-        float fLifetime = eCurrentBloodDecalLevel == VideoMenu::BD_OFF ? 0.0f : 10.0f;
-        TESObjectCELL::fDecalLifetime.uValue.f = fLifetime;
-        Renderer::bDecalsOnSkinnedGeometry.uValue.b = this->eCurrentBloodDecalLevel == VideoMenu::BD_HIGH;
-        if (eCurrentShadowFilterLevel == VideoMenu::BD_HIGH)
-        {
-            Renderer::iShadowFilter.uValue.i = 2;
-            SetShadowFilter(2);
-        }
-        else if (this->eCurrentShadowFilterLevel == VideoMenu::BD_LOW)
-        {
-            Renderer::iShadowFilter.uValue.i = 1;
-            SetShadowFilter(1);
-        }
-        else
-        {
-            Renderer::iShadowFilter.uValue.i = 0;
-            SetShadowFilter(0);
-        }
+        ApplySliderValue(eExteriorShadows);
+        ApplySliderValue(eInteriorShadows);
+        ApplySliderValue(eSpecularLighting);
+        ApplySliderValue(eViewDistance);
+        ApplyBloodDecals();
+        ApplyShadowFilter();
         TESWaterSystem::bUseWaterHiRes.uValue.b = eCurrentWaterDetailLevel == VideoMenu::WD_HIGH;
         tes->GetWaterSystem()->ToggleWaterResolution();
         Renderer::bDynamicWindowReflections.uValue.b = BSShaderManager::bDynamicWindowReflections;
         SetMultiSamples(eCurrentAntiAliasingLevel);
-#ifdef TES4_PTR64
-        if (!returnToOptions)
-            return;
-#endif
         Close();
         OptionsMenu::Show();
         return;
@@ -1578,7 +1819,12 @@ void VideoMenu::HandleClick(SInt32 aiID, Tile* apTarget, bool returnToOptions)
         on = Renderer::bShadowsOnGrass;
         break;
     case 11:
+#ifdef TES4_PTR64
+        on = !overlayEdits.canopy.Get(Renderer::QDoCanopyShadowPass());
+        overlayEdits.canopy.pending = false;
+#else
         on = !Renderer::QDoCanopyShadowPass();
+#endif
         Renderer::SetDoCanopyShadowPass(on);
         break;
     case 38:
@@ -1789,6 +2035,12 @@ void VideoMenu::HandleClick(SInt32 aiID, Tile* apTarget, bool returnToOptions)
         SetOnOffText(pTiles[0x2E], Renderer::GetUseBlurShader());
         VideoRes kRes;
 #ifdef TES4_PTR64
+        // Explicit stock defaults supersede previews for the same controls.
+        overlayEdits.resolution.pending = overlayEdits.vsync.pending = false;
+        overlayEdits.interiorShadows.pending = overlayEdits.exteriorShadows.pending = overlayEdits.canopy.pending = false;
+#ifndef __SWITCH__
+        overlayEdits.scale.pending = overlayEdits.grid.pending = overlayEdits.grassDensity.pending = false;
+#endif
         // Native size, vsync on, no frame limit.
         kRes.uiWidth = 0;   // native
         kRes.uiHeight = 0;
@@ -1876,10 +2128,18 @@ void VideoMenu::SetSliderValues()
     pTiles[0x15]->Set(Tile::eUser5, (grass - 400.0f) / 7600.0f * 100.0f);
     pTiles[0x15]->Set(Tile::eUser5, 0.0f);
     pTiles[0x1F]->Set(Tile::eUser5, -99999.0f);
+#ifdef TES4_PTR64
+    pTiles[0x1F]->Set(Tile::eUser5, (float)overlayEdits.interiorShadows.Get(Renderer::iActorShadowCountInt.uValue.i));
+#else
     pTiles[0x1F]->Set(Tile::eUser5, (float)Renderer::iActorShadowCountInt.uValue.i);
+#endif
     pTiles[0x1F]->Set(Tile::eUser5, 0.0f);
     pTiles[0x21]->Set(Tile::eUser5, -99999.0f);
+#ifdef TES4_PTR64
+    pTiles[0x21]->Set(Tile::eUser5, (float)overlayEdits.exteriorShadows.Get(Renderer::iActorShadowCountExt.uValue.i));
+#else
     pTiles[0x21]->Set(Tile::eUser5, (float)Renderer::iActorShadowCountExt.uValue.i);
+#endif
     pTiles[0x21]->Set(Tile::eUser5, 0.0f);
     pTiles[0x23]->Set(Tile::eUser5, -99999.0f);
     float fTile23 = min(fSpecularStartMax.uValue.f, max(fSpecularStartMin.uValue.f, BSShaderManager::fSpecularLODStartFade));
@@ -2035,7 +2295,11 @@ bool VideoMenu::Create()
         pMenu->SetOnOffText(pMenu->pTiles[8], BSShaderManager::bDisplayLODLand);
         pMenu->SetOnOffText(pMenu->pTiles[9], Renderer::bActorSelfShadowing.uValue.b);
         pMenu->SetOnOffText(pMenu->pTiles[0x14], Renderer::bShadowsOnGrass.uValue.b);
-        pMenu->SetOnOffText(pMenu->pTiles[0xA], Renderer::QDoCanopyShadowPass());
+#ifdef TES4_PTR64
+        pMenu->SetOnOffText(pMenu->pTiles[eCanopyShadows], overlayEdits.canopy.Get(Renderer::QDoCanopyShadowPass()));
+#else
+        pMenu->SetOnOffText(pMenu->pTiles[eCanopyShadows], Renderer::QDoCanopyShadowPass());
+#endif
         pMenu->SetOnOffText(pMenu->pTiles[0x25], Renderer::GetHighDynamicRange());
         pMenu->SetOnOffText(pMenu->pTiles[0x27], TESWaterSystem::bUseWaterReflections.uValue.b);
         pMenu->SetOnOffText(pMenu->pTiles[0x1D], bDisplayLODBuildings.uValue.b);
@@ -2044,7 +2308,11 @@ bool VideoMenu::Create()
         pMenu->SetOnOffText(pMenu->pTiles[0x29], BSShaderManager::bDynamicWindowReflections);
         pMenu->SetOnOffText(pMenu->pTiles[0x2E], Renderer::GetUseBlurShader());
         pMenu->ValidateLOD(BSShaderManager::bDisplayLODLand);
-        pMenu->eCurrentTextureSize = (VideoMenu::TextureSize)g_iTexMipMapSkip;
+#ifdef TES4_PTR64
+        pMenu->eCurrentTextureSize = (TextureSize)((overlayEdits.changes & Main::Textures) ? Renderer::iTexMipMapSkip.uValue.i : g_iTexMipMapSkip);
+#else
+        pMenu->eCurrentTextureSize = (TextureSize)g_iTexMipMapSkip;
+#endif
         if (TESObjectCELL::fDecalLifetime.uValue.f > 0.0f)
             pMenu->eCurrentBloodDecalLevel = (VideoMenu::BloodDecalLevel)((Renderer::bDecalsOnSkinnedGeometry.uValue.b != 0) + 1);
         else
@@ -2064,7 +2332,7 @@ bool VideoMenu::Create()
             pMenu->eCurrentAntiAliasingLevel = (_D3DMULTISAMPLE_TYPE)0;
         pMenu->SetAntiAliasingText();
 #ifdef TES4_PTR64
-        s_iWindowMode = Renderer::QFullScreen() ? 1 : 0;
+        s_iWindowMode = overlayEdits.window.Get(Renderer::QFullScreen());
         pMenu->SetPortRowText();
         Main::SnapshotVideoSettings();
 #endif
@@ -2097,6 +2365,7 @@ bool VideoMenu::Create()
             kScreen.uiWidth = Renderer::iINIScreenWidth.uValue.u;
             kScreen.uiHeight = Renderer::iINIScreenHeight.uValue.u;
         }
+        kScreen = overlayEdits.resolution.Get(kScreen);
 #endif
         pMenu->pCurrentRes = pMenu->xResolutions.FindPos(kScreen);
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
