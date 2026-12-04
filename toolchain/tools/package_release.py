@@ -183,7 +183,8 @@ def main():
 
         if a.platform == 'windows-x64':
             build, ffmpeg = os.path.join(ROOT, 'build', 'x64'), os.path.join(TC, 'ffmpeg')
-            files = [os.path.join(build, f) for f in ('Oblivion.exe', 'SDL2.dll', 'OpenAL32.dll')]
+            files = [os.path.join(build, 'Oblivion.exe')]
+            files += [os.path.join(build, 'viblivion', f) for f in ('SDL2.dll', 'OpenAL32.dll')]
             files += sorted(glob.glob(os.path.join(ffmpeg, 'bin', '*.dll')))
             deps = os.path.join(TC, 'deps')
             shutil.copyfile(os.path.join(deps, 'SDL2-2.30.12', 'LICENSE.txt'), os.path.join(lic, 'SDL2-LICENSE.txt'))
