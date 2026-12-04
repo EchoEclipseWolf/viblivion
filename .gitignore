@@ -7,3 +7,5 @@ build/glslang-switch/
 build/openal-switch
 build/ffmpeg-switch/
 dist/
+build/linux/
+build/linux-deps/

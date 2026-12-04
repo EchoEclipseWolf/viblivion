@@ -5,8 +5,9 @@
 # Platforms: windows-x64 (build/x64, toolchain/ffmpeg), linux-x86_64 and linux-aarch64 (build/linux,
 # toolchain/ffmpeg-linux-<arch>), macos-arm64 (build/macos, toolchain/ffmpeg-macos-arm64, Homebrew).
 # --extra adds run-time files built elsewhere (Windows: shaderc_shared.dll and the VC++ runtime DLLs it imports).
-# Linux takes SDL2, OpenAL Soft and shaderc from the system. macOS bundles the Homebrew dylibs with their install names
-# rewritten to @loader_path, and MoltenVK as libvulkan.1.dylib (the loader finds no ICD on a Mac without Homebrew).
+# Linux links SDL2, OpenAL Soft and glslang statically (toolchain/linux/build-deps.sh) and needs only glibc 2.35.
+# macOS bundles the Homebrew dylibs with their install names rewritten to @loader_path, and MoltenVK as
+# libvulkan.1.dylib (the loader finds no ICD on a Mac without Homebrew).
 # Writes <out>/viblivion-<version>-<platform>.zip (.tar.gz on Linux), laid out to extract straight into the game folder:
 # Oblivion64.exe (Oblivion64 on Linux and macOS), its libraries, VIBLIVION-README.txt and viblivion-licenses/.
 # Windows DLLs go in viblivion/, the only folder besides System32 the exe loads DLLs from.
@@ -32,15 +33,11 @@ Saves are the original game's. Needs Vulkan 1.2.
 
 Needs the original 2006 Oblivion, not Oblivion Remastered.
 
-1. Install SDL2, OpenAL Soft 1.23+ and shaderc:
-     Debian, Ubuntu: sudo apt install libsdl2-2.0-0 libopenal1 libshaderc1
-     Fedora: sudo dnf install SDL2 openal-soft libshaderc
-     Arch: sudo pacman -S sdl2 openal shaderc
-2. Extract this archive into your Oblivion folder, next to Data:
+1. Extract this archive into your Oblivion folder, next to Data:
      tar -xzf viblivion-{version}-{platform}.tar.gz -C /path/to/Oblivion
-3. Run ./Oblivion64 in that folder.
+2. Run ./Oblivion64 in that folder.
 
-Saves go to ~/.local/share/viblivion. Needs Vulkan 1.2.
+Saves go to ~/.local/share/viblivion. Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and Vulkan 1.2.
 """,
     'macos': """viblivion {version}
 
@@ -198,6 +195,12 @@ def main():
             files += sorted(p for p in glob.glob(os.path.join(ffmpeg, 'lib', 'lib*'))
                             if re.fullmatch(soname, os.path.basename(p)))
         shutil.copyfile(os.path.join(ffmpeg, 'LICENSE.txt'), os.path.join(lic, 'FFmpeg-LICENSE.txt'))
+        if a.platform.startswith('linux'):
+            deps = os.path.join(ROOT, 'build', 'linux-deps', 'licenses')   # the static libraries' texts
+            if not os.path.isdir(deps):
+                sys.exit(f'missing {deps}: run toolchain/linux/build-deps.sh')
+            for f in sorted(os.listdir(deps)):
+                shutil.copyfile(os.path.join(deps, f), os.path.join(lic, f))
         for f in files + a.extra:
             if not os.path.isfile(f):
                 sys.exit(f'missing {f}')

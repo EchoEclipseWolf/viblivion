@@ -4,6 +4,7 @@
 #            -DCMAKE_LINKER=lld-link (SDL2/OpenAL from toolchain/get_deps.py)
 #   Linux:   cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 #            (SDL2 and OpenAL Soft from the system; minimp3 from toolchain/deps; Vulkan headers, volk and VMA vendored)
+#            Release: -DTES4_LINUX_DEPS=<toolchain/linux/build-deps.sh output>, static SDL2, OpenAL and glslang
 #   macOS:   cmake -G Ninja -B build/macos -DCMAKE_PREFIX_PATH=$(brew --prefix openal-soft)
 #            (Apple clang and ld64; SDL2, OpenAL Soft, MoltenVK and shaderc from Homebrew)
 cmake_minimum_required(VERSION 3.20)
@@ -58,8 +59,16 @@ else()
         if(APPLE)
             set(CMAKE_FIND_FRAMEWORK LAST)   # OpenAL Soft, not Apple's deprecated OpenAL.framework (no alext.h)
         endif()
-        find_package(SDL2 REQUIRED)
-        find_package(OpenAL REQUIRED)
+        set(TES4_LINUX_DEPS "" CACHE PATH "static SDL2, OpenAL Soft and glslang (toolchain/linux/build-deps.sh)")
+        if(TES4_LINUX_DEPS)
+            set(SDL2_INCLUDE_DIRS ${TES4_LINUX_DEPS}/include/SDL2)
+            set(SDL2_LIBRARIES ${TES4_LINUX_DEPS}/lib/libSDL2.a m dl pthread rt)
+            set(OPENAL_INCLUDE_DIR ${TES4_LINUX_DEPS}/include/AL)
+            set(OPENAL_LIBRARY ${TES4_LINUX_DEPS}/lib/libopenal.a)
+        else()
+            find_package(SDL2 REQUIRED)
+            find_package(OpenAL REQUIRED)
+        endif()
     endif()
     # The vcprojs' WIN32 (cmake_sources.py drops it with _WIN32): Gamebryo then takes its Windows paths, which
     # Win32Compat.h covers; its other branches were never built. _WIN32 stays undefined.
@@ -86,6 +95,10 @@ else()
         "$<IF:$<COMPILE_LANGUAGE:CXX>,-fms-compatibility;-fms-compatibility-version=19.40,-fms-extensions>"
         -fgnuc-version=4.2.1 -fsigned-char -fno-strict-aliasing -fwrapv
         -fno-delete-null-pointer-checks -Wno-everything -Werror=return-type)
+    if(NOT APPLE AND NOT NX)
+        # glibc before 2.36 (Ubuntu 22.04, the release build's base) also rejects C++ units without __STDC__.
+        list(APPEND TES4_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-D__STDC__=1>")
+    endif()
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
         # Volatile as MSVC: acquire loads and release stores. The engine's lock-free code (hazard pointers, flags
         # spun on) was written for x86 ordering and has no fences of its own.
@@ -173,6 +186,9 @@ if(NX)
     set(NX_GLSLANG_DIR ${CMAKE_SOURCE_DIR}/build/glslang-switch CACHE PATH "glslang: toolchain/switch/build-glslang.sh")
     target_compile_definitions(RHI PRIVATE TES4_GLSLANG)
     target_include_directories(RHI PRIVATE ${NX_GLSLANG_DIR}/include)
+elseif(TES4_LINUX_DEPS)
+    target_compile_definitions(RHI PRIVATE TES4_GLSLANG)   # no shaderc to load on the player's system
+    target_include_directories(RHI PRIVATE ${TES4_LINUX_DEPS}/include)
 endif()
 target_compile_options(RHI PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${TES4_OPTIONS}>" $<$<BOOL:${WIN32}>:/EHsc>)
 list(APPEND TES4_LIBS RHI)
@@ -278,6 +294,11 @@ else()
     # LinkFixes.cpp's folds as --defsym lines (toolchain/tools/gen_elf_aliases.py).
     target_link_options(Oblivion PRIVATE -fuse-ld=lld -Wl,--error-limit=0 -Wl,--wrap=fopen -Wl,@${SRC}/Port/Posix/elf_aliases.rsp
         -Wl,--disable-new-dtags)   # DT_RPATH: $ORIGIN also serves FFmpeg's libraries loading each other
+    if(TES4_LINUX_DEPS)
+        # Release: nothing beyond glibc and the FFmpeg libraries beside it (toolchain/linux/check-deps.sh).
+        target_link_libraries(Oblivion PRIVATE ${TES4_LINUX_DEPS}/lib/libglslang-all.a)
+        target_link_options(Oblivion PRIVATE -static-libstdc++ -static-libgcc -Wl,-z,noexecstack)
+    endif()
     # FFmpeg's shared libraries go next to the binary, found through $ORIGIN.
     set_target_properties(Oblivion PROPERTIES INSTALL_RPATH "$ORIGIN" BUILD_WITH_INSTALL_RPATH ON)
     file(GLOB TES4_FFMPEG_SOS ${FFMPEG_DIR}/lib/*.so.*)

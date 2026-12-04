@@ -134,27 +134,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # 24.04: OpenAL Soft 1.23 (AL_SOFT_callback_buffer), libstdc++ 13 (<format> for OBSE).
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld build-essential ninja-build cmake nasm curl xz-utils \
-            libsdl2-dev libopenal-dev
+      # Built in Ubuntu 22.04, so the archive needs only glibc 2.35 (toolchain/linux/check-deps.sh checks it).
+      - name: Start the Ubuntu 22.04 container
+        run: |
+          docker run -d --name build -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -w "$GITHUB_WORKSPACE" \
+            ubuntu:22.04 sleep infinity
+      - run: docker exec build sh toolchain/linux/install-deps.sh
       - id: cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: toolchain/ffmpeg-linux-${{ matrix.arch }}
-          key: ffmpeg-linux-${{ matrix.arch }}-${{ hashFiles('toolchain/tools/build_ffmpeg.sh') }}
+          key: ffmpeg-jammy-${{ matrix.arch }}-${{ hashFiles('toolchain/tools/build_ffmpeg.sh') }}
       - if: steps.cache.outputs.cache-hit != 'true'
-        run: bash toolchain/tools/build_ffmpeg.sh linux-${{ matrix.arch }} "$PWD/toolchain/ffmpeg-linux-${{ matrix.arch }}"
-      - run: python3 -I toolchain/tools/get_deps.py
+        run: |
+          docker exec build bash toolchain/tools/build_ffmpeg.sh linux-${{ matrix.arch }} \
+            "$PWD/toolchain/ffmpeg-linux-${{ matrix.arch }}"
+      - run: docker exec build python3 -I toolchain/tools/get_deps.py
+      - run: docker exec build sh toolchain/linux/build-deps.sh
       - name: Build
         run: |
-          cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-          ninja -C build/linux Oblivion
+          docker exec build cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTES4_LINUX_DEPS="$PWD/build/linux-deps"
+          docker exec build ninja -C build/linux Oblivion
       - name: Package
         run: |
           v=$GITHUB_REF_NAME; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-${GITHUB_SHA::7}
-          python3 -I toolchain/tools/package_release.py linux-${{ matrix.arch }} "$v" --out dist
+          docker exec build python3 -I toolchain/tools/package_release.py linux-${{ matrix.arch }} "$v" --out dist
+          docker exec build sh -c 'sh toolchain/linux/check-deps.sh dist/*.tar.gz'
+      - name: Return the tree to the runner user
+        if: always()
+        run: docker exec build chown -R "$(id -u):$(id -g)" . || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: viblivion-linux-${{ matrix.arch }}

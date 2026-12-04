@@ -48,6 +48,10 @@ cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clan
 ninja -C build/linux Oblivion
 ```
 
+Release builds link SDL2, OpenAL Soft and glslang statically and need only glibc 2.35: in an ubuntu:22.04 container,
+run toolchain/linux/install-deps.sh and toolchain/linux/build-deps.sh, then add
+-DTES4_LINUX_DEPS=$PWD/build/linux-deps to the cmake line.
+
 ### macOS (Apple silicon)
 
 Xcode command line tools, and from Homebrew: cmake, ninja, sdl2, openal-soft, molten-vk, vulkan-loader and shaderc.
@@ -86,7 +90,8 @@ VIBLIVION-README.txt with the steps. Every platform needs Vulkan 1.2.
 - Windows: extract into your Oblivion folder and run Oblivion64.exe.
 - macOS: extract into a folder holding the game's Data, run xattr -dr com.apple.quarantine on that folder once, then
   double-click Oblivion64.
-- Linux: install SDL2, OpenAL Soft 1.23+ and shaderc, extract into your Oblivion folder and run ./Oblivion64.
+- Linux: extract into your Oblivion folder and run ./Oblivion64. Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12,
+  Fedora 36).
 - Switch: extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew
   Menu, opened by holding R while starting a game.
 

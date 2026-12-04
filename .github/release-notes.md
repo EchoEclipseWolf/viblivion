@@ -25,11 +25,7 @@ xattr -dr com.apple.quarantine /path/to/that/folder
 
 ### Linux
 
-Install SDL2, OpenAL Soft 1.23+ and shaderc, extract into your Oblivion folder and run ./Oblivion64. On Debian or Ubuntu:
-
-```
-sudo apt install libsdl2-2.0-0 libopenal1 libshaderc1
-```
+Extract into your Oblivion folder and run ./Oblivion64. Needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later.
 
 ### Switch (Atmosphere)
 
