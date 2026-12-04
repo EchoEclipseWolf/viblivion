@@ -4955,6 +4955,11 @@ void PlayerCharacter::Update(float afDelta)
 #ifdef TES4_GAMEPAD_UI  // the stick stays a float delta, turned by fJoystickLookSensitivity where the mouse's applies
     float fStickX = pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f;
     float fStickY = pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f;
+#ifdef TES4_FPS_UNLOCK
+    // A turn rate, not a step per frame: as fast at any frame rate as at the 60 fps the sensitivity was set at.
+    fStickX *= afDelta * 60.0f;
+    fStickY *= afDelta * 60.0f;
+#endif
     imouseX += (SInt32)fStickX;
     imouseY += (SInt32)fStickY;
 #else
