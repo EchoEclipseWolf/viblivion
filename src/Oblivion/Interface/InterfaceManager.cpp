@@ -169,6 +169,7 @@
 #include "Oblivion/Interface/PauseMenu.h"
 #include "Oblivion/Interface/QuantityMenu.h"
 #include "Oblivion/Interface/TextEditMenu.h"
+#include "Oblivion/Interface/SettingsMenu.h"
 #include "Oblivion/Interface/Tile.h"
 #include "Oblivion/Interface/Tile3D.h"
 #include "Oblivion/Interface/TileImage.h"
@@ -3500,6 +3501,10 @@ void InterfaceManager::Idle()
 #endif
     }
 
+#if defined(TES4_PTR64) && !defined(XENON)
+    if (SettingsMenu::HandleShortcuts(*this))
+        return;
+#endif
 #ifdef XENON
     // The pause button closes the load and save menus or toggles the pause menu.
     bool bCloseSave = false;

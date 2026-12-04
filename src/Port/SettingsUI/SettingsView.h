@@ -1,0 +1,40 @@
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+#include <cstdint>
+
+namespace settingsui {
+struct Item {
+    std::string label;
+    bool stepper;
+    std::function<std::string()> read;
+    std::function<void(int)> change;
+    std::function<bool()> enabled;
+    std::string section;
+};
+enum class Action { None, Video, Audio, Close };
+enum class Key { Up, Down, Left, Right, Confirm, SwitchTab };
+
+bool Open();
+void Close();
+bool IsOpen();
+bool IsVisible();
+void SetForeground(bool visible);
+void RefreshValues();
+void Populate(bool audio, const std::vector<Item>& items);
+void Navigate(Key key);
+void Pointer(float x, float y, bool down, float wheel, bool visible);
+Action TakeAction();
+void SetScale(float scale);
+void Resize(int width, int height);
+void Render();
+
+// RmlUi owns layout, events, scrolling, text, and geometry. The port only submits premultiplied triangles.
+struct Vertex { float x, y, z, rhw; uint32_t color; float u, v; };
+using Texture = uintptr_t;
+Texture Upload(const unsigned char* rgba, int width, int height);
+void Release(Texture texture);
+void Draw(const Vertex* vertices, int count, const int* indices, int indexCount, Texture texture);
+void Clip(int x, int y, int width, int height);
+}

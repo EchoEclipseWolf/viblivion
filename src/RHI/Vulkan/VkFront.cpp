@@ -877,10 +877,13 @@ void VulkanDevice::W_FrameCounters(uint32_t uiStateCalls, uint32_t uiDedupe, int
     m_uiWorkerApiFrame = uiApiFrame;
 }
 
+void RenderSettingsOverlay(VulkanDevice& device);
+
 HRESULT VulkanDevice::Present(const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride,
                               const RGNDATA* pDirtyRegion)
 {
     (void)pSourceRect, (void)pDestRect, (void)hDestWindowOverride, (void)pDirtyRegion;
+    RenderSettingsOverlay(*this);
     uint32_t uiCalls = m_uiApiStateCalls, uiDedupe = m_uiApiDedupe;
     int64_t iTicks = m_iApiTicks;
     m_uiApiStateCalls = m_uiApiDedupe = 0;

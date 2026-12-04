@@ -198,6 +198,12 @@ public:
 #ifdef TES4_PTR64
     // Port rows appended to the retail list (tile ids 49 on).
     void SetPortRowText();
+    // The visible rows, in the same order as the stock page. Port controls have three consecutive click IDs.
+    static const char* SettingsRow(int index, const char*& portLabel, int& portLeft, int& valueTrait);
+    void ApplySelection();
+private:
+    void HandleClick(SInt32 id, Tile* target, bool returnToOptions);
+public:
     bool DoPortClick(SInt32 aiID);
     // The retail XML with the port rows added, or 0 when the file does not have the expected shape (a mod's menu).
     static Tile* ReadWithPortRows(Tile* apRoot);

@@ -1,0 +1,15 @@
+<rml>
+<head><title>Settings</title></head>
+<body>
+ <window open>
+  <tab-bar>
+   <tab id="video">Video</tab><tab id="audio">Audio</tab>
+   <button id="close" aria-label="Close settings">&#215;</button>
+  </tab-bar>
+  <content>
+   <pane id="rows"></pane>
+   <pane id="choices"></pane>
+  </content>
+ </window>
+</body>
+</rml>

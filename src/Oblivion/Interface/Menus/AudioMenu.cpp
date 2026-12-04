@@ -12,7 +12,17 @@
 #include "Oblivion/Misc/XNotifyListener.h"
 #endif
 
-// Saved volumes, declared with OptionsMenu::Show in OptionsMenu.cpp.
+#ifndef XENON
+void AudioMenu::SaveVolumes()
+{
+    AudioManager* paudiomanager = appMain->GetAudioManager();
+    AudioManager::fDefaultMasterVolume.uValue.f = paudiomanager->GetMasterVolume();
+    AudioManager::fDefaultFootVolume.uValue.f = paudiomanager->GetFootVolume();
+    AudioManager::fDefaultVoiceVolume.uValue.f = paudiomanager->GetVoiceVolume();
+    AudioManager::fDefaultEffectsVolume.uValue.f = paudiomanager->GetEffectsVolume();
+    AudioManager::fDefaultMusicVolume.uValue.f = paudiomanager->MediaGetVolume();
+}
+#endif
 
 // FUNCTION PC1.2.1 0x00595350 XB1.2.1 0x822F8EE8 PC1.2 0x005952B0 PC1.1 0x00588800 PC1.0 0x005889B0 XB1.0 ?.
 // FUNCTION PC1.2.1 0x00595150 XB1.2.1 ? PC1.2 0x005950B0 PC1.1 0x005880A0 PC1.0 0x00588250 XB1.0 ?.
@@ -97,12 +107,7 @@ void AudioMenu::DoClick(SInt32 aiID, Tile* apTarget)
     if (aiID == 0xC)
     {
 #ifndef XENON // the Xbox does not store the volumes back into the default settings
-        AudioManager* paudiomanager = appMain->GetAudioManager();
-        AudioManager::fDefaultMasterVolume.uValue.f = paudiomanager->GetMasterVolume();
-        AudioManager::fDefaultFootVolume.uValue.f = paudiomanager->GetFootVolume();
-        AudioManager::fDefaultVoiceVolume.uValue.f = paudiomanager->GetVoiceVolume();
-        AudioManager::fDefaultEffectsVolume.uValue.f = paudiomanager->GetEffectsVolume();
-        AudioManager::fDefaultMusicVolume.uValue.f = paudiomanager->MediaGetVolume();
+        SaveVolumes();
 #endif
         Close();
         OptionsMenu::Show();

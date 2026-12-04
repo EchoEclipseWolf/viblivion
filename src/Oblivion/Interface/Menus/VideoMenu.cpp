@@ -1067,6 +1067,23 @@ static bool VideoRowShown(const VideoRow& akRow)
     return akRow.iPort < 0 || PortRowShown(akRow.iPort);
 }
 
+const char* VideoMenu::SettingsRow(int index, const char*& portLabel, int& portLeft, int& valueTrait)
+{
+    for (const VideoRow& row : kaVideoRows)
+    {
+        if (!VideoRowShown(row) || index-- != 0)
+            continue;
+        portLabel = 0;
+        if (row.iPort < 0)
+            return row.pKey;
+        portLeft = kiPortFirstID + row.iPort * 3;
+        valueTrait = PortRowTrait(row.iPort);
+        portLabel = kaPortRows[row.iPort].pLabel;
+        return kaPortRows[row.iPort].pName;
+    }
+    return 0;
+}
+
 static std::string FocusRef(const VideoRow& akRow)
 {
     std::string kName = akRow.pFocus ? std::string(akRow.pFocus)
@@ -1338,6 +1355,18 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x005DF160 XB1.2.1 0x82364100 PC1.2 0x005DEF50 PC1.1 0x005D0BA0 PC1.0 0x005D0D20 XB1.0 ?.
 void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
+#ifdef TES4_PTR64
+{
+    HandleClick(aiID, apTarget, true);
+}
+
+void VideoMenu::ApplySelection()
+{
+    HandleClick(eReturnButton + 1, 0, false);
+}
+
+void VideoMenu::HandleClick(SInt32 aiID, Tile* apTarget, bool returnToOptions)
+#endif
 {
 #ifdef XENON
     // The Xbox menu only has the gamma slider, Done (1) and Defaults (4).
@@ -1448,6 +1477,10 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         tes->GetWaterSystem()->ToggleWaterResolution();
         Renderer::bDynamicWindowReflections.uValue.b = BSShaderManager::bDynamicWindowReflections;
         SetMultiSamples(eCurrentAntiAliasingLevel);
+#ifdef TES4_PTR64
+        if (!returnToOptions)
+            return;
+#endif
         Close();
         OptionsMenu::Show();
         return;

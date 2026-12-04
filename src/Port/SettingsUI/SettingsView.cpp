@@ -1,0 +1,252 @@
+#include "SettingsView.h"
+#include "settings_assets.h"
+#include <RmlUi/Core.h>
+#include <RmlUi/Core/StringUtilities.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+
+namespace settingsui {
+namespace {
+struct Mesh {
+    std::vector<Vertex> vertices;
+    std::vector<int> indices;
+    Rml::Vector2f translation{};
+};
+
+class Renderer final : public Rml::RenderInterface {
+    Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) override {
+        auto mesh = std::make_unique<Mesh>();
+        mesh->indices.assign(indices.begin(), indices.end());
+        for (const auto& v : vertices) {
+            const auto& c = v.colour;
+            uint32_t argb = (uint32_t(c.alpha) << 24) | (uint32_t(c.red) << 16) | (uint32_t(c.green) << 8) | c.blue;
+            mesh->vertices.push_back({v.position.x, v.position.y, 0, 1, argb, v.tex_coord.x, v.tex_coord.y});
+        }
+        return reinterpret_cast<Rml::CompiledGeometryHandle>(mesh.release());
+    }
+    void RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, Rml::TextureHandle texture) override {
+        auto& mesh = *reinterpret_cast<Mesh*>(handle);
+        if (mesh.translation != translation) {
+            auto delta = translation - mesh.translation;
+            for (auto& v : mesh.vertices) { v.x += delta.x; v.y += delta.y; }
+            mesh.translation = translation;
+        }
+        Draw(mesh.vertices.data(), int(mesh.vertices.size()), mesh.indices.data(), int(mesh.indices.size()), texture);
+    }
+    void ReleaseGeometry(Rml::CompiledGeometryHandle h) override { delete reinterpret_cast<Mesh*>(h); }
+    Rml::TextureHandle LoadTexture(Rml::Vector2i&, const Rml::String&) override { return 0; }
+    Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> data, Rml::Vector2i size) override {
+        return Upload(data.data(), size.x, size.y);
+    }
+    void ReleaseTexture(Rml::TextureHandle texture) override { Release(texture); }
+    bool scissor = false;
+    Rml::Rectanglei region{};
+    void ApplyClip() {
+        if (scissor) Clip(region.Left(), region.Top(), region.Width(), region.Height());
+        else Clip(0, 0, -1, -1);
+    }
+    void EnableScissorRegion(bool enable) override { scissor = enable; ApplyClip(); }
+    void SetScissorRegion(Rml::Rectanglei r) override { region = r; ApplyClip(); }
+} renderer;
+
+class System final : public Rml::SystemInterface {
+    double GetElapsedTime() override {
+        static auto start = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    }
+    bool LogMessage(Rml::Log::Type type, const Rml::String& msg) override {
+        if (type <= Rml::Log::LT_WARNING) std::fprintf(stderr, "F11 RmlUi: %s\n", msg.c_str());
+        return true;
+    }
+} systemInterface;
+
+Rml::Context* context = nullptr;
+Rml::ElementDocument* document = nullptr;
+Rml::Element* rows = nullptr;
+Rml::Element* choices = nullptr;
+std::vector<Item> items;
+std::vector<Rml::Element*> rowElements;
+std::vector<std::string> previousValues;
+float uiScale = 1.f;
+bool foreground = false, audio = false, mouseDown = false, mouseVisible = false;
+int selected = -1, mouseX = 0, mouseY = 0;
+Action action = Action::None;
+
+void Select(int index, bool scroll)
+{
+    if (index < 0 || index >= int(items.size())) return;
+    if (selected >= 0) rowElements[selected]->SetPseudoClass("selected", false);
+    selected = index;
+    rowElements[index]->SetPseudoClass("selected", true);
+    if (scroll) rowElements[index]->ScrollIntoView({Rml::ScrollAlignment::Nearest});
+    choices->SetInnerRML(items[index].stepper ?
+        "<section-heading>" + Rml::StringUtilities::EncodeRml(items[index].label) + "</section-heading>"
+        "<button class=\"choice\" id=\"less\">Decrease</button><button class=\"choice\" id=\"more\">Increase</button>" : "");
+}
+void Change(int dir)
+{
+    if (selected < 0) return;
+    const auto& item = items[selected];
+    if (!item.enabled || item.enabled()) item.change(dir);
+}
+
+class Listener final : public Rml::EventListener {
+    void ProcessEvent(Rml::Event& e) override {
+        for (auto* target = e.GetTargetElement(); target; target = target->GetParentNode()) {
+            const std::string& id = target->GetId();
+            if (id == "video") { action = Action::Video; return; }
+            if (id == "audio") { action = Action::Audio; return; }
+            if (id == "close") { action = Action::Close; return; }
+            if (id == "less" || id == "more") { Change(id == "less" ? -1 : 1); return; }
+            int index = target->GetAttribute<int>("data-row", -1);
+            if (index >= 0 && index < int(items.size())) {
+                Select(index, false);
+                if (!items[index].stepper) Change(1);
+                return;
+            }
+        }
+    }
+} listener;
+}
+
+bool Open()
+{
+    if (context) return true;
+    Rml::SetRenderInterface(&renderer);
+    Rml::SetSystemInterface(&systemInterface);
+    if (!Rml::Initialise()) return false;
+    bool fonts = Rml::LoadFontFace({FiraSans_Regular, sizeof(FiraSans_Regular)}, "Fira Sans",
+        Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal, true)
+        && Rml::LoadFontFace({FiraSansCondensed_Bold, sizeof(FiraSansCondensed_Bold)}, "Fira Sans Condensed",
+            Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Bold);
+    if (fonts) context = Rml::CreateContext("F11", {1280, 720});
+    std::string rml = menurml;
+    rml.insert(rml.find("</head>"), std::string("<style>") + themercss + menurcss + "</style>");
+    document = context ? context->LoadDocumentFromMemory(rml) : nullptr;
+    if (!document) { Close(); return false; }
+    rows = document->GetElementById("rows");
+    choices = document->GetElementById("choices");
+    if (!rows || !choices) { Close(); return false; }
+    document->AddEventListener(Rml::EventId::Click, &listener);
+    document->Show();
+    foreground = true;
+    return true;
+}
+
+void Close()
+{
+    rowElements.clear();
+    previousValues.clear();
+    items.clear();
+    document = nullptr;
+    rows = choices = nullptr;
+    context = nullptr;
+    selected = -1;
+    mouseDown = mouseVisible = false;
+    action = Action::None;
+    Rml::Shutdown();
+}
+
+bool IsOpen() { return context != nullptr; }
+bool IsVisible() { return context && foreground; }
+void SetForeground(bool visible) { foreground = visible; }
+
+void Populate(bool audioTab, const std::vector<Item>& newItems)
+{
+    audio = audioTab;
+    items = newItems;
+    selected = -1;
+    document->GetElementById("video")->SetPseudoClass("selected", !audio);
+    document->GetElementById("audio")->SetPseudoClass("selected", audio);
+    std::string markup, lastSection;
+    for (int i = 0; i < int(items.size()); ++i) {
+        const auto& section = items[i].section;
+        if (i == 0 || section != lastSection) {
+            markup += "<section-heading class=\"" + std::string(i ? "later" : "") + "\">"
+                + Rml::StringUtilities::EncodeRml(section.empty() ? (audio ? "Volume" : "Display") : section) + "</section-heading>";
+            lastSection = section;
+        }
+        markup += "<select-button data-row=\"" + std::to_string(i) + "\"><key>"
+            + Rml::StringUtilities::EncodeRml(items[i].label) + "</key><value></value></select-button>";
+    }
+    rows->SetInnerRML(markup);
+    rows->SetScrollTop(0);
+    choices->SetInnerRML("");
+    rowElements.clear();
+    for (int i = 0; i < rows->GetNumChildren(); ++i) {
+        auto* child = rows->GetChild(i);
+        if (child->HasAttribute("data-row")) rowElements.push_back(child);
+    }
+    previousValues.assign(items.size(), "");
+    RefreshValues();
+}
+
+void Navigate(Key key)
+{
+    if (!document) return;
+    if (key == Key::SwitchTab) { action = audio ? Action::Video : Action::Audio; return; }
+    if (items.empty()) return;
+    if (key == Key::Down || key == Key::Up)
+        Select(std::clamp(selected + (key == Key::Down ? 1 : -1), 0, int(items.size()) - 1), true);
+    else {
+        if (selected < 0) Select(0, true);
+        Change(key == Key::Left ? -1 : 1);
+    }
+}
+void Pointer(float x, float y, bool down, float wheel, bool visible)
+{
+    if (!context) return;
+    const auto size = context->GetDimensions();
+    int px = int(x * size.x), py = int(y * size.y);
+    if (visible && (!mouseVisible || px != mouseX || py != mouseY))
+        context->ProcessMouseMove(px, py, 0);
+    if (!visible && mouseVisible) context->ProcessMouseLeave();
+    mouseX = px; mouseY = py; mouseVisible = visible;
+    if (visible && down && !mouseDown) context->ProcessMouseButtonDown(0, 0);
+    if (!down && mouseDown) context->ProcessMouseButtonUp(0, 0);
+    if (visible && wheel) context->ProcessMouseWheel(wheel, 0);
+    mouseDown = visible && down;
+}
+Action TakeAction() { Action result = action; action = Action::None; return result; }
+
+void SetScale(float scale) { uiScale = scale; }
+
+void Resize(int width, int height)
+{
+    if (!context) return;
+    if (context->GetDimensions() != Rml::Vector2i(width, height)) context->SetDimensions({width, height});
+    // Dusklight's reference panel is 64dp from each edge at 125% (1216 x 896).
+    float dp = std::max(0.65f, height / 720.0f * uiScale);
+    if (context->GetDensityIndependentPixelRatio() != dp) context->SetDensityIndependentPixelRatio(dp);
+}
+
+void RefreshValues()
+{
+    for (size_t i = 0; i < items.size(); ++i) {
+        auto value = items[i].read();
+        if (value != previousValues[i]) {
+            rowElements[i]->GetChild(1)->SetInnerRML(Rml::StringUtilities::EncodeRml(value));
+            previousValues[i] = std::move(value);
+        }
+        rowElements[i]->SetPseudoClass("disabled", items[i].enabled && !items[i].enabled());
+    }
+}
+
+void Render()
+{
+    context->Update();
+    context->Render();
+    if (mouseVisible) {
+        Clip(0, 0, -1, -1);
+        const float size = 17.0f * context->GetDensityIndependentPixelRatio();
+        const float x = float(mouseX), y = float(mouseY);
+        const Vertex cursor[] = {{x,y,0,1,0xff383525,0,0},{x,y+size,0,1,0xff383525,0,0},
+            {x+size*.72f,y+size*.72f,0,1,0xff383525,0,0},{x+1,y+2,0,1,0xffe0dbc8,0,0},
+            {x+1,y+size-3,0,1,0xffe0dbc8,0,0},{x+size*.72f-3,y+size*.72f-1,0,1,0xffe0dbc8,0,0}};
+        const int indices[] = {0,1,2,3,4,5};
+        Draw(cursor, 6, indices, 6, 0);
+    }
+}
+}

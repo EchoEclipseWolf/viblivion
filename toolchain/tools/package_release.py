@@ -171,6 +171,9 @@ def main():
         notices = {'volk': 'volk/volk.h', 'VulkanMemoryAllocator': 'vma/vk_mem_alloc.h'}
         if a.platform in ('linux-aarch64', 'macos-arm64'):
             notices['sse2neon'] = 'sse2neon/sse2neon.h'
+        settings = os.path.join(ROOT, 'src', 'Port', 'SettingsUI')
+        for notice in glob.glob(os.path.join(settings, '*-LICENSE.txt')):
+            shutil.copy2(notice, lic)
         for n, h in notices.items():
             open(os.path.join(lic, n + '-LICENSE.txt'), 'w', newline='\n').write(mit_notice(os.path.join(TP, h)))
         if a.platform == 'windows-x64':   # shaderc_shared.dll; Linux and macOS link glslang

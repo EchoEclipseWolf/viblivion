@@ -187,7 +187,9 @@ set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY INCLUDE_DIRECTORIES ${F
 # build_x64.py. Vulkan entry points come through volk (SDL's loader in TES4_SDL builds); nothing links libvulkan.
 set(TP ${SRC}/ThirdParty)
 file(GLOB_RECURSE RHI_SOURCES CONFIGURE_DEPENDS ${SRC}/RHI/*.cpp)
+add_subdirectory(src/Port/SettingsUI)
 add_library(RHI STATIC ${RHI_SOURCES} ${TP}/volk/volk.c)
+target_link_libraries(RHI PRIVATE SettingsView)
 set_target_properties(RHI PROPERTIES CXX_STANDARD 17)
 target_compile_definitions(RHI PRIVATE ${TES4_DEFINES} ${Oblivion_DEFINES} VK_NO_PROTOTYPES NOMINMAX
                            $<$<BOOL:${WIN32}>:VK_USE_PLATFORM_WIN32_KHR> $<$<BOOL:${NX}>:VK_USE_PLATFORM_VI_NN>)

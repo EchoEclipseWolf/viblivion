@@ -212,7 +212,7 @@ def run(cmd, env, cwd=None):
 
 def clean_outputs():
     # Runtime dependencies and local test installations can also live under OUT.
-    dirs = [name for name, _, _ in projects()] + ['RHI', 'lib', 'shader_precompile', 'VkShaders']
+    dirs = [name for name, _, _ in projects()] + ['RHI', 'lib', 'settings-ui', 'shader_precompile', 'VkShaders']
     for name in dirs:
         folder = Path(OUT, name)
         if folder.is_dir():
@@ -358,6 +358,23 @@ def precompile_shaders(env):
     open(stamp, 'w').write(key)
 
 
+def build_settings_ui(env):
+    source = Path(ROOT, 'src', 'Port', 'SettingsUI')
+    build = Path(OUT, 'settings-ui')
+    archives = build / 'lib'
+    vs_cmake = Path(env['VSINSTALLDIR'], 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake')
+    path = env.get('Path') or env.get('PATH')
+    cmake = shutil.which('cmake', path=path) or str(vs_cmake / 'CMake/bin/cmake.exe')
+    ninja = shutil.which('ninja', path=path) or str(vs_cmake / 'Ninja/ninja.exe')
+    if not (build / 'build.ninja').is_file():
+        subprocess.run([cmake, '-S', source, '-B', build, '-G', 'Ninja',
+                        '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_TRY_COMPILE_CONFIGURATION=Release',
+                        '-DCMAKE_MAKE_PROGRAM=' + ninja, '-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=' + str(archives)],
+                       env=env, check=True)
+    subprocess.run([cmake, '--build', build, '--target', 'SettingsView'], env=env, check=True)
+    return [archives / name for name in ('SettingsView.lib', 'rmlui.lib', 'freetype.lib')]
+
+
 def link_all(units, env, debug=False):
     bindir = os.path.join(env['VCToolsInstallDir'], 'bin', 'Hostx64', 'x64')
     libdir = os.path.join(OUT, 'lib')
@@ -391,6 +408,7 @@ def link_all(units, env, debug=False):
         syslibs.append('delayimp')
     else:
         syslibs += ['dinput8', 'dsound']
+    libs.extend(build_settings_ui(env))
     rsp = os.path.join(OUT, 'link.rsp')
     open(rsp, 'w').write('\n'.join([f'"{o}"' for o in byproj.get('Oblivion', [])] + [f'"{l}"' for l in libs] +
                                     [l + '.lib' for l in syslibs] +

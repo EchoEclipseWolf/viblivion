@@ -32,6 +32,9 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00595380 XB1.2.1 0x822F8F50 PC1.2 0x005952E0 PC1.1 0x00588100 PC1.0 0x005882B0 XB1.0 ?.
     static bool Create();
+#ifndef XENON
+    static void SaveVolumes();
+#endif
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00595190 XB1.2.1 0x822F9640 PC1.2 0x005950F0 PC1.1 0x00588460 PC1.0 0x00588610 XB1.0 ?.
     virtual void AttachTileByID(SInt32 id, Tile* tile);

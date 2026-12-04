@@ -163,6 +163,7 @@
 #ifdef TES4_GAMEPAD_UI
 #include "Oblivion/Interface/PadKeyboardMenu.h"
 #endif
+#include "Oblivion/Interface/SettingsMenu.h"
 #include "Oblivion/Interface/Tile.h"
 #include "Oblivion/Interface/Tile3D.h"
 #include "Oblivion/Interface/TileImage.h"
@@ -322,6 +323,10 @@ Menu* MenuManager::CreateMenuByClass(SInt32 aiMenuClass)
 {
     switch (aiMenuClass)
     {
+#if defined(TES4_PTR64) && !defined(XENON)
+    case SettingsMenu::CLASS:
+        return new SettingsMenu;
+#endif
     case 0x3E9:
         return new MessageMenu;
     case 0x3FF:

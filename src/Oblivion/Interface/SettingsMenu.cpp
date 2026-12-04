@@ -1,0 +1,286 @@
+#include "Oblivion/Interface/SettingsMenu.h"
+
+#if defined(TES4_PTR64) && !defined(XENON)
+#include <algorithm>
+#include "Oblivion/AI/PlayerCharacter.h"
+#include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/Menus/AudioMenu.h"
+#include "Oblivion/Interface/Menus/VideoMenu.h"
+#include "Oblivion/Misc/Main.h"
+#include "TESShared/Renderer.h"
+
+namespace {
+// An empty modal gives the game its usual pause and input ownership. RmlUi draws every visible control.
+const char modal[] = "<menu name=\"QuickSettings\"><class>1031</class><stackingtype>&no_click_past;</stackingtype>"
+                     "<explorefade>0.03</explorefade></menu>";
+
+std::string Text(Tile* tile, int trait = Tile::eString)
+{
+    const char* text = tile ? tile->GetString(trait) : nullptr;
+    return text ? text : "";
+}
+
+std::string Label(Tile* root, const std::string& name, const char* fallback)
+{
+    std::string label = Text(Tile::SearchForTileByName(root, name.c_str()));
+    while (!label.empty() && (label.back() == ':' || label.back() == ' '))
+        label.pop_back();
+    return label.empty() ? fallback : label;
+}
+}
+
+bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
+{
+    Controls* controls = appMain->GetControls();
+    bool toggle = controls->GetKeyboardButton(0x57, 1) != 0; // F11, pressed this frame.
+    Tile* root = Tile::GetMenuByClass(CLASS);
+    if (root)
+    {
+        settingsui::SetForeground(ui.GetEnterStackTop() == CLASS);
+        if (ui.GetEnterStackTop() != CLASS)
+            return root->GetMenu()->xFadeState == FADING_OUT;
+        SettingsMenu* menu = static_cast<SettingsMenu*>(root->GetMenu());
+        if (toggle || controls->GetKeyboardButton(0x01, 1))
+            menu->Close();
+        else
+        {
+            if (menu->source && menu->source != Tile::GetMenuByClass(menu->tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu))
+                menu->SetTab(menu->tab);
+            settingsui::SetScale(ui.QUIScale());
+#ifdef TES4_GAMEPAD_UI
+            const bool mouse = !Controls::PadUI();
+#else
+            const bool mouse = true;
+#endif
+            settingsui::Pointer(ui.GetCursorX() / ui.GetScreenWidth(), ui.GetCursorY() / ui.GetScreenHeight(),
+                controls->GetMouseButton(0, 0) != 0, -ui.GetMouseWheel() / 120.0f, mouse);
+            ui.GetCursor()->Set(Tile::eVisible, 1.0f);
+            switch (settingsui::TakeAction())
+            {
+            case settingsui::Action::Close: menu->Close(); return true;
+            case settingsui::Action::Video: if (menu->tab != Video) menu->SetTab(Video); break;
+            case settingsui::Action::Audio: if (menu->tab != Audio) menu->SetTab(Audio); break;
+            default: break;
+            }
+            settingsui::RefreshValues();
+        }
+        return true;
+    }
+    if (!toggle || (ui.GetMenuMode() != 1 && ui.GetMenuMode() != 2)
+        || ui.GetEnterStack(8) || Interface::IsConsoleVisible()
+        || Interface::IsMenuIDVisible(Interface::eLoadingMenu, FADE_NOT_HIDDEN))
+        return false;
+    Open(ui);
+    return true;
+}
+
+void SettingsMenu::Open(InterfaceManager& ui)
+{
+    const Tab initial = ui.GetEnterStackTop() == Interface::eAudioMenu ? Audio : Video;
+    float depth = Tile::GetMaximumDepth();
+    settingsui::SetScale(ui.QUIScale());
+    if (!settingsui::Open()) return;
+    Tile* root = ui.GetMenusRoot()->ReadXMLText("QuickSettings.xml", modal);
+    if (!root) { settingsui::Close(); return; }
+    SettingsMenu* menu = dynamic_cast<SettingsMenu*>(root->GetMenu());
+    if (!menu)
+    {
+        delete root;
+        settingsui::Close();
+        return;
+    }
+    menu->SetMenuTile(static_cast<TileMenu*>(root));
+    root->Set(Tile::eDepth, depth);
+    menu->SetTab(initial);
+    menu->PrepForVisibility(false);
+}
+
+SettingsMenu::~SettingsMenu()
+{
+    if (settingsui::IsOpen()) settingsui::Close();
+    ReleaseSource();
+}
+
+void SettingsMenu::ReleaseSource()
+{
+    items.clear();
+    if (ownsSource && Tile::GetMenuByClass(tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu) == source)
+        delete source;
+    source = nullptr;
+    ownsSource = false;
+}
+
+void SettingsMenu::Close()
+{
+    if (xFadeState == FADING_OUT)
+        return;
+    if (settingsui::IsOpen()) settingsui::Close();
+    ReleaseSource();
+    pMenu->Set(Tile::eVisible, 2.0f);
+    pMenu->Set(0x1772, 2.0f); // The normal menu stack pops now and deletes the tiles after the fade.
+    StartFadeOut();
+}
+
+void SettingsMenu::SetTab(Tab next)
+{
+    ReleaseSource();
+    tab = next;
+    const int id = tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu;
+    source = Tile::GetMenuByClass(id);
+    if (!source)
+    {
+        // Borrow an open stock page, including its pending changes. Otherwise create its native controls
+        // once and take the private page out of input, drawing and the menu manager's idle traversal.
+        const bool created = tab == Video ? VideoMenu::Create() : AudioMenu::Create();
+        source = Tile::GetMenuByClass(id);
+        ownsSource = source != nullptr;
+        if (source && created)
+        {
+            Menu* native = source->GetMenu();
+            InterfaceManager::ClearTimer(native);
+            InterfaceManager::Instance(false, true)->PopFromEnterStack(id, true);
+            native->SetIsModal(0);
+            native->xFadeState = FADE_HIDDEN;
+            source->Set(Tile::eVisible, 1.0f);
+            source->SetParent(nullptr, nullptr);
+        }
+        else
+            ReleaseSource();
+    }
+    if (source)
+    {
+        if (tab == Video)
+            AddVideoItems();
+        else
+            AddAudioItems();
+    }
+    // Overlay-only controls can append an Item here with their own read/change callbacks.
+    settingsui::Populate(tab == Audio, items);
+}
+
+void SettingsMenu::AddSlider(const std::string& label, Tile* bar, bool percent, std::function<void()> apply)
+{
+    if (!bar)
+        return;
+    items.push_back({label, true, [bar, percent] {
+        return std::to_string((int)(bar->GetFloat(Tile::eUser7) + 0.5f)) + (percent ? "%" : "");
+    }, [bar, percent, apply](int dir) {
+        float step = percent ? 5.0f : 1.0f;
+        bar->Set(Tile::eUser5, dir * step);
+        bar->Set(Tile::eUser5, 0.0f);
+        apply();
+    }, [bar] { return bar->GetFloat(Tile::eUser13) != 1.0f; }});
+}
+
+void SettingsMenu::AddAudioItems()
+{
+    auto* audio = static_cast<AudioMenu*>(source->GetMenu());
+    static const struct { const char* key; const char* label; int id; } volumes[] = {
+        {"master", "Master Volume", AudioMenu::eMasterScrollBar}, {"music", "Music Volume", AudioMenu::eMusicScrollBar},
+        {"voice", "Voice Volume", AudioMenu::eVoiceScrollBar}, {"effect", "Effects Volume", AudioMenu::eEffectsScrollBar},
+        {"foot", "Footstep Volume", AudioMenu::eFootStepsScrollBar}
+    };
+    for (const auto& volume : volumes)
+        AddSlider(Label(source, std::string("audio_") + volume.key + "_label", volume.label),
+            audio->GetTileByID(volume.id), true, [audio] {
+                audio->DoIdle();
+                AudioMenu::SaveVolumes();
+            });
+}
+
+void SettingsMenu::AddVideoItems()
+{
+    auto* video = static_cast<VideoMenu*>(source->GetMenu());
+    const char* section = "Resolution";
+    for (int index = 0; ; ++index)
+    {
+        const char* portLabel = nullptr;
+        int leftID = 0, trait = 0;
+        const char* key = VideoMenu::SettingsRow(index, portLabel, leftID, trait);
+        if (!key)
+            break;
+        const std::string prefix = std::string("video_") + key;
+        if (!strcmp(key, "uiscale")) section = "Display";
+        else if (!strcmp(key, "antialias")) section = "Rendering";
+        else if (!strcmp(key, "fov")) section = "View distance";
+        else if (!strcmp(key, "texsize")) section = "Detail";
+        else if (!strcmp(key, "intshad")) section = "Shadows and lighting";
+        else if (!strcmp(key, "water_detail")) section = "Water and effects";
+        if (portLabel)
+        {
+            bool window = !strcmp(key, "window");
+            bool stepper = !window && strcmp(key, "showfps") && strcmp(key, "vsync") && strcmp(key, "adaptive");
+            items.push_back({portLabel, stepper, [this, trait] { return Text(source, trait); },
+                [video, leftID, window](int dir) {
+                    video->DoPortClick(leftID + (dir > 0));
+                    if (window) video->ApplySelection();
+                    else Renderer::bApplyDisplay = true;
+                }, {}, section});
+            continue;
+        }
+        const std::string label = Label(source, prefix + "_label", key);
+        auto find = [&](const char* suffix) { return Tile::SearchForTileByName(source, (prefix + suffix).c_str()); };
+        auto apply = [video] { video->DoIdle(); video->ApplySelection(); };
+        if (Tile* bar = find("_slider"))
+        {
+            AddSlider(label, bar, strcmp(key, "intshad") && strcmp(key, "extshad"), apply);
+            items.back().section = section;
+        }
+        else if (Tile* button = find("_button"))
+        {
+            items.push_back({label, false, [button] { return Text(button); }, [button, video, apply](int) {
+                video->DoClick((int)button->GetFloat(Tile::eID), button);
+                apply();
+            }, [button] { return button->GetFloat(Tile::eUser1) != 1.0f; }, section});
+        }
+        else
+        {
+            Tile* left = find("_left"), *right = find("_right"), *value = find("_text");
+            if (left && right && value)
+                items.push_back({label, true, [value] { return Text(value); }, [left, right, video, apply](int dir) {
+                    Tile* button = dir < 0 ? left : right;
+                    video->DoClick((int)button->GetFloat(Tile::eID), button);
+                    apply();
+                }, {}, section});
+        }
+    }
+    // Display switches come first. Preserve Oblivion's order within each section.
+    auto display = std::find_if(items.begin(), items.end(), [](const settingsui::Item& i) { return i.section == "Display"; });
+    auto after = std::find_if(display, items.end(), [](const settingsui::Item& i) { return i.section != "Display"; });
+    std::rotate(items.begin(), display, after);
+}
+
+bool SettingsMenu::DoKey(SInt32 key)
+{
+    using settingsui::Key;
+    switch ((UInt32)key)
+    {
+    case 0x80000001: settingsui::Navigate(Key::Left); break;
+    case 0x80000002: settingsui::Navigate(Key::Right); break;
+    case 0x80000003: settingsui::Navigate(Key::Up); break;
+    case 0x80000004: settingsui::Navigate(Key::Down); break;
+    case 0x80000008: settingsui::Navigate(Key::Confirm); break;
+    case 9: settingsui::Navigate(Key::SwitchTab); break;
+    default: break;
+    }
+    return true;
+}
+
+bool SettingsMenu::DoGamepad(Interface::enumGamepadButtons button, float)
+{
+    if (InterfaceManager::Instance(false, true)->GetEnterStackTop() != CLASS) return false;
+    using settingsui::Key;
+    switch (button)
+    {
+    case Interface::eButtonDPadUp: settingsui::Navigate(Key::Up); break;
+    case Interface::eButtonDPadDown: settingsui::Navigate(Key::Down); break;
+    case Interface::eButtonDPadLeft: settingsui::Navigate(Key::Left); break;
+    case Interface::eButtonDPadRight: settingsui::Navigate(Key::Right); break;
+    case Interface::eButtonA: settingsui::Navigate(Key::Confirm); break;
+    case Interface::eButtonB: Close(); break;
+    case Interface::eButtonLB: case Interface::eButtonRB: settingsui::Navigate(Key::SwitchTab); break;
+    default: break;
+    }
+    return true;
+}
+#endif

@@ -1581,6 +1581,10 @@
 				>
 			</File>
 			<File
+				RelativePath="Oblivion\Interface\SettingsMenu.cpp"
+				>
+			</File>
+			<File
 				RelativePath="Oblivion\Interface\PadKeyboardMenu.cpp"
 				>
 			</File>
