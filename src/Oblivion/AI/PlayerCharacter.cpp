@@ -419,6 +419,11 @@ SettingT<INISettingCollection> fJoystickLookLRMult("fJoystickLookLRMult:Controls
 #ifdef TES4_GAMEPAD_UI
 // Stick look's own sensitivity (Controls menu), in place of fMouseSensitivity; the default is that one's.
 SettingT<INISettingCollection> fJoystickLookSensitivity("fJoystickLookSensitivity:Controls", 0.002f);
+// Move along the stick's angle rather than the nearest of 8 directions (HighProcess::Move).
+SettingT<INISettingCollection> bAnalogMovement("bAnalogMovement:Controls", true);
+// Stick look starts at fJoystickLookAccelStart of full speed and reaches it after fJoystickLookAccelTime seconds held.
+SettingT<INISettingCollection> fJoystickLookAccelStart("fJoystickLookAccelStart:Controls", 0.5f);
+SettingT<INISettingCollection> fJoystickLookAccelTime("fJoystickLookAccelTime:Controls", 0.4f);
 #endif
 // INIT PC1.2.1 0x009FE120 XB1.2.1 ? PC1.2 0x009FDE40 PC1.1 0x009D1440 PC1.0 0x009C1270 XB1.0 ?.
 // DEST PC1.2.1 0x00A25B90 XB1.2.1 ? PC1.2 0x00A258B0 PC1.1 0x009F9F90 PC1.0 0x009E8910 XB1.0 ?.
@@ -4713,6 +4718,9 @@ float fHorseAlpha = 1.0f;
 
 // GLOBAL PC1.2.1 0x00B14E58 XB1.2.1 ? PC1.2 0x00B14E58 PC1.1 0x00AD5660 PC1.0 0x00AC0070 XB1.0 ?. Name src: OR PDB
 float fPCMoveScale = 1.0f;
+#ifdef TES4_GAMEPAD_UI
+static float g_fStickLookHeld = 0.0f;   // seconds the look stick has been off centre
+#endif
 
 // GLOBAL PC1.2.1 0x00B14E5C XB1.2.1 ? PC1.2 0x00B14E5C PC1.1 0x00AD5664 PC1.0 0x00AC0074 XB1.0 ?. Name src: OR PDB
 float fPCTurnScale = 1.0f;
@@ -4962,6 +4970,17 @@ void PlayerCharacter::Update(float afDelta)
         fAxisX = 0.0f;
     float fStickX = fAxisX * fJoystickLookLRMult.uValue.f;
     float fStickY = fAxisY * fJoystickLookUDMult.uValue.f;
+    float fAccelTime = fJoystickLookAccelTime.uValue.f;
+    if (fAxisX == 0.0f && fAxisY == 0.0f)
+        g_fStickLookHeld = 0.0f;
+    else if (fAccelTime > 0.0f)
+    {
+        g_fStickLookHeld = min(g_fStickLookHeld + afDelta, fAccelTime);
+        float fStart = fJoystickLookAccelStart.uValue.f;
+        float fScale = fStart + (1.0f - fStart) * (g_fStickLookHeld / fAccelTime);
+        fStickX *= fScale;
+        fStickY *= fScale;
+    }
 #ifdef TES4_FPS_UNLOCK
     // A turn rate, not a step per frame: as fast at any frame rate as at the 60 fps the sensitivity was set at.
     fStickX *= afDelta * 60.0f;
@@ -5218,7 +5237,10 @@ void PlayerCharacter::Update(float afDelta)
             if (fPCMoveScale > 1.0f)
                 fPCMoveScale = 1.0f;
 #ifdef TES4_GAMEPAD_UI
-            if (absX * absX + absY * absY > 0x62 * 0x62)   // by tilt, so a full diagonal runs too
+            // By raw tilt, before the move multipliers (capped under 0.98), so a full push on a round gate runs.
+            SInt32 iRawX = pControls->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u);
+            SInt32 iRawY = pControls->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u);
+            if (iRawX * iRawX + iRawY * iRawY >= 90 * 90)
 #else
             if (absX > 0x62 || absY > 0x62)
 #endif
