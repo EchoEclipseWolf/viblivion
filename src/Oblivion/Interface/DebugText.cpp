@@ -50,9 +50,16 @@ struct FrameSample
     UInt32 frame;
 };
 
+// The counter in two halves around the bar, so the bar stays put as the numbers change width.
+static void PrintFrameCounter(float afBarX, float afGap, float afY, const char* apFps, const char* apMs)
+{
+    Interface::Print(apFps, afBarX - afGap, afY, 3, -1);
+    Interface::Print(apMs, afBarX, afY, 1, -1);
+}
+
 void DebugText::DrawFrameCounter()
 {
-    static float lastX;
+    static float lastX, lastGap;
     static bool sampling;
     if (!bShowFPS.uValue.b && !sampling)
         return;
@@ -64,7 +71,7 @@ void DebugText::DrawFrameCounter()
     if (!bShowFPS.uValue.b)
     {
         if (lastX)
-            Interface::Print("", lastX, y, 3, -1);
+            PrintFrameCounter(lastX, lastGap, y, "", "");
         history.clear();
         lastX = 0;
         lastRefresh = 0;
@@ -100,17 +107,26 @@ void DebugText::DrawFrameCounter()
         return;
     lastRefresh = now.QuadPart;
     const double meanMs = elapsedMs / frames;
-    char line[80];
-    sprintf(line, "%.1f FPS  |  %.2f ms avg", 1000.0 / meanMs, meanMs);
+    char fps[40], ms[40];
+    sprintf(fps, "%.1f FPS", 1000.0 / meanMs);
+    sprintf(ms, "|  %.2f ms avg", meanMs);
 
+    // The bar sits a widest frame time in from the right edge, two spaces after the FPS.
+    Font* font = FontManager::Instance()->GetFont(3 - 1);
+    float widest = 0.0f, spaced = 0.0f, unspaced = 0.0f, height = 0.0f;
+    font->GetStringDimensions("|  888.88 ms avg", widest, height, -1, 2147483648.0f, false, 0);
+    font->GetStringDimensions("|  |", spaced, height, -1, 2147483648.0f, false, 0);
+    font->GetStringDimensions("||", unspaced, height, -1, 2147483648.0f, false, 0);
     const float aspectScale = 0.75f * Renderer::GetScreenWidth() / Renderer::GetScreenHeight();
-    const float x = 640.0f + (InterfaceManager::GetScreenWidth() * 0.5f - 16.0f) / aspectScale;
-    if (lastX && lastX != x)
-        Interface::Print("", lastX, y, 3, -1);
+    const float x = 640.0f + (InterfaceManager::GetScreenWidth() * 0.5f - 16.0f - widest) / aspectScale;
+    const float gap = (spaced - unspaced) / aspectScale;
+    if (lastX && (lastX != x || lastGap != gap))
+        PrintFrameCounter(lastX, lastGap, y, "", "");
     bPrintingFrameCounter = true;
-    Interface::Print(line, x, y, 3, -1);
+    PrintFrameCounter(x, gap, y, fps, ms);
     bPrintingFrameCounter = false;
     lastX = x;
+    lastGap = gap;
 }
 
 // FUNCTION PC1.2.1 0x00571F70 XB1.2.1 0x826176E0 PC1.2 0x00571E90 PC1.1 0x005651D0 PC1.0 0x005653B0 XB1.0 ?.
