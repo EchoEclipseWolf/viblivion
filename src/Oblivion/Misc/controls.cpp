@@ -1501,7 +1501,7 @@ void Controls::LoadControls()
 
 #ifdef TES4_GAMEPAD_UI
 // The Xbox 360 game's pad layout (its default cPadControlMap) on this joystick's buttons (Port/SDL/InputSDL.cpp):
-// Pad: A activate, B menus, X ready, Y jump, triggers attack/block, bumpers cast/grab (Switch: B jump, X menus, Y ready).
+// Pad: A activate, B menus, X ready, Y jump, triggers attack/block, bumpers cast/grab; the Switch by label (InputSDL.cpp).
 void Controls::SetXboxJoystickDefaults()
 {
     enum { A, B, X, Y, LB, RB, BACK, START, LS, RS, LT, RT };
@@ -1511,15 +1511,9 @@ void Controls::SetXboxJoystickDefaults()
     cControlMap[2][UACTN_ACTIVATE] = A;
     cControlMap[2][UACTN_BLOCK] = LT;
     cControlMap[2][UACTN_CAST] = RB;
-#ifdef __SWITCH__  // Switch-native, by label: B jumps, X opens the menus, Y readies the weapon
-    cControlMap[2][UACTN_RDYITEM] = Y;
-    cControlMap[2][UACTN_JUMP] = B;
-    cControlMap[2][UACTN_MENUMODE] = X;
-#else
     cControlMap[2][UACTN_RDYITEM] = X;
     cControlMap[2][UACTN_JUMP] = Y;
     cControlMap[2][UACTN_MENUMODE] = B;
-#endif
     cControlMap[2][UACTN_CROUCH] = LS;
     cControlMap[2][UACTN_TOGGLEPOV] = RS;
     cControlMap[2][UACTN_RESTMENU] = BACK;
@@ -1545,9 +1539,9 @@ void Controls::BindUnboundXboxJoystick()
     if (!(controlFlags & 1) || !port::InputPadIsController(0))
         return;
 #ifdef __SWITCH__
-    if (iSwitchPadLayout.uValue.i < 1)
+    if (iSwitchPadLayout.uValue.i < 2)   // 2: the 360's letters (1 had B jump, X menus, Y ready)
     {
-        iSwitchPadLayout.uValue.i = 1;
+        iSwitchPadLayout.uValue.i = 2;
         SetXboxJoystickDefaults();
     }
 #endif
