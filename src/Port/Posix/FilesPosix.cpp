@@ -1099,9 +1099,9 @@ void _makepath(char* path, const char* drive, const char* dir, const char* fname
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Shell folders. Documents and Local AppData both live in $XDG_DATA_HOME/viblivion (macOS: Application Support;
-// TES4_USER_DIR overrides), so
-// saves land in .../viblivion/My Games/Oblivion and plugins.txt in .../viblivion/Local/Oblivion.
+// Shell folders, the first that applies: TES4_USER_DIR; the folder older builds used ($XDG_DATA_HOME/viblivion, macOS
+// Application Support/viblivion), so their saves stay put; the original game's Proton prefix when the binary sits in a
+// Steam library that has one (the game's own ini, saves and plugins.txt, as on Windows); else the game folder.
 static void MakePath(const std::string& p)
 {
     for (size_t i = 1; i <= p.size(); ++i)
@@ -1109,28 +1109,70 @@ static void MakePath(const std::string& p)
             mkdir(p.substr(0, i).c_str(), 0755);
 }
 
+static bool IsDirectory(const std::string& p)
+{
+    struct stat st;
+    return !stat(p.c_str(), &st) && S_ISDIR(st.st_mode);
+}
+
+static const char kProtonUser[] = "users/steamuser";   // Proton's account in every prefix
+
+// drive_c of the Proton prefix Steam made for Oblivion (GOTY 22330, GOTY Deluxe 900883) in the library holding the
+// binary, preferring one that already has saves; empty when there is none.
+static std::string ProtonDriveC(const std::string& akExeDir)
+{
+    size_t i = akExeDir.find("/steamapps/common/");
+    if (i == std::string::npos)
+        return std::string();
+    std::string kFirst;
+    for (const char* pId : {"22330", "900883"})
+    {
+        std::string kDrive = akExeDir.substr(0, i) + "/steamapps/compatdata/" + pId + "/pfx/drive_c";
+        if (!IsDirectory(kDrive))
+            continue;
+        if (IsDirectory(kDrive + "/" + kProtonUser + "/Documents/My Games/Oblivion"))
+            return kDrive;
+        if (kFirst.empty())
+            kFirst = kDrive;
+    }
+    return kFirst;
+}
+
 HRESULT SHGetFolderPathA(HWND, int csidl, HANDLE, DWORD, LPSTR pszPath)
 {
-    std::string kBase;
+    std::string kBase, kLegacy;
+    bool bWine = false;
+#ifdef __APPLE__
+    if (const char* h = getenv("HOME"))
+        kLegacy = std::string(h) + "/Library/Application Support/viblivion";
+#else
+    if (const char* x = getenv("XDG_DATA_HOME"))
+        kLegacy = std::string(x) + "/viblivion";
+    else if (const char* h = getenv("HOME"))
+        kLegacy = std::string(h) + "/.local/share/viblivion";
+#endif
     if (const char* e = getenv("TES4_USER_DIR"))
         kBase = e;
-#ifdef __APPLE__
-    else if (const char* h = getenv("HOME"))
-        kBase = std::string(h) + "/Library/Application Support/viblivion";
-#else
-    else if (const char* x = getenv("XDG_DATA_HOME"))
-        kBase = std::string(x) + "/viblivion";
-    else if (const char* h = getenv("HOME"))
-        kBase = std::string(h) + "/.local/share/viblivion";
-#endif
+    else if (!kLegacy.empty() && IsDirectory(kLegacy))
+        kBase = kLegacy;
     else
+    {
+        char acExe[PATH_MAX];
+        std::string kExeDir(acExe, GetModuleFileNameA(0, acExe, sizeof(acExe)));
+        kExeDir = kExeDir.substr(0, kExeDir.find_last_of('/'));
+        kBase = ProtonDriveC(kExeDir);
+        bWine = !kBase.empty();
+        if (!bWine)
+            kBase = kExeDir;
+    }
+    if (kBase.empty())
         return E_FAIL;
     switch (csidl & 0xFF)
     {
-    case CSIDL_PERSONAL: break;
-    case CSIDL_LOCAL_APPDATA: kBase += "/Local"; break;
-    case CSIDL_APPDATA: kBase += "/Roaming"; break;
-    case CSIDL_COMMON_APPDATA: kBase += "/Common"; break;
+    case CSIDL_PERSONAL: kBase += bWine ? "/" + std::string(kProtonUser) + "/Documents" : ""; break;
+    case CSIDL_LOCAL_APPDATA: kBase += bWine ? "/" + std::string(kProtonUser) + "/AppData/Local" : "/Local"; break;
+    case CSIDL_APPDATA: kBase += bWine ? "/" + std::string(kProtonUser) + "/AppData/Roaming" : "/Roaming"; break;
+    case CSIDL_COMMON_APPDATA: kBase += bWine ? "/ProgramData" : "/Common"; break;
     default: return E_FAIL;
     }
     MakePath(kBase);

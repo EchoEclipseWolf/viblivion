@@ -99,8 +99,10 @@ VIBLIVION-README.txt with the steps. Every platform needs Vulkan 1.2.
 - Switch: extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew
   Menu, opened by holding R while starting a game.
 
-Saves go to the original game's folder on Windows, ~/.local/share/viblivion on Linux and
-~/Library/Application Support/viblivion on macOS.
+Saves, Oblivion.ini and Plugins.txt are the original game's: My Games\Oblivion on Windows, and on Linux the Steam
+Proton prefix of a Steam install. Elsewhere they go in the game folder. A folder an earlier build made
+(~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and TES4_USER_DIR overrides
+all of these.
 
 ## Settings
 

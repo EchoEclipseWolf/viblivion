@@ -37,7 +37,8 @@ Needs the original 2006 Oblivion, not Oblivion Remastered.
      tar -xzf viblivion-{version}-{platform}.tar.gz -C /path/to/Oblivion
 2. Run ./Oblivion64 in that folder.
 
-Saves go to ~/.local/share/viblivion. Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and Vulkan 1.2.
+Saves are the original game's in a Steam install (its Proton prefix), otherwise in the game folder.
+Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and Vulkan 1.2.
 """,
     'macos': """viblivion {version}
 
@@ -48,7 +49,7 @@ Needs the original 2006 Oblivion, not Oblivion Remastered.
      xattr -dr com.apple.quarantine /path/to/that/folder
 3. Double-click Oblivion64.
 
-Saves go to ~/Library/Application Support/viblivion. Needs macOS 13.3 or newer.
+Saves go in the game folder. Needs macOS 13.3 or newer.
 """,
 }
 
