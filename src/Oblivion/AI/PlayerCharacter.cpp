@@ -4953,8 +4953,15 @@ void PlayerCharacter::Update(float afDelta)
     SInt32 imouseY = pControls->GetMouseAxis(2);
     SInt32 imouseZ = pControls->GetMouseAxis(3);
 #ifdef TES4_GAMEPAD_UI  // the stick stays a float delta, turned by fJoystickLookSensitivity where the mouse's applies
-    float fStickX = pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f;
-    float fStickY = pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f;
+    float fAxisX = (float)pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u);
+    float fAxisY = (float)pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u);
+    // Cardinal snap: within about 8.5 degrees of an axis the look runs straight along it.
+    if (fabsf(fAxisY) < fabsf(fAxisX) * 0.15f)
+        fAxisY = 0.0f;
+    else if (fabsf(fAxisX) < fabsf(fAxisY) * 0.15f)
+        fAxisX = 0.0f;
+    float fStickX = fAxisX * fJoystickLookLRMult.uValue.f;
+    float fStickY = fAxisY * fJoystickLookUDMult.uValue.f;
 #ifdef TES4_FPS_UNLOCK
     // A turn rate, not a step per frame: as fast at any frame rate as at the 60 fps the sensitivity was set at.
     fStickX *= afDelta * 60.0f;
