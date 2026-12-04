@@ -37,8 +37,6 @@ namespace FpsUnlock
     void Init();
     // After INI load and bhkWorld::iUpdateType: picks the physics mode.
     void ApplyPhysicsSettings();
-    // Main::OnIdle, before the frame timer sample: waits out the iMaxFPS period.
-    void LimitFrame();
     // Main::OnIdle, after the frame's physics steps are planned.
     void FrameStats(float afGameDelta, UInt32 auiPhysicsSteps);
     // Renderer::Init: iRefreshRate if the display has it at this resolution, else 0 (driver default).

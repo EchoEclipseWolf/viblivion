@@ -47,7 +47,7 @@ namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
 #include <intrin.h>
 #include "Port/Platform.h"
 
-SettingT<INISettingCollection> iMaxFPS("iMaxFPS:Display", 0);
+extern SettingT<INISettingCollection> iMaxFPS;
 SettingT<INISettingCollection> bPhysicsInterpolation("bPhysicsInterpolation:HAVOK", true);
 SettingT<INISettingCollection> bFPSLog("bFPSLog:General", false);
 SettingT<INISettingCollection> iRefreshRateSetting("iRefreshRate:Display", 0);
@@ -139,37 +139,6 @@ UInt32 FpsUnlock::QRefreshRate(UInt32 auiWidth, UInt32 auiHeight)
     }
     return 0;
 #endif
-}
-
-void FpsUnlock::LimitFrame()
-{
-    static LONGLONG s_iNext;
-    UInt32 uiFps = iMaxFPS.uValue.u;
-    if (!uiFps || uiFps > 1000 || !s_kFreq.QuadPart)
-    {
-        s_iNext = 0;
-        return;
-    }
-    LONGLONG iPeriod = s_kFreq.QuadPart / uiFps;
-    LONGLONG inow = Now();
-    // First frame or over a period behind (load, hitch): restart the schedule rather than catch up.
-    if (!s_iNext || inow - s_iNext > iPeriod)
-    {
-        s_iNext = inow + iPeriod;
-        return;
-    }
-    for (;;)
-    {
-        LONGLONG iremain = s_iNext - Now();
-        if (iremain <= 0)
-            break;
-        double fms = (double)iremain * 1000.0 / (double)s_kFreq.QuadPart;
-        if (fms > 2.0)
-            Sleep((DWORD)(fms - 1.5));  // coarse wait, leaves ~1.5 ms for the spin
-        else
-            _mm_pause();
-    }
-    s_iNext += iPeriod;
 }
 
 void FpsUnlock::FrameStats(float afGameDelta, UInt32 auiPhysicsSteps)
