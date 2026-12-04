@@ -1,18 +1,28 @@
-# x86 build with the portable toolchains in .\toolchain (no Visual Studio install).
-#   vs2005 - VC++ 2005 Express RTM (cl 14.00.50727.42) -> Oblivion.sln
+# Build and install the x64 game. Use -Config Debug for source debugging or -Rebuild for a fresh compile.
+# -Win32 or a legacy x86 option selects the portable toolchains in .\toolchain.
+#   vs2005 - VC++ 2005 Express RTM (cl 14.00.50727.42) -> Oblivion.Win32.sln
 #   vc71   - VC++ Toolkit 2003 (cl 13.10.3052)        -> Havok.sln (via build_havok.py)
 #   psdk   - Platform SDK for Windows Server 2003 R2 (March 2006)
 #   dxsdk_oct2005 - DirectX 9.0 SDK (October 2005)
 # usage: powershell -File toolchain\build.ps1 [-Config "Release"|"Release GOG"] [-SkipHavok] [-Rebuild] [-FpsUnlock]
 param(
-    [string]$Config = "Release",
+    [ValidateSet('Release', 'Release GOG', 'Debug')][string]$Config = "Release",
     [switch]$SkipHavok,
     [switch]$Rebuild,
-    [switch]$FpsUnlock
+    [switch]$FpsUnlock,
+    [switch]$Win32
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $TC = $PSScriptRoot
+$legacy = $Win32 -or $SkipHavok -or $FpsUnlock -or ($PSBoundParameters.ContainsKey('Config') -and $Config -ne 'Debug')
+if ($legacy -and $Config -eq 'Debug') { throw 'Debug is available with the x64 build only.' }
+if (-not $legacy) {
+    $buildArgs = @('-I', (Join-Path $TC 'build_x64.py'), '--config', $Config, '--link')
+    if ($Rebuild) { $buildArgs += '--clean' }
+    & python @buildArgs
+    exit $LASTEXITCODE
+}
 $VS = Join-Path $TC "vs2005"
 $PSDK = Join-Path $TC "psdk"
 
@@ -39,7 +49,7 @@ if ($lastMode -ne $mode -and -not $Rebuild) {
 
 $vcbuildArgs = @("/useenv", "/nologo")
 if ($Rebuild) { $vcbuildArgs += "/rebuild" }
-$vcbuildArgs += @((Join-Path $Root "Oblivion.sln"), "$Config|Win32")
+$vcbuildArgs += @((Join-Path $Root "Oblivion.Win32.sln"), "$Config|Win32")
 $exe = Join-Path $Root "build\vs\$Config\Oblivion.exe"
 $start = Get-Date
 & (Join-Path $VS "VC\vcpackages\vcbuild.exe") @vcbuildArgs

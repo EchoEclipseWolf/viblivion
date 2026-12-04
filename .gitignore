@@ -1,4 +1,8 @@
 build/x64/
+build/x64-debug/
+build/x64-win32-debug/
+toolchain/ffmpeg/
+toolchain/install-dir.local.txt
 __pycache__/
 build/switch/
 build/nvk-switch/

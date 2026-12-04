@@ -28,7 +28,7 @@ endif()
 include(${TES4_SOURCES_CMAKE})
 file(GLOB_RECURSE TES4_VCPROJS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.vcproj)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-             ${CMAKE_SOURCE_DIR}/Oblivion.sln ${CMAKE_SOURCE_DIR}/Havok.sln ${TES4_VCPROJS})
+             ${CMAKE_SOURCE_DIR}/Oblivion.Win32.sln ${CMAKE_SOURCE_DIR}/Havok.sln ${TES4_VCPROJS})
 
 set(SRC ${CMAKE_SOURCE_DIR}/src)
 set(DEPS ${CMAKE_SOURCE_DIR}/toolchain/deps)

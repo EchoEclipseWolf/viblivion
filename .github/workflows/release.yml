@@ -80,9 +80,6 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
                   -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw 'no Visual Studio with the x64 C++ tools' }
-          $f = 'toolchain/vcvars64-dump.cmd'
-          (Get-Content $f -Raw).Replace('C:\Program Files\Microsoft Visual Studio\2022\Community', $vs) |
-            Set-Content -NoNewline $f
           "VS_DIR=$vs" >> $env:GITHUB_ENV
       - name: FFmpeg import libs
         shell: python

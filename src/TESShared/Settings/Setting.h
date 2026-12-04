@@ -364,7 +364,8 @@ bool SettingCollectionList<T>::WriteSettings()
         for (BSSimpleList<T*>* pcur = &SettingsA; pcur; pcur = pcur->m_pkNext)
         {
             T* setting = pcur->m_item;
-            bres &= this->WriteSetting(*setting);
+            if (setting)
+                bres &= this->WriteSetting(*setting);
         }
     }
     return bres;

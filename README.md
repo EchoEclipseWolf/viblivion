@@ -28,7 +28,10 @@ included.
 
 ### Windows
 
-Visual Studio 2022 with the "Desktop development with C++" workload, and Python 3.
+Install Python 3 and the "Desktop development with C++" workload in Visual Studio 2022 or 2026.
+The build selects the newest installation with the x64 C++ tools. Building FFmpeg from source also requires
+a WSL distribution with curl, xz-utils, make, nasm and mingw-w64. Pass `--distro NAME` to build_ffmpeg.py
+if your distribution is named something other than Ubuntu.
 
 ```
 python -I toolchain/tools/get_deps.py
@@ -38,7 +41,23 @@ python -I toolchain/build_x64.py --link
 
 Output: build/x64/Oblivion.exe, with SDL2.dll and OpenAL32.dll in build/x64/viblivion. The exe loads DLLs only from
 that folder and System32, so FFmpeg's DLLs (toolchain/ffmpeg/bin) and the Vulkan SDK's shaderc_shared.dll go there too.
-For a Visual Studio edition other than Community, edit the path in toolchain/vcvars64-dump.cmd.
+To precompile the original game shaders, set `OBLIVION_DIR` to the folder containing Data and put the directory
+containing shaderc_shared.dll on PATH before building. When switching compilers in an existing build, add
+`--clean` to the first build_x64.py invocation to rebuild the objects.
+
+For a local installation, put the absolute path of your Oblivion game folder on one line in
+`toolchain/install-dir.local.txt`. Once the runtime DLLs are installed, each successful full MSVC build
+replaces `Oblivion64.exe` in that folder. Open `Oblivion.sln` and build **Release | x64**, run
+`.\toolchain\build.ps1` in PowerShell, or run `python -I toolchain/build_x64.py --link`.
+With a local destination configured, the Python script also builds and installs when run without arguments.
+Use `--compile-only` for a compile check. The legacy x86 build uses `Oblivion.Win32.sln` and
+`.\toolchain\build.ps1 -Win32`.
+
+For source debugging, select **Debug | x64**, run `.\toolchain\build.ps1 -Config Debug`, or run
+`python -I toolchain/build_x64.py --config Debug --link`. The Debug configuration disables compiler
+optimization and keeps the reconstructed game's retail preprocessor definitions and runtime library.
+Its executable and matching `Oblivion.pdb` go in `build/x64-debug`. With a local install folder configured,
+the last full build supplies `Oblivion64.exe` there, and F5 launches it with that folder as the working directory.
 
 ### Linux
 

@@ -15,15 +15,6 @@
 #include "TESShared/Settings/XSettingsFile.h"
 #endif
 
-template <class T>
-T SettingT<T>::stCollection;
-
-// Name src: EXE.
-// FUNCTION PC1.2.1 0x009E44A0 XB1.2.1 ? PC1.2 0x009E41C0 PC1.1 0x009B3040 PC1.0 0x009A5260 XB1.0 ?.
-// FUNCTION PC1.2.1 0x00A1D240 XB1.2.1 ? PC1.2 0x00A1CF60 PC1.1 0x009F28F0 PC1.0 0x009E1270 XB1.0 ?.
-// GLOBAL PC1.2.1 0x00B11C40 XB1.2.1 ? PC1.2 0x00B11C40 PC1.1 0x00AF51B8 PC1.0 0x00ADC448 XB1.0 ? SettingT<BlendSettingCollection>::stCollection. Name src: OR PDB
-template BlendSettingCollection SettingT<BlendSettingCollection>::stCollection;
-
 namespace BlendHit
 {
 // ---- settings this TU defines (initializer order) ----

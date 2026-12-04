@@ -5,7 +5,7 @@ import os, re, sys
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOLUTIONS = (('Havok.sln', 'Release|Win32'), ('Oblivion.sln', 'Release GOG|Win32'))
+SOLUTIONS = (('Havok.sln', 'Release|Win32'), ('Oblivion.Win32.sln', 'Release GOG|Win32'))
 # Windows-only defines from the vcprojs; Win32Compat.h stands in for what they select.
 WIN_ONLY = {'WIN32', '_WINDOWS', '_WIN32', 'WINDOWS'}
 

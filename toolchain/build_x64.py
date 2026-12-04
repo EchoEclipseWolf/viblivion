@@ -1,9 +1,10 @@
-# Native x64 build with VS2022 (MSVC 14.4x), driven by the VS2005/VS2003 .vcproj files.
-#   python -I toolchain\build_x64.py                    compile what is out of date
+# Native x64 build with MSVC, driven by the VS2005/VS2003 .vcproj files.
+#   python -I toolchain\build_x64.py                    build and install when a local destination is configured
 #   python -I toolchain\build_x64.py -p NiMain,BSShared only these projects
 #   python -I toolchain\build_x64.py -f TESForm         only files whose path contains "TESForm"
 #   python -I toolchain\build_x64.py --link             also archive libs and link build\x64\Oblivion.exe
-#   python -I toolchain\build_x64.py --clean            delete build\x64 first
+#   python -I toolchain\build_x64.py --config Debug --link   source-level debug build in build\x64-debug
+#   python -I toolchain\build_x64.py --clean            rebuild the generated x64 outputs
 # Builds the SDL2/OpenAL platform layer (deps from toolchain\tools\get_deps.py) and copies SDL2.dll and
 # OpenAL32.dll next to the exe. TES4_SDL=0 builds the DirectX/Win32 platform into build\x64-win32.
 # SDL builds also define TES4_GAMEPAD_UI (controller-driven menus). Their DLLs go in build\x64\viblivion: the exe
@@ -11,14 +12,16 @@
 # Uses each vcproj's includes, defines, EH/RTTI and per-file settings; incremental via /sourceDependencies.
 # Results: build\x64\report.json and build\x64\<project>\log\*.log.
 # No DirectX SDK: the D3D9 vocabulary and D3DX math come from src/RHI (D3D9Defs.h, D3DXMath.h).
-import argparse, glob, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, glob, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TC = os.path.join(ROOT, 'toolchain')
 SDL = os.environ.get('TES4_SDL') != '0'
-OUT = os.path.join(ROOT, 'build', 'x64' if SDL else 'x64-win32')
+RELEASE_OUT = os.path.join(ROOT, 'build', 'x64' if SDL else 'x64-win32')
+OUT = RELEASE_OUT
 EXTRA_DEFINES = ['TES4_FPS_UNLOCK', 'TES4_OBSE', 'TES4_X64', 'TES4_PTR64', '_WIN32_WINNT=0x0601', 'WINVER=0x0601']
 DEPS = os.path.join(TC, 'deps')
 SDL_DIR = os.path.join(DEPS, 'SDL2-2.30.12')
@@ -26,7 +29,7 @@ OAL_DIR = os.path.join(DEPS, 'openal-soft-1.25.2-bin')
 SDL_INCLUDES = [os.path.join(SDL_DIR, 'include'), os.path.join(OAL_DIR, 'include'), os.path.join(DEPS, 'minimp3-48e3a08')]
 # OpenAL Soft's own import library is MinGW's, which link.exe cannot delay-load: link_all makes one from its .def.
 OAL_DEF = os.path.join(OAL_DIR, 'libs', 'Win64', 'OpenAL32.def')
-SDL_LIBS = [os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.lib'), os.path.join(OUT, 'lib', 'OpenAL32.lib')]
+SDL_LIB = os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.lib')
 SDL_DLLS = {'SDL2.dll': os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.dll'),
             'OpenAL32.dll': os.path.join(OAL_DIR, 'bin', 'Win64', 'soft_oal.dll')}
 if SDL:
@@ -38,12 +41,13 @@ FILE_DEFINES = {'hkBsdSocket.cpp': ['NO_STRICT']}
 FFMPEG = os.path.join(TC, 'ffmpeg')
 FFMPEG_FILES = ('BinkFFmpeg.cpp', 'MovieDecoder.cpp')
 FFMPEG_LIBS = ('avformat', 'avcodec', 'avutil', 'swscale')
+INSTALL_CONFIG = Path(TC, 'install-dir.local.txt')
 
 
 def load_env():
+    # IDE and terminal sessions can have different PATH and temporary directories.
+    # Keep a snapshot for the standalone tools, but initialize the compiler for this build.
     cache = os.path.join(OUT, 'env.json')
-    if os.path.exists(cache):
-        return json.load(open(cache))
     out = subprocess.run(['cmd.exe', '/c', os.path.join(TC, 'vcvars64-dump.cmd')], capture_output=True, text=True).stdout
     env = dict(l.split('=', 1) for l in out.splitlines() if '=' in l and not l.startswith('='))
     if 'VCToolsInstallDir' not in env:
@@ -54,9 +58,9 @@ def load_env():
 
 
 def projects():
-    """(name, vcproj path, configuration) for every project in Oblivion.sln and Havok.sln."""
+    """(name, vcproj path, configuration) for every project in the legacy solutions."""
     res = []
-    for sln, cfg in (('Havok.sln', 'Release|Win32'), ('Oblivion.sln', 'Release GOG|Win32')):
+    for sln, cfg in (('Havok.sln', 'Release|Win32'), ('Oblivion.Win32.sln', 'Release GOG|Win32')):
         text = open(os.path.join(ROOT, sln), encoding='utf-8-sig').read()
         for name, path in re.findall(r'Project\("[^"]*"\) = "([^"]+)", "([^"]+\.vcproj)"', text):
             res.append((name, os.path.join(ROOT, path), cfg))
@@ -67,9 +71,10 @@ def truthy(v):
     return v is not None and v.lower() in ('true', '1')
 
 
-def cl_flags(t):
+def cl_flags(t, debug=False):
     # /Zc:threadSafeInit-: VS2005 local statics (the decomp names their guard variables)
-    f = ['/O2', '/Oi', '/GF', '/Gy', '/Z7', '/MT', '/W3', '/bigobj', '/Zc:wchar_t', '/Zc:forScope', '/Zc:threadSafeInit-']
+    f = ['/Od', '/Ob0'] if debug else ['/O2', '/Oi', '/GF']
+    f += ['/Gy', '/Z7', '/MT', '/W3', '/bigobj', '/Zc:wchar_t', '/Zc:forScope', '/Zc:threadSafeInit-']
     eh = t.get('ExceptionHandling', '1')
     f.append('/EHsc' if eh in ('1', 'TRUE', 'true', '2') else '/EHs-c-')
     if t.get('RuntimeTypeInfo', 'true').lower() in ('false', '0'):
@@ -113,7 +118,7 @@ class Unit:
         return all(os.path.exists(p) and os.path.getmtime(p) <= t for p in files)
 
 
-def collect(selected, file_filter):
+def collect(selected, file_filter, debug=False):
     units = []
     for name, vcproj, cfgname in projects():
         rhi = name == 'Oblivion' and (not selected or 'RHI' in selected)
@@ -141,14 +146,14 @@ def collect(selected, file_filter):
             src = os.path.normpath(os.path.join(pdir, rel))
             if excluded or (selected and name not in selected) or (file_filter and file_filter.lower() not in src.lower()):
                 continue
-            flags = cl_flags(attrs) + ['/D' + d for d in FILE_DEFINES.get(os.path.basename(src), [])]
+            flags = cl_flags(attrs, debug) + ['/D' + d for d in FILE_DEFINES.get(os.path.basename(src), [])]
             finc = inc
             if os.path.basename(src) in FFMPEG_FILES:
                 flags.append('/DTES4_FFMPEG')
                 finc = inc + [os.path.join(FFMPEG, 'include')]
             units.append(Unit(name, pdir, src, flags, finc))
         if rhi:
-            units += rhi_units(flags_base=cl_flags(dict(tool.attrib)), inc=inc, file_filter=file_filter)
+            units += rhi_units(flags_base=cl_flags(dict(tool.attrib), debug), inc=inc, file_filter=file_filter)
     return units
 
 
@@ -205,23 +210,62 @@ def run(cmd, env, cwd=None):
     return p.returncode, p.stdout + p.stderr
 
 
+def clean_outputs():
+    # Runtime dependencies and local test installations can also live under OUT.
+    dirs = [name for name, _, _ in projects()] + ['RHI', 'lib', 'shader_precompile', 'VkShaders']
+    for name in dirs:
+        folder = Path(OUT, name)
+        if folder.is_dir():
+            shutil.rmtree(folder)
+    for name in ('env.json', 'report.json', 'link.rsp', 'link.log', 'Oblivion.exe', 'Oblivion.pdb', 'Oblivion.map'):
+        Path(OUT, name).unlink(missing_ok=True)
+
+
+def install_executable():
+    game = Path(INSTALL_CONFIG.read_text(encoding='utf-8-sig').strip())
+    if not game.is_absolute() or not (game / 'Data' / 'Oblivion.esm').is_file():
+        sys.exit(f'Invalid Oblivion install folder in {INSTALL_CONFIG}: {game}')
+    target = game / 'Oblivion64.exe'
+    # Stage on the destination volume so a failed or interrupted copy leaves the previous build usable.
+    with tempfile.NamedTemporaryFile(dir=game, prefix='Oblivion64-', suffix='.tmp', delete=False) as f:
+        staged = Path(f.name)
+    try:
+        shutil.copy2(Path(OUT, 'Oblivion.exe'), staged)
+        staged.replace(target)
+    except PermissionError as e:
+        sys.exit(f'Could not install {target}. Close the game and check folder permissions. {e}')
+    finally:
+        staged.unlink(missing_ok=True)
+    print(f'Installed {target}')
+
+
 def main():
+    global OUT
     ap = argparse.ArgumentParser()
+    ap.add_argument('--config', choices=('Debug', 'Release'), type=str.title, default='Release')
     ap.add_argument('-p', '--projects', default='')
     ap.add_argument('-f', '--files', default='')
     ap.add_argument('-j', '--jobs', type=int, default=os.cpu_count())
-    ap.add_argument('--link', action='store_true')
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--link', action='store_true')
+    mode.add_argument('--compile-only', action='store_true')
     ap.add_argument('--clean', action='store_true')
+    ap.add_argument('--clean-only', action='store_true')
     a = ap.parse_args()
-    if SDL and not all(os.path.exists(p) for p in SDL_INCLUDES + SDL_LIBS[:1] + [OAL_DEF] + list(SDL_DLLS.values())):
+    debug = a.config == 'Debug'
+    OUT = RELEASE_OUT + '-debug' if debug else RELEASE_OUT
+    if a.clean_only:
+        clean_outputs()
+        return
+    if SDL and not all(os.path.exists(p) for p in SDL_INCLUDES + [SDL_LIB, OAL_DEF] + list(SDL_DLLS.values())):
         sys.exit(r'TES4_SDL deps missing: run python -I toolchain\tools\get_deps.py --force')
-    if a.clean and os.path.isdir(OUT):
-        shutil.rmtree(OUT)
+    if a.clean:
+        clean_outputs()
     env = load_env()
     if not os.path.isdir(os.path.join(FFMPEG, 'include')):
         sys.exit('no FFmpeg in toolchain/ffmpeg: run python -I toolchain/tools/build_ffmpeg.py')
     cl = os.path.join(env['VCToolsInstallDir'], 'bin', 'Hostx64', 'x64', 'cl.exe')
-    units = collect(set(filter(None, a.projects.split(','))), a.files)
+    units = collect(set(filter(None, a.projects.split(','))), a.files, debug)
     todo = [u for u in units if not u.up_to_date()]
     print(f'{len(units)} units, {len(todo)} to compile ({a.jobs} jobs)', flush=True)
     t0 = time.time()
@@ -261,11 +305,14 @@ def main():
     print('error codes (files):', dict(sorted(codes.items(), key=lambda kv: -kv[1])))
     print('64-bit warnings:', {k: wcodes.get(k, 0) for k in ('C4311', 'C4312', 'C4302', 'C4267', 'C4244')})
 
-    if a.link:
+    local_install = SDL and INSTALL_CONFIG.is_file() and not (a.projects or a.files)
+    if a.link or (local_install and not a.compile_only):
         if fails:
             sys.exit(f'{len(fails)} units failed; not linking')
-        link_all(units, env)
+        link_all(units, env, debug)
         precompile_shaders(env)
+        if local_install:
+            install_executable()
 
 
 # Build-time SPIR-V of the game's shader packages (build/x64/VkShaders, installed next to the exe) so a first launch
@@ -311,7 +358,7 @@ def precompile_shaders(env):
     open(stamp, 'w').write(key)
 
 
-def link_all(units, env):
+def link_all(units, env, debug=False):
     bindir = os.path.join(env['VCToolsInstallDir'], 'bin', 'Hostx64', 'x64')
     libdir = os.path.join(OUT, 'lib')
     os.makedirs(libdir, exist_ok=True)
@@ -346,11 +393,13 @@ def link_all(units, env):
         syslibs += ['dinput8', 'dsound']
     rsp = os.path.join(OUT, 'link.rsp')
     open(rsp, 'w').write('\n'.join([f'"{o}"' for o in byproj.get('Oblivion', [])] + [f'"{l}"' for l in libs] +
-                                    [l + '.lib' for l in syslibs] + ([f'"{l}"' for l in SDL_LIBS] if SDL else []) +
+                                    [l + '.lib' for l in syslibs] +
+                                    ([f'"{SDL_LIB}"', f'"{os.path.join(libdir, "OpenAL32.lib")}"'] if SDL else []) +
                                     [f'"{os.path.join(FFMPEG, "lib", l + ".lib")}"' for l in FFMPEG_LIBS] +
                                     [f'"{os.path.join(ROOT, "build", "link", "Oblivion.res")}"']))
     code, out = run([os.path.join(bindir, 'link.exe'), '/nologo', '/MACHINE:X64', '/SUBSYSTEM:WINDOWS', '/DEBUG',
-                     '/OPT:REF', '/OPT:ICF', '/MAP:' + os.path.join(OUT, 'Oblivion.map'), '/OUT:' + exe, '@' + rsp] +
+                     '/OPT:REF', '/OPT:NOICF' if debug else '/OPT:ICF',
+                     '/MAP:' + os.path.join(OUT, 'Oblivion.map'), '/OUT:' + exe, '@' + rsp] +
                     ['/DELAYLOAD:' + d for d in delay], env)
     open(os.path.join(OUT, 'link.log'), 'w').write(out)
     unresolved = len(re.findall(r'LNK2001|LNK2019', out))
@@ -361,6 +410,8 @@ def link_all(units, env):
         for name, src in SDL_DLLS.items():
             shutil.copy2(src, os.path.join(OUT, 'viblivion', name))
     print(f'link exit {code}; {unresolved} unresolved-symbol errors; log {os.path.relpath(OUT, ROOT)}\\link.log')
+    if code:
+        sys.exit(code)
 
 
 if __name__ == '__main__':

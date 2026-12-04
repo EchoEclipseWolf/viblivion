@@ -3,6 +3,11 @@
 #include <hkbase/singleton/hkSingleton.h>
 #include <hkbase/debugutil/hkTraceStream.h>
 
+// Disabled retail diagnostics can still reference this function in unoptimized builds.
+void hkTraceStream::dontPrintf(const char*, const char*, ...)
+{
+}
+
 // Name src: TDU map.
 // FUNCTION PC1.2.1 0x0091F6B0 XB1.2.1 0x82846B18 PC1.2 0x007779B0 PC1.1 0x00817FA0 PC1.0 0x00817F40 XB1.0 ?.
 hkReferencedObject* HK_CALL hkTraceStreamcreate()

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{30627C59-8E97-4DB7-B161-8B6F59EE1E03}</ProjectGuid>
+    <Keyword>MakeFileProj</Keyword>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(ProjectDir)..\build\x64\</OutDir>
+    <OutDir Condition="'$(Configuration)' == 'Debug'">$(ProjectDir)..\build\x64-debug\</OutDir>
+    <IntDir>$(OutDir)msbuild\</IntDir>
+    <NMakeOutput>$(OutDir)Oblivion.exe</NMakeOutput>
+    <NMakeBuildCommandLine>python -I "$(ProjectDir)build_x64.py" --config $(Configuration) --link</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>$(NMakeBuildCommandLine) --clean</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>python -I "$(ProjectDir)build_x64.py" --config $(Configuration) --clean-only</NMakeCleanCommandLine>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(ProjectDir)install-dir.local.txt')">
+    <LocalDebuggerWorkingDirectory>$([System.IO.File]::ReadAllText('$(ProjectDir)install-dir.local.txt').Trim())</LocalDebuggerWorkingDirectory>
+    <LocalDebuggerCommand>$(LocalDebuggerWorkingDirectory)\Oblivion64.exe</LocalDebuggerCommand>
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="..\src\**\*.cpp;..\src\**\*.c" />
+    <ClInclude Include="..\src\**\*.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
