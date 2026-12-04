@@ -172,6 +172,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: false   # built locally for now; attach its archive to the release by hand
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -248,7 +249,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, linux, macos, switch]
+    needs: [windows, linux, switch]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
