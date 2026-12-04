@@ -450,6 +450,9 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetTickCount();
 #include "Port/Platform.h"
 #ifdef TES4_PTR64
 #include "RHI/RHI.h"
+#ifdef TES4_PTR64
+const char* NiDX9RendererCreateError();   // NiDX9Renderer.cpp: why Create failed, or empty
+#endif
 #endif
 
 __declspec(noreturn) void ThrowVectorLengthError();
@@ -1338,6 +1341,14 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
         }
 #endif
     }
+#ifdef TES4_PTR64
+    else if (*NiDX9RendererCreateError())
+    {
+        // Gamebryo's own reason (a mode, format or caps check failed before any device was asked for).
+        rhi::Log("Renderer: %s", NiDX9RendererCreateError());
+        SetAdapterMessage(NiDX9RendererCreateError());
+    }
+#endif
     else
         SetAdapterMessage("Unknown error creating the Gamebryo Renderer.");
 #ifdef TES4_PTR64

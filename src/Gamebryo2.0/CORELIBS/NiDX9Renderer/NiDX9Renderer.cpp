@@ -1791,6 +1791,9 @@ void NiDX9Renderer::Do_RenderScreenTexture(NiScreenTexture* pkScreenTexture)
 
 // GLOBAL PC1.2.1 0x00B3F828 XB1.2.1 ? PC1.2 0x00BA4728 PC1.1 0x00B01B80 PC1.0 0x00AE7F00 XB1.0 ?. Name src: inferred
 static char g_acRendererCreateError[0x100];
+#ifdef TES4_PTR64
+const char* NiDX9RendererCreateError() { return g_acRendererCreateError; }   // for Renderer.cpp's message
+#endif
 
 // Copies a renderer creation error message.
 // Name src: inferred.
