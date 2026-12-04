@@ -1501,7 +1501,8 @@ void Controls::LoadControls()
 
 #ifdef TES4_GAMEPAD_UI
 // The Xbox 360 game's pad layout (its default cPadControlMap) on this joystick's buttons (Port/SDL/InputSDL.cpp):
-// Pad: A activate, B menus, X ready, Y jump, triggers attack/block, bumpers cast/grab; the Switch by label (InputSDL.cpp).
+// Pad: A activate, B menus, X ready, Y jump, triggers attack/block, bumpers cast/grab. Switch as Skyrim's port: A and B
+// by label, X and Y by position (Y ready, X jump).
 void Controls::SetXboxJoystickDefaults()
 {
     enum { A, B, X, Y, LB, RB, BACK, START, LS, RS, LT, RT };
@@ -1511,8 +1512,13 @@ void Controls::SetXboxJoystickDefaults()
     cControlMap[2][UACTN_ACTIVATE] = A;
     cControlMap[2][UACTN_BLOCK] = LT;
     cControlMap[2][UACTN_CAST] = RB;
+#ifdef __SWITCH__
+    cControlMap[2][UACTN_RDYITEM] = Y;
+    cControlMap[2][UACTN_JUMP] = X;
+#else
     cControlMap[2][UACTN_RDYITEM] = X;
     cControlMap[2][UACTN_JUMP] = Y;
+#endif
     cControlMap[2][UACTN_MENUMODE] = B;
     cControlMap[2][UACTN_CROUCH] = LS;
     cControlMap[2][UACTN_TOGGLEPOV] = RS;
@@ -1539,9 +1545,9 @@ void Controls::BindUnboundXboxJoystick()
     if (!(controlFlags & 1) || !port::InputPadIsController(0))
         return;
 #ifdef __SWITCH__
-    if (iSwitchPadLayout.uValue.i < 2)   // 2: the 360's letters (1 had B jump, X menus, Y ready)
+    if (iSwitchPadLayout.uValue.i < 3)   // 3: Skyrim's Switch layout (1: B jump, X menus; 2: X ready, Y jump)
     {
-        iSwitchPadLayout.uValue.i = 2;
+        iSwitchPadLayout.uValue.i = 3;
         SetXboxJoystickDefaults();
     }
 #endif
