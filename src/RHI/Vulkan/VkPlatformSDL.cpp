@@ -43,7 +43,7 @@ bool GetWindowClientSize(void*, uint32_t& uiWidth, uint32_t& uiHeight)
     if (!pWindow || (SDL_GetWindowFlags(pWindow) & SDL_WINDOW_MINIMIZED))
         return false;
     int w = 0, h = 0;
-    SDL_Vulkan_GetDrawableSize(pWindow, &w, &h);
+    SDL_GetWindowSizeInPixels(pWindow, &w, &h);   // not the Metal layer's size (PlatformSDL.cpp PixelDensity)
     uiWidth = (uint32_t)std::max(w, 0);
     uiHeight = (uint32_t)std::max(h, 0);
     return uiWidth && uiHeight;

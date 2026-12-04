@@ -142,7 +142,9 @@ namespace port
         SDL_Quit();
     }
 
-    // Drawable pixels per window point: 2 on a Retina display (SDL_WINDOW_ALLOW_HIGHDPI), 1 elsewhere.
+    // Drawable pixels per window point: 2 on a Retina display (SDL_WINDOW_ALLOW_HIGHDPI), 1 elsewhere. Pixel sizes come
+    // from SDL_GetWindowSizeInPixels: SDL2's SDL_Vulkan_GetDrawableSize on macOS returns the Metal layer's size, which
+    // MoltenVK sets to the last swapchain's, so one bad size during a fullscreen switch would stick.
     static float PixelDensity()
     {
 #ifdef __SWITCH__
@@ -150,7 +152,7 @@ namespace port
 #else
         int iW = 0, iH = 0, iPixW = 0, iPixH = 0;
         SDL_GetWindowSize(s_pWindow, &iW, &iH);
-        SDL_Vulkan_GetDrawableSize(s_pWindow, &iPixW, &iPixH);
+        SDL_GetWindowSizeInPixels(s_pWindow, &iPixW, &iPixH);
         return iW > 0 && iPixW > 0 ? (float)iPixW / (float)iW : 1.0f;
 #endif
     }
@@ -246,7 +248,7 @@ namespace port
 #ifdef __SWITCH__
         SDL_GetWindowSize(s_pWindow, &iDrawW, &iDrawH);
 #else
-        SDL_Vulkan_GetDrawableSize(s_pWindow, &iDrawW, &iDrawH);
+        SDL_GetWindowSizeInPixels(s_pWindow, &iDrawW, &iDrawH);
 #endif
         if (iDrawW <= 0 || iDrawH <= 0 || !auiImageWidth || !auiImageHeight)
             return false;
@@ -297,7 +299,7 @@ namespace port
 #ifdef __SWITCH__
         SDL_GetWindowSize(s_pWindow, &iW, &iH);
 #else
-        SDL_Vulkan_GetDrawableSize(s_pWindow, &iW, &iH);
+        SDL_GetWindowSizeInPixels(s_pWindow, &iW, &iH);
 #endif
         if (iW <= 0 || iH <= 0)
             return false;
