@@ -9,6 +9,7 @@
 # rewritten to @loader_path, and MoltenVK as libvulkan.1.dylib (the loader finds no ICD on a Mac without Homebrew).
 # Writes <out>/viblivion-<version>-<platform>.zip (.tar.gz on Linux), laid out to extract straight into the game folder:
 # Oblivion64.exe (Oblivion64 on Linux and macOS), its libraries, VIBLIVION-README.txt and viblivion-licenses/.
+# Windows DLLs go in viblivion/, the only folder besides System32 the exe loads DLLs from.
 import argparse, glob, hashlib, os, re, shutil, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -200,7 +201,13 @@ def main():
             if not os.path.isfile(f):
                 sys.exit(f'missing {f}')
             leaf = os.path.basename(f)
-            copy(f, os.path.join(stage, exe if leaf in ('Oblivion.exe', 'Oblivion') else leaf))
+            if leaf in ('Oblivion.exe', 'Oblivion'):
+                copy(f, os.path.join(stage, exe))
+            elif family == 'windows':
+                os.makedirs(os.path.join(stage, 'viblivion'), exist_ok=True)
+                copy(f, os.path.join(stage, 'viblivion', leaf))
+            else:
+                copy(f, os.path.join(stage, leaf))
         shutil.copytree(os.path.join(TC, 'glyphs'), os.path.join(stage, 'Glyphs'))   # controller prompt art
         open(os.path.join(stage, 'VIBLIVION-README.txt'), 'w', newline='\r\n' if family == 'windows' else '\n').write(
             HOW_TO[family].format(version=a.version, platform=a.platform))

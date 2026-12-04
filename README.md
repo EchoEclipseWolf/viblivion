@@ -31,8 +31,9 @@ python -I toolchain/tools/build_ffmpeg.py
 python -I toolchain/build_x64.py --link
 ```
 
-Output: build/x64/Oblivion.exe. For a Visual Studio edition other than Community, edit the path in
-toolchain/vcvars64-dump.cmd.
+Output: build/x64/Oblivion.exe, with SDL2.dll and OpenAL32.dll in build/x64/viblivion. The exe loads DLLs only from
+that folder and System32, so FFmpeg's DLLs (toolchain/ffmpeg/bin) and the Vulkan SDK's shaderc_shared.dll go there too.
+For a Visual Studio edition other than Community, edit the path in toolchain/vcvars64-dump.cmd.
 
 ### Linux
 

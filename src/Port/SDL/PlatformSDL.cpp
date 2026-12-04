@@ -13,6 +13,34 @@
 #include <SDL_syswm.h>
 #include <SDL_vulkan.h>
 
+#ifdef _WIN32
+// Before the C++ static constructors: DLLs load from <exe dir>\viblivion and System32 only (delay-loaded, see
+// build_x64.py), so 32-bit DLLs that mods leave in an Oblivion folder are never picked up.
+static void SetDllDirectories()
+{
+    wchar_t acDir[MAX_PATH + 16];
+    DWORD n = GetModuleFileNameW(0, acDir, MAX_PATH);
+    while (n && acDir[n - 1] != L'\\' && acDir[n - 1] != L'/')
+        n--;
+    if (!n)
+        return;
+    wcscpy(acDir + n, L"viblivion");
+    // Looked up: the build targets the Windows 7 headers, and Windows 7 has them only with KB2533623.
+    typedef BOOL(WINAPI * SetDefaultFn)(DWORD);
+    typedef void*(WINAPI * AddFn)(const wchar_t*);
+    HMODULE hKernel = GetModuleHandleW(L"kernel32.dll");
+    SetDefaultFn pSetDefault = (SetDefaultFn)GetProcAddress(hKernel, "SetDefaultDllDirectories");
+    AddFn pAdd = (AddFn)GetProcAddress(hKernel, "AddDllDirectory");
+    if (pSetDefault && pAdd && pAdd(acDir))
+        pSetDefault(0x00000800 | 0x00000400);   // LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS
+    else
+        SetDllDirectoryW(acDir);
+}
+#pragma section(".CRT$XCB", read)
+extern "C" __declspec(allocate(".CRT$XCB")) void (*g_pfnSetDllDirectories)(void) = SetDllDirectories;
+#pragma comment(linker, "/include:g_pfnSetDllDirectories")
+#endif
+
 namespace port
 {
     static SDL_Window* s_pWindow;

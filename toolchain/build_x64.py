@@ -6,11 +6,12 @@
 #   python -I toolchain\build_x64.py --clean            delete build\x64 first
 # Builds the SDL2/OpenAL platform layer (deps from toolchain\tools\get_deps.py) and copies SDL2.dll and
 # OpenAL32.dll next to the exe. TES4_SDL=0 builds the DirectX/Win32 platform into build\x64-win32.
-# SDL builds also define TES4_GAMEPAD_UI (controller-driven menus).
+# SDL builds also define TES4_GAMEPAD_UI (controller-driven menus). Their DLLs go in build\x64\viblivion: the exe
+# delay-loads them and loads DLLs only from there and System32 (PlatformSDL.cpp), never from the game folder.
 # Uses each vcproj's includes, defines, EH/RTTI and per-file settings; incremental via /sourceDependencies.
 # Results: build\x64\report.json and build\x64\<project>\log\*.log.
 # No DirectX SDK: the D3D9 vocabulary and D3DX math come from src/RHI (D3D9Defs.h, D3DXMath.h).
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, glob, hashlib, json, os, re, shutil, subprocess, sys, time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
@@ -327,20 +328,29 @@ def link_all(units, env):
             sys.exit(f'lib {proj} failed:\n{out}')
         libs.append(lib)
     exe = os.path.join(OUT, 'Oblivion.exe')
-    syslibs = ('kernel32 user32 gdi32 advapi32 shell32 ole32 version winmm comctl32 wsock32 uuid dinput8 dsound '
-               'dxguid strmiids').split()
+    syslibs = ('kernel32 user32 gdi32 advapi32 shell32 ole32 version winmm comctl32 wsock32 uuid dxguid strmiids').split()
+    delay = []
+    if SDL:
+        # Not KnownDLLs, so Windows would look in the game folder first, where mods leave 32-bit DLLs of these names.
+        delay = ['SDL2.dll', 'OpenAL32.dll', 'winmm.dll', 'version.dll', 'wsock32.dll']
+        delay += sorted(os.path.basename(p) for p in glob.glob(os.path.join(FFMPEG, 'bin', '*.dll')))
+        syslibs.append('delayimp')
+    else:
+        syslibs += ['dinput8', 'dsound']
     rsp = os.path.join(OUT, 'link.rsp')
     open(rsp, 'w').write('\n'.join([f'"{o}"' for o in byproj.get('Oblivion', [])] + [f'"{l}"' for l in libs] +
                                     [l + '.lib' for l in syslibs] + ([f'"{l}"' for l in SDL_LIBS] if SDL else []) +
                                     [f'"{os.path.join(FFMPEG, "lib", l + ".lib")}"' for l in FFMPEG_LIBS] +
                                     [f'"{os.path.join(ROOT, "build", "link", "Oblivion.res")}"']))
     code, out = run([os.path.join(bindir, 'link.exe'), '/nologo', '/MACHINE:X64', '/SUBSYSTEM:WINDOWS', '/DEBUG',
-                     '/OPT:REF', '/OPT:ICF', '/MAP:' + os.path.join(OUT, 'Oblivion.map'), '/OUT:' + exe, '@' + rsp], env)
+                     '/OPT:REF', '/OPT:ICF', '/MAP:' + os.path.join(OUT, 'Oblivion.map'), '/OUT:' + exe, '@' + rsp] +
+                    ['/DELAYLOAD:' + d for d in delay], env)
     open(os.path.join(OUT, 'link.log'), 'w').write(out)
     unresolved = len(re.findall(r'LNK2001|LNK2019', out))
     if SDL and code == 0:
+        os.makedirs(os.path.join(OUT, 'viblivion'), exist_ok=True)
         for name, src in SDL_DLLS.items():
-            shutil.copy2(src, os.path.join(OUT, name))
+            shutil.copy2(src, os.path.join(OUT, 'viblivion', name))
     print(f'link exit {code}; {unresolved} unresolved-symbol errors; log {os.path.relpath(OUT, ROOT)}\\link.log')
 
 
