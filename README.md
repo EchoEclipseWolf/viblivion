@@ -42,17 +42,18 @@ For a Visual Studio edition other than Community, edit the path in toolchain/vcv
 
 ### Linux
 
-clang, lld, CMake, Ninja, and the SDL2 and OpenAL Soft (1.23 or later) development packages.
+clang, lld, CMake, Ninja, pkg-config, and the SDL2, OpenAL Soft (1.23 or later) and FFmpeg (libavformat, libavcodec,
+libavutil, libswscale) development packages.
 
 ```
-toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)"
 python3 -I toolchain/tools/get_deps.py
 cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 cmake --build build/linux --target Oblivion
 ```
 
 Release builds link SDL2, OpenAL Soft and glslang statically and need only glibc 2.35: in an ubuntu:22.04 container,
-run toolchain/linux/install-deps.sh and toolchain/tools/build_deps.sh linux, then add
+run toolchain/linux/install-deps.sh, toolchain/tools/build_deps.sh linux and
+toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)", then add
 -DTES4_STATIC_DEPS=$PWD/build/linux-deps to the cmake line.
 
 ### macOS (Apple silicon)
