@@ -1,5 +1,5 @@
-# Release binaries. A v* tag builds every platform and publishes a release with the archives attached (no notes);
-# a manual run builds and uploads the archives as workflow artifacts only. A platform job is added by uploading an
+# Release binaries. A v* tag builds every platform but macOS (built locally) and publishes a release with the
+# archives and .github/release-notes.md; a manual run builds the platforms ticked and uploads them as artifacts only. A platform job is added by uploading an
 # artifact named viblivion-<platform> and listing the job under the release job's needs.
 name: release
 
@@ -7,6 +7,20 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      windows:
+        type: boolean
+        default: true
+      linux:
+        type: boolean
+        default: true
+      switch:
+        type: boolean
+        default: true
+      macos:
+        description: macos (releases build it locally)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,6 +34,7 @@ env:
 jobs:
   # MinGW cross build on Linux; the Windows job makes MSVC import libs from its .def files.
   ffmpeg-win64:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -44,6 +59,7 @@ jobs:
 
   windows:
     needs: ffmpeg-win64
+    if: github.event_name != 'workflow_dispatch' || inputs.windows
     runs-on: windows-2022
     timeout-minutes: 240
     env:
@@ -121,6 +137,7 @@ jobs:
 
   linux:
     name: linux (${{ matrix.arch }}, Ubuntu 22.04)
+    if: github.event_name != 'workflow_dispatch' || inputs.linux
     strategy:
       fail-fast: false
       matrix:
@@ -172,7 +189,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    if: false   # built locally for now; attach its archive to the release by hand
+    if: github.event_name == 'workflow_dispatch' && inputs.macos   # releases: built locally, attached by hand
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -205,6 +222,7 @@ jobs:
 
   # NVK compiles its Rust for the build host, so arm64; the rest builds in the pinned devkitA64 image from deps.env.
   switch:
+    if: github.event_name != 'workflow_dispatch' || inputs.switch
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
     steps:
