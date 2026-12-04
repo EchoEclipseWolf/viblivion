@@ -133,12 +133,14 @@ void OBSEHooks::LoadGame(const char* apPath)
 	g_gameLoaded = 1;
 	_MESSAGE("DoLoadGameHook: %s", apPath);
 	s_loadPath = apPath;
+	NativeMods::ClearPendingRecords();
 	Serialization::HandleLoadGame(apPath);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_LoadGame, (void*)apPath);
 }
 
 void OBSEHooks::PostLoadGame(bool abLoaded)
 {
+	NativeMods::FinishLoad(abLoaded);
 	Serialization::HandlePostLoadGame(abLoaded);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_PostLoadGame, (void*)abLoaded);
 	if (abLoaded) NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
@@ -165,6 +167,7 @@ void OBSEHooks::NewGame()
 
 	g_gameLoaded = 1;
 	Serialization::HandleNewGame();
+	NativeMods::FinishLoad(true);
 	NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_NEW_GAME, 0, 0, 0});
 }
 

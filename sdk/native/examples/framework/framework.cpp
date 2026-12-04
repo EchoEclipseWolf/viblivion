@@ -1,4 +1,5 @@
 #include "world_service.h"
+#include <cstddef>
 
 static const VibHost* game;
 static uint32_t entries;
@@ -17,7 +18,7 @@ static void VIB_MOD_CALL observe(const VibEvent* event)
 
 extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* host, VibCallbacks* callbacks)
 {
-    if (host->abi != VIB_MOD_ABI || host->size < sizeof(VibHost) || callbacks->size < sizeof(VibCallbacks)) return 0;
+    if (host->abi != VIB_MOD_ABI || host->size < offsetof(VibHost, get_config) || callbacks->size < sizeof(VibCallbacks)) return 0;
     game = host;
     static const ExampleWorldService world{worldEntries, playerReference};
     callbacks->on_event = observe;

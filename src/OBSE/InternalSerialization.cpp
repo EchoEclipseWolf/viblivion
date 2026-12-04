@@ -9,6 +9,8 @@
 #include <string>
 #include "OBSE/Script.h"
 #include "OBSE/Hooks_Gameplay.h"
+#include "NativeMods/NativeMods.h"
+#include <vector>
 
 void SaveModList(OBSESerializationInterface* obse)
 {
@@ -170,6 +172,14 @@ void Core_SaveCallback(void * reserved)
 	g_StringMap.Save(&g_OBSESerializationInterface);
 	g_ArrayMap.Save(&g_OBSESerializationInterface);
 	SaveGlobals (&g_OBSESerializationInterface);
+	NativeMods::WriteRecords([](const char* id, uint32_t schema, const uint8_t* bytes, uint32_t size) {
+		auto& out = g_OBSESerializationInterface;
+		const uint8_t idLength = static_cast<uint8_t>(strlen(id));
+		out.OpenRecord('VIBM', schema);
+		out.WriteRecordData(&idLength, 1);
+		out.WriteRecordData(id, idLength);
+		out.WriteRecordData(bytes, size);
+	});
 }
 
 void Core_LoadCallback(void * reserved)
@@ -194,6 +204,15 @@ void Core_LoadCallback(void * reserved)
 		case 'GLOB':
 			ReadGlobals (intfc, length);
 			break;
+		case 'VIBM': {
+			if (length >= 3 && length <= NativeMods::MaxRecordLength) {
+				std::vector<uint8_t> record(length);
+				if (intfc->ReadRecordData(record.data(), length) == length &&
+				    NativeMods::StageRecord(version, record.data(), length)) break;
+			}
+			_MESSAGE("Skipping invalid or duplicate native mod co-save record (schema %u, length %u)", version, length);
+			break;
+		}
 		default:
 			_MESSAGE("Unhandled chunk type in LoadCallback: %d", type);
 			continue;
@@ -203,6 +222,7 @@ void Core_LoadCallback(void * reserved)
 
 void Core_NewGameCallback(void * reserved)
 {
+	NativeMods::ClearPendingRecords();
 	ResetGlobals ();
 	g_ArrayMap.Clean();
 	g_StringMap.Clean();

@@ -1,6 +1,8 @@
 #include "NativeMods/NativeMods.h"
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 static int VIB_MOD_CALL lookup(const char* filename, uint32_t id, VibForm* out)
 {
@@ -9,9 +11,44 @@ static int VIB_MOD_CALL lookup(const char* filename, uint32_t id, VibForm* out)
     return 1;
 }
 
-int main()
+static void dump(const char* id, uint32_t schema, const uint8_t* bytes, uint32_t size)
+{
+    std::printf("record %s schema=%u bytes=", id, schema);
+    for (uint32_t i = 0; i < size; ++i) std::printf("%02x", bytes[i]);
+    std::puts("");
+}
+
+static bool stage(const std::string& id, uint32_t schema, const std::vector<uint8_t>& payload)
+{
+    std::vector<uint8_t> bytes{static_cast<uint8_t>(id.size())};
+    bytes.insert(bytes.end(), id.begin(), id.end());
+    bytes.insert(bytes.end(), payload.begin(), payload.end());
+    return NativeMods::StageRecord(schema, bytes.data(), static_cast<uint32_t>(bytes.size()));
+}
+
+int main(int argc, char** argv)
 {
     NativeMods::Start([](const char* line) { std::puts(line); }, lookup);
+    if (argc == 2 && !std::strcmp(argv[1], "saves")) {
+        if (stage("", 1, {2}) || stage("UPPER", 1, {2}) || stage("valid", 0, {2}) || stage("valid", 1, {}) ||
+            stage("large", 1, std::vector<uint8_t>(VIB_MOD_MAX_SAVE_BYTES + 1)) ||
+            !stage("example.journal", 1, {41}) || stage("example.journal", 1, {99}) ||
+            !stage("absent", 87, {0, 255})) return 1;
+        NativeMods::FinishLoad(true);
+        NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
+        if (!stage("aborted", 2, {3})) return 2;
+        NativeMods::FinishLoad(false);
+        NativeMods::WriteRecords(dump);
+        if (!stage("example.journal", 9, {255, 0})) return 3;
+        NativeMods::FinishLoad(true);
+        NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
+        NativeMods::WriteRecords(dump);
+        NativeMods::FinishLoad(true);
+        std::puts("empty world");
+        NativeMods::WriteRecords(dump);
+        return 0;
+    }
     NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
+    NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_HEALTH_DAMAGE, 0x14, 0, -2});
     return 0;
 }

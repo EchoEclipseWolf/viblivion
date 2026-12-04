@@ -69,6 +69,7 @@ Header			s_fileHeader = { 0 };
 
 UInt64			s_pluginHeaderOffset = 0;
 PluginHeader	s_pluginHeader = { 0 };
+static SInt64	s_readPluginEnd = 0;
 
 bool			s_chunkOpen = false;
 UInt64			s_chunkHeaderOffset = 0;
@@ -256,17 +257,30 @@ static void FlushReadRecord(void)
 	}
 }
 
+static bool ReadChunkHeader(ChunkHeader& chunk)
+{
+	const SInt64 headerBytes = sizeof(ChunkHeader);
+	const SInt64 start = s_currentFile.GetOffset();
+	if (s_currentFile.GetRemain() < headerBytes || s_readPluginEnd - start < headerBytes)
+		return false;
+	s_currentFile.ReadBuf(&chunk, sizeof(chunk));
+	if (s_currentFile.GetOffset() - start != headerBytes) return false;
+	if (chunk.length > s_readPluginEnd - s_currentFile.GetOffset()) {
+		_WARNING("Skipping co-save chunk that extends beyond its plugin block");
+		return false;
+	}
+	return true;
+}
+
 bool GetNextRecordInfo(UInt32 * type, UInt32 * version, UInt32 * length)
 {
 	FlushReadRecord();
-
-	if(!s_pluginHeader.numChunks)
+	if (!s_pluginHeader.numChunks) return false;
+	if (!ReadChunkHeader(s_chunkHeader)) {
+		s_pluginHeader.numChunks = 0;
 		return false;
-
+	}
 	s_pluginHeader.numChunks--;
-
-	s_currentFile.ReadBuf(&s_chunkHeader, sizeof(s_chunkHeader));
-
 	*type =		s_chunkHeader.type;
 	*version =	s_chunkHeader.version;
 	*length =	s_chunkHeader.length;
@@ -284,8 +298,9 @@ bool PeekNextRecordInfo( UInt32 * type, UInt32 * version, UInt32 * length )
 	SInt64 currentOffset = s_currentFile.GetOffset();
 	ChunkHeader buffer = {0};
 
-	s_currentFile.ReadBuf(&buffer, sizeof(buffer));
+	const bool valid = ReadChunkHeader(buffer);
 	s_currentFile.SetOffset(currentOffset);
+	if (!valid) return false;
 
 	*type =		buffer.type;
 	*version =	buffer.version;
@@ -301,11 +316,11 @@ UInt32 ReadRecordData(void * buf, UInt32 length)
 	if(length > s_chunkHeader.length)
 		length = s_chunkHeader.length;
 
+	const SInt64 before = s_currentFile.GetOffset();
 	s_currentFile.ReadBuf(buf, length);
-
-	s_chunkHeader.length -= length;
-
-	return length;
+	const UInt32 read = static_cast<UInt32>(s_currentFile.GetOffset() - before);
+	s_chunkHeader.length -= read;
+	return read;
 }
 
 bool ResolveRefID(UInt32 refID, UInt32 * outRefID)
@@ -515,11 +530,12 @@ void HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback
 			
 			OBSESerializationInterface::EventCallback curCallback = NULL;
 			// iterate through plugin data chunks
-			while(s_currentFile.GetRemain() >= sizeof(PluginHeader))
+			while(s_currentFile.GetRemain() >= static_cast<SInt64>(sizeof(PluginHeader)))
 			{
 				s_currentFile.ReadBuf(&s_pluginHeader, sizeof(s_pluginHeader));
 
 				UInt64	pluginChunkStart = s_currentFile.GetOffset();
+				s_readPluginEnd = pluginChunkStart + s_pluginHeader.length;
 
 				// find the corresponding plugin
 				UInt32	pluginIdx = (s_pluginHeader.opcodeBase == kObseOpcodeBase) ? 0 : g_pluginManager.LookupHandleFromBaseOpcode(s_pluginHeader.opcodeBase);

@@ -1,14 +1,58 @@
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "NativeMods.h"
 
+#include <map>
+#include <string>
+#include <vector>
+
+namespace NativeMods {
+namespace {
+bool validId(const std::string& id)
+{
+    return !id.empty() && id.size() <= MaxPackageId && id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") == std::string::npos;
+}
+
+struct SaveRecord {
+    uint32_t schema;
+    std::vector<uint8_t> data;
+};
+std::map<std::string, SaveRecord> worldRecords, pendingRecords;
+}
+
+void WriteRecords(SaveWriter writer)
+{
+    for (const auto& entry : worldRecords) {
+        const auto& record = entry.second;
+        writer(entry.first.c_str(), record.schema, record.data.data(), static_cast<uint32_t>(record.data.size()));
+    }
+}
+
+bool StageRecord(uint32_t schema, const uint8_t* record, uint32_t length)
+{
+    if (!schema || !record || length < 3 || length > MaxRecordLength) return false;
+    const uint32_t offset = 1u + record[0];
+    if (offset >= length || length - offset > VIB_MOD_MAX_SAVE_BYTES) return false;
+    std::string id(reinterpret_cast<const char*>(record + 1), record[0]);
+    if (!validId(id) || pendingRecords.count(id)) return false;
+    pendingRecords.emplace(id, SaveRecord{schema, {record + offset, record + length}});
+    return true;
+}
+
+void ClearPendingRecords() { pendingRecords.clear(); }
+
+void FinishLoad(bool success)
+{
+    if (success) worldRecords.swap(pendingRecords);
+    pendingRecords.clear();
+}
+}
+
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
-#include <map>
-#include <string>
+#include <set>
 #include <thread>
-#include <vector>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -34,13 +78,16 @@ struct Service {
     uint32_t bytes;
 };
 
-enum class State { Waiting, Loading, Active, Rejected };
+enum class State { Waiting, Checking, Ready, Loading, Active, Rejected };
 
 struct Package {
     fs::path directory;
     std::string id;
     Version version;
     std::map<std::string, Version> requiresPackages;
+    std::map<std::string, Version> optionalPackages;
+    std::vector<std::string> optionalProviders;
+    std::map<std::pair<std::string, std::string>, std::string> config;
     State state = State::Waiting;
     VibHost host{};
     VibCallbacks callbacks{};
@@ -58,11 +105,6 @@ LookupForm lookupForm;
 void report(const std::string& owner, const std::string& message)
 {
     writeLog(("[native mods] " + owner + ": " + message).c_str());
-}
-
-bool validId(const std::string& id)
-{
-    return !id.empty() && id.size() <= 96 && id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") == std::string::npos;
 }
 
 std::string trim(const std::string& text)
@@ -108,13 +150,15 @@ bool readManifest(Package& p, std::string& error)
                 hasVersion = true;
                 continue;
             }
-            if (key == "requires") {
+            if (key == "requires" || key == "optional") {
                 const auto at = value.find('@');
                 Version wanted;
                 const auto name = value.substr(0, at);
                 if (at != std::string::npos && validId(name) && version(value.substr(at + 1), wanted)
-                    && p.requiresPackages.emplace(name, wanted).second)
+                    && !p.requiresPackages.count(name) && !p.optionalPackages.count(name)) {
+                    (key == "requires" ? p.requiresPackages : p.optionalPackages).emplace(name, wanted);
                     continue;
+                }
             }
         }
         error = "invalid or repeated manifest entry on line " + std::to_string(lineNumber);
@@ -129,6 +173,64 @@ void VIB_MOD_CALL modLog(void* context, const char* text)
     if (text) report(static_cast<Package*>(context)->id, text);
 }
 
+bool readConfig(Package& p, std::string& error)
+{
+    const auto path = p.directory / "config.ini";
+    std::error_code ec;
+    if (!fs::exists(path, ec) && !ec) return true;
+    std::ifstream file(path, std::ios::binary);
+    if (!file) { error = "cannot read config.ini"; return false; }
+    std::string line, section;
+    unsigned lineNumber = 0;
+    while (std::getline(file, line)) {
+        ++lineNumber;
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+        if (line.front() == '[' && line.back() == ']') {
+            section = trim(line.substr(1, line.size() - 2));
+            if (validId(section)) continue;
+        } else {
+            const auto split = line.find('=');
+            const auto key = trim(line.substr(0, split));
+            if (!section.empty() && split != std::string::npos && validId(key) && line.find('\0') == std::string::npos
+                && p.config.emplace(std::make_pair(section, key), trim(line.substr(split + 1))).second) continue;
+        }
+        error = "invalid or repeated config.ini entry on line " + std::to_string(lineNumber);
+        return false;
+    }
+    if (file.bad()) { error = "cannot read config.ini"; return false; }
+    return true;
+}
+
+const char* VIB_MOD_CALL getConfig(void* context, const char* section, const char* key)
+{
+    if (!section || !key) return nullptr;
+    const auto& config = static_cast<Package*>(context)->config;
+    const auto value = config.find({section, key});
+    return value == config.end() ? nullptr : value->second.c_str();
+}
+
+int VIB_MOD_CALL getSaveData(void* context, VibSaveData* result)
+{
+    if (!inEvent || !result) return 0;
+    const auto it = worldRecords.find(static_cast<Package*>(context)->id);
+    if (it == worldRecords.end()) { *result = {}; return 0; }
+    const auto& r = it->second;
+    *result = {r.schema, static_cast<uint32_t>(r.data.size()), r.data.data()};
+    return 1;
+}
+
+int VIB_MOD_CALL setSaveData(void* context, uint32_t schema, const void* data, uint32_t size)
+{
+    if (!inEvent) return 0;
+    const auto& id = static_cast<Package*>(context)->id;
+    if (!schema && !data && !size) { worldRecords.erase(id); return 1; }
+    if (!schema || !data || !size || size > VIB_MOD_MAX_SAVE_BYTES) return 0;
+    const auto* begin = static_cast<const uint8_t*>(data);
+    worldRecords[id] = SaveRecord{schema, {begin, begin + size}};
+    return 1;
+}
+
 int VIB_MOD_CALL publish(void* context, const char* name, uint32_t major, uint32_t minor, const void* table, uint32_t bytes)
 {
     auto& p = *static_cast<Package*>(context);
@@ -140,7 +242,9 @@ const void* VIB_MOD_CALL findService(void* context, const char* provider, const 
                                      uint32_t major, uint32_t minor, uint32_t bytes)
 {
     auto& consumer = *static_cast<Package*>(context);
-    if (!provider || !name || !consumer.requiresPackages.count(provider)) return nullptr;
+    if (!provider || !name) return nullptr;
+    if (!consumer.requiresPackages.count(provider) &&
+        std::find(consumer.optionalProviders.begin(), consumer.optionalProviders.end(), provider) == consumer.optionalProviders.end()) return nullptr;
     auto p = packages.find(provider);
     if (p == packages.end() || p->second.state != State::Active) return nullptr;
     auto s = p->second.services.find(name);
@@ -221,10 +325,11 @@ void reject(Package& p, const std::string& reason)
 void activate(Package& p)
 {
     std::string error;
+    if (!readConfig(p, error)) { reject(p, error); return; }
     auto init = entryPoint(p, error);
     if (!init) { reject(p, error); return; }
     p.state = State::Loading;
-    p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup};
+    p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup, getConfig, getSaveData, setSaveData};
     p.callbacks.size = sizeof(VibCallbacks);
     if (!init(&p.host, &p.callbacks)) { reject(p, "initialization failed"); return; }
     p.state = State::Active;
@@ -232,38 +337,68 @@ void activate(Package& p)
     report(p.id, "active " + p.version.text());
 }
 
-void resolve()
+bool validateRequired(Package& p)
 {
-    bool progress;
-    do {
-        progress = false;
-        for (auto& pair : packages) {
-            Package& p = pair.second;
-            if (p.state != State::Waiting) continue;
-            bool ready = true;
-            for (const auto& req : p.requiresPackages) {
-                const auto it = packages.find(req.first);
-                if (it == packages.end() || !req.second.accepts(it->second.version) || it->second.state == State::Rejected) {
-                    const std::string found = it == packages.end() ? "missing" :
-                        it->second.state == State::Rejected ? "unavailable" : "found " + it->second.version.text();
-                    reject(p, "requires " + req.first + "@" + req.second.text() + " (" + found + ")");
-                    break;
-                }
-                if (it->second.state != State::Active) ready = false;
-            }
-            if (ready && p.state == State::Waiting) activate(p);
-            if (p.state != State::Waiting) progress = true;
-        }
-    } while (progress);
-    for (auto& pair : packages) {
-        auto& p = pair.second;
-        if (p.state == State::Waiting) {
-            std::string deps;
-            for (const auto& req : p.requiresPackages)
-                if (packages.at(req.first).state != State::Active) deps += " " + req.first;
-            reject(p, "required dependency cycle or blocked by one:" + deps);
+    if (p.state == State::Checking) reject(p, "required dependency cycle");
+    if (p.state != State::Waiting) return p.state == State::Ready;
+    p.state = State::Checking;
+    for (const auto& req : p.requiresPackages) {
+        auto it = packages.find(req.first);
+        std::string reason;
+        if (it == packages.end()) reason = "missing";
+        else if (!req.second.accepts(it->second.version)) reason = "found " + it->second.version.text();
+        else if (!validateRequired(it->second)) reason = "unavailable";
+        if (!reason.empty()) {
+            if (p.state != State::Rejected) reject(p, "requires " + req.first + "@" + req.second.text() + " (" + reason + ")");
+            return false;
         }
     }
+    p.state = State::Ready;
+    return true;
+}
+
+bool dependsOn(const Package& p, const std::string& target, std::set<std::string>& visited)
+{
+    if (p.id == target) return true;
+    if (!visited.insert(p.id).second) return false;
+    for (const auto& req : p.requiresPackages)
+        if (dependsOn(packages.at(req.first), target, visited)) return true;
+    for (const auto& id : p.optionalProviders)
+        if (dependsOn(packages.at(id), target, visited)) return true;
+    return false;
+}
+
+void activateDependencies(Package& p)
+{
+    if (p.state != State::Ready) return;
+    for (const auto& req : p.requiresPackages) {
+        auto& provider = packages.at(req.first);
+        activateDependencies(provider);
+        if (provider.state != State::Active) {
+            reject(p, "requires " + req.first + "@" + req.second.text() + " (unavailable)");
+            return;
+        }
+    }
+    for (const auto& id : p.optionalProviders) activateDependencies(packages.at(id));
+    activate(p);
+}
+
+void resolve()
+{
+    for (auto& entry : packages) validateRequired(entry.second);
+    // Consider optional edges in stable ID order. Required edges always take precedence.
+    for (auto& entry : packages) {
+        auto& p = entry.second;
+        if (p.state != State::Ready) continue;
+        for (const auto& optional : p.optionalPackages) {
+            const auto it = packages.find(optional.first);
+            if (it == packages.end() || it->second.state != State::Ready || !optional.second.accepts(it->second.version)) continue;
+            std::set<std::string> visited;
+            if (dependsOn(it->second, p.id, visited)) report(p.id, "skipping optional cycle through " + optional.first);
+            else p.optionalProviders.push_back(optional.first);
+        }
+    }
+    for (auto& entry : packages) activateDependencies(entry.second);
 }
 }
 

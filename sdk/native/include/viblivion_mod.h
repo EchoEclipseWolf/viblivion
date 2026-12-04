@@ -16,6 +16,13 @@ extern "C" {
 #endif
 
 #define VIB_MOD_ABI 1u
+#define VIB_MOD_MAX_SAVE_BYTES (1024u * 1024u)
+
+typedef struct VibSaveData {
+    uint32_t schema;
+    uint32_t size;
+    const uint8_t* data;
+} VibSaveData;
 
 typedef struct VibForm {
     uint32_t id;
@@ -45,11 +52,17 @@ typedef struct VibHost {
     /* Initialization only. The provider owns the immutable table for the session. */
     int (VIB_MOD_CALL *publish)(void* context, const char* name, uint32_t major, uint32_t minor,
                                const void* table, uint32_t bytes);
-    /* The provider must be a declared requirement. Major must match, minor and size are minima. */
+    /* The provider must be a resolved required or optional dependency. */
     const void* (VIB_MOD_CALL *find_service)(void* context, const char* provider, const char* name,
                                             uint32_t major, uint32_t minor, uint32_t bytes);
     /* Use in an event callback. local_id is the low 24 bits of a record from an active ESM or ESP. */
     int (VIB_MOD_CALL *lookup_form)(const char* filename, uint32_t local_id, VibForm* result);
+    /* Returns a session-lifetime string from this package's config.ini, or NULL if absent. */
+    const char* (VIB_MOD_CALL *get_config)(void* context, const char* section, const char* key);
+    /* Event callbacks only. Borrowed until this package writes again or the world changes. */
+    int (VIB_MOD_CALL *get_save_data)(void* context, VibSaveData* result);
+    /* Copies 1..VIB_MOD_MAX_SAVE_BYTES with a nonzero schema. (0, NULL, 0) clears the record. */
+    int (VIB_MOD_CALL *set_save_data)(void* context, uint32_t schema, const void* data, uint32_t size);
 } VibHost;
 
 typedef struct VibCallbacks {
