@@ -259,7 +259,7 @@ elseif(NX)
     set(NX_ROMFS ${CMAKE_BINARY_DIR}/romfs)
     set(NX_ICON ${CMAKE_SOURCE_DIR}/toolchain/switch/icon.jpg)
     add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/Oblivion.nacp
-        COMMAND ${NX_TOOLS}/nacptool --create "Oblivion" "viblivion" "${NX_VERSION}" ${CMAKE_BINARY_DIR}/Oblivion.nacp
+        COMMAND ${NX_TOOLS}/nacptool --create "Oblivion" "Bethesda / new-coke" "${NX_VERSION}" ${CMAKE_BINARY_DIR}/Oblivion.nacp
         VERBATIM)
     add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/Oblivion.nro
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${NX_ROMFS}
