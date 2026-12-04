@@ -1058,7 +1058,7 @@ inline float InterfaceManager::GetScreenTop()
 void InterfaceManager::UpdateCursor()
 {
     Controls* pcontrols = appMain->GetControls();
-    if ((pcontrols->controlFlags & 8) && !Renderer::QFullScreen())
+    if (pcontrols->UsesBackgroundMouse() && !Renderer::QFullScreen())
         return;
     pCursor->GetModel()->SetAppCulled(false);
     pCursor->Set(Tile::eVisible, 2.0f);

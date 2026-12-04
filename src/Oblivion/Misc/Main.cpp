@@ -913,9 +913,9 @@ void Main::InitRenderer()
 bool Main::WmMouseMove(SInt32 aiX, SInt32 aiY)
 {
 #ifdef TES4_SDL
-    if (port::IsWindowActive() && Interface::GetMenuMode() && pControls && (*(UInt32*)pControls & 8)
+    if (port::IsWindowActive() && Interface::GetMenuMode() && pControls && pControls->UsesBackgroundMouse()
 #else
-    if (GetActiveWindow() == hWnd && Interface::GetMenuMode() && pControls && (*(UInt32*)pControls & 8)
+    if (GetActiveWindow() == hWnd && Interface::GetMenuMode() && pControls && pControls->UsesBackgroundMouse()
 #endif
         && !Renderer::QFullScreen())
     {

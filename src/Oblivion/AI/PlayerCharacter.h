@@ -246,6 +246,7 @@ public:
     void SaveControls();
     // Mouse button state.
     SInt32 GetMouseButton(SInt32 buttonNumber, SInt32 toggleFlags);
+    bool UsesBackgroundMouse() const { return (controlFlags & 8) != 0; }
 private:
     SInt32 GetMappedActionPerformed(DEVICE aeDevice, UInt8 ucKey, TOGGLE_FLAGS aeToggleFlags);
 public:
