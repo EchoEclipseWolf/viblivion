@@ -2,6 +2,8 @@
 #ifdef TES4_FPS_UNLOCK
 
 #include <algorithm>
+#include <deque>
+#include "TESShared/Renderer.h"
 #include "FpsUnlock.h"
 #ifdef __SWITCH__
 #include "Port/Switch/SwitchPort.h"
@@ -632,6 +634,52 @@ static void UpdateAdaptive()
             FpsUnlock::FreeSceneTarget(iScale);
         }
     }
+}
+
+void FpsUnlock::DrawFrameCounter()
+{
+    if (!s_kFreq.QuadPart || bStatsLogOnly.uValue.b)
+        return;
+
+    struct Sample { LONGLONG ticks; uint64_t presents; };
+    static std::deque<Sample> history;
+    static LONGLONG lastRefresh;
+    static float lastX;
+    const LONGLONG now = Now();
+    const LONGLONG cutoff = now - 3 * s_kFreq.QuadPart;
+    uint64_t presents;
+    double gpuWait;
+    rhi::GetFrameTotals(presents, gpuWait);
+    if (history.empty() || presents != history.back().presents)
+    {
+        Sample sample = { now, presents };
+        history.push_back(sample);
+    }
+    // Keep the start of the oldest frame interval completed in the trailing three seconds.
+    while (history.size() >= 2 && history[1].ticks <= cutoff)
+        history.pop_front();
+    if (now - lastRefresh < s_kFreq.QuadPart / 2 || history.size() < 2)
+        return;
+    lastRefresh = now;
+    const double elapsedMs = (history.back().ticks - history.front().ticks) * 1000.0 / s_kFreq.QuadPart;
+    if (elapsedMs <= 0.0)
+        return;
+    const double meanMs = elapsedMs / (presents - history.front().presents);
+    char line[80];
+    sprintf(line, "%.1f FPS  |  %.2f ms avg", 1000.0 / meanMs, meanMs);
+
+    // DebugText scales X about 640 into the current UI canvas. Anchor to its right edge.
+    if (Renderer::GetScreenWidth() <= 0 || Renderer::GetScreenHeight() <= 0)
+        return;
+    const float aspectScale = 0.75f * Renderer::GetScreenWidth() / Renderer::GetScreenHeight();
+    const float x = 640.0f + (InterfaceManager::GetScreenWidth() * 0.5f - 16.0f) / aspectScale;
+    bStatsPrinting = true;
+    const float y = 26.0f;
+    if (lastX && lastX != x)
+        Interface::Print("", lastX, y, 3, -1);
+    Interface::Print(line, x, y, 3, -1);
+    bStatsPrinting = false;
+    lastX = x;
 }
 
 void FpsUnlock::DrawStats()

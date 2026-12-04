@@ -1329,6 +1329,7 @@ void Main::DisplayDebugText()
     // GLOBAL PC1.2.1 0x00B33414 XB1.2.1 ? PC1.2 0x00B33414 PC1.1 0x00AEAD38 PC1.0 0x00AD5428 XB1.0 ?. Name src: inferred
     static bool g_bDebugRefIsPlayer;
 #ifdef TES4_FPS_UNLOCK
+    FpsUnlock::DrawFrameCounter();
     if (!Interface::IsDebugTextVisible())
         FpsUnlock::DrawStats();
 #endif

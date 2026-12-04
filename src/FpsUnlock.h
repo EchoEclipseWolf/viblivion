@@ -58,6 +58,7 @@ namespace FpsUnlock
     void AiMark(int aiPart);
     // On-screen stats (Display:bShowStats, pad L + R + Minus), drawn once a frame from DisplayDebugText.
     void DrawStats();
+    void DrawFrameCounter();
     // Set while DrawStats prints, so its lines show without the debug text (tdt).
     extern bool bStatsPrinting;
     // The image-space world target's size for a back buffer size at a scale (0: iSceneScale or adaptive resolution's).
