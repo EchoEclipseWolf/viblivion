@@ -32,7 +32,7 @@ def magick(*args):
 
 
 def style(src, dst, tmp):
-    """Kenney glyph -> 128 px styled PNG, trimmed to the art and centred."""
+    """Kenney glyph -> styled PNG, the art centred at 40/64 of the cell like the retail strip."""
     a, s, l, p, o = (os.path.join(tmp, n + '.png') for n in 'aslpo')
     magick(src, '-alpha', 'extract', '-threshold', '50%', a)
     # solid silhouette: everything the outside flood does not reach
@@ -46,7 +46,7 @@ def style(src, dst, tmp):
            '(', '-size', f'{w}x{h}', PLATE, p, '-alpha', 'off', '-compose', 'copy_opacity', '-composite', ')',
            '-compose', 'over', '-composite', '-trim', '+repage', dst)
     tw, th = size_of(dst)
-    side = int(max(tw, th) * 1.08)
+    side = int(max(tw, th) * 64 / 40)
     magick(dst, '-background', 'none', '-gravity', 'center', '-extent', f'{side}x{side}', dst)
 
 
