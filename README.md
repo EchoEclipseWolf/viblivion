@@ -20,7 +20,8 @@ included.
 - Video settings apply live, with resolution scale, adaptive resolution and UI scale.
 - HDR and anti-aliasing together.
 - Controller support in every menu, with an on-screen keyboard and Xbox, Switch or Steam Deck button prompts.
-- OBSE script mods work without OBSE.
+- OBSE script mods work without OBSE. OBSE plugins (.dll) won't load because they patch the original 32-bit exe.
+  I'll look to port over the most popular plugins' features.
 - 45 to 60 fps handheld on Switch.
 
 ## Building
