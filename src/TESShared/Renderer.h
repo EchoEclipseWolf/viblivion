@@ -159,7 +159,7 @@ public:
     // FUNCTION PC1.2.1 0x00497E70 XB1.2.1 - PC1.2 0x00497D30 PC1.1 0x004904D0 PC1.0 0x00490830 XB1.0 -.
     static void DoResize();
 #ifdef TES4_PTR64
-    // Applies size, window mode, multisampling and vsync live; main thread, between frames.
+    // Applies size, window mode and multisampling live; main thread, between frames.
     static bool ApplyDisplaySettings(bool abWindow = true);
     // Each frame: resets a window-following back buffer to the drawable once it holds still 200 ms.
     static void FollowDrawableSize();

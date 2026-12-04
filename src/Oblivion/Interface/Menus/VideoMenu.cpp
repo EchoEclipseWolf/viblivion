@@ -1260,9 +1260,8 @@ bool VideoMenu::DoPortClick(SInt32 aiID)
         s_iWindowMode = !s_iWindowMode;   // the row is not on the Switch list
         break;
     case ROW_VSYNC:
-        // Live: the swapchain is recreated at the next Present.
+        // Main::OnIdle applies this preference when gameplay resumes.
         Renderer::iPresentInterval.uValue.u = Renderer::iPresentInterval.uValue.u ? 0 : 1;
-        rhi::SetVSync(Renderer::iPresentInterval.uValue.u ? 1 : 0);
         break;
     case ROW_FPS:
         iMaxFPS.uValue.u = STEP(kauiFpsSteps, iMaxFPS.uValue.u, bUp);   // FpsUnlock::LimitFrame reads it each frame
@@ -1740,7 +1739,6 @@ void VideoMenu::DoClick(SInt32 aiID, Tile* apTarget)
         kRes.uiWidth = 0;   // native
         kRes.uiHeight = 0;
         Renderer::iPresentInterval.uValue.u = 1;
-        rhi::SetVSync(1);
         iMaxFPS.uValue.u = 0;
         SceneGraph::fDefaultFOV.uValue.f = 75.0f;
         iMaxAnisotropy.uValue.i = 0;

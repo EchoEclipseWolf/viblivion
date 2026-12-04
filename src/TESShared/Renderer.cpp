@@ -762,7 +762,6 @@ bool Renderer::ApplyDisplaySettings(bool abWindow)
 #endif
     SInt32 iW = Renderer::iINIScreenWidth.uValue.i, iH = Renderer::iINIScreenHeight.uValue.i;
     TargetSize(iW, iH);
-    rhi::SetVSync(Renderer::iPresentInterval.uValue.u ? 1 : 0);
     NiDX92DBufferData* pData = (NiDX92DBufferData*)pRenderer->GetDefaultRenderTargetGroup()->GetBuffer(0)->GetRendererData();
     NiDX9OnscreenBufferData* pOnscreen = pData ? NiDynamicCast(NiDX9OnscreenBufferData, pData) : 0;
     if (!pOnscreen)
@@ -1314,8 +1313,8 @@ NiDX9Renderer* Renderer::Init(HWND ahWnd, HINSTANCE ahInstance)
         Renderer::iRefreshRate = FpsUnlock::QRefreshRate(Renderer::iScreenWidth, Renderer::iScreenHeight);
 #endif
 #ifdef TES4_PTR64
-        // Gamebryo presents a windowed device immediately (D3D9 windows were composited): iPresentInterval decides here.
-        rhi::SetVSync(Renderer::iPresentInterval.uValue.u ? 1 : 0);
+        // Synchronize startup and the title screen until the game loop observes active gameplay.
+        rhi::SetVSync(1);
         rhi::SetAnisotropy(iMaxAnisotropy.uValue.i);
 #endif
         Renderer::spRenderer = NiDX9Renderer::Create(Renderer::iScreenWidth, Renderer::iScreenHeight, Renderer::iFlags,

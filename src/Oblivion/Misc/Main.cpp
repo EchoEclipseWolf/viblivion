@@ -2661,6 +2661,12 @@ void Main::OnIdle()
 #ifdef TES4_FPS_UNLOCK
     FpsUnlock::ProfMark(7);  // ui: debug text, Interface idle, loading-after-wait
 #endif
+#ifdef TES4_PTR64
+    // Apply the gameplay preference only once a world is active and its menus are closed.
+    const int iVSync = Renderer::iPresentInterval.uValue.u || !pPlayer || !pPlayer->GetParentCell() || Interface::GetMenuMode();
+    if (rhi::GetVSync(0) != iVSync)
+        rhi::SetVSync(iVSync);
+#endif
     Swap();
 #ifdef TES4_FPS_UNLOCK
     FpsUnlock::ProfMark(8);  // render: Swap (world render + present)
