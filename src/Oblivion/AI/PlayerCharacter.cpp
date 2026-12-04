@@ -5215,8 +5215,21 @@ void PlayerCharacter::Update(float afDelta)
 #endif
             if (fPCMoveScale > 1.0f)
                 fPCMoveScale = 1.0f;
+#ifdef TES4_GAMEPAD_UI
+            if (absX * absX + absY * absY > 0x62 * 0x62)   // by tilt, so a full diagonal runs too
+#else
             if (absX > 0x62 || absY > 0x62)
+#endif
                 pControls->ForceUserAction(UACTN_RUN);
+#ifdef TES4_GAMEPAD_UI
+            // Stick movement runs by tilt alone: Always Run would read a full tilt as Run held and walk.
+            if (absX || absY)
+            {
+                if (pControls->GetUserAction((USERACTIONS)UACTN_RUN, (TOGGLE_FLAGS)TF_PRESSED) || pControls->GetUserAction(UACTN_RUN, TF_NORMAL))
+                    icnt |= 0x200;
+            }
+            else
+#endif
             if (this->bAlwaysRun)
             {
                 if (!pControls->GetUserAction((USERACTIONS)UACTN_RUN, (TOGGLE_FLAGS)TF_PRESSED) && !pControls->GetUserAction(UACTN_RUN, TF_NORMAL))
