@@ -356,7 +356,7 @@ bool MapMenu::DoGamepad(Interface::enumGamepadButtons aiButton, float afValue)
         }
     }
 #ifdef TES4_GAMEPAD_UI
-    // X opens the menus in the Switch layout, so it closes them here too and the marker moves to Y.
+    // Bound to open the menus (a rebind), X closes them here too and the marker moves to Y.
     else if (aiButton == (appMain->GetControls()->GetActionPadButton(UACTN_MENUMODE) == 12 ? Interface::eButtonY : Interface::eButtonX)
         && afValue >= 1.0 && Interface::GetTopMenuID() == 1)
 #else
