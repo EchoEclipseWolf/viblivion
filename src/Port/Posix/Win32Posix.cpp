@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <vector>
 #include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
@@ -413,6 +414,47 @@ namespace
 
     __thread Thread* t_pThread;
 
+#ifdef __SWITCH__
+    // The Homebrew loader keeps the process: a CreateThread thread must be joined to unmap its stack.
+    std::mutex g_kThreadsLock;
+    std::vector<Thread*> g_kThreads;   // each holds a reference until joined
+
+    // Joins finished threads; at exit, logs those still running (their owners must stop them first).
+    void ReapThreads(bool abReport)
+    {
+        std::vector<Thread*> kDone;
+        {
+            std::lock_guard<std::mutex> l(g_kThreadsLock);
+            for (size_t i = 0; i < g_kThreads.size();)
+            {
+                Thread* p = g_kThreads[i];
+                bool bDone;
+                {
+                    std::lock_guard<std::mutex> lt(p->kLock);
+                    bDone = p->bDone;
+                }
+                if (bDone)
+                {
+                    kDone.push_back(p);
+                    g_kThreads[i] = g_kThreads.back();
+                    g_kThreads.pop_back();
+                }
+                else
+                {
+                    if (abReport)
+                        fprintf(stderr, "Switch: thread %u still running at exit\n", (unsigned)p->uiId);
+                    ++i;
+                }
+            }
+        }
+        for (Thread* p : kDone)
+        {
+            pthread_join(p->kThread, 0);
+            p->Release();
+        }
+    }
+#endif
+
     void FinishThread(Thread* p, DWORD auiCode)
     {
         {
@@ -474,7 +516,12 @@ HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T dwStackSize, LPTHREAD_START_RO
         uiStack = PTHREAD_STACK_MIN;
 #endif
     pthread_attr_setstacksize(&a, (uiStack + 0xFFFF) & ~(size_t)0xFFFF);
+#ifdef __SWITCH__
+    ReapThreads(false);
+    p->iRefs = 3;   // and the registry's, until joined
+#else
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+#endif
     int r = pthread_create(&p->kThread, &a, ThreadMain, p);
     pthread_attr_destroy(&a);
     if (r)
@@ -489,7 +536,23 @@ HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T dwStackSize, LPTHREAD_START_RO
     }
     if (lpThreadId)
         *lpThreadId = p->uiId;
+#ifdef __SWITCH__
+    {
+        std::lock_guard<std::mutex> l(g_kThreadsLock);
+        g_kThreads.push_back(p);
+    }
+#endif
     return p;
+}
+
+namespace port
+{
+    void ShutdownThreads()
+    {
+#ifdef __SWITCH__
+        ReapThreads(true);
+#endif
+    }
 }
 
 DWORD ResumeThread(HANDLE hThread)

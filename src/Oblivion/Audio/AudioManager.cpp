@@ -305,6 +305,7 @@ namespace VoiceDecoder
     static IDirectSoundBuffer* pCurrent;     // buffer of the running job (under kWork)
     static IDirectSoundBuffer* pCancelled;   // set by Cancel: the running job stops before its next batch
     static HANDLE hWake;
+    static HANDLE hThread;   // joined at Shutdown: on Switch the loader keeps the process after the game returns
     static volatile LONG iStarted;
     static volatile bool bStopped;
     static struct Init { Init() { InitializeCriticalSection(&kLock); InitializeCriticalSection(&kWork); hWake = CreateEventA(0, FALSE, FALSE, 0); } } kInit;
@@ -314,6 +315,8 @@ namespace VoiceDecoder
         for (;;)
         {
             WaitForSingleObject(hWake, INFINITE);
+            if (bStopped)
+                return 0;
             for (;;)
             {
                 EnterCriticalSection(&kLock);
@@ -387,7 +390,7 @@ namespace VoiceDecoder
     static void Push(const Job& akJob)
     {
         if (!InterlockedCompareExchange(&iStarted, 1, 0))
-            CloseHandle(CreateThread(0, 0, Run, 0, 0, 0));
+            hThread = CreateThread(0, 0, Run, 0, 0, 0);
         EnterCriticalSection(&kLock);
         kQueue.push_back(akJob);
         LeaveCriticalSection(&kLock);
@@ -426,6 +429,13 @@ namespace VoiceDecoder
         EnterCriticalSection(&kWork);
         bStopped = true;
         LeaveCriticalSection(&kWork);
+        SetEvent(hWake);
+        if (hThread)
+        {
+            WaitForSingleObject(hThread, 2000);
+            CloseHandle(hThread);
+            hThread = 0;
+        }
     }
 }
 #endif

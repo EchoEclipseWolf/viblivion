@@ -366,6 +366,7 @@ extern "C" void userAppExit(void)
     port::nx::ProfilerFinish();
     port::nx::GpuClockRestore();
     port::nx::SetCpuBoost(false);
+    port::nx::CloseClockServices();
     appletUnlockExit();
     romfsExit();
     if (g_iNxlink >= 0)
@@ -448,19 +449,53 @@ namespace nx
         return uiId;
     }
 
+    // The overlay's sessions stay open while it runs; CloseStatsServices ends them, since the loader keeps the process.
+    bool s_bStatsInit, s_bClkInit, s_bClk, s_bTsInit, s_bTs, s_bPsm;
+    ClkrstSession s_kCpu, s_kGpu, s_kEmc;
+    bool s_abClkOpen[3];
+    TsSession s_kTs;
+
+    void CloseStatsServices()
+    {
+        ClkrstSession* akSession[3] = {&s_kCpu, &s_kGpu, &s_kEmc};
+        for (int i = 0; i < 3; i++)
+            if (s_abClkOpen[i])
+                clkrstCloseSession(akSession[i]);
+        if (s_bClkInit)
+            clkrstExit();
+        if (s_bTs)
+            tsSessionClose(&s_kTs);
+        if (s_bTsInit)
+            tsExit();
+        if (s_bPsm)
+            psmExit();
+        s_bStatsInit = s_bClkInit = s_bClk = s_bTsInit = s_bTs = s_bPsm = false;
+        s_abClkOpen[0] = s_abClkOpen[1] = s_abClkOpen[2] = false;
+    }
+
+    void CloseClockServices()
+    {
+        CloseStatsServices();
+        if (g_bClkrst)
+            clkrstExit();
+        g_bClkrst = false;
+    }
+
     void StatsLine(char* apBuf, unsigned long auiSize)
     {
-        static bool s_bInit, s_bClk, s_bTs, s_bPsm;
-        static ClkrstSession s_kCpu, s_kGpu, s_kEmc;
-        static TsSession s_kTs;
-        if (!s_bInit)
+        if (!s_bStatsInit)
         {
-            s_bInit = true;
-            if (hosversionAtLeast(8, 0, 0) && R_SUCCEEDED(clkrstInitialize()))
-                s_bClk = R_SUCCEEDED(clkrstOpenSession(&s_kCpu, PcvModuleId_CpuBus, 3))
-                    && R_SUCCEEDED(clkrstOpenSession(&s_kGpu, PcvModuleId_GPU, 3))
-                    && R_SUCCEEDED(clkrstOpenSession(&s_kEmc, PcvModuleId_EMC, 3));
-            if (hosversionAtLeast(10, 0, 0) && R_SUCCEEDED(tsInitialize()))
+            s_bStatsInit = true;
+            s_bClkInit = hosversionAtLeast(8, 0, 0) && R_SUCCEEDED(clkrstInitialize());
+            if (s_bClkInit)
+            {
+                s_abClkOpen[0] = R_SUCCEEDED(clkrstOpenSession(&s_kCpu, PcvModuleId_CpuBus, 3));
+                s_abClkOpen[1] = R_SUCCEEDED(clkrstOpenSession(&s_kGpu, PcvModuleId_GPU, 3));
+                s_abClkOpen[2] = R_SUCCEEDED(clkrstOpenSession(&s_kEmc, PcvModuleId_EMC, 3));
+                s_bClk = s_abClkOpen[0] && s_abClkOpen[1] && s_abClkOpen[2];
+            }
+            s_bTsInit = hosversionAtLeast(10, 0, 0) && R_SUCCEEDED(tsInitialize());
+            if (s_bTsInit)
                 s_bTs = R_SUCCEEDED(tsOpenSession(&s_kTs, TsDeviceCode_LocationInternal));
             s_bPsm = R_SUCCEEDED(psmInitialize());
         }

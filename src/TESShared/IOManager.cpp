@@ -61,6 +61,10 @@ void BSTaskManagerThread<T >::ThreadUpdate()
     for (;;)
     {
         WaitSemaphore();
+#ifdef TES4_PTR64
+        if (bStopRequested)
+            return;
+#endif
         BSTaskManagerIterator<T > iterator;
         bool btaskRun = false;
         do

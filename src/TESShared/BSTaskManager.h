@@ -151,6 +151,11 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     void SignalSemaphore();
+#ifdef TES4_PTR64
+    // Ends every ThreadUpdate at its next wake and waits for the threads; TES teardown runs it before freeing owners.
+    static void StopAll();
+    volatile bool bStopRequested;
+#endif
 
 protected:
     HANDLE hThreadHandle;               // 04. Name src: OR PDB

@@ -4248,6 +4248,10 @@ void BackgroundCloneThread::ThreadUpdate()
     for (;;)
     {
         WaitSemaphore();
+#ifdef TES4_PTR64
+        if (bStopRequested)
+            return;
+#endif
         InterlockedIncrement((volatile LONG*)&iRunningCount);
         NiPointer<QueuedReference> spqueuedReference = pCloneReferencesQueue->Pop();
         if (spqueuedReference)

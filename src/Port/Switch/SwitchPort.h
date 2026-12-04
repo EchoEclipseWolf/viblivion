@@ -32,6 +32,8 @@ namespace nx
     bool IsInFocus();
     // Stats overlay line: heap, main-thread load since the last call, clocks, SoC temperature, battery.
     void StatsLine(char* apBuf, unsigned long auiSize);
+    // At exit: the clock, temperature and battery sessions; the loader keeps the process, so nothing else closes them.
+    void CloseClockServices();
     // Sampling profiler of the main thread when SWITCH_PROFILE=1 (from the main thread, after the overrides).
     void ProfilerStart();
     void ProfilerGate(bool abOn);   // pauses or resumes sampling

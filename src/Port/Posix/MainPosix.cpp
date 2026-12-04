@@ -69,6 +69,7 @@ int main(int argc, char** argv)
 #endif
     port::IndexDataFolder();
     int iResult = WinMain(0, 0, &kCmd[0], 1);
+    port::ShutdownThreads();
     rhi::ShutdownForExit();
     port::ShutdownPlatform();
     return iResult;

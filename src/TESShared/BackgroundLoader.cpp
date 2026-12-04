@@ -3,6 +3,16 @@
 #include <intrin.h>
 #include "SDK/BSMemory/CriticalSection.h"
 #include "TESShared/BackgroundLoader.h"
+#ifdef TES4_PTR64
+#include <algorithm>
+#include <mutex>
+#include <stdio.h>
+#include <vector>
+
+// Live loader threads, so StopAll reaches them (their loop never returns otherwise).
+static std::mutex s_kLoaderThreadsLock;
+static std::vector<BackgroundLoaderThread*> s_kLoaderThreads;
+#endif
 
 // Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x0042FA50 XB1.2.1 0x821467F0 PC1.2 0x0042F7B0 PC1.1 0x0042E1A0 PC1.0 0x0042E250 XB1.0 ?.
@@ -14,7 +24,60 @@ BackgroundLoaderThread::BackgroundLoaderThread(BackgroundLoader* apkLoader,
       m_kLoadEndSema(uiCount1, uiMaxCount1),
       m_kPauseSema(1, 1)
 {
+#ifdef TES4_PTR64
+    bStopRequested = false;
+    std::lock_guard<std::mutex> kLock(s_kLoaderThreadsLock);
+    s_kLoaderThreads.push_back(this);
+#endif
 }
+
+#ifdef TES4_PTR64
+BackgroundLoaderThread::~BackgroundLoaderThread()
+{
+    {
+        std::lock_guard<std::mutex> kLock(s_kLoaderThreadsLock);
+        s_kLoaderThreads.erase(std::remove(s_kLoaderThreads.begin(), s_kLoaderThreads.end(), this), s_kLoaderThreads.end());
+    }
+    Stop();   // the owner has finished its load; the thread must not outlive its semaphores
+    m_pkBackgroundLoader = 0;
+}
+
+bool BackgroundLoaderThread::Stop()
+{
+    if (!m_ThreadHandle)
+        return true;
+    if (!bStopRequested)
+    {
+        bStopRequested = true;
+        m_kLoadStartSema.Signal();
+    }
+    if (WaitForSingleObject(m_ThreadHandle, 3000) == WAIT_OBJECT_0)
+        return true;
+    fprintf(stderr, "BackgroundLoaderThread %u did not stop\n", (unsigned)m_ThreadID);
+    return false;
+}
+
+void BackgroundLoaderThread::StopAll()
+{
+    std::vector<BackgroundLoaderThread*> kThreads;
+    {
+        std::lock_guard<std::mutex> kLock(s_kLoaderThreadsLock);
+        kThreads = s_kLoaderThreads;
+    }
+    for (BackgroundLoaderThread* p : kThreads)
+    {
+        BackgroundLoader* pLoader = p->m_pkBackgroundLoader;
+        if (!p->m_ThreadHandle || !pLoader)
+            continue;
+        pLoader->BackgroundLoadCancel(true);
+        pLoader->BackgroundLoadFinish(true);   // waits out a load in progress
+        if (!p->Stop())
+            continue;
+        pLoader->m_pkThread = 0;
+        delete p;
+    }
+}
+#endif
 
 // FUNCTION PC1.2.1 0x0042FD50 XB1.2.1 0x82146670 PC1.2 0x0042FAB0 PC1.1 0x0042E5E0 PC1.0 0x0042E6B0 XB1.0 ?.
 
@@ -26,6 +89,10 @@ UInt32 __stdcall BackgroundLoaderThread::BSThreadProc(void* lpParameter)
     for (;;)
     {
         self->m_kLoadStartSema.Wait();
+#ifdef TES4_PTR64
+        if (self->bStopRequested)
+            return 0;
+#endif
         self->m_kPauseSema.Wait();
         self->m_pkBackgroundLoader->BackgroundLoad();
         self->m_kPauseSema.Signal();

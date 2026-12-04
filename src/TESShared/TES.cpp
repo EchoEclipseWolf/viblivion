@@ -4436,6 +4436,10 @@ TES::~TES()
 	UnloadTemporaryParticleEffects();
 	pDataHandler->ClearData();
 	pDataHandler->SetClearingData(true);
+#ifdef TES4_PTR64
+	BSTaskThread::StopAll();   // the workers use the loaders' queues: stop them before those are freed
+	BackgroundLoaderThread::StopAll();
+#endif
 	delete pModelLoader;
 	pModelLoader = 0;
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 change: the IO manager is owned by TES.
