@@ -871,6 +871,10 @@ BOOL MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName, DWORD dwFlags)
         SetLastError(ERROR_ALREADY_EXISTS);
         return FALSE;
     }
+#ifdef __SWITCH__
+    if ((dwFlags & MOVEFILE_REPLACE_EXISTING) && kFrom != kTo)
+        unlink(kTo.c_str());   // Horizon's rename fails onto an existing file; Windows replaces it
+#endif
     if (rename(kFrom.c_str(), kTo.c_str()))
     {
         port::SetErrorFromErrno(errno);
