@@ -11,11 +11,13 @@ included.
 
 ## Highlights
 
-- Native on Windows, Linux, Mac and Switch.
+- Native on Windows, Linux, Mac and Switch, on Vulkan.
 - 64-bit: big mod lists no longer run out of memory.
 - Fewer open-world stutters.
 - No frame cap, stable physics at any frame rate.
-- Controller support in every menu, with an on-screen keyboard.
+- Video settings apply live, with resolution scale, adaptive resolution and UI scale.
+- HDR and anti-aliasing together.
+- Controller support in every menu, with an on-screen keyboard and Xbox, Switch or Steam Deck button prompts.
 - OBSE script mods work without OBSE.
 - 45 to 60 fps handheld on Switch.
 
@@ -93,9 +95,22 @@ Saves go to the original game's folder on Windows, ~/.local/share/viblivion on L
 
 ## Settings
 
-Oblivion.ini keys added by the port:
+Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:
 
 - [Display] iMaxFPS=0: frame cap, 0 for none
 - [Display] iRefreshRate=0: fullscreen refresh rate in Hz, 0 for the driver default
+- [Display] bNativeResolution=1: render at the display's own resolution
+- [Display] iSceneScale=100: resolution scale in percent
+- [Display] bAdaptiveResolution=0: lower the resolution scale to hold the frame rate
+- [Display] fAdaptiveTargetFPS=0: frame rate adaptive resolution holds, 0 for iMaxFPS or else 60
+- [Display] iAdaptiveMinScale=60: lowest resolution scale adaptive resolution drops to
+- [Display] iUIScale=100: interface size in percent, 75 to 150
 - [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
+- [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0
+
+On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:
+
+- [Switch] bAutoResolution=1: 720p handheld, 1080p docked
+- [Switch] iRenderScale=100: percent of that resolution
+- [Switch] iHandheldGpuMHz=460: handheld GPU clock
