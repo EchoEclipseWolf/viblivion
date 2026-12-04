@@ -32,11 +32,6 @@ set(SRC ${CMAKE_SOURCE_DIR}/src)
 set(DEPS ${CMAKE_SOURCE_DIR}/toolchain/deps)
 set(TES4_DEFINES TES4_FPS_UNLOCK TES4_OBSE TES4_X64 TES4_PTR64 TES4_SDL TES4_GAMEPAD_UI)
 set(TES4_INCLUDES ${SRC} ${DEPS}/minimp3-48e3a08)
-# Release builds (TES4_RELEASE=1 in the environment, as release.yml sets) leave out the stats overlay.
-option(TES4_RELEASE "Build without the stats overlay" "$ENV{TES4_RELEASE}")
-if(TES4_RELEASE)
-    list(APPEND TES4_DEFINES TES4_RELEASE)
-endif()
 
 if(WIN32)
     set(SDL_DIR ${DEPS}/SDL2-2.30.12)

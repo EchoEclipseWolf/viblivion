@@ -637,10 +637,6 @@ static void UpdateAdaptive()
 void FpsUnlock::DrawStats()
 {
     UpdateAdaptive();
-#ifdef TES4_RELEASE
-    bShowStats.uValue.b = false;   // no overlay in release builds; the timing probes check this flag too
-    return;
-#endif
     enum { kLines = 4 };
     static char s_aacLine[kLines][160];
     static bool s_bShown;

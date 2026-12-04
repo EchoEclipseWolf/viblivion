@@ -24,6 +24,8 @@ static UInt32 XInputGetState(UInt32 auiPad, XINPUT_STATE* apState)
         return ERROR_DEVICE_NOT_CONNECTED;
     apState->dwPacketNumber++;
     apState->Gamepad.wButtons = kPad.usButtons;
+    if ((kPad.usButtons & 0x0320) == 0x0320)
+        apState->Gamepad.wButtons &= ~0x0020;   // L + R + Minus toggles the stats overlay (FpsUnlock::DrawStats), not Wait
     apState->Gamepad.bLeftTrigger = kPad.ucLeftTrigger;
     apState->Gamepad.bRightTrigger = kPad.ucRightTrigger;
     apState->Gamepad.sThumbLX = kPad.sThumbLX;

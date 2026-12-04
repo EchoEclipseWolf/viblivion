@@ -16,7 +16,6 @@ concurrency:
 
 env:
   HOMEBREW_NO_INSTALL_CLEANUP: 1
-  TES4_RELEASE: 1   # builds leave out the stats overlay
 
 jobs:
   # MinGW cross build on Linux; the Windows job makes MSVC import libs from its .def files.
@@ -216,7 +215,7 @@ jobs:
         run: |
           v=$GITHUB_REF_NAME; [ "$GITHUB_REF_TYPE" = tag ] || v=dev-${GITHUB_SHA::7}
           . toolchain/switch/deps.env
-          docker run --rm -v "$PWD:/src" -w /src -e V="$v" -e TES4_RELEASE -e OWNER="$(id -u):$(id -g)" "$DEVKITPRO_IMAGE" \
+          docker run --rm -v "$PWD:/src" -w /src -e V="$v" -e OWNER="$(id -u):$(id -g)" "$DEVKITPRO_IMAGE" \
             bash -euo pipefail -c '
               trap "chown -R \"\$OWNER\" build dist 2>/dev/null || true" EXIT
               apt-get update -qq
