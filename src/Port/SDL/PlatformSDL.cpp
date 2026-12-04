@@ -71,6 +71,9 @@ namespace port
         SDL_SetHint("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0");
 #endif
 #ifdef _WIN32
+        // Real pixels under display scaling: unaware, Windows reports 1536x864 for a 1080p screen at 125%, which is no
+        // display mode (fullscreen fails) and renders windowed at that size, stretched.
+        SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
         // Class name as retail, so the single-instance FindWindowA still finds a running game.
         SDL_RegisterApp(apTitle, 3 /* CS_VREDRAW | CS_HREDRAW */, ahInstance);
 #endif
