@@ -20,7 +20,8 @@ ZIPS = {
                      ('include/', 'lib/x64/SDL2.dll', 'lib/x64/SDL2.lib', 'LICENSE.txt', 'README-SDL.txt')),
     'openal-soft-1.25.2-bin': ('https://github.com/kcat/openal-soft/releases/download/1.25.2/openal-soft-1.25.2-bin.zip',
                                '67a0c4b800bd860c93c04f38caf8cbe4875f9c84700ac430efc451f70e265434',
-                               ('include/AL/', 'bin/Win64/soft_oal.dll', 'libs/Win64/OpenAL32.lib', 'COPYING',
+                               ('include/AL/', 'bin/Win64/soft_oal.dll', 'libs/Win64/OpenAL32.lib',
+                                'libs/Win64/OpenAL32.def', 'COPYING',
                                 'readme.txt')),
 }
 # name -> {file: (URL, SHA-256)}

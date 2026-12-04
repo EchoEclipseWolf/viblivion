@@ -24,7 +24,9 @@ DEPS = os.path.join(TC, 'deps')
 SDL_DIR = os.path.join(DEPS, 'SDL2-2.30.12')
 OAL_DIR = os.path.join(DEPS, 'openal-soft-1.25.2-bin')
 SDL_INCLUDES = [os.path.join(SDL_DIR, 'include'), os.path.join(OAL_DIR, 'include'), os.path.join(DEPS, 'minimp3-48e3a08')]
-SDL_LIBS = [os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.lib'), os.path.join(OAL_DIR, 'libs', 'Win64', 'OpenAL32.lib')]
+# OpenAL Soft's own import library is MinGW's, which link.exe cannot delay-load: link_all makes one from its .def.
+OAL_DEF = os.path.join(OAL_DIR, 'libs', 'Win64', 'OpenAL32.def')
+SDL_LIBS = [os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.lib'), os.path.join(OUT, 'lib', 'OpenAL32.lib')]
 SDL_DLLS = {'SDL2.dll': os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.dll'),
             'OpenAL32.dll': os.path.join(OAL_DIR, 'bin', 'Win64', 'soft_oal.dll')}
 if SDL:
@@ -211,8 +213,8 @@ def main():
     ap.add_argument('--link', action='store_true')
     ap.add_argument('--clean', action='store_true')
     a = ap.parse_args()
-    if SDL and not all(os.path.exists(p) for p in SDL_INCLUDES + SDL_LIBS + list(SDL_DLLS.values())):
-        sys.exit(r'TES4_SDL deps missing: run python -I toolchain\tools\get_deps.py')
+    if SDL and not all(os.path.exists(p) for p in SDL_INCLUDES + SDL_LIBS[:1] + [OAL_DEF] + list(SDL_DLLS.values())):
+        sys.exit(r'TES4_SDL deps missing: run python -I toolchain\tools\get_deps.py --force')
     if a.clean and os.path.isdir(OUT):
         shutil.rmtree(OUT)
     env = load_env()
@@ -327,6 +329,11 @@ def link_all(units, env):
         if code:
             sys.exit(f'lib {proj} failed:\n{out}')
         libs.append(lib)
+    if SDL:
+        code, out = run([os.path.join(bindir, 'lib.exe'), '/nologo', '/MACHINE:X64', '/NAME:OpenAL32.dll',
+                         '/DEF:' + OAL_DEF, '/OUT:' + os.path.join(libdir, 'OpenAL32.lib')], env)
+        if code:
+            sys.exit(f'OpenAL32 import library failed:\n{out}')
     exe = os.path.join(OUT, 'Oblivion.exe')
     syslibs = ('kernel32 user32 gdi32 advapi32 shell32 ole32 version winmm comctl32 wsock32 uuid dxguid strmiids').split()
     delay = []
@@ -347,6 +354,8 @@ def link_all(units, env):
                     ['/DELAYLOAD:' + d for d in delay], env)
     open(os.path.join(OUT, 'link.log'), 'w').write(out)
     unresolved = len(re.findall(r'LNK2001|LNK2019', out))
+    if code == 0 and 'LNK4199' in out:   # a /DELAYLOAD skipped: that DLL would load at start, from the game folder
+        sys.exit('link: ' + ''.join(l for l in out.splitlines(True) if 'LNK4199' in l))
     if SDL and code == 0:
         os.makedirs(os.path.join(OUT, 'viblivion'), exist_ok=True)
         for name, src in SDL_DLLS.items():
