@@ -1757,6 +1757,10 @@ private:
     {
         const char* sp = m_ps ? "PS" : "VS";
         std::string h = "#version 450\n";
+        // Overlays depth-tested with EQUAL reuse the base mesh's vertex positions.
+        // Preserve matching clip-space arithmetic across separately compiled passes.
+        if (!m_ps)
+            h += "invariant gl_Position;\nprecise gl_Position;\n";
         h += "// " + VersionText(m_prog) + ", " + Str(m_instrCount) + " instructions (translated from D3D9 bytecode)\n\n";
 
         // ps_1_x: r0 is the colour output.
