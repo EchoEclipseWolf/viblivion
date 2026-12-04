@@ -1,6 +1,7 @@
 #include "OBSE/obse_prefix.h"
 // Start-up, the main loop hook and the save/load hooks, called directly by the game (OBSE/Hooks.h).
 #include "OBSE/Hooks.h"
+#include "NativeMods/NativeMods.h"
 #include "OBSE/CommandTable.h"
 #include "OBSE/GameAPI.h"
 #include "OBSE/Settings.h"
@@ -46,6 +47,16 @@ void OBSEHooks::Init()
 	_MESSAGE("OBSE: %d script commands", g_scriptCommands.GetMaxID() - 0x1000);
 }
 
+static int VIB_MOD_CALL LookupNativeModForm(const char* filename, uint32_t localID, VibForm* out)
+{
+    const UInt8 index = GetModIndexByName(filename);
+    if (index == 0xff) return 0;
+    TESForm* form = LookupFormByID((UInt32(index) << 24) | localID);
+    if (!form) return 0;
+    *out = {form->GetFormID(), static_cast<uint32_t>(form->GetFormType())};
+    return 1;
+}
+
 void OBSEHooks::OnFrame()
 {
 	if (!s_initialized)
@@ -54,6 +65,7 @@ void OBSEHooks::OnFrame()
 	if (!g_mainThreadID)
 	{
 		g_mainThreadID = GetCurrentThreadId();
+		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm);
 		PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_GameInitialized, NULL, 0, NULL);
 	}
 
@@ -129,6 +141,7 @@ void OBSEHooks::PostLoadGame(bool abLoaded)
 {
 	Serialization::HandlePostLoadGame(abLoaded);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_PostLoadGame, (void*)abLoaded);
+	if (abLoaded) NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
 }
 
 void OBSEHooks::DeleteGame(const char* apPath)
@@ -152,6 +165,7 @@ void OBSEHooks::NewGame()
 
 	g_gameLoaded = 1;
 	Serialization::HandleNewGame();
+	NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_NEW_GAME, 0, 0, 0});
 }
 
 // Harness: writes the OBSE command table for the smoke test generator (toolchain/tools/obse_smoke.py).
