@@ -6,7 +6,7 @@
 #   python -I toolchain\build_x64.py --clean            delete build\x64 first
 # Builds the SDL2/OpenAL platform layer (deps from toolchain\tools\get_deps.py) and copies SDL2.dll and
 # OpenAL32.dll next to the exe. TES4_SDL=0 builds the DirectX/Win32 platform into build\x64-win32.
-# SDL builds also define TES4_GAMEPAD_UI (controller-driven menus).
+# SDL builds also define TES4_GAMEPAD_UI (controller-driven menus). TES4_RELEASE=1 leaves out the stats overlay.
 # Uses each vcproj's includes, defines, EH/RTTI and per-file settings; incremental via /sourceDependencies.
 # Results: build\x64\report.json and build\x64\<project>\log\*.log.
 # No DirectX SDK: the D3D9 vocabulary and D3DX math come from src/RHI (D3D9Defs.h, D3DXMath.h).
@@ -26,6 +26,8 @@ SDL_INCLUDES = [os.path.join(SDL_DIR, 'include'), os.path.join(OAL_DIR, 'include
 SDL_LIBS = [os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.lib'), os.path.join(OAL_DIR, 'libs', 'Win64', 'OpenAL32.lib')]
 SDL_DLLS = {'SDL2.dll': os.path.join(SDL_DIR, 'lib', 'x64', 'SDL2.dll'),
             'OpenAL32.dll': os.path.join(OAL_DIR, 'bin', 'Win64', 'soft_oal.dll')}
+if os.environ.get('TES4_RELEASE') == '1':
+    EXTRA_DEFINES.append('TES4_RELEASE')
 if SDL:
     EXTRA_DEFINES.append('TES4_SDL')
     EXTRA_DEFINES.append('TES4_GAMEPAD_UI')   # the 360 pad UI code, fed by SDL game controllers

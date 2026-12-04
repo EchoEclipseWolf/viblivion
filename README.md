@@ -96,5 +96,5 @@ Oblivion.ini keys added by the port:
 
 - [Display] iMaxFPS=0: frame cap, 0 for none
 - [Display] iRefreshRate=0: fullscreen refresh rate in Hz, 0 for the driver default
-- [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
+- [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad (builds from source only)
 - [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0
