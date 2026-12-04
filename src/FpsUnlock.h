@@ -1,4 +1,4 @@
-// Framerate unlock with fixed-step, interpolated physics. Built only with TES4_FPS_UNLOCK.
+// Frame cap and optional framerate unlock with fixed-step, interpolated physics.
 //
 // INI keys (defaults shown):
 //   [Display] iMaxFPS=0                frame cap; 0 = uncapped (vsync via iPresentInterval still applies)
@@ -25,6 +25,14 @@
 //   [General] sHarnessPadScript=       virtual pad steps (FpsUnlock.cpp); the focus after each goes to Harness.log
 #ifndef FPSUNLOCK_H
 #define FPSUNLOCK_H
+
+#if defined(TES4_PTR64) || defined(TES4_FPS_UNLOCK)
+namespace FpsUnlock
+{
+    // Main::OnIdle, before the frame timer sample: waits out the iMaxFPS period.
+    void LimitFrame();
+}
+#endif
 
 #ifdef TES4_FPS_UNLOCK
 
