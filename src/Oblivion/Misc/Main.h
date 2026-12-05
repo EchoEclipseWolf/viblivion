@@ -142,7 +142,7 @@ public:
 #endif
 private:
     static void ApplyImageSpaceParams();
-    static void ReloadFileTextures();
+    static void ReloadFileTextures(bool modChangesOnly = false);
     static void ReloadDistantLOD(bool abResize, bool applyLand);
     static void ApplyGrassDensity();
 public:

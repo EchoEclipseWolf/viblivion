@@ -26,7 +26,7 @@ void SetForeground(bool visible);
 void RefreshValues();
 void Populate(Action tab, const std::vector<Item>& items);
 using LogReader = std::vector<std::string> (*)(const std::string&);
-void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, LogReader logs);
+void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, LogReader logs, bool& preferModAssets);
 bool BackFromModLogs();
 void Navigate(Key key);
 void Pointer(float x, float y, bool down, float wheel, bool visible);

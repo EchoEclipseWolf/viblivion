@@ -21,6 +21,9 @@ bool inDetail = false, showingLogs = false;
 std::vector<std::string> lines;
 Clock::time_point nextLogRead;
 std::string selectedId;
+bool* preferMods = nullptr;
+bool prioritySelected() { return selected == int(packages->size()); }
+std::string priorityLabel() { return *preferMods ? "Prefer F11 mods" : "Prefer game assets"; }
 
 std::string escape(const std::string& s) { return Rml::StringUtilities::EncodeRml(s); }
 MenuPackage& current() { return packages->at(selected); }
@@ -64,10 +67,15 @@ void cards()
         if (!p.description.empty()) html += "<mod-summary>" + escape(p.description) + "</mod-summary>";
         html += "</mod-info></mod-entry>";
     }
+    const auto index = std::to_string(packages->size());
+    html += "<mod-entry id='card-" + index + "' data-mod='" + index + "' class='"
+        + (prioritySelected() ? (inDetail ? "current" : "current focused") : "")
+        + "'><mod-icon>&#xe429;</mod-icon><mod-info><mod-name>Asset priority</mod-name><mod-meta>"
+        + priorityLabel() + "</mod-meta></mod-info></mod-entry>";
     const float scroll = list->GetScrollTop();
-    list->SetInnerRML(html.empty() ? "<mod-description>No installed mods</mod-description>" : html);
+    list->SetInnerRML(html);
     list->SetScrollTop(scroll);
-    if (!inDetail && !packages->empty())
+    if (!inDetail)
         list->GetElementById("card-" + std::to_string(selected))->ScrollIntoView({Rml::ScrollAlignment::Nearest});
 }
 
@@ -109,7 +117,14 @@ std::string optionRow(const MenuOption& o, int index)
 
 void inspector(bool resetScroll)
 {
-    if (packages->empty()) { detail->SetInnerRML(""); return; }
+    if (prioritySelected()) {
+        detail->SetInnerRML("<mod-title>Asset priority</mod-title><mod-description>When a mod supplies a file the game also has, "
+            "choose which copy to load. Changes apply when you close F11.</mod-description>"
+            "<select-button id='control-0' data-control='0' class='mod-option" + std::string(inDetail ? " focused" : "")
+            + "'><key>Asset priority</key><value>" + priorityLabel() + "</value></select-button>");
+        if (resetScroll) detail->SetScrollTop(0);
+        return;
+    }
     const float scroll = resetScroll ? 0 : detail->GetScrollTop();
     const auto& p = current();
     std::string html;
@@ -142,7 +157,7 @@ void selectMod(int index)
         old->SetClass("focused", false);
     }
     selected = index;
-    selectedId = current().logKey;
+    selectedId = prioritySelected() ? "@host" : current().logKey;
     inDetail = showingLogs = false;
     focus = Reload;
     auto* card = list->GetElementById("card-" + std::to_string(selected));
@@ -155,7 +170,8 @@ void selectMod(int index)
 void updateFocus()
 {
     list->GetElementById("card-" + std::to_string(selected))->SetClass("focused", !inDetail);
-    for (int i = 0; i < FirstOption + int(current().options.size()); ++i) {
+    const int count = prioritySelected() ? 1 : FirstOption + int(current().options.size());
+    for (int i = 0; i < count; ++i) {
         auto* control = detail->GetElementById("control-" + std::to_string(i));
         control->SetClass("focused", inDetail && i == focus);
         if (inDetail && i == focus) control->ScrollIntoView({Rml::ScrollAlignment::Nearest});
@@ -165,6 +181,12 @@ void updateFocus()
 
 void activate(int dir)
 {
+    if (prioritySelected()) {
+        *preferMods = !*preferMods;
+        cards();
+        inspector(false);
+        return;
+    }
     auto& p = current();
     if (focus == Logs) {
         showingLogs = !showingLogs;
@@ -186,20 +208,21 @@ void activate(int dir)
 }
 }
 
-void Open(Rml::Element* sidebar, Rml::Element* inspectorPane, std::vector<MenuPackage>& mods, LogReader logs)
+void Open(Rml::Element* sidebar, Rml::Element* inspectorPane, std::vector<MenuPackage>& mods, LogReader logs, bool& preferModAssets)
 {
+    preferMods = &preferModAssets;
     list = sidebar; detail = inspectorPane; packages = &mods; readLogs = logs;
     auto it = std::find_if(mods.begin(), mods.end(), [](const MenuPackage& p) { return p.logKey == selectedId; });
-    selected = it == mods.end() ? 0 : int(it - mods.begin());
+    selected = selectedId == "@host" ? int(mods.size()) : it == mods.end() ? 0 : int(it - mods.begin());
     cards();
-    if (!mods.empty()) selectMod(selected);
-    else inspector(true);
+    selectMod(selected);
 }
 
 void Close()
 {
     list = detail = nullptr;
     packages = nullptr;
+    preferMods = nullptr;
     lines.clear();
     inDetail = showingLogs = false;
 }
@@ -216,7 +239,7 @@ void Hover(Rml::Element* target)
 
 void Click(Rml::Element* target)
 {
-    if (!packages || packages->empty()) return;
+    if (!packages) return;
     if (target->HasAttribute("data-mod")) { selectMod(target->GetAttribute<int>("data-mod", 0)); return; }
     inDetail = true;
     focus = target->GetAttribute<int>("data-control", Reload);
@@ -225,7 +248,7 @@ void Click(Rml::Element* target)
 
 void Navigate(Key key)
 {
-    if (!packages || packages->empty()) return;
+    if (!packages) return;
     if (showingLogs) {
         if (key == Key::Left || key == Key::Confirm) Back();
         else if (key == Key::Up || key == Key::Down) detail->SetScrollTop(detail->GetScrollTop() + (key == Key::Up ? -60.f : 60.f));
@@ -233,8 +256,13 @@ void Navigate(Key key)
     }
     if (!inDetail) {
         if (key == Key::Up || key == Key::Down)
-            selectMod(std::clamp(selected + (key == Key::Down ? 1 : -1), 0, int(packages->size()) - 1));
+            selectMod(std::clamp(selected + (key == Key::Down ? 1 : -1), 0, int(packages->size())));
         else if (key == Key::Confirm || key == Key::Right) { inDetail = true; focus = Reload; updateFocus(); }
+        return;
+    }
+    if (prioritySelected()) {
+        if (key == Key::Confirm || key == Key::Right) activate(1);
+        else if (key == Key::Left || key == Key::Up) { inDetail = false; updateFocus(); }
         return;
     }
     const int end = Logs + int(current().options.size());

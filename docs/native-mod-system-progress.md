@@ -1,6 +1,6 @@
 # Native mod system progress
 
-**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. Asset overrides are next. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
+**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. File-backed textures can change while their inventory row or scene remains visible. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
 
 ## Implemented
 
@@ -16,6 +16,7 @@
 | Optional frameworks | A compatible optional provider initializes before its consumer. Missing or rejected optional providers leave the consumer's fallback available. The loader resolves mixed cycles deterministically and preserves required edges. | [Dependency fixtures](../toolchain/tests/native-mods/packages.py) |
 | Package configuration | Each package can read its own sectioned `config.ini`. The journal uses it to turn health-damage logging on or off. | [Example configuration](../sdk/native/examples/journal/config.ini) |
 | Native save data | Each package can read, replace or clear its versioned record in the existing OBSE co-save. Valid records survive missing packages. The loader stages new records until the game confirms a successful load. | [Co-save integration](../src/OBSE/InternalSerialization.cpp) and [SDK lifetimes and format](../sdk/native/README.md#per-save-data) |
+| Asset overrides | A package can supply named assets under its own `assets/` directory. The host indexes enabled art packs and active code packages. F11 stages a global choice between package-first and game-first lookup. The game thread refreshes affected resident file textures after the menu closes. | [Author guide](../sdk/native/README.md#supplying-game-assets), [file lookup](../src/TESShared/FileIO/FileFinder.cpp) and [host regression](../toolchain/tests/native-mods/asset_overrides.cpp) |
 
 ## Verified
 
@@ -61,9 +62,23 @@
 
 All eight medians rounded to 16.67 ms. With the DLLs active, the 95th percentile ranged from 16.87 to 16.92 ms across both revisions. The earlier increase did not recur in this matched workload. Two runs per condition at a 60 Hz cap leave small costs and heavy event traffic unresolved.
 
+## Asset priority on Windows x64
+
+The winning ESP record still chooses the logical path. F11 decides where the game reads that path. Among enabled F11 packages supplying the same path, the alphabetically first manifest ID wins. The package directory name does not affect that choice.
+
+A private ESP changed the equipped Rough Leather Shield's icon to the gold icon from the stock texture BSA. The test opened the inventory once, changed priority by controller and kept the same shield row visible while disabling and re-enabling the package. A second run added a green loose DDS at that path. A third gave the ESP a path available only from the package. Each row below describes what the inventory displayed after closing F11.
+
+| Files available at the ESP's path | Prefer F11 mods (default) | Prefer game assets | Package disabled | Package enabled again with F11 priority |
+| --- | --- | --- | --- | --- |
+| Package and stock BSA | Package color | Archived gold icon | Archived gold icon | Package color |
+| Package, newer loose DDS and stock BSA | Package color | Loose green icon | Loose green icon | Package color |
+| Package only | Package color | Package color | Engine's missing-texture color | Package color |
+
+The visual regression compares screenshot pixels, including the archived icon before and after disabling the package. The CTest fixture separately covers ID tie-breaking, staged edits, reload after adding or deleting files, restart-bound C++ and Luau package activation, failed-package exclusion, and persistence across launches. The game regression needs a portable Windows QA build, the existing apparel-page `F11 Smoke.ess` save, Python with Pillow, and a new output directory large enough for a copy of Data. Run `python -I toolchain/tests/native-mods/asset_game.py <qa-game-directory> <new-test-directory>`. [Visual regression](../toolchain/tests/native-mods/asset_game.py) and [host regression](../toolchain/tests/native-mods/asset_overrides.py)
+
 ## Next work
 
-1. **Integrate asset overrides.** Define precedence against loose files and BSAs. Live reload will also need explicit callback, service and resource lifetimes.
+1. **Extend live reload beyond file textures.** Verify queued mesh, sound and menu loads in the game, then define how actively used models, playing sounds and open menu trees release and reacquire their resources. General C++ framework reload also needs explicit callback and service lifetimes.
 2. **Finish platform verification.** Run the desktop SDK and full game on Linux and macOS when available. Linux testing is deferred. For Switch, the bundled interpreter is a candidate because it compiles source to VM bytecode and runs without a JIT or dynamic library. The current Switch build stubs mod startup and dispatch. To enable scripts there, separate package discovery from desktop library loading, root discovery under the port's SD game directory, register built-in services, and test the compiler, memory budget and save lifecycle on hardware. [Switch startup guard](../src/NativeMods/NativeMods.h) and [SD game directory](../src/Port/Switch/Horizon.cpp)
 
 ## Work log
@@ -79,3 +94,4 @@ All eight medians rounded to 16.67 ms. With the DLLs active, the 95th percentile
 - December 4, 2026 — added F11 package controls, the versioned gameplay service and the two live gameplay examples. Verified with Windows CTest and a disposable in-game profile.
 
 - December 4, 2026 — matched the F11 Mods tab to the Dusklight package browser, added selected-package logs and reload, and exposed package-owned options to both SDKs.
+- December 4, 2026 — added package asset lookup, the F11 priority option and selective file-texture refresh. Verified the package, loose, BSA and missing-file cases against the same visible ESP-selected inventory row on Windows x64.

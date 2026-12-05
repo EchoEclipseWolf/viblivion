@@ -1,4 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/ModelLoader.cpp).
+#ifdef TES4_PTR64
+#include "NativeMods/AssetOverrides.h"
+#endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
 #include "BSHavok/bhkUtilFunctions.h"
 #include "TESShared/GlobalFunc.h"
@@ -4747,6 +4750,21 @@ NiBSLODNode* Model::ConvertToLODNode()
 // FUNCTION PC1.2.1 0x00434650 XB1.2.1 ? PC1.2 0x00434550 PC1.1 - PC1.0 - XB1.0 ?.
 BSFile* QueuedFileEntry::GetFile(ARCHIVE_TYPE_INDEX aeArchiveTypeIndex, ARCHIVE_TYPE aeArchiveType)
 {
+#ifdef TES4_PTR64
+    // Model tasks cache archive entries ahead of the actual read. Recheck named overrides at read time.
+    if (pFileName && NativeMods::HasAssetOverrides()) {
+        char standardized[260], physical[260];
+        const char* logical = pFileName;
+        if (aeArchiveTypeIndex == ARCHIVE_TYPE_INDEX_MESHES && NativeMods::AssetKey(logical).empty()) {
+            if (strlen(logical) + sizeof("Meshes\\") <= sizeof(standardized)) {
+                pModelLoader->StandardizeModelPath(logical, standardized);
+                logical = standardized;
+            }
+        }
+        if (NativeMods::FindAsset(logical, physical) != NativeMods::AssetMatch::None)
+            return FileFinder::GetBSFile(logical, NiFile::READ_ONLY, -1, aeArchiveType);
+    }
+#endif
     if (pFileEntry)
         return (BSFile*)ArchiveManager::GetFileByFileEntry(aeArchiveTypeIndex, pFileEntry, -1, 0);
     if (pFileName)

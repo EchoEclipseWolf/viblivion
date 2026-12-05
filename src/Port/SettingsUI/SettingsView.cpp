@@ -206,10 +206,14 @@ void Populate(Action tab, const std::vector<Item>& newItems)
     RefreshValues();
 }
 
-void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, LogReader logs)
+void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, LogReader logs, bool& preferModAssets)
 {
     Populate(Action::Mods, {});
-    modbrowser::Open(rows, choices, packages, logs);
+#ifdef __SWITCH__
+    rows->SetInnerRML("<mod-description>Mod packages are unavailable on this platform.</mod-description>");
+#else
+    modbrowser::Open(rows, choices, packages, logs, preferModAssets);
+#endif
 }
 
 bool BackFromModLogs() { return currentTab == Action::Mods && modbrowser::Back(); }

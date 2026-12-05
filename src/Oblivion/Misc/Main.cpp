@@ -778,6 +778,7 @@ class NiAVObject;
 #include "BSShader/SkyShader.h"
 #include "Oblivion/Misc/Main.h"
 #ifdef TES4_PTR64
+#include "NativeMods/AssetOverrides.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #endif
 #include "TESShared/TESTerrainLODManager.h"
@@ -2452,6 +2453,10 @@ void Main::OnIdle()
     }
 #endif
     SetDeviceThreadMode(3);
+#ifdef TES4_PTR64
+    if (NativeMods::HasChangedTextures())
+        ReloadFileTextures(true);
+#endif
     NiCamera* pCamera = Main::WorldRootCamera();
     BSTextureManager* pFactory = BSShaderManager::pTextureManager;
     pFactory->Update(pCamera, Interface::GetMenuMode());
@@ -6188,12 +6193,13 @@ static void ReloadShadersForHDR(bool abHDR)
     }
 }
 
-// Re-reads every file texture at the current iTexMipMapSkip.
-void Main::ReloadFileTextures()
+// Re-read resident file textures after a mip-level change or an F11 asset commit.
+void Main::ReloadFileTextures(bool modChangesOnly)
 {
     NiDX9Renderer* pRenderer = Renderer::spRenderer;
     if (!pRenderer)
         return;
+    const auto changed = NativeMods::TakeChangedTextures();
     std::vector<NiPointer<NiTexture> > kTextures;
     NiTexture::ms_kTextureListCriticalSection.Lock();
     for (NiTexture* p = NiTexture::ms_pkHead; p; p = p->m_pkNext)
@@ -6205,16 +6211,17 @@ void Main::ReloadFileTextures()
     {
         NiSourceTexture* pSource = NiDynamicCast(NiSourceTexture, p);
         // Cube maps and textures built from pixel data (FaceGen, the map) have no file to read again.
-        if (!pSource || NiIsKindOf(NiSourceCubeMap, pSource) || pSource->GetSourcePixelData() || !pSource->GetRendererData())
+        if (!pSource || NiIsKindOf(NiSourceCubeMap, pSource) || pSource->GetSourcePixelData() || (!modChangesOnly && !pSource->GetRendererData()))
             continue;
         const char* pName = pSource->GetFilename();
-        if (!pName || !*pName)
+        if (!pName || !*pName || (modChangesOnly && !changed.count(NativeMods::AssetKey(pName))))
             continue;
-        pRenderer->PurgeTexture(pSource);
+        if (pSource->GetRendererData()) pRenderer->PurgeTexture(pSource);
         pRenderer->CreateSourceTextureRendererData(pSource);
         uiReloaded++;
     }
-    rhi::Log("Display: %u textures reloaded at mip skip %d", uiReloaded, g_iTexMipMapSkip);
+    if (modChangesOnly) rhi::Log("Mods: refreshed %u resident file textures", uiReloaded);
+    else rhi::Log("Display: %u textures reloaded at mip skip %d", uiReloaded, g_iTexMipMapSkip);
 }
 
 static bool ShouldLoadDistantLand()

@@ -3,7 +3,7 @@
 #include <RmlUi/Core.h>
 
 namespace settingsui { namespace modbrowser {
-void Open(Rml::Element* list, Rml::Element* detail, std::vector<NativeMods::MenuPackage>& packages, LogReader logs);
+void Open(Rml::Element* list, Rml::Element* detail, std::vector<NativeMods::MenuPackage>& packages, LogReader logs, bool& preferModAssets);
 void Close();
 void Hover(Rml::Element* target);
 void Click(Rml::Element* target);

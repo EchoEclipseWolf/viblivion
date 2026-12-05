@@ -30,6 +30,7 @@ public:
         SKIP_ARCHIVE = 1,
         SKIP_CWD = 2,
         SKIP_PATHS = 4,
+        SKIP_PACKAGES = 8,
     };
     // Enum src: OR PDB.
     // Type location src: OR PDB.

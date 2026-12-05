@@ -81,3 +81,5 @@ The runtime indexes regular Luau source files under `res/` during startup and re
 Activation has a two-second deadline. Each event callback has 100 ms and can log up to 32 messages of 2,048 bytes each. The same log allowance applies during activation. The runtime checks time at VM interrupt points and when control returns to the host. A compiler or native library call can run until its next interrupt or return. The interpreter exposes read-only globals and libraries, package-relative imports, and the documented host bindings. Scripts have no raw filesystem or network API.
 
 An activation error rejects that package. An unhandled callback error or an expired deadline logs the cause, releases that package's VM and stops its callbacks for the session. Other packages keep receiving events. See the [regression cases](../../toolchain/tests/native-mods/luau_packages.py) and [upstream Luau embedding notes](https://luau.org/sandbox/).
+
+Luau packages can also supply game assets under `assets/`. The package layout, priority rules and live texture behavior are shared with native packages. [Supplying game assets](../native/README.md#supplying-game-assets)

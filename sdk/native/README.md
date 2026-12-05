@@ -22,6 +22,25 @@ A modifier package sets `live = modifiers` in its manifest, imports `viblivion.g
 
 Each package can register one control per target. Enabled modifiers on the same target multiply together, up to a combined factor of 1000. Turning a modifier off removes its factor and preserves the chosen value. Modifier initializers run at startup, even when their effects are disabled, so they should only register declarations. The host owns the effects for the rest of the session. Activation changes for frameworks and other event-driven packages take effect at the next launch. Preferences are stored by package ID in `native-mods/preferences.ini` beside the game, and apply across saves.
 
+## Supplying game assets
+
+Put files below your package's `assets/` directory using their paths relative to Oblivion's Data directory. For example, `native-mods/my-icons/assets/textures/menus/icons/clutter/IconGold.dds` supplies the gold icon at the standard menu resolution. Oblivion can also request icons from `menus50` or `menus80` depending on display size. Supply those variants when applicable.
+
+C++ and Luau packages can include this directory alongside their code. For a standalone art pack, use a `mod.ini` like this one.
+
+```ini
+id = example.gold-icons
+version = 1.0
+name = Gold Icons
+type = assets
+```
+
+**F11 → Mods → Asset priority** defaults to **Prefer F11 mods**. **Prefer game assets** tries the normal loose-file and archive lookup first and uses a package on a miss. Among eligible packages, the alphabetically first manifest ID wins each path. An ESP chooses the path through its winning record. The global preference persists across saves.
+
+The index accepts named reads under `textures`, `meshes`, `sound`, `menus`, `trees`, `fonts` and `distantlod`. It matches ASCII case and either slash direction. Place regular files directly in the package tree. Symlinks and junctions are skipped, and the game's narrow file API limits the physical path to 259 bytes.
+
+For art packs, choose **Reload** to rescan files after editing, or **Disable** to release the pack's overrides. Close F11 to apply. Affected resident file-backed 2D textures refresh on the next frame. Other named resources use the new selection the next time the engine reads them. Assets bundled with code follow that package's activation lifetime. Event-driven packages apply enable or disable at the next launch.
+
 ## Giving a package its own options
 
 The browser reads optional `name`, `author` and `description` fields from `mod.ini`. Place an optional `icon.png` beside the manifest. The browser accepts PNGs up to 512 pixels per side and 1 MiB. A package without artwork uses the puzzle glyph.

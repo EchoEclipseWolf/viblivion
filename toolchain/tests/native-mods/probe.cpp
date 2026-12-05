@@ -35,11 +35,16 @@ static bool stage(const std::string& id, uint32_t schema, const std::vector<uint
 }
 
 int liveControls(const std::string& stage);
+int assetOverrides(bool restored);
+int codePackageAssets(bool restarted);
 
 int main(int argc, char** argv)
 {
     NativeMods::Start([](const char* line) { std::puts(line); }, lookup,
                       argc == 2 && !std::strcmp(argv[1], "no-actors") ? nullptr : readActor);
+    if (argc == 2 && !std::strncmp(argv[1], "code-assets-", 12))
+        return codePackageAssets(!std::strcmp(argv[1], "code-assets-restarted"));
+    if (argc == 2 && !std::strncmp(argv[1], "asset-", 6)) return assetOverrides(!std::strcmp(argv[1], "asset-restored"));
     if (argc == 2 && !std::strncmp(argv[1], "controls-", 9)) return liveControls(argv[1]);
     if (argc == 2 && !std::strcmp(argv[1], "actors")) {
         NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});

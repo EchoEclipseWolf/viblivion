@@ -15,6 +15,7 @@
 namespace {
 // F11 is a singleton. Keep edits through tab switches until the overlay closes.
 std::vector<NativeMods::MenuPackage> modEdits;
+bool preferModAssets;
 
 // An empty modal gives the game its usual pause and input ownership. RmlUi draws every visible control.
 const char modal[] = "<menu name=\"QuickSettings\"><class>1031</class><stackingtype>&no_click_past;</stackingtype>"
@@ -100,6 +101,7 @@ void SettingsMenu::Open(InterfaceManager& ui)
     root->Set(Tile::eDepth, depth);
     Main::SnapshotVideoSettings();
     modEdits = NativeMods::MenuPackages();
+    preferModAssets = NativeMods::PreferModAssets();
     menu->SetTab(initial);
     menu->PrepForVisibility(false);
 }
@@ -128,7 +130,7 @@ void SettingsMenu::Close()
     pMenu->Set(Tile::eVisible, 2.0f);
     pMenu->Set(0x1772, 2.0f); // The normal menu stack pops now and deletes the tiles after the fade.
     StartFadeOut();
-    const auto changed = NativeMods::ApplyMenu(modEdits);
+    const auto changed = NativeMods::ApplyMenu(modEdits, preferModAssets);
     if (changed & (1u << VIB_PLAYER_STRENGTH_CAPACITY)) {
         Tile* inventory = Tile::GetMenuByClass(Interface::eInventoryMenu);
         Tile* container = Tile::GetMenuByClass(Interface::eContainerMenu);
@@ -154,7 +156,7 @@ void SettingsMenu::SetTab(Tab next)
     ReleaseSource();
     tab = next;
     if (tab == Mods) {
-        settingsui::PopulateMods(modEdits, NativeMods::PackageLog);
+        settingsui::PopulateMods(modEdits, NativeMods::PackageLog, preferModAssets);
         return;
     }
     const int id = tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu;

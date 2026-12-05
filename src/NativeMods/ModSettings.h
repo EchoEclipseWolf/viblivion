@@ -1,5 +1,6 @@
 #pragma once
 #include "../../sdk/native/include/viblivion_gameplay.h"
+#include "AssetOverrides.h"
 #include <string>
 #include <vector>
 
@@ -20,12 +21,12 @@ struct MenuPackage {
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 std::vector<MenuPackage> MenuPackages();
 // Commits the selections and returns a bit mask of changed gameplay targets.
-unsigned ApplyMenu(const std::vector<MenuPackage>& edited);
+unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets = PreferModAssets());
 float GameplayScale(uint32_t target);
 std::vector<std::string> PackageLog(const std::string& key);
 #else
 inline std::vector<MenuPackage> MenuPackages() { return {}; }
-inline unsigned ApplyMenu(const std::vector<MenuPackage>&) { return 0; }
+inline unsigned ApplyMenu(const std::vector<MenuPackage>&, bool = true) { return 0; }
 inline std::vector<std::string> PackageLog(const std::string&) { return {}; }
 inline float GameplayScale(uint32_t) { return 1.f; }
 #endif

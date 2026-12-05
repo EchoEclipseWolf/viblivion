@@ -50,6 +50,7 @@ void FinishLoad(bool success)
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "Luau/Runtime.h"
 #include "ModSettings.h"
+#include "AssetOverrides.h"
 #include "../../sdk/native/include/viblivion_settings.h"
 #include <deque>
 #include <mutex>
@@ -116,7 +117,8 @@ struct Package {
     Version version;
     std::string name, reason, author, description;
     std::map<std::string, MenuOption> settings;
-    bool modifierOnly = false, enabled = true;
+    bool modifierOnly = false, assetsOnly = false, enabled = true;
+    std::map<std::string, std::string> assets;
     std::map<uint32_t, ScaleOption> options;
     std::map<std::string, Dependency> packageDeps; // ABI 1 package-qualified imports
     std::map<ServiceKey, Import> imports;
@@ -170,6 +172,82 @@ std::string trim(const std::string& text)
     return first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 
+struct AssetSource {
+    std::string owner, path;
+};
+struct AssetIndex {
+    bool preferMods = true;
+    std::map<std::string, AssetSource> files;
+};
+std::shared_ptr<const AssetIndex> assetIndex;
+std::atomic<bool> hasAssets{false};
+bool preferMods = true;
+std::set<std::string> changedTextures;
+
+bool linkOrJunction(const fs::path& path, fs::file_status status)
+{
+#ifdef _WIN32
+    const auto attributes = GetFileAttributesW(path.c_str());
+    return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+    return fs::is_symlink(status);
+#endif
+}
+
+void scanAssets(Package& p)
+{
+    const auto root = p.directory / "assets";
+    std::map<std::string, std::string> found;
+    std::error_code ec;
+    const auto rootStatus = fs::symlink_status(root, ec);
+    if (ec == std::errc::no_such_file_or_directory) ec.clear();
+    if (fs::is_directory(rootStatus) && !linkOrJunction(root, rootStatus)) {
+        for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto status = it->symlink_status(ec);
+            if (ec) break;
+            const auto& file = it->path();
+            if (linkOrJunction(file, status)) { it.disable_recursion_pending(); continue; }
+            if (!fs::is_regular_file(status)) continue;
+            auto key = AssetKey(file.lexically_relative(root).generic_u8string().c_str());
+            if (key.empty()) continue;
+            try {
+                auto path = file.string(); // BSFile takes a narrow native path.
+                if (path.size() >= 260) { report(p.id, "asset path exceeds the game path limit: " + key); continue; }
+                auto entry = found.emplace(key, path);
+                if (!entry.second && entry.first->second > path) entry.first->second = std::move(path);
+            } catch (const fs::filesystem_error&) {
+                report(p.id, "asset path cannot be opened by the game: " + key);
+            }
+        }
+    }
+    if (ec) { report(p.id, "could not scan assets: " + ec.message()); return; }
+    p.assets.swap(found);
+}
+
+void publishAssets(const std::set<std::string>& reloaded)
+{
+    auto next = std::make_shared<AssetIndex>();
+    next->preferMods = preferMods;
+    // packages is ordered by manifest ID. The first eligible package wins each path.
+    for (const auto& [id, p] : packages) {
+        if (p.state != State::Active || ((p.assetsOnly || p.modifierOnly) && !p.enabled)) continue;
+        for (const auto& [key, path] : p.assets) next->files.emplace(key, AssetSource{id, path});
+    }
+    const auto old = std::atomic_load(&assetIndex);
+    for (const auto& [key, source] : next->files) {
+        if (key.compare(0, 9, "textures/") != 0) continue;
+        if (old && old->preferMods == preferMods && !reloaded.count(source.owner)) {
+            const auto prior = old->files.find(key);
+            if (prior != old->files.end() && prior->second.path == source.path) continue;
+        }
+        changedTextures.insert(key);
+    }
+    if (old) for (const auto& entry : old->files)
+        if (entry.first.compare(0, 9, "textures/") == 0 && !next->files.count(entry.first)) changedTextures.insert(entry.first);
+    std::atomic_store(&assetIndex, std::shared_ptr<const AssetIndex>(next));
+    hasAssets.store(!next->files.empty(), std::memory_order_release);
+}
+
 void readPreferences()
 {
     std::ifstream file(preferencesPath);
@@ -178,7 +256,7 @@ void readPreferences()
         line = trim(line);
         if (line.size() >= 2 && line.front() == '[' && line.back() == ']') {
             id = line.substr(1, line.size() - 2);
-            if (!validId(id)) id.clear();
+            if (id != "@host" && !validId(id)) id.clear();
             continue;
         }
         const auto pos = line.find('=');
@@ -198,6 +276,8 @@ void savePreferences()
 #else
     const auto pid = getpid();
 #endif
+    std::error_code ec;
+    fs::create_directories(preferencesPath.parent_path(), ec);
     fs::path tmp = preferencesPath;
     tmp += ".tmp." + std::to_string(pid);
     std::ofstream file(tmp, std::ios::trunc);
@@ -207,7 +287,6 @@ void savePreferences()
         for (const auto& [key, value] : values) file << key << '=' << value << '\n';
     }
     file.close();
-    std::error_code ec;
     if (file) fs::rename(tmp, preferencesPath, ec);
     if (!file || ec) {
         report("settings", "applied for this session, unable to save preferences");
@@ -322,6 +401,10 @@ bool readManifest(Package& p, std::string& error)
                 p.description = value;
                 continue;
             }
+            if (key == "type" && !p.assetsOnly && value == "assets") {
+                p.assetsOnly = true;
+                continue;
+            }
             if (key == "live" && !p.modifierOnly && value == "modifiers") {
                 p.modifierOnly = true;
                 continue;
@@ -358,6 +441,9 @@ bool readManifest(Package& p, std::string& error)
         return false;
     }
     if (file.bad() || p.id.empty() || !hasVersion) { error = "mod.ini needs a readable id and version"; return false; }
+    if (p.assetsOnly && (p.modifierOnly || !p.exports.empty() || !p.runtimeImport.first.empty())) {
+        error = "asset packages cannot declare code or export services"; return false;
+    }
     if (p.modifierOnly && !p.exports.empty()) { error = "live modifier packages cannot export services"; return false; }
     if (!p.runtimeImport.first.empty()) {
         if (!p.exports.empty()) { error = "script packages cannot export native tables"; return false; }
@@ -583,7 +669,7 @@ void activate(Package& p)
         void* instance = p.runtime->create(&p.host, (p.directory / "res").u8string().c_str());
         if (!instance) { reject(p, "script initialization failed"); return; }
         p.instance = decltype(p.instance)(instance, p.runtime->destroy);
-    } else {
+    } else if (!p.assetsOnly) {
         auto init = entryPoint(p, error, temporary);
         if (!init) { reject(p, error); return; }
         p.callbacks.size = sizeof(VibCallbacks);
@@ -605,7 +691,7 @@ void activate(Package& p)
 
 bool canReload(const Package& p)
 {
-    return p.state == State::Active && (p.modifierOnly || p.runtimeImport.first == "viblivion.luau");
+    return p.state == State::Active && (p.assetsOnly || p.modifierOnly || p.runtimeImport.first == "viblivion.luau");
 }
 
 bool reload(Package& p)
@@ -790,6 +876,10 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
     auto root = modsDirectory();
     if (root.empty()) { report("discovery", "cannot determine the executable directory"); return; }
     std::error_code ec;
+    preferencesPath = root / "preferences.ini";
+    readPreferences();
+    const auto pref = preferences["@host"].find("prefer-mod-assets");
+    preferMods = pref == preferences["@host"].end() || pref->second != 0;
     fs::directory_iterator it(root, ec), end;
     if (ec == std::errc::no_such_file_or_directory) return;
     std::vector<fs::path> dirs;
@@ -801,8 +891,6 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
     }
     if (ec) { report("discovery", ec.message()); return; }
     std::sort(dirs.begin(), dirs.end());
-    preferencesPath = root / "preferences.ini";
-    readPreferences();
     for (const auto& dir : dirs) {
         Package p;
         p.directory = dir;
@@ -817,13 +905,16 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
         const auto& prefs = preferences[p.id];
         const auto enabled = prefs.find("enabled");
         p.enabled = enabled == prefs.end() || enabled->second != 0;
-        if (!p.enabled && !p.modifierOnly) p.state = State::Disabled;
+        if (!p.enabled && !p.modifierOnly && !p.assetsOnly) p.state = State::Disabled;
         const std::string id = p.id;
         auto inserted = packages.emplace(id, std::move(p));
         if (!inserted.second)
             reject(inserted.first->second, "duplicate id in " + inserted.first->second.directory.filename().u8string() + " and " + dir.filename().u8string());
     }
     resolve();
+    for (auto& entry : packages)
+        if (entry.second.state == State::Active) scanAssets(entry.second);
+    publishAssets({});
     updateScales();
     // Release script instances while their subject and provider contexts are still alive.
     std::atexit([] {
@@ -831,6 +922,47 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
         for (auto it = listeners.rbegin(); it != listeners.rend(); ++it) (*it)->instance.reset();
     });
     hasListeners.store(!listeners.empty(), std::memory_order_release);
+}
+
+std::string AssetKey(const char* logicalPath)
+{
+    if (!logicalPath || !*logicalPath) return {};
+    std::string path(logicalPath);
+    for (auto& c : path) {
+        if (c == '\\') c = '/';
+        else if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    }
+    if (path.compare(0, 2, "./") == 0) path.erase(0, 2);
+    if (path.compare(0, 5, "data/") == 0) path.erase(0, 5);
+    if (path.size() < 3 || path.size() >= 260 || path.back() == '/' || path.find(':') != path.npos ||
+        path.find("//") != path.npos || path.find("/../") != path.npos || path.find("/./") != path.npos ||
+        path.compare(path.size() - 3, 3, "/..") == 0 || path.compare(path.size() - 2, 2, "/.") == 0) return {};
+    for (const auto* root : {"textures/", "meshes/", "sound/", "menus/", "trees/", "fonts/", "distantlod/"})
+        if (path.compare(0, std::strlen(root), root) == 0) return path;
+    return {};
+}
+
+bool HasAssetOverrides() { return hasAssets.load(std::memory_order_acquire); }
+
+AssetMatch FindAsset(const char* logicalPath, char (&physicalPath)[260])
+{
+    if (!HasAssetOverrides()) return AssetMatch::None;
+    const auto snapshot = std::atomic_load(&assetIndex);
+    auto found = snapshot->files.find(AssetKey(logicalPath));
+    if (found == snapshot->files.end()) return AssetMatch::None;
+    std::memcpy(physicalPath, found->second.path.c_str(), found->second.path.size() + 1);
+    return snapshot->preferMods ? AssetMatch::PackageFirst : AssetMatch::GameFirst;
+}
+
+bool PreferModAssets() { return preferMods; }
+
+bool HasChangedTextures() { return !changedTextures.empty(); }
+
+std::set<std::string> TakeChangedTextures()
+{
+    std::set<std::string> paths;
+    paths.swap(changedTextures);
+    return paths;
 }
 
 float GameplayScale(uint32_t target)
@@ -842,11 +974,11 @@ std::vector<MenuPackage> MenuPackages()
 {
     std::vector<MenuPackage> rows;
     for (const auto& [id, p] : packages) {
-        const bool live = p.modifierOnly && p.state == State::Active;
+        const bool live = (p.modifierOnly || p.assetsOnly) && p.state == State::Active;
         const auto status = p.state == State::Rejected ? p.reason :
             p.state == State::Disabled ? "Disabled at startup" : live && !p.enabled ? "Off" : "Active";
         MenuPackage row{id, p.name.empty() ? id : p.name, p.version.text(),
-                        p.runtimeImport.first.empty() ? "C++" : p.runtimeImport.first, status, p.enabled, live};
+                        p.assetsOnly ? "Assets" : p.runtimeImport.first.empty() ? "C++" : p.runtimeImport.first, status, p.enabled, live};
         row.author = p.author;
         row.description = p.description;
         row.logKey = id;
@@ -871,15 +1003,19 @@ std::vector<std::string> PackageLog(const std::string& key)
     return {it->second.begin(), it->second.end()};
 }
 
-unsigned ApplyMenu(const std::vector<MenuPackage>& edited)
+unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
 {
-    bool dirty = false, reloaded = false;
+    bool assetsChanged = preferMods != preferModAssets;
+    bool dirty = assetsChanged, reloaded = false;
+    std::set<std::string> reloadedPackages;
+    if (assetsChanged) preferences["@host"]["prefer-mod-assets"] = preferMods = preferModAssets;
     for (const auto& row : edited) {
         auto found = packages.find(row.id);
         if (found == packages.end()) continue;
         auto& p = found->second;
         auto& prefs = preferences[p.id];
         if (p.enabled != row.enabled) {
+            if (p.assetsOnly || p.modifierOnly) assetsChanged = true;
             p.enabled = row.enabled;
             prefs["enabled"] = p.enabled;
             report(p.id, p.enabled ? "enabled by user" : "disabled by user");
@@ -906,9 +1042,14 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited)
             prefs[scaleKeys[m.target]] = m.value;
             dirty = true;
         }
-        if (row.reload && p.enabled && canReload(p)) reloaded |= reload(p);
+        if (row.reload && p.enabled && canReload(p) && reload(p)) {
+            scanAssets(p);
+            reloadedPackages.insert(p.id);
+            reloaded = assetsChanged = true;
+        }
     }
     if (!dirty && !reloaded) return 0;
+    if (assetsChanged) publishAssets(reloadedPackages);
     if (dirty) savePreferences();
     return updateScales();
 }
