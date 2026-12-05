@@ -10,10 +10,11 @@ namespace
 {
 const VibActivityService* activity;
 const VibShortcutService* keys;
-const VibSettingsService* settings;
+const VibSettingsService12* settings;
 const VibOverlayService* overlay;
 void* owner;
-bool visible, byCalls;
+bool byCalls, wasVisible;
+int32_t visible;
 int32_t includeNative;
 uint64_t sequence;
 size_t page;
@@ -66,11 +67,10 @@ void populate(double seconds)
 
 void VIB_MOD_CALL frame()
 {
-    bool toggle = keys->pressed(owner, "display");
-    if (toggle) {
-        visible = !visible;
-        page = 0;
-    }
+    if (keys->pressed(owner, "display")) settings->base.toggle(owner, "active");
+    const bool toggle = bool(visible) != wasVisible;
+    wasVisible = visible != 0;
+    if (toggle) page = 0;
     if (!visible) return;
     bool sort = keys->pressed(owner, "sort");
     bool next = keys->pressed(owner, "page");
@@ -82,7 +82,7 @@ void VIB_MOD_CALL frame()
     VibActivitySample sample{};
     if (!activity->sample(&sample)) return;
     int32_t previous = includeNative;
-    settings->get(owner, "native", &includeNative);
+    settings->base.base.get(owner, "native", &includeNative);
     if (previous != includeNative) page = 0;
     bool changed = previous != includeNative || toggle || sort || sequence != sample.sequence;
     if (changed) rank(sample);
@@ -97,6 +97,8 @@ extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* 
 {
     if (callbacks->size < sizeof(*callbacks)) return 0;
     owner = host->context;
+    const char* initial = host->get_config(owner, "defaults", "show");
+    const VibSettingOption show{"active", "Show", "", 0, 1, 1, initial && std::strcmp(initial, "1") == 0};
     const VibSettingOption option{"native", "Include C++ mod callbacks", "", 0, 1, 1, 0};
     activity = static_cast<const VibActivityService*>(
         host->import_service(owner, VIB_ACTIVITY_SERVICE_ID, 1, 0, sizeof(*activity)));
@@ -108,9 +110,10 @@ extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* 
         !keys->add(owner, "sort", "Change ranking", VIB_CTRL | VIB_F10) ||
         !keys->add(owner, "page", "Next page", VIB_SHIFT | VIB_F10))
         return 0;
-    settings = static_cast<const VibSettingsService*>(
-        host->import_service(owner, VIB_SETTINGS_SERVICE_ID, 1, 0, sizeof(*settings)));
-    if (!settings || !settings->add(owner, &option)) return 0;
+    settings = static_cast<const VibSettingsService12*>(
+        host->import_service(owner, VIB_SETTINGS_SERVICE_ID, 1, 2, sizeof(*settings)));
+    if (!settings || !settings->base.base.add(owner, &show) || !settings->bind(owner, "active", vib_setting_integer, &visible) ||
+        !settings->base.base.add(owner, &option)) return 0;
     callbacks->on_frame = frame;
     callbacks->on_unload = stop;
     return 1;

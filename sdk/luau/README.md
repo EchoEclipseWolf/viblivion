@@ -105,6 +105,8 @@ assert(settings.add("log-damage", {
 local loggingEnabled = settings.get("log-damage") == 1
 ```
 
+With `viblivion.settings@1.2`, call `settings.bind(key, state)` after registration to use a mutable table field as the setting. Binding initializes `state[key]` from the saved value or default. The menu reads the field on refresh and writes it immediately when selected. This works for switches and stepped integers. A key handler can call `settings.toggle(key)` to flip a switch and save it. [Path Grid Viewer](examples/path-grid-viewer/res/main.luau)
+
 ## A first package
 
 Place this `mod.ini` at the package root.

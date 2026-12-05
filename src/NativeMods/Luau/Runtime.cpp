@@ -49,6 +49,12 @@ struct Module {
     int result = LUA_REFNIL;
 };
 
+struct SettingField {
+    lua_State* vm;
+    int table;
+    std::string key;
+};
+
 struct Instance {
     const VibHost* host;
     const VibActionsService* actions = nullptr;
@@ -67,6 +73,9 @@ struct Instance {
     const VibGameplayService* gameplay;
     const VibRecordsService* records;
     const VibSettingsService* settings;
+    const VibSettingsService11* settings11;
+    const VibSettingsService12* settings12;
+    std::map<std::string, SettingField> settingFields;
     const VibModPageService* page;
     lua_State* vm = nullptr;
     size_t allocated = 0;
@@ -358,6 +367,57 @@ int getSetting(lua_State* L)
     return 1;
 }
 
+int toggleSetting(lua_State* L)
+{
+    auto& s = instance(L);
+    lua_pushboolean(L, s.settings11->toggle(s.host->context, textArg(L, 1, 96)));
+    return 1;
+}
+
+struct FieldAccess { SettingField& field; int32_t& value; bool write; };
+
+int accessField(lua_State* L)
+{
+    auto& call = *static_cast<FieldAccess*>(lua_touserdata(L, 1));
+    lua_getref(L, call.field.table);
+    lua_pushstring(L, call.field.key.c_str());
+    if (call.write) {
+        lua_pushinteger(L, call.value);
+        lua_rawset(L, -3);
+    } else {
+        lua_rawget(L, -2);
+        double n = luaL_checknumber(L, -1);
+        if (!(n >= -100000 && n <= 100000 && n == std::floor(n))) luaL_error(L, "invalid setting value");
+        call.value = static_cast<int32_t>(n);
+    }
+    return 0;
+}
+
+int VIB_MOD_CALL accessSettingField(void* user, int write, int32_t* value)
+{
+    auto& field = *static_cast<SettingField*>(user);
+    FieldAccess call{field, *value, write != 0};
+    if (!lua_cpcall(field.vm, accessField, &call)) return 1;
+    lua_pop(field.vm, 1);
+    return 0;
+}
+
+int bindSetting(lua_State* L)
+{
+    auto& s = instance(L);
+    const char* key = textArg(L, 1, 96);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    if (!s.starting || s.settingFields.count(key)) { lua_pushboolean(L, false); return 1; }
+    auto it = s.settingFields.emplace(key, SettingField{L, lua_ref(L, 2), key}).first;
+    bool ok = s.settings12->bind(s.host->context, key, accessSettingField, &it->second);
+    if (!ok) {
+        lua_unref(L, it->second.table);
+        s.settingFields.erase(it);
+    }
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
 int readSave(lua_State* L)
 {
     const auto* host = instance(L).host;
@@ -585,6 +645,14 @@ int initialize(lua_State* L)
         const luaL_Reg settings[] = {{"add", addSetting}, {"get", getSetting}, {nullptr, nullptr}};
         lua_newtable(L);
         luaL_register(L, nullptr, settings);
+        if (s.settings12) {
+            lua_pushcfunction(L, bindSetting, "bind");
+            lua_setfield(L, -2, "bind");
+        }
+        if (s.settings11) {
+            lua_pushcfunction(L, toggleSetting, "toggle");
+            lua_setfield(L, -2, "toggle");
+        }
         lua_setreadonly(L, -1, true);
         lua_setfield(L, LUA_REGISTRYINDEX, VIB_SETTINGS_SERVICE_ID);
     }
@@ -715,6 +783,8 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
         s->records = static_cast<const VibRecordsService*>(host->import_service(host->context, VIB_RECORDS_SERVICE_ID, 1, 0, sizeof(VibRecordsService)));
         s->page = static_cast<const VibModPageService*>(host->import_service(host->context, VIB_MOD_PAGE_SERVICE_ID, 1, 0, sizeof(VibModPageService)));
         s->settings = static_cast<const VibSettingsService*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 0, sizeof(VibSettingsService)));
+        s->settings12 = static_cast<const VibSettingsService12*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 2, sizeof(VibSettingsService12)));
+        s->settings11 = static_cast<const VibSettingsService11*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 1, sizeof(VibSettingsService11)));
         s->gameplay = static_cast<const VibGameplayService*>(host->import_service(host->context, VIB_GAMEPLAY_SERVICE_ID, 1, 0, sizeof(VibGameplayService)));
         s->actors = static_cast<const VibActorService*>(host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService)));
         s->actorQueries = static_cast<const VibActorService11*>(host->import_service(host->context,

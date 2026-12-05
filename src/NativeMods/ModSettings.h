@@ -16,6 +16,9 @@ struct MenuOption {
     uint32_t kind = VIB_PAGE_OPTION;
     std::string text;
     double fraction = 0;
+    bool liveValue = false;
+    std::string originalText;
+    int originalValue = 0; // Value at the last refresh, before staged edits.
 };
 struct MenuPackage {
     std::string id, name, version, runtime, status;
@@ -31,6 +34,7 @@ struct MenuPackage {
 std::vector<MenuPackage> MenuPackages();
 bool RefreshPage(MenuPackage& snapshot);
 bool SetLiveEnabled(const std::string& id, bool enabled, unsigned& refresh);
+bool SetLiveOption(const std::string& id, const std::string& key, int value);
 bool PressPageButton(const std::string& id, const std::string& key);
 // Commits the selections and returns a bit mask of changed gameplay targets.
 unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets = PreferModAssets());
@@ -39,6 +43,7 @@ std::vector<std::string> PackageLog(const std::string& key);
 #else
 inline bool RefreshPage(MenuPackage&) { return false; }
 inline bool SetLiveEnabled(const std::string&, bool, unsigned&) { return false; }
+inline bool SetLiveOption(const std::string&, const std::string&, int) { return false; }
 inline bool PressPageButton(const std::string&, const std::string&) { return false; }
 inline std::vector<MenuPackage> MenuPackages() { return {}; }
 inline unsigned ApplyMenu(const std::vector<MenuPackage>&, bool = true) { return 0; }

@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (pkg / "res").mkdir(parents=True)
     imports = ("activity", "shortcuts", "overlay", "actor-details", "navigation", "world-draw")
     (pkg / "mod.ini").write_text(
-        "id=test.reader\nversion=1.0\nruntime=viblivion.luau@1.0\n" +
+        "id=test.reader\nversion=1.0\nruntime=viblivion.luau@1.0\nrequires_service=viblivion.settings@1.2\n" +
         "".join(f"requires_service=viblivion.{module}@1.0\n" for module in imports)
     )
     (pkg / "res/main.luau").write_text("""
@@ -33,8 +33,13 @@ local nav = require("viblivion.navigation")
 local draw = require("viblivion.world-draw")
 assert(not pcall(require, "viblivion.navigation-edit"))
 assert(keys.add("grid", "Second grid viewer", 0x40))
+local settings = require("viblivion.settings")
+local state = {}
+assert(settings.add("distance", {label="Distance", suffix=" m", minimum=-10, maximum=10, step=2, initial=-4}))
+assert(settings.bind("distance", state) and state.distance == -4)
 local grid = false
 return {onFrame = function()
+    state.distance = 6
     if keys.pressed("grid") then grid = not grid end
     if grid then
         assert(nav.cells()[1].id == 42 and nav.cells()[1].pointSlots == 2)

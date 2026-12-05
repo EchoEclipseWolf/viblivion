@@ -102,6 +102,19 @@ void setEnabled(const char* id, bool enabled)
         }
     require(false, "missing package");
 }
+void showFromMenu(const char* id)
+{
+    auto pages = MenuPackages();
+    auto it = std::find_if(pages.begin(), pages.end(), [id](const MenuPackage& p) { return p.id == id; });
+    require(it != pages.end() && !it->options.empty(), "viewer page exists");
+    auto row = std::find_if(it->options.begin(), it->options.end(), [](const MenuOption& o) { return o.key == "active"; });
+    require(row == it->options.begin() && row->kind == VIB_PAGE_OPTION && row->label == "Show" &&
+            row->minimum == 0 && row->maximum == 1 && row->value == 0, "standard Off/On setting");
+    require(row->liveValue && SetLiveOption(id, "active", 1), "menu writes to the mod");
+    ApplyMenu(pages); // Closing an older snapshot must preserve the live change.
+    require(RefreshPage(*it) && row->value == 1, "ordinary page refresh reads the mod");
+    tick();
+}
 void measureScopes(const char* state)
 {
     std::vector<double> times;
@@ -141,7 +154,14 @@ int runDiagnostics()
           [](uint32_t id, VibActorSnapshot* out) { out->cell_id = 42; return int(id == 0x14); },
           nullptr, scan, nullptr, &hooks);
     auto pages = MenuPackages();
+    auto reader = std::find_if(pages.begin(), pages.end(), [](const MenuPackage& p) { return p.id == "test.reader"; });
+    require(reader != pages.end(), "independent settings provider");
+    auto range = std::find_if(reader->options.begin(), reader->options.end(), [](const MenuOption& o) { return o.key == "distance"; });
+    require(range != reader->options.end() && range->value == -4, "bound range initial value");
     tick();
+    require(RefreshPage(*reader) && range->value == 6, "refresh reads direct mod writes to a numeric range");
+    require(!SetLiveOption(reader->id, "distance", 5) && SetLiveOption(reader->id, "distance", -8) &&
+            RefreshPage(*reader) && range->value == -8, "menu writes validated stepped values");
     require(!navScans && !meshes, "hidden viewer is dormant");
     constexpr auto probe = "tools.path-edge-probe";
     auto probeRow = std::find_if(pages.begin(), pages.end(), [&](const MenuPackage& p) { return p.id == probe; });
@@ -149,7 +169,7 @@ int runDiagnostics()
     tick(0x42);
     require(edgePresent && !navScans, "startup-disabled probe never handles F8");
     setEnabled(probe, true);
-    tick(0x41);
+    showFromMenu("tools.path-grid-viewer");
     require(meshes == 1 && yellowVertices == 2, "viewer uses only generic geometry");
     tick(0x40); // second package reads the same snapshot
     require(navScans == 2 && meshes == 1, "shared read, retained mesh");
@@ -219,7 +239,7 @@ int runDiagnostics()
     tick(0x41);
     measureScopes("hidden");
     require(!recording && cards.empty() && !scans && !inspections, "hidden should be dormant");
-    tick(VIB_F10);
+    showFromMenu("tools.script-activity");
     require(recording && cards.size() == 1 && !cards[0].count, "first-window warmup");
     tick();
     int slow, fast, outer, native, other[12];
@@ -256,11 +276,12 @@ int runDiagnostics()
             "pagination");
     tick(0x3c);
     require(cards.size() == 2, "Luau reads same completed window");
-    tick(VIB_ALT | VIB_F10);
+    showFromMenu("tools.actor-inspector");
     require(cards.size() == 2 && cards[0].title.find("Archer") != std::string::npos &&
                 cards[0].caption.find("110") != std::string::npos &&
                 cards[0].first.find("TownPatrol") != std::string::npos,
             "visible label stats and package");
+    options = MenuPackages();
     for (auto& mod : options)
         for (auto& option : mod.options)
             if (option.key == "stats") option.value = 1;
@@ -287,15 +308,17 @@ int runDiagnostics()
     require(!recording && cards.empty(), "disabled native profiler stops requesting samples and panels");
     setEnabled("tools.script-activity", true);
     tick();
-    require(recording && cards.size() == 1, "native profiler resumes with its display state");
+    require(recording && cards.size() == 1, "native profiler resumes with its Show preference");
     auto reload = MenuPackages();
     for (auto& mod : reload)
         if (mod.id == "tools.script-activity") mod.reload = true;
     ApplyMenu(reload);
     tick();
-    require(!recording && cards.empty(), "reload discards the old display");
+    require(recording && cards.size() == 1, "reload restores the Show setting");
     tick(VIB_CTRL | 0x40);
-    require(recording && cards.size() == 1, "reload keeps the saved binding");
+    require(!recording && cards.empty(), "reload keeps the saved binding");
+    tick();
+    tick(VIB_CTRL | 0x40);
     Frame(false);
     require(!recording && cards.empty(), "world unload");
     return 0;

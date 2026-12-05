@@ -25,6 +25,8 @@ bool inDetail = false, showingLogs = false, capturing = false;
 std::vector<std::string> lines;
 Clock::time_point nextLogRead;
 std::string selectedId;
+std::string focusedKey;
+uint32_t focusedTarget, focusedKind;
 bool* preferMods = nullptr;
 bool prioritySelected() { return selected == int(packages->size()); }
 std::string priorityLabel() { return *preferMods ? "Prefer F11 mods" : "Prefer game assets"; }
@@ -148,7 +150,7 @@ std::string optionRow(const MenuOption& o, int index)
     case VIB_PAGE_BUTTON: return "<button class='choice mod-option" + focused + "'" + target + ">" + escape(o.label) + "</button>";
     case VIB_PAGE_TEXT:
         return "<select-button class='mod-option binding" + focused + "'" + target + "><key>" + escape(o.label) +
-            "</key><value>" + escape(o.text) + "</value></select-button>" + (editing && focus == index ? palette() : "");
+            "</key><value id='value-" + n + "'>" + escape(o.text) + "</value></select-button>" + (editing && focus == index ? palette() : "");
     }
     const auto adjust = [&](int dir, const char* symbol) {
         return "<button class='mod-adjust' data-control='" + n + "' data-dir='" + std::to_string(dir) + "'>" + symbol + "</button>";
@@ -323,7 +325,12 @@ void activate(int dir)
             detail->GetElementById("value-" + std::to_string(focus))->SetInnerRML("Press key &#183; Esc cancels");
             return;
         }
-        o.value = isSwitch(o) ? !o.value : std::clamp(o.value + dir * o.step, o.minimum, o.maximum);
+        if (o.liveValue) Update();
+        const auto next = isSwitch(o) ? !o.value : std::clamp(o.value + dir * o.step, o.minimum, o.maximum);
+        if (o.liveValue) {
+            if (!browser.setLive(p.id, o.key, next)) return;
+            Update();
+        } else o.value = next;
         detail->GetElementById("value-" + std::to_string(focus))->SetInnerRML(valueText(o));
         updateFocus();
         return;
@@ -339,8 +346,21 @@ void Open(Rml::Element* sidebar, Rml::Element* inspectorPane, std::vector<MenuPa
     list = sidebar; detail = inspectorPane; packages = &mods; browser = services;
     auto it = std::find_if(mods.begin(), mods.end(), [](const MenuPackage& p) { return p.logKey == selectedId; });
     selected = selectedId == "@host" ? int(mods.size()) : it == mods.end() ? 0 : int(it - mods.begin());
+    const auto id = prioritySelected() ? "@host" : current().logKey;
+    if (id != selectedId) {
+        focus = Reload;
+        inDetail = showingLogs = false;
+    } else if (inDetail && !prioritySelected() && focus >= FirstOption) {
+        const auto& options = current().options;
+        auto row = std::find_if(options.begin(), options.end(), [](const MenuOption& o) {
+            return interactive(o) && o.kind == focusedKind && o.key == focusedKey && o.target == focusedTarget;
+        });
+        focus = row == options.end() ? int(Reload) : FirstOption + int(row - options.begin());
+    }
+    selectedId = id;
+    if (showingLogs && !prioritySelected()) lines = browser.logs(current().logKey);
     cards();
-    selectMod(selected);
+    inspector(true);
 }
 
 bool WaitingForKey() { return capturing; }
@@ -369,12 +389,17 @@ void BindKey(unsigned chord)
 
 void Close()
 {
+    if (packages && inDetail && !prioritySelected() && focus >= FirstOption) {
+        const auto& row = current().options.at(focus - FirstOption);
+        focusedKey = row.key;
+        focusedKind = row.kind;
+        focusedTarget = row.target;
+    }
     capturing = editing = false;
     list = detail = nullptr;
     packages = nullptr;
     preferMods = nullptr;
     lines.clear();
-    inDetail = showingLogs = false;
 }
 
 void Hover(Rml::Element* target)
@@ -500,6 +525,19 @@ void Update()
         if (p.cleanupPending != wasPending) { cards(); inspector(false); return; }
         for (size_t i = 0; i < p.options.size(); ++i) {
             const auto& o = p.options[i];
+            if (o.kind == VIB_PAGE_TEXT) {
+                detail->GetElementById("value-" + std::to_string(FirstOption + i))->SetInnerRML(escape(o.text));
+                continue;
+            }
+            if (o.kind == VIB_PAGE_OPTION) {
+                if (!(capturing && focus == FirstOption + int(i)))
+                    detail->GetElementById("value-" + std::to_string(FirstOption + i))->SetInnerRML(valueText(o));
+                continue;
+            }
+            if (o.kind == VIB_PAGE_BUTTON) {
+                detail->GetElementById("control-" + std::to_string(FirstOption + i))->SetInnerRML(escape(o.label));
+                continue;
+            }
             if (o.kind != VIB_PAGE_STATUS && o.kind != VIB_PAGE_PROGRESS) continue;
             const auto n = std::to_string(FirstOption + i);
             detail->GetElementById("caption-" + n)->SetInnerRML(o.kind == VIB_PAGE_STATUS ? escape(o.text) : caption(o));

@@ -1,5 +1,7 @@
+local host = require("viblivion.host")
 local navigation = require("viblivion.navigation")
 local draw = require("viblivion.world-draw")
+local settings = require("viblivion.settings")
 local keys = require("viblivion.shortcuts")
 
 local vec = vector.create
@@ -64,11 +66,13 @@ local function drawCell(cellId, first)
 end
 
 assert(keys.add("display", "Show or hide path grid", 0x41)) -- F7
-local visible = false
+local state = {}
+assert(settings.add("active", {label = "Show", minimum = 0, maximum = 1, step = 1, initial = if host.config("defaults", "show") == "1" then 1 else 0}))
+assert(settings.bind("active", state))
 return {
     onFrame = function()
-        if keys.pressed("display") then visible = not visible end
-        if not visible then return end
+        if keys.pressed("display") then settings.toggle("active") end
+        if state.active == 0 then return end
         local buildsLeft = 6
         for _, cell in navigation.cells() do
             for first = 1, cell.pointSlots, pageSize do

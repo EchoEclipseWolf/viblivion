@@ -4,16 +4,17 @@
 #include "viblivion_world.h"
 #include <limits>
 #include <cstdio>
+#include <cstring>
 
 namespace
 {
 const VibWorldService* world;
 const VibActorDetailsService* actors;
 const VibShortcutService* keys;
-const VibSettingsService* settings;
+const VibSettingsService12* settings;
 const VibOverlayService* overlay;
 void* owner;
-bool visible;
+int32_t visible;
 
 void showActor(uint32_t id, bool attributes)
 {
@@ -51,23 +52,25 @@ void showActor(uint32_t id, bool attributes)
 
 void VIB_MOD_CALL frame()
 {
-    if (keys->pressed(owner, "display")) visible = !visible;
+    if (keys->pressed(owner, "display")) settings->base.toggle(owner, "active");
     if (!visible) return;
     int32_t attributes = 0;
-    settings->get(owner, "stats", &attributes);
+    settings->base.base.get(owner, "stats", &attributes);
     VibNearbyQuery query{0, std::numeric_limits<float>::max(), VIB_NEARBY_ACTOR, VIB_PROCESS_ANY, 0, 0};
     VibActorView view{};
     if (world->nearby(&query, &view))
         for (uint32_t i = 0; i < view.count; ++i)
             showActor(view.rows[i].id, attributes != 0);
 }
-void VIB_MOD_CALL stop() { visible = false; }
+void VIB_MOD_CALL stop() {}
 } // namespace
 
 extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* host, VibCallbacks* callbacks)
 {
     if (callbacks->size < sizeof(*callbacks)) return 0;
     owner = host->context;
+    const char* initial = host->get_config(owner, "defaults", "show");
+    const VibSettingOption show{"active", "Show", "", 0, 1, 1, initial && std::strcmp(initial, "1") == 0};
     const VibSettingOption option{"stats", "Show attributes", "", 0, 1, 1, 0};
     world = static_cast<const VibWorldService*>(
         host->import_service(owner, VIB_WORLD_SERVICE_ID, 1, 0, sizeof(*world)));
@@ -80,9 +83,10 @@ extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* 
     if (!world || !actors || !overlay || !keys ||
         !keys->add(owner, "display", "Show or hide actor labels", VIB_ALT | VIB_F10))
         return 0;
-    settings = static_cast<const VibSettingsService*>(
-        host->import_service(owner, VIB_SETTINGS_SERVICE_ID, 1, 0, sizeof(*settings)));
-    if (!settings || !settings->add(owner, &option)) return 0;
+    settings = static_cast<const VibSettingsService12*>(
+        host->import_service(owner, VIB_SETTINGS_SERVICE_ID, 1, 2, sizeof(*settings)));
+    if (!settings || !settings->base.base.add(owner, &show) || !settings->bind(owner, "active", vib_setting_integer, &visible) ||
+        !settings->base.base.add(owner, &option)) return 0;
     callbacks->on_frame = frame;
     callbacks->on_unload = stop;
     return 1;

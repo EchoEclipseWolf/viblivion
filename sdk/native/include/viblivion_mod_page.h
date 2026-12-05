@@ -8,7 +8,8 @@ typedef struct VibModPageService {
     /* Initialization only. OPTION places an existing setting, shortcut or scale by key.
        STATUS takes initial text, PROGRESS takes a label and fraction, TEXT takes label and default. */
     int (VIB_MOD_CALL *add)(void* owner, const char* key, uint32_t kind, const char* label, const char* text, double fraction);
-    /* Update a status or progress row on the game thread. For progress, text is the current caption. */
+    /* Update a status or progress row on the game thread. For progress, text is the current caption.
+       Since 1.1, update a button label by passing its new text. */
     int (VIB_MOD_CALL *update)(void* owner, const char* key, const char* text, double fraction);
     /* Consume one button press. Poll in onFrame to respond while F11 is open. */
     int (VIB_MOD_CALL *pressed)(void* owner, const char* key);

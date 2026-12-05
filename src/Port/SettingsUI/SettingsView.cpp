@@ -77,6 +77,29 @@ bool foreground = false, mouseDown = false, mouseVisible = false;
 int selected = -1, mouseX = 0, mouseY = 0;
 Action action = Action::None, currentTab = Action::Video;
 
+struct TabPosition {
+    std::string section, label;
+    float rowsScroll = 0, choicesScroll = 0;
+};
+TabPosition positions[3]; // Video, Audio, Mods
+TabPosition& position() { return positions[currentTab == Action::Video ? 0 : currentTab == Action::Audio ? 1 : 2]; }
+bool populated = false, restoreScroll = false;
+
+void rememberPosition()
+{
+    if (!populated) return;
+    auto& pos = position();
+    if (!restoreScroll) {
+        pos.rowsScroll = rows->GetScrollTop();
+        pos.choicesScroll = choices->GetScrollTop();
+    }
+    if (currentTab != Action::Mods && selected >= 0) {
+        pos.section = items[selected].section;
+        pos.label = items[selected].label;
+    }
+    populated = restoreScroll = false;
+}
+
 void Select(int index, bool scroll)
 {
     if (index < 0 || index >= int(items.size())) return;
@@ -173,6 +196,7 @@ bool Open()
 
 void Close()
 {
+    rememberPosition();
     modbrowser::Close();
     rowElements.clear();
     previousValues.clear();
@@ -196,6 +220,7 @@ void SetForeground(bool visible) { foreground = visible; }
 
 void Populate(Action tab, const std::vector<Item>& newItems)
 {
+    rememberPosition();
     modbrowser::Close();
     rows->SetClass("mod-list", tab == Action::Mods);
     choices->SetClass("mod-detail", tab == Action::Mods);
@@ -225,6 +250,12 @@ void Populate(Action tab, const std::vector<Item>& newItems)
         auto* child = rows->GetChild(i);
         if (child->HasAttribute("data-row")) rowElements.push_back(child);
     }
+    auto& pos = position();
+    for (int i = 0; i < int(items.size()); ++i) {
+        if (items[i].label == pos.label && items[i].section == pos.section) { Select(i, false); break; }
+    }
+    populated = true;
+    restoreScroll = true;
     previousValues.assign(items.size(), "");
     RefreshValues();
 }
@@ -306,6 +337,11 @@ void Render()
 {
     if (!context) { drawPanels(); return; }
     context->Update();
+    if (restoreScroll) {
+        rows->SetScrollTop(position().rowsScroll);
+        choices->SetScrollTop(position().choicesScroll);
+        restoreScroll = false;
+    }
     context->Render();
     if (mouseVisible) {
         Clip(0, 0, -1, -1);

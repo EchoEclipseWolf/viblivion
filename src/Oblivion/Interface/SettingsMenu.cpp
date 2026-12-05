@@ -142,9 +142,11 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
     return true;
 }
 
+SettingsMenu::Tab SettingsMenu::lastTab = SettingsMenu::Unopened;
+
 void SettingsMenu::Open(InterfaceManager& ui)
 {
-    const Tab initial = ui.GetEnterStackTop() == Interface::eAudioMenu ? Audio : Video;
+    const Tab initial = lastTab != Unopened ? lastTab : (ui.GetEnterStackTop() == Interface::eAudioMenu ? Audio : Video);
     float depth = Tile::GetMaximumDepth();
     settingsui::SetScale(ui.QUIScale());
     if (!settingsui::Open()) return;
@@ -196,9 +198,9 @@ void SettingsMenu::Close()
 void SettingsMenu::SetTab(Tab next)
 {
     ReleaseSource();
-    tab = next;
+    lastTab = tab = next;
     if (tab == Mods) {
-        settingsui::PopulateMods(modEdits, {NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::PressPageButton, SetPackageEnabled}, preferModAssets);
+        settingsui::PopulateMods(modEdits, {NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::SetLiveOption, NativeMods::PressPageButton, SetPackageEnabled}, preferModAssets);
         return;
     }
     const int id = tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu;

@@ -157,6 +157,21 @@ struct ModPage {
     }
 };
 using RecordLayer = std::map<std::pair<uint32_t, unsigned>, double>;
+struct RegisteredSetting : MenuOption {
+    RegisteredSetting(MenuOption option) : MenuOption(std::move(option)) {}
+    VibSettingAccess access = nullptr;
+    void* user = nullptr;
+    bool valid(int32_t n) const { return n >= minimum && n <= maximum && (n - minimum) % step == 0; }
+    int current() const {
+        int32_t n = value;
+        return access && access(user, 0, &n) && valid(n) ? n : value;
+    }
+    bool write(int32_t n) {
+        if (!valid(n) || (access && (!access(user, 1, &n) || !valid(n)))) return false;
+        value = n;
+        return true;
+    }
+};
 struct Package {
     RecordLayer records;
     ModPage page;
@@ -166,7 +181,7 @@ struct Package {
     std::string id;
     Version version;
     std::string name, reason, author, description;
-    std::map<std::string, MenuOption> settings;
+    std::map<std::string, RegisteredSetting> settings;
     bool managed = false;
     std::unique_ptr<NativeLibrary> library;
     bool modifierOnly = false, assetsOnly = false, suspendCallbacks = false, enabled = true;
@@ -417,7 +432,37 @@ int VIB_MOD_CALL readSetting(void* context, const char* key, int32_t* value)
     const auto& settings = static_cast<Package*>(context)->settings;
     const auto found = settings.find(key);
     if (found == settings.end()) return 0;
-    *value = found->second.value;
+    *value = found->second.current();
+    return 1;
+}
+
+int VIB_MOD_CALL bindSetting(void* context, const char* key, VibSettingAccess access, void* user)
+{
+    if (!context || !key || !access) return 0;
+    auto& p = *static_cast<Package*>(context);
+    auto it = p.settings.find(key);
+    if (p.state != State::Loading || it == p.settings.end() || it->second.binding || it->second.access) return 0;
+    auto& setting = it->second;
+    int32_t initial = setting.value;
+    if (!access(user, 1, &initial) || !setting.valid(initial)) return 0;
+    setting.value = initial;
+    setting.access = access;
+    setting.user = user;
+    setting.liveValue = true;
+    return 1;
+}
+
+int VIB_MOD_CALL toggleSetting(void* context, const char* key)
+{
+    if (!context || !key || std::this_thread::get_id() != mainThread || !inFrame) return 0;
+    auto& p = *static_cast<Package*>(context);
+    auto it = p.settings.find(key);
+    if (it == p.settings.end()) return 0;
+    auto& option = it->second;
+    if (option.minimum != 0 || option.maximum != 1 || option.step != 1 || option.binding) return 0;
+    if (!option.write(!option.current())) return 0;
+    preferences[p.id]["option." + option.key] = option.value;
+    savePreferences();
     return 1;
 }
 
@@ -1272,10 +1317,10 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     if (writeLog) return;
     writeLog = log;
     display = hooks;
-    auto provide = [](const char* id, const auto& table) {
+    auto provide = [](const char* id, const auto& table, unsigned minor = 0) {
         ServiceKey key{id, 1};
-        engine.exports.emplace(key, 0);
-        engine.services.emplace(key, Service{0, &table, sizeof(table)});
+        engine.exports.emplace(key, minor);
+        engine.services.emplace(key, Service{minor, &table, sizeof(table)});
     };
     recordHooks = records;
     if (records) {
@@ -1283,7 +1328,7 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         provide(VIB_RECORDS_SERVICE_ID, service);
     }
     static const VibModPageService page{addPageRow, updatePageRow, takePagePress, pageText};
-    provide(VIB_MOD_PAGE_SERVICE_ID, page);
+    provide(VIB_MOD_PAGE_SERVICE_ID, page, 1);
     static const VibLuauBindingsService bindings{addFrameworkMethod};
     provide(VIB_LUAU_BINDINGS_SERVICE_ID, bindings);
     static const VibActivityService activity{sampleActivity};
@@ -1319,10 +1364,8 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         engine.exports.emplace(key, 0);
         engine.services.emplace(key, Service{0, &world, sizeof(world)});
     }
-    static const VibSettingsService settings{addSetting, readSetting};
-    const ServiceKey settingsKey{VIB_SETTINGS_SERVICE_ID, 1};
-    engine.exports.emplace(settingsKey, 0);
-    engine.services.emplace(settingsKey, Service{0, &settings, sizeof(settings)});
+    static const VibSettingsService12 settings{{{addSetting, readSetting}, toggleSetting}, bindSetting};
+    provide(VIB_SETTINGS_SERVICE_ID, settings, 2);
     static const VibActionsService actions{subscribeAction};
     const ServiceKey actionsKey{VIB_ACTIONS_SERVICE_ID, 1};
     engine.exports.emplace(actionsKey, 1);
@@ -1486,6 +1529,11 @@ std::vector<MenuPackage> MenuPackages()
             if (!p.page.indices.count(setting.first)) row.options.push_back(setting.second);
         if (live) for (const auto& entry : p.options)
             if (!p.page.indices.count(scaleKeys[entry.first])) row.options.push_back(entry.second.menu);
+        for (auto& option : row.options) {
+            if (option.liveValue) option.value = p.settings.at(option.key).current();
+            option.originalValue = option.value;
+            if (option.kind == VIB_PAGE_TEXT) option.originalText = option.text;
+        }
         rows.push_back(std::move(row));
     };
     std::set<const Package*> displayed;
@@ -1507,13 +1555,42 @@ bool RefreshPage(MenuPackage& snapshot)
     const bool pending = pendingCleanup.count(&p) != 0;
     bool changed = pending != snapshot.cleanupPending;
     snapshot.cleanupPending = pending;
+    for (auto& row : snapshot.options) {
+        if (row.kind == VIB_PAGE_TEXT && row.text == row.originalText) {
+            if (auto* source = it->second.page.find(row.key); source && source->text != row.text) {
+                row.originalText = row.text = source->text;
+                changed = true;
+            }
+        }
+        if (row.kind != VIB_PAGE_OPTION || row.value != row.originalValue) continue;
+        int value = row.value;
+        if (auto setting = p.settings.find(row.key); setting != p.settings.end()) value = setting->second.current();
+        else if (auto scale = p.options.find(row.target); row.key.empty() && scale != p.options.end()) value = scale->second.menu.value;
+        changed |= row.value != value;
+        row.value = row.originalValue = value;
+    }
     if (p.page.revision == snapshot.pageRevision) return changed;
     auto& page = it->second.page;
     snapshot.pageRevision = page.revision;
     for (auto& row : snapshot.options) {
+        if (row.kind == VIB_PAGE_BUTTON) {
+            if (auto* source = page.find(row.key)) row.label = source->label;
+            continue;
+        }
         if (row.kind != VIB_PAGE_STATUS && row.kind != VIB_PAGE_PROGRESS) continue;
         if (auto* source = page.find(row.key)) { row.text = source->text; row.fraction = source->fraction; }
     }
+    return true;
+}
+
+bool SetLiveOption(const std::string& id, const std::string& key, int value)
+{
+    auto found = packages.find(id);
+    if (found == packages.end() || found->second.state != State::Active) return false;
+    auto it = found->second.settings.find(key);
+    if (it == found->second.settings.end() || !it->second.access || !it->second.write(value)) return false;
+    preferences[id]["option." + key] = it->second.value;
+    savePreferences();
     return true;
 }
 
@@ -1594,14 +1671,14 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
                 }
                 continue;
             }
+            if (m.liveValue && m.value == m.originalValue) continue;
             if (!m.key.empty()) {
                 auto it = p.settings.find(m.key);
                 if (it == p.settings.end()) continue;
                 auto& setting = it->second;
-                if (m.value != setting.value && m.value >= setting.minimum && m.value <= setting.maximum &&
-                    (m.value - setting.minimum) % setting.step == 0) {
+                if (m.value != setting.current() && setting.write(m.value)) {
                     if (!p.modifierOnly || p.enabled) refresh |= targets;
-                    prefs["option." + m.key] = setting.value = m.value;
+                    prefs["option." + m.key] = setting.value;
                     dirty = true;
                 }
                 continue;

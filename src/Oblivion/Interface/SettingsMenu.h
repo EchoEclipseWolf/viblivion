@@ -18,7 +18,8 @@ public:
     bool DoGamepad(Interface::enumGamepadButtons button, float) override;
 
 private:
-    enum Tab { Video, Audio, Mods };
+    enum Tab { Video, Audio, Mods, Unopened };
+    static Tab lastTab;
     static void Open(InterfaceManager& ui);
     void Close();
     void SetTab(Tab next);

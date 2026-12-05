@@ -54,6 +54,11 @@ int VIB_MOD_CALL updatePageRow(void* owner, const char* key, const char* text, d
         std::strlen(text) > 1024 || !(fraction >= 0 && fraction <= 1)) return 0;
     auto& page = static_cast<Package*>(owner)->page;
     auto* row = page.find(key);
+    if (row && row->kind == VIB_PAGE_BUTTON) {
+        if (!*text || !validPageText(text, 96)) return 0;
+        if (row->label != text) { row->label = text; ++page.revision; }
+        return 1;
+    }
     if (!row || (row->kind != VIB_PAGE_STATUS && row->kind != VIB_PAGE_PROGRESS)) return 0;
     if (row->text != text || row->fraction != fraction) {
         row->text = text; row->fraction = fraction; ++page.revision;

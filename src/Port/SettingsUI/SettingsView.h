@@ -35,6 +35,7 @@ using LogReader = std::vector<std::string> (*)(const std::string&);
 struct ModBrowserServices {
     LogReader logs;
     bool (*refresh)(NativeMods::MenuPackage&);
+    bool (*setLive)(const std::string&, const std::string&, int);
     bool (*press)(const std::string&, const std::string&);
     bool (*setEnabled)(const std::string&, bool) = nullptr;
 };
