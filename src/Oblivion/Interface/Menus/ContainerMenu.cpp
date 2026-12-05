@@ -379,6 +379,21 @@ inline void ContainerMenu::ResetQuantities()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00597B10 XB1.2.1 0x822FC9B8 PC1.2 0x00597A70 PC1.1 0x0058A6F0 PC1.0 0x0058A8D0 XB1.0 ?.
+static struct {
+    UInt32 item, merchant;
+    bool buy, valid;
+    float unit;
+} confirmedQuote;
+
+static float BarterTotal(float unit, SInt32 count)
+{
+    if (count < 0) return unit;
+    if (!confirmedQuote.valid) return count * unit;
+    // Keep the floating-point menu value representable by the game's signed gold count.
+    const double total = double(unit) * count;
+    return total > 2147483520.0 ? 2147483520.0f : float(total);
+}
+
 void ContainerMenu::SetAgreedTo()
 {
     if (Interface::GetMessageMenuResult() == 1)
@@ -390,6 +405,7 @@ void ContainerMenu::SetAgreedTo()
         menu->DoClick(iID, pBarterTile);
         menu->bBarterWasMade = true;
     }
+    confirmedQuote.valid = false;
     bAgreedtobuy = false;
     ContainerMenu::iNumberItemschoose = -1;
 }
@@ -677,12 +693,15 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 if (!bAgreedtobuy)
                 {
                     BSStringT<char> message;
+                    const bool buy = psource != pPlayer;
+                    float unit = pitem->GetValueforMenuCol1(true, pact, buy);
+                    confirmedQuote = {pitem->GetContainerObject()->GetFormID(), pact->GetFormID(), buy,
+                        NativeMods::HasActions(VIB_ON_BARTER_PRICE, VIB_ON_BARTER_PRICE), unit};
                     float fvalue;
                     if (psource == pPlayer)
                     {
-                        fvalue = pitem->GetValueforMenuCol1(1, pact, 0);
-                        if (ContainerMenu::iNumberItemschoose != -1)
-                            fvalue = ContainerMenu::iNumberItemschoose * fvalue;
+                        fvalue = unit;
+                        fvalue = BarterTotal(fvalue, iNumberItemschoose);
                         if (fvalue < 1.0f)
                         {
                             g_bGiveAwayConfirm = true;
@@ -700,9 +719,8 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                     }
                     else
                     {
-                        fvalue = pitem->GetValueforMenuCol1(1, pact, 1);
-                        if (ContainerMenu::iNumberItemschoose != -1)
-                            fvalue = ContainerMenu::iNumberItemschoose * fvalue;
+                        fvalue = unit;
+                        fvalue = BarterTotal(fvalue, iNumberItemschoose);
                         if (icount == 1)
                             message.SPrintF("%s %s %s %i %s?", sBuy.String(), pitem->GetFullName(), sFor.String(),
                                 (SInt32)FloorValue(fvalue), sGold.String());
@@ -716,14 +734,18 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                     delete pitem;
                     return;
                 }
+                if (confirmedQuote.valid && (confirmedQuote.item != pitem->GetContainerObject()->GetFormID() ||
+                    confirmedQuote.merchant != pact->GetFormID() || confirmedQuote.buy != (psource != pPlayer))) {
+                    delete pitem;
+                    return;
+                }
                 TESForm* owner = pitem->GetItemOwnership();
                 if (owner && owner != pPlayer)
                     bstolen = true;
                 if (psource == pPlayer)
                 {
-                    float fvalue = pitem->GetValueforMenuCol1(1, pact, 0);
-                    if (ContainerMenu::iNumberItemschoose != -1)
-                        fvalue = ContainerMenu::iNumberItemschoose * fvalue;
+                    float fvalue = confirmedQuote.valid ? confirmedQuote.unit : pitem->GetValueforMenuCol1(1, pact, 0);
+                    fvalue = BarterTotal(fvalue, iNumberItemschoose);
                     owner = pitem->GetItemOwnership();
                     if (owner && owner != pPlayer)
                         bstolen = true;
@@ -783,9 +805,8 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 }
                 else
                 {
-                    float fvalue = pitem->GetValueforMenuCol1(1, pact, 1);
-                    if (ContainerMenu::iNumberItemschoose != -1)
-                        fvalue = ContainerMenu::iNumberItemschoose * fvalue;
+                    float fvalue = confirmedQuote.valid ? confirmedQuote.unit : pitem->GetValueforMenuCol1(1, pact, 1);
+                    fvalue = BarterTotal(fvalue, iNumberItemschoose);
                     if (!(fvalue < 1.0f) && !pact->WillSellObject(pPlayer))
                     {
                         {

@@ -5,18 +5,46 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from asset_game import prepare, set_key
+from asset_game import fixture_esp, prepare, set_key
 
 game, binary, stage = (Path(arg).resolve() for arg in sys.argv[1:])
 pack = prepare(game, stage)
 shutil.copy2(binary, stage / "Oblivion.exe")
-shutil.copy2(game / "Plugins.txt", stage)
+def field(tag, data):
+    return struct.pack("<4sH", tag, len(data)) + data
+
+
+def record(tag, form, body):
+    return struct.pack("<4sIIII", tag, len(body), 0, form, 0) + body
+
+
+def install_probe_esp(data):
+    # Create an armor form at local ID 800 and give Heal Minor Wounds two independent effects.
+    armor = bytearray(fixture_esp(data / "Oblivion.esm", "IconGold.dds"))
+    header = armor.index(b"ARMO", armor.index(b"GRUP") + 12)
+    struct.pack_into("<I", armor, header + 12, 0x01000800)
+    struct.pack_into("<I", armor, armor.index(b"HEDR") + 10, 4)
+    body = field(b"EDID", b"StandardRestoreHealth1Novice\0") + field(b"FULL", b"Heal Minor Wounds\0")
+    body += field(b"SPIT", struct.pack("<IIIB3x", 0, 11, 0, 1))
+    for code, actor_value in ((b"REHE", 8), (b"REFA", 10)):
+        body += field(b"EFID", code) + field(b"EFIT", struct.pack("<4sIIIII", code, 8, 0, 0, 0, actor_value))
+    spell = record(b"SPEL", 0x27442, body)
+    group = struct.pack("<4sI4sII", b"GRUP", 20 + len(spell), b"SPEL", 0, 0)
+    (data / "AssetPriorityFixture.esp").write_bytes(armor + group + spell)
+
+
+install_probe_esp(stage / "Data")
+plugins = (game / "Plugins.txt").read_text().splitlines()
+if "AssetPriorityFixture.esp" not in plugins:
+    plugins.append("AssetPriorityFixture.esp")
+(stage / "Plugins.txt").write_text("\n".join(plugins) + "\n")
 (pack / "mod.ini").write_text("id=test.actions\nversion=1.0\nruntime=viblivion.luau@1.0\n"
-                              "requires_service=viblivion.actions@1.0\nrequires_service=viblivion.actors@1.0\nrequires_service=viblivion.actor-details@1.0\n")
+                              "requires_service=viblivion.actions@1.1\nrequires_service=viblivion.records@1.0\nrequires_service=viblivion.actors@1.0\nrequires_service=viblivion.actor-details@1.0\n")
 (pack / "res").mkdir()
 (pack / "res/main.luau").write_text("""
 local on = require("viblivion.actions").on
@@ -26,7 +54,88 @@ local pending = {}
 local function mark(message) table.insert(pending, message) end
 local actors = require("viblivion.actors")
 local inspect = require("viblivion.actor-details").inspect
-local magickaBefore
+local records = require("viblivion.records")
+local host = require("viblivion.host")
+local gear, recordStep, original, observed = {}, 0, nil, {}
+local function once(key)
+    if not observed[key] then observed[key] = true mark(key) end
+end
+on("OnCarryCapacityCalculation", function(e)
+    if e.selfIsPlayer and e.skillValue > 0 then once("capacity calculated") return {amount=e.amount*2} end
+end)
+on("OnSkillUseGain", function(e)
+    if e.selfIsPlayer and e.baseAmount > 0 then once("skill use calculated") return {amount=0} end
+end)
+on("OnFatigueRecovery", function(e)
+    if e.selfIsPlayer and e.baseAmount > 0 then once("fatigue rate calculated") return {amount=1} end
+end)
+on("BeforeEffect", function(e)
+    if e.selfIsPlayer and e.spellId==0x27442 and e.targetId==0x14 then
+        if e.effectId==0x41464552 then return {cancel=true} end
+        assert(e.effectId==0x45484552)
+        once("effect identified") return {amount=7,duration=2}
+    end
+end)
+on("OnEffect", function(e)
+    if e.selfIsPlayer and e.spellId==0x27442 and e.targetId==0x14 then
+        assert(e.resistance==1 and e.effectId==0x45484552)
+        return {amount=11,duration=3}
+    end
+end)
+on("AfterEffect", function(e)
+    if e.selfIsPlayer and e.spellId==0x27442 and e.outcome=="applied" then
+        assert(e.effectId==0x45484552 and e.amount==11 and e.duration==3) once("edited effect applied")
+    elseif e.spellId==0x27442 and e.effectId==0x41464552 and e.outcome=="canceled" then
+        once("sibling effect vetoed")
+    end
+end)
+for _, name in {"Equip","Unequip"} do
+    on("Before"..name, function(e)
+        if e.selfIsPlayer and e.itemId==0x7101C then
+            gear[name]=(gear[name] or 0)+1
+            return {cancel=gear[name]==1}
+        end
+    end)
+    on("After"..name, function(e)
+        if e.selfIsPlayer and e.itemId==0x7101C then
+            assert(gear[name]==2 and e.hasInstance and e.instanceId~=0)
+            if name=="Equip" then gear.token=e.instanceId else assert(e.instanceId==gear.token) end
+            once(name.." committed after veto")
+        end
+    end)
+end
+local probeWeapon, weaponDamage, potionGold
+local function checkRecords()
+    if recordStep==3 then return end
+    local form = host.lookupForm("AssetPriorityFixture.esp",0x800)
+    if not form then return end
+    local rec = records.read(form.id)
+    assert(rec.type=="ARMO")
+    if recordStep==0 then
+        assert(table.find(records.list("ARMO"), form.id))
+        assert(records.read(0x27442).spellCost==11)
+        potionGold = records.read(0x9310).value
+        assert(potionGold ~= nil and records.set(0x9310,"value",39))
+        probeWeapon = records.list("WEAP")[1]
+        weaponDamage = records.read(probeWeapon).weaponDamage
+        assert(records.set(probeWeapon,"weaponDamage",67) and records.set(0x27442,"spellCost",17))
+        original = rec.weight
+        assert(records.set(form.id,"weight",72.5) and records.set(form.id,"value",143))
+    elseif recordStep==1 then
+        assert(records.read(0x9310).value==39 and records.clear(0x9310,"value"))
+        assert(records.read(probeWeapon).weaponDamage==67 and records.read(0x27442).spellCost==17)
+        assert(records.clear(probeWeapon,"weaponDamage") and records.clear(0x27442,"spellCost"))
+        assert(rec.weight==72.5 and rec.value==143)
+        assert(records.clear(form.id,"weight"))
+    else
+        assert(records.read(0x9310).value==potionGold)
+        assert(records.read(probeWeapon).weaponDamage==weaponDamage and records.read(0x27442).spellCost==11)
+        assert(rec.weight==original and rec.value==143)
+        once("loaded ESP record edited and restored")
+    end
+    recordStep+=1
+end
+local magickaBefore, healthBefore
 local sawFire, tookStack = false, false
 local ward, vetoes, picked, consumed = 0, 0, 0, 0
 on("BeforeDamage", function(e)
@@ -35,6 +144,8 @@ on("BeforeDamage", function(e)
         if not sawFire then mark("fire damage identified and vetoed") sawFire=true end
         return {cancel=true}
     end
+    -- Keep combat damage from unrelated actors out of the timed healing measurement.
+    if healthBefore and e.selfIsPlayer then return {cancel=true} end
     if e.baseAmount == 1000 and e.selfId ~= 0x14 then
         ward = e.selfId
         return {amount=900}
@@ -88,6 +199,7 @@ on("BeforeCast", function(e)
     if e.spellId==0x27442 and e.selfIsPlayer then
         assert(e.amount==8 and e.skillValue>=0 and e.targetId==0x14)
         magickaBefore = inspect(e.selfId).magicka
+        healthBefore = actors.read(e.selfId).health
         return {amount=3}
     end
 end)
@@ -98,6 +210,16 @@ on("AfterCast", function(e)
     end
 end)
 return {onFrame=function()
+    checkRecords()
+    if healthBefore and sawFire then
+        local gain = actors.read(0x14).health - healthBefore
+        if not observed.healSample then mark("Healing sample "..healthBefore.." + "..gain) observed.healSample=true end
+        if gain >= 32 then
+            assert(gain < 35, "unexpected total healing "..tostring(gain))
+            mark("timed healing committed")
+            healthBefore = nil
+        end
+    end
     if vetoes==2 then
         local a = actors.read(ward)
         if a and a.health==100 then mark("lethal damage and direct kill vetoed at 100 health") vetoes=3 end
@@ -119,22 +241,30 @@ mortal.Kill
 let ground := player.PlaceAtMe 0000000A 1 30 0
 ground.Activate player
 ground.Activate player
+ward.RemoveItem 0000000A 32767
 ward.AddItem 0000000A 3
 ward.RemoveAllItems player
 ward.RemoveAllItems player
 player.AddItem 00009310 2
 player.EquipItem 00009310
 player.EquipItem 00009310
+player.AddItem 0007101C 1
+player.EquipItem 0007101C
+player.EquipItem 0007101C
+player.UnequipItem 0007101C
+player.UnequipItem 0007101C
+IncrementPlayerSkillUse block 0 1
+player.ModAV Fatigue -80
 player.SetAV Destruction 100
-player.Cast 00027442 player
 end
 """)
 ini = (game / "Oblivion.ini").read_bytes().decode("latin1")
 for key, value in {
     "sHarnessLoadSave": "F11 Smoke", "sHarnessConsole": "2:RunScriptFile action-check.txt",
-    "sHarnessPadScript": "wait:5;con:player.cast 0005d501 player;wait:8;quit", "sHarnessShots": "", "bUseMyGamesDirectory": "0",
+    "sHarnessPadScript": ("wait:4;con:player.SetAVMod Health damage -50;con:player.cast 00027442 player;"
+                         "wait:8;con:player.cast 0005d501 player;wait:5;quit"), "sHarnessShots": "", "bUseMyGamesDirectory": "0",
     "sLocalSavePath": "Saves\\", "bHarnessAlwaysActive": "1", "bHarnessConsoleLog": "1",
-    "fHarnessQuitAfter": "35",
+    "fHarnessQuitAfter": "45",
 }.items():
     ini = set_key(ini, "General", key, value)
 (stage / "Oblivion.ini").write_bytes(ini.encode("latin1"))
@@ -150,10 +280,13 @@ run_game()
 log = (stage / "obse.log").read_text(errors="replace")
 for marker in ["accepted damage chain", "lethal damage and direct kill vetoed at 100 health",
                "unprotected death committed", "second ground pickup committed", "second potion committed",
-               "self cast committed", "fire damage identified and vetoed", "bulk loot committed"]:
+               "self cast committed", "fire damage identified and vetoed", "bulk loot committed",
+               "capacity calculated", "skill use calculated", "fatigue rate calculated", "effect identified",
+               "edited effect applied", "sibling effect vetoed", "timed healing committed", "Equip committed after veto", "Unequip committed after veto",
+               "loaded ESP record edited and restored"]:
     assert "test.actions: " + marker in log, (marker, log[-4000:])
 assert "disabled a failed gameplay callback" not in log, log[-4000:]
-print("Passed damage, direct death veto, normal death, ground pickup, potion and cast checks")
+print("Passed actor calculations, per-effect edits and veto, equipment stack identity, loaded record overlays and gameplay actions")
 
 # Rindir sells a placed world reference. His purchase path passes through the
 # ground pickup routine after payment, making double dispatch visible here.
@@ -162,6 +295,12 @@ local on = require("viblivion.actions").on
 local log = require("viblivion.host").log
 local attempts, committed = {}, {}
 local nested = false
+on("OnBarterPriceCalculation", function(e)
+    if e.itemId==0x7101C then
+        assert(e.selfIsPlayer and e.targetId==0x1d15e)
+        return {amount=if e.originName=="buy" then 37 else 11}
+    end
+end)
 on("BeforePickup", function(e)
     if e.itemId ~= 0x7101C then return end
     if e.originName == "ground" then nested = true return {cancel=true} end
@@ -222,5 +361,5 @@ counts = re.findall(r"con: GetItemCount >> ([\d.]+)\r?\n[^\n]*pad con: player.Ge
 gold = [int(float(value)) for value, item in counts if item == "0000000F"]
 hoods = [int(float(value)) for value, item in counts if item == "0007101C"]
 assert hoods == [0, 0, 1, 1, 0], (hoods, gold)
-assert len(gold) == 5 and gold[0] == gold[1] > gold[2] == gold[3] < gold[4], gold
+assert gold == [10000, 10000, 9963, 9963, 9974], gold
 print(f"Passed vendor purchase and sale. Gold {gold}, hood count {hoods}")

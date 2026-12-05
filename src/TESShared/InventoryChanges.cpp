@@ -316,7 +316,7 @@
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-inline void InventoryChanges::ResetCachedWeights()
+void InventoryChanges::ResetCachedWeights()
 {
     fequippedweight = fcontainerweight = -1.0f;
 }
@@ -5029,6 +5029,17 @@ float ItemChange::GetValueforMenuCol1(bool abBarter, Actor* apActor, bool abBuy)
             }
         }
     }
+    if (abBarter && apActor && fvalue >= 0 && NativeMods::HasActions(VIB_ON_BARTER_PRICE, VIB_ON_BARTER_PRICE)) {
+        VibAction e{};
+        e.hook = VIB_ON_BARTER_PRICE;
+        e.self_id = pPlayer->GetFormID(); e.self_is_player = 1;
+        e.target_id = apActor->GetFormID(); e.item_id = pContainerObj->GetFormID();
+        e.origin = abBuy ? VIB_ORIGIN_BUY : VIB_ORIGIN_SELL;
+        e.count = 1; e.base_amount = fvalue;
+        VibActionResult result{fvalue};
+        NativeMods::RunAction(e, result);
+        fvalue = result.amount > 2147483520.0 ? 2147483520.0f : float(FloorValue(result.amount));
+    }
     return fvalue;
 }
 
@@ -5528,6 +5539,10 @@ void InventoryChanges::AddItem(TESObjectREFR* apObject, SInt32 ainumber, bool ab
 bool InventoryChanges::RemoveWorn(bool& abRemoved, TESBoundObject* apObject, SInt32 aiNumber, Actor* apActor,
                                    ExtraDataList* apExtra, bool ableft, bool abforce)
 {
+    // Transfers and cleanup may release a worn stack without requesting a normal unequip.
+    NativeMods::EquipmentAction removed(VIB_BEFORE_UNEQUIP, apActor, apObject, aiNumber, apExtra, abforce,
+        NativeMods::HasActions(VIB_AFTER_UNEQUIP, VIB_AFTER_UNEQUIP) && apActor && apActor->IsActor(),
+        NativeMods::EquipmentAction::NotifyCommitted);
     ResetCachedWeights();
     ItemChange* pchangeItem = GetObjectInList(apObject, true, 0);
     if (!pchangeItem)
@@ -5612,6 +5627,7 @@ bool InventoryChanges::RemoveWorn(bool& abRemoved, TESBoundObject* apObject, SIn
                 }
                 }
             }
+            NativeMods::EquipmentAction::didChange(VIB_BEFORE_UNEQUIP, apActor, apObject, pExtra, ableft);
             pExtra->SetWorn(false, ableft);
             if (pExtra->ItemsInList() <= 1)
                 pExtra->SetCount(0);
@@ -6077,8 +6093,10 @@ void InventoryChanges::AddWorn(TESBoundObject* apObject, SInt32 aiNumber, Actor*
         if (!pchangeItem->pExtraObjectList->IsInList(pTarget))
             pchangeItem->pExtraObjectList->AddHead(pTarget);
     }
-    if (pTarget)
+    if (pTarget) {
         pTarget->SetCanNotWear(abForceEquip);
+        NativeMods::EquipmentAction::didChange(VIB_BEFORE_EQUIP, apActor, apObject, pTarget, ableft);
+    }
     Actor* pActor = apActor;
     BaseProcess* pProcess = pActor->GetCurrentAIProcess();
     if (!pProcess)

@@ -6,11 +6,13 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 add_subdirectory("${root}/sdk/native/examples" examples)
 add_subdirectory("${root}/src/NativeMods/Luau" luau-runtime)
-add_executable(mod_probe probe.cpp diagnostics.cpp framework_reload.cpp actor_query_perf.cpp live_controls.cpp asset_overrides.cpp "${root}/src/NativeMods/NativeMods.cpp")
+add_executable(mod_probe probe.cpp editable.cpp mod_page.cpp diagnostics.cpp framework_reload.cpp actor_query_perf.cpp live_controls.cpp asset_overrides.cpp "${root}/src/NativeMods/NativeMods.cpp")
 target_compile_features(mod_probe PRIVATE cxx_std_17)
 target_compile_definitions(mod_probe PRIVATE TES4_PTR64)
 target_include_directories(mod_probe PRIVATE "${root}/src")
 target_link_libraries(mod_probe PRIVATE VibLuau ${CMAKE_DL_LIBS})
+add_library(editable_native SHARED editable_native.cpp)
+add_library(binding_probe SHARED binding_probe.cpp)
 add_library(failing_mod SHARED failing.cpp)
 add_library(contract_mod SHARED contract.cpp)
 add_library(optional_mod SHARED optional.cpp)
@@ -22,7 +24,7 @@ add_library(form_probe SHARED form_probe.cpp)
 add_library(replacement SHARED replacement.cpp)
 target_include_directories(replacement PRIVATE "${root}/sdk/native/examples/framework")
 target_include_directories(optional_mod PRIVATE "${root}/sdk/native/examples/framework")
-foreach(mod IN ITEMS failing_mod contract_mod optional_mod form_probe replacement actor_probe actor_query_probe test_runtime)
+foreach(mod IN ITEMS editable_native binding_probe failing_mod contract_mod optional_mod form_probe replacement actor_probe actor_query_probe test_runtime)
     target_compile_features(${mod} PRIVATE cxx_std_11)
     target_compile_definitions(${mod} PRIVATE VIB_MOD_BUILD)
     target_include_directories(${mod} PRIVATE "${root}/sdk/native/include")
@@ -32,6 +34,12 @@ add_test(NAME native_mod_packages COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRE
 
 add_test(NAME luau_packages COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/luau_packages.py"
     "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:test_runtime>" "$<TARGET_FILE_NAME:framework>")
+
+add_test(NAME framework_luau_bindings COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/framework_luau.py"
+    "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:framework>" "$<TARGET_FILE:replacement>" "$<TARGET_FILE:binding_probe>")
+
+add_test(NAME rich_mod_pages COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/mod_page.py"
+    "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:framework>")
 
 add_test(NAME live_mod_controls COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/live_controls.py"
     "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:spell-discount>" "$<TARGET_FILE:framework>" "$<TARGET_FILE:journal>")
@@ -57,3 +65,6 @@ add_test(NAME framework_reload COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_
 
 add_test(NAME diagnostic_tools COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/diagnostics.py"
     "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:script-activity>" "$<TARGET_FILE:actor-inspector>")
+
+add_test(NAME editable_systems COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/editable.py"
+    "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:editable_native>" "$<TARGET_FILE_NAME:framework>")

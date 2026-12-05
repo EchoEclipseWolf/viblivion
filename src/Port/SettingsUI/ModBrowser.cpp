@@ -16,8 +16,11 @@ using Clock = std::chrono::steady_clock;
 enum Control { Reload, Toggle, Logs, FirstOption };
 Rml::Element *list = nullptr, *detail = nullptr;
 std::vector<MenuPackage>* packages = nullptr;
-LogReader readLogs = nullptr;
+ModBrowserServices browser{};
 int selected = 0, focus = Reload;
+bool editing = false, uppercase = false;
+int paletteKey = 0;
+std::string draft;
 bool inDetail = false, showingLogs = false, capturing = false;
 std::vector<std::string> lines;
 Clock::time_point nextLogRead;
@@ -104,9 +107,50 @@ std::string valueText(const MenuOption& o)
     return isSwitch(o) ? (o.value ? "On" : "Off") : std::to_string(o.value) + escape(o.suffix);
 }
 
+bool interactive(const MenuOption& o)
+{
+    return o.kind == VIB_PAGE_OPTION || o.kind == VIB_PAGE_BUTTON || o.kind == VIB_PAGE_TEXT;
+}
+
+std::string caption(const MenuOption& o)
+{
+    return escape(o.text.empty() ? o.label : o.label + (o.label.empty() ? "" : "  ") + o.text);
+}
+
+enum { PaletteColumns = 10, Shift = 40, Space, Erase, Cancel, Done, PaletteSize };
+const char* symbols() { return uppercase ? "ABCDEFGHIJ" "KLMNOPQRST" "UVWXYZ0123" "456789-._'" :
+                                           "abcdefghij" "klmnopqrst" "uvwxyz0123" "456789-._'"; }
+std::string palette()
+{
+    std::string html = "<mod-editor id='mod-editor'><mod-draft id='draft'>" + escape(draft) + "&#124;</mod-draft><mod-keys>";
+    const char* commands[] = {"Shift", "Space", "Delete", "Cancel", "Done"};
+    for (int i = 0; i < PaletteSize; ++i) {
+        auto n = std::to_string(i);
+        html += "<button class='letter" + std::string(i >= Shift ? " command" : "") +
+            (i == paletteKey ? " focused" : "") + "' id='letter-" + n + "' data-letter='" + n + "'>" +
+            (i < Shift ? escape(std::string(1, symbols()[i])) : commands[i - Shift]) + "</button>";
+    }
+    return html + "</mod-keys></mod-editor>";
+}
+
 std::string optionRow(const MenuOption& o, int index)
 {
     const auto n = std::to_string(index);
+    const auto id = " id='control-" + n + "'";
+    const auto target = id + " data-control='" + n + "'";
+    const auto focused = std::string(inDetail && focus == index ? " focused" : "");
+    switch (o.kind) {
+    case VIB_PAGE_SECTION: return "<section-heading class='later'>" + escape(o.label) + "</section-heading>";
+    case VIB_PAGE_STATUS: return "<mod-description id='caption-" + n + "'>" + escape(o.text) + "</mod-description>";
+    case VIB_PAGE_PROGRESS:
+        return "<mod-description id='caption-" + n + "'>" + caption(o) + "</mod-description>"
+            "<mod-track><mod-fill id='fill-" + n + "' style='width: " + std::to_string(o.fraction * 100) +
+            "%;'></mod-fill></mod-track>";
+    case VIB_PAGE_BUTTON: return "<button class='choice mod-option" + focused + "'" + target + ">" + escape(o.label) + "</button>";
+    case VIB_PAGE_TEXT:
+        return "<select-button class='mod-option binding" + focused + "'" + target + "><key>" + escape(o.label) +
+            "</key><value>" + escape(o.text) + "</value></select-button>" + (editing && focus == index ? palette() : "");
+    }
     const auto adjust = [&](int dir, const char* symbol) {
         return "<button class='mod-adjust' data-control='" + n + "' data-dir='" + std::to_string(dir) + "'>" + symbol + "</button>";
     };
@@ -142,7 +186,7 @@ void inspector(bool resetScroll)
         if (!p.description.empty()) html += "<mod-description>" + escape(p.description) + "</mod-description>";
         if (p.status != "Active" && p.status != "Off" && p.status != "Disabled at startup")
             html += "<mod-description>" + escape(p.status) + "</mod-description>";
-        if (!p.options.empty()) html += "<section-heading>Options</section-heading>";
+        if (!p.options.empty() && !p.customPage) html += "<section-heading>Options</section-heading>";
         for (size_t i = 0; i < p.options.size(); ++i) html += optionRow(p.options[i], FirstOption + int(i));
     }
     detail->SetInnerRML(html);
@@ -158,6 +202,7 @@ void selectMod(int index)
         old->SetClass("current", false);
         old->SetClass("focused", false);
     }
+    editing = false;
     selected = index;
     selectedId = prioritySelected() ? "@host" : current().logKey;
     inDetail = showingLogs = false;
@@ -175,10 +220,63 @@ void updateFocus()
     const int count = prioritySelected() ? 1 : FirstOption + int(current().options.size());
     for (int i = 0; i < count; ++i) {
         auto* control = detail->GetElementById("control-" + std::to_string(i));
+        if (!control) continue;
         control->SetClass("focused", inDetail && i == focus);
         if (inDetail && i == focus) control->ScrollIntoView({Rml::ScrollAlignment::Nearest});
     }
     Hover(nullptr);
+}
+
+void finishText(bool accept)
+{
+    if (accept) current().options.at(focus - FirstOption).text = draft;
+    editing = false;
+    inspector(false);
+}
+
+void eraseChar()
+{
+    if (draft.empty()) return;
+    auto index = draft.size() - 1;
+    while (index && (static_cast<unsigned char>(draft[index]) & 0xc0) == 0x80) --index;
+    draft.resize(index);
+}
+
+void refreshDraft()
+{
+    detail->GetElementById("draft")->SetInnerRML(escape(draft) + "&#124;");
+}
+
+void chooseLetter(int i)
+{
+    if (i < 0 || i >= PaletteSize) return;
+    paletteKey = i;
+    if (i == Shift) { uppercase = !uppercase; inspector(false); }
+    else if (i == Cancel || i == Done) finishText(i == Done);
+    else {
+        if (i == Erase) eraseChar();
+        else if (draft.size() < 128) draft += i == Space ? ' ' : symbols()[i];
+        refreshDraft();
+    }
+}
+
+void movePalette(Key key)
+{
+    if (key == Key::Confirm) { chooseLetter(paletteKey); return; }
+    int next = paletteKey;
+    if (key == Key::Left) --next;
+    if (key == Key::Right) ++next;
+    if (key == Key::Up) next = next >= Shift ? 30 + (next - Shift) * 2 : next - PaletteColumns;
+    if (key == Key::Down) {
+        if (next < 30) next += PaletteColumns;
+        else if (next < Shift) next = Shift + (next - 30) / 2;
+    }
+    next = std::clamp(next, 0, int(PaletteSize) - 1);
+    detail->GetElementById("letter-" + std::to_string(paletteKey))->SetClass("focused", false);
+    paletteKey = next;
+    auto* button = detail->GetElementById("letter-" + std::to_string(next));
+    button->SetClass("focused", true);
+    button->ScrollIntoView({Rml::ScrollAlignment::Nearest});
 }
 
 void activate(int dir)
@@ -192,7 +290,7 @@ void activate(int dir)
     auto& p = current();
     if (focus == Logs) {
         showingLogs = !showingLogs;
-        lines = readLogs(p.logKey);
+        lines = browser.logs(p.logKey);
         nextLogRead = Clock::now() + std::chrono::milliseconds(500);
     } else if (focus == Reload) {
         if (p.reloadable && p.enabled) p.reload = !p.reload;
@@ -200,6 +298,20 @@ void activate(int dir)
         if (!p.id.empty()) { p.enabled = !p.enabled; if (!p.enabled) p.reload = false; }
     } else {
         auto& o = p.options.at(focus - FirstOption);
+        if (o.kind == VIB_PAGE_BUTTON) {
+            browser.press(p.id, o.key);
+            updateFocus();
+            return;
+        }
+        if (o.kind == VIB_PAGE_TEXT) {
+            editing = true;
+            uppercase = false;
+            paletteKey = 0;
+            draft = o.text;
+            inspector(false);
+            detail->GetElementById("mod-editor")->ScrollIntoView({Rml::ScrollAlignment::Nearest});
+            return;
+        }
         if (o.binding) {
             capturing = true;
             detail->GetElementById("value-" + std::to_string(focus))->SetInnerRML("Press key &#183; Esc cancels");
@@ -215,10 +327,10 @@ void activate(int dir)
 }
 }
 
-void Open(Rml::Element* sidebar, Rml::Element* inspectorPane, std::vector<MenuPackage>& mods, LogReader logs, bool& preferModAssets)
+void Open(Rml::Element* sidebar, Rml::Element* inspectorPane, std::vector<MenuPackage>& mods, ModBrowserServices services, bool& preferModAssets)
 {
     preferMods = &preferModAssets;
-    list = sidebar; detail = inspectorPane; packages = &mods; readLogs = logs;
+    list = sidebar; detail = inspectorPane; packages = &mods; browser = services;
     auto it = std::find_if(mods.begin(), mods.end(), [](const MenuPackage& p) { return p.logKey == selectedId; });
     selected = selectedId == "@host" ? int(mods.size()) : it == mods.end() ? 0 : int(it - mods.begin());
     cards();
@@ -251,7 +363,7 @@ void BindKey(unsigned chord)
 
 void Close()
 {
-    capturing = false;
+    capturing = editing = false;
     list = detail = nullptr;
     packages = nullptr;
     preferMods = nullptr;
@@ -272,15 +384,54 @@ void Hover(Rml::Element* target)
 void Click(Rml::Element* target)
 {
     if (capturing || !packages) return;
+    if (editing) {
+        if (target->HasAttribute("data-letter")) { chooseLetter(target->GetAttribute<int>("data-letter", -1)); return; }
+        finishText(false);
+        return;
+    }
     if (target->HasAttribute("data-mod")) { selectMod(target->GetAttribute<int>("data-mod", 0)); return; }
     inDetail = true;
     focus = target->GetAttribute<int>("data-control", Reload);
     activate(target->GetAttribute<int>("data-dir", 1));
 }
 
+bool TextKey(unsigned key)
+{
+    if (!editing) return false;
+    if (key == 0x80000008 || key == 13) finishText(true);
+    else if (key == 0x80000000 || key == 8) { eraseChar(); refreshDraft(); }
+    else if ((key >= 32 && key < 127) || (key >= 160 && key <= 255)) {
+        auto character = Rml::StringUtilities::ToUTF8(static_cast<Rml::Character>(key));
+        if (draft.size() + character.size() <= 128) { draft += character; refreshDraft(); }
+    }
+    else if (key >= 0x80000001 && key <= 0x80000004) {
+        const Key dir[] = {Key::Left, Key::Right, Key::Up, Key::Down};
+        movePalette(dir[key - 0x80000001]);
+    }
+    return true;
+}
+
+// Page through long runs of read-only rows before moving focus to a distant control.
+bool scrollPageToward(int destination, int direction)
+{
+    if (!current().customPage) return false;
+    const float height = detail->GetClientHeight();
+    const float scroll = detail->GetScrollTop();
+    float remaining = direction > 0 ? detail->GetScrollHeight() - height - scroll : scroll;
+    if (auto* row = detail->GetElementById("control-" + std::to_string(destination))) {
+        const float top = row->GetAbsoluteTop() - detail->GetAbsoluteTop();
+        remaining = direction > 0 ? top + row->GetOffsetHeight() - height : -top;
+        if (remaining <= height / 2 && destination != focus) return false;
+    }
+    if (remaining < 1 || height <= 0) return false;
+    detail->SetScrollTop(scroll + direction * std::min(height * 0.75f, remaining));
+    return true;
+}
+
 void Navigate(Key key)
 {
     if (capturing || !packages) return;
+    if (editing) { movePalette(key); return; }
     if (showingLogs) {
         if (key == Key::Left || key == Key::Confirm) Back();
         else if (key == Key::Up || key == Key::Down) detail->SetScrollTop(detail->GetScrollTop() + (key == Key::Up ? -60.f : 60.f));
@@ -299,12 +450,23 @@ void Navigate(Key key)
     }
     const int end = Logs + int(current().options.size());
     if (key == Key::Confirm) { activate(1); return; }
-    if (focus >= FirstOption && (key == Key::Left || key == Key::Right)) { activate(key == Key::Left ? -1 : 1); return; }
+    if (focus >= FirstOption && (key == Key::Left || key == Key::Right)) {
+        if (current().options[focus - FirstOption].kind == VIB_PAGE_OPTION) activate(key == Key::Left ? -1 : 1);
+        else if (key == Key::Left) { inDetail = false; updateFocus(); }
+        return;
+    }
     if (key == Key::Up) {
+        int next = focus - 1;
+        while (next >= FirstOption && !interactive(current().options[next - FirstOption])) --next;
+        if (next < FirstOption) next = Reload;
+        if (scrollPageToward(next, -1)) return;
         if (focus <= Logs) inDetail = false;
-        else focus = focus == FirstOption ? Reload : focus - 1;
+        else focus = next;
     } else if (key == Key::Down) {
-        if (focus < end) focus = focus <= Logs ? std::min(int(FirstOption), end) : focus + 1;
+        int next = focus <= Logs ? int(FirstOption) : focus + 1;
+        while (next <= end && !interactive(current().options[next - FirstOption])) ++next;
+        if (scrollPageToward(next, 1) || next > end) return;
+        focus = next;
     } else if (key == Key::Left) {
         if (focus == Reload) inDetail = false;
         else --focus;
@@ -314,6 +476,7 @@ void Navigate(Key key)
 
 bool Back()
 {
+    if (editing) { finishText(false); return true; }
     if (capturing) { BindKey(1); return true; }
     if (!showingLogs) return false;
     showingLogs = false;
@@ -323,9 +486,23 @@ bool Back()
 
 void Update()
 {
-    if (!showingLogs || Clock::now() < nextLogRead) return;
+    if (!packages || prioritySelected()) return;
+    if (!showingLogs) {
+        auto& p = current();
+        if (!p.customPage || !browser.refresh(p)) return;
+        for (size_t i = 0; i < p.options.size(); ++i) {
+            const auto& o = p.options[i];
+            if (o.kind != VIB_PAGE_STATUS && o.kind != VIB_PAGE_PROGRESS) continue;
+            const auto n = std::to_string(FirstOption + i);
+            detail->GetElementById("caption-" + n)->SetInnerRML(o.kind == VIB_PAGE_STATUS ? escape(o.text) : caption(o));
+            if (o.kind == VIB_PAGE_PROGRESS)
+                detail->GetElementById("fill-" + n)->SetProperty("width", std::to_string(o.fraction * 100) + "%");
+        }
+        return;
+    }
+    if (Clock::now() < nextLogRead) return;
     nextLogRead = Clock::now() + std::chrono::milliseconds(500);
-    auto fresh = readLogs(current().logKey);
+    auto fresh = browser.logs(current().logKey);
     if (fresh != lines) { lines = std::move(fresh); inspector(false); }
 }
 

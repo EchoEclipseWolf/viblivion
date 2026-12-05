@@ -6,7 +6,7 @@ Copy the [combat journal](examples/combat-journal) directory to `native-mods/com
 
 Copy the [Strength example](examples/strength-capacity) to `native-mods/strength-capacity` beside the executable. After startup, open **F11 → Mods → Strength Carry Capacity**. Set the multiplier from 1× to 20×, or use the Disable and Enable buttons. Edits take effect together when F11 closes. With 40 Strength and the game's usual 5 capacity per point, 10× gives 2,000 capacity and turning the package off restores 200. Feather, Burden and carried item weights keep their own values.
 
-Its manifest declares `live = modifiers` and `requires_service = viblivion.gameplay@1.0`. In `res/main.luau`, import `require("viblivion.gameplay")`, call `addScale("playerStrengthCapacity", descriptor)` and return an empty table. The other supported target is `playerSpellCost`. The descriptor and default values are in the [example script](examples/strength-capacity/res/main.luau). The game retains the declarations and releases this package's VM after startup.
+The manifest imports `viblivion.actions@1.1` and `viblivion.settings@1.0`. The script registers its own multiplier and applies it to the running `amount` in `OnCarryCapacityCalculation` when `selfIsPlayer` is true. The next package receives the modified capacity. [Example script](examples/strength-capacity/res/main.luau)
 
 ## Editing gameplay actions
 
@@ -24,6 +24,22 @@ return {}
 ```
 
 Use `OnSpellCostCalculation` for a change that should appear in spell menus. Use `BeforeCast` or `OnCast` to change the debit of an individual cast. The next subscriber receives the updated `amount`. [Hook families, fields and ordering](../native/README.md#ordered-gameplay-callbacks)
+
+### Editing an effect or a loaded record
+
+Use `viblivion.actions@1.1` to subscribe to the actor, magic-effect, equipment and barter hooks. This example adjusts only one spell on the player after resistance. Other effects keep their normal magnitude and duration.
+
+```luau
+local actions = require("viblivion.actions")
+actions.on("OnEffect", function(e)
+    if e.targetId == 0x14 and e.spellId == 0x27442 and e.effectId == 0x45484552 then -- REHE
+        return {amount = e.amount * 2, duration = e.duration}
+    end
+end)
+return {}
+```
+
+The `viblivion.records@1.0` module exposes `list("WEAP")`, `read(id)`, `set(id, field, value)` and `clear(id, field)`. Each record has an ID, a four-letter type and its supported fields from `weight`, `value`, `weaponDamage` and `spellCost`. The ID includes the active load-order index. A missing form returns nil and an unsupported edit returns false. Edits publish together at the next host boundary. Disabling the package restores the next enabled author’s value or the winning plugin record. [Calculation and record contracts](../native/README.md#editable-calculations-and-transactions)
 
 ## Diagnostics and overlays
 
@@ -139,7 +155,7 @@ Use `require("./format")` for a sibling `format.luau`. Paths are relative to the
 
 The runtime indexes regular Luau source files under `res/` during startup and rejects symbolic links and Windows reparse points. Each package can contain 64 source modules, up to 128 KiB per file and 1 MiB of source in total. The directory scan accepts up to 1,024 entries. Each VM has a 16 MiB allocation budget. The source index, compiler workspace and the package's host-owned save record are accounted for separately.
 
-Activation has a two-second deadline. Each event callback has 100 ms and can log up to 32 messages of 2,048 bytes each. The same log allowance applies during activation. The runtime checks time at VM interrupt points and when control returns to the host. A compiler or native library call can run until its next interrupt or return. The interpreter exposes read-only globals and libraries, package-relative imports, and the documented host bindings. Scripts have no raw filesystem or network API.
+Activation has a two-second deadline. World-event and frame callbacks have 100 ms. An ordered gameplay callback has 4 ms to run its handler and return its edits, including any host methods it calls. Each callback can log up to 32 messages of 2,048 bytes each. The same log allowance applies during activation. The runtime checks time at VM interrupt points and when control returns to the host. A compiler or native library call can run until its next interrupt or return. The interpreter exposes read-only globals and libraries, package-relative imports, the documented host bindings, and methods registered by imported frameworks. Scripts have no raw filesystem or network API.
 
 An activation error rejects the package. If a `viblivion.actions` callback errors, times out or returns an invalid amount, the host discards its edit and disables that subscription. The next mod receives the last accepted value. An unhandled error or timeout in the package's ordinary event or frame callback releases its VM and stops that package's callbacks for the session. [Action regression](../../toolchain/tests/native-mods/live_controls.py) · [Runtime regression](../../toolchain/tests/native-mods/luau_packages.py)
 
@@ -178,3 +194,31 @@ return {
 Range uses inclusive 3D distance in Oblivion world units. The default center is the player. The query excludes its center and searches currently attached cells. An enemy is a living actor targeting or willing to attack the center actor. Filters can also specify an exact `baseId`. Process queries accept `kind`, `baseId` and `cellId`. Process thresholds in descending order are High, MiddleHigh, MiddleLow and Low.
 
 Each successful call returns a read-only view with one-based indices. Use `#view` or `view:count()` for the count, `view:id(i)` for one form ID, and `view:get(i)` for `id, baseId, cellId, process, kind, x, y, z, recordType`. Ordinary objects report kind `Object` and process `None`. Empty views have count zero. An unavailable center or exhausted query budget returns `nil`. Request a fresh view each frame. Accessing an expired view raises a script error. C++ and Luau packages with identical queries share the same host rows, including across separate VMs.
+
+## Using a framework from another package
+
+Declare the service, for example `requires_service = example.world@1.1`, then import it with `local world = require("example.world")`. The default ABI major is 1. Use `require("example.world", 2)` for major 2. For an `optional_service`, wrap `require` in `pcall` to handle a missing provider or a provider without script bindings. Functions are called with dot syntax. A framework call can exchange multiple values and nested records or dense arrays. Each call copies its inputs and outputs. The module table is read-only and is cached per VM and major. [Provider example](../native/examples/framework/framework.cpp) and [service limits](../native/README.md#exposing-a-framework-to-luau)
+
+## Building your F11 mod page
+
+Add `requires_service = viblivion.mod-page@1.0` and require the module. Register the page in display order during initialization. Each registration returns a boolean.
+
+```luau
+local page = require("viblivion.mod-page")
+assert(page.section("status-section", "Status"))
+assert(page.status("summary", "Ready"))
+assert(page.progress("work", "Work completed", 0))
+assert(page.button("start", "Start"))
+assert(page.textField("name", "Name", "My project"))
+
+return {
+    onFrame = function()
+        if page.pressed("start") then
+            page.update("summary", "Started " .. page.getText("name"))
+            page.update("work", "1 / 4", 0.25)
+        end
+    end,
+}
+```
+
+Use `page.option(key)` to place an existing setting or shortcut in the layout. The action button responds while the page is visible. Text and numeric options follow the F11 commit-on-close behavior. To edit a name, select the row, type and press Enter, or use the D-pad and A on the character palette and select Done. B or Escape discards the current text edit. The [World Notebook](examples/world-notebook/res/main.luau) combines these controls with a separate native framework. Install both World Framework and World Notebook, load a save, and open **F11 > Mods > World Notebook**. Its visit counter covers the current session. The journal name and visit goal persist across launches.

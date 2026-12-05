@@ -17,6 +17,7 @@ def test(legacy):
             path=root/"native-mods"/name
             path.mkdir(parents=True)
             lifecycle="" if legacy and name=="consumer" else "live=framework\n"
+            if name == "provider": lifecycle += "requires_service=viblivion.records@1.0\n"
             (path/"mod.ini").write_text(f"id={name}\nversion=1.0\n{service}=fixture.framework@1.0\n"+lifecycle)
             shutil.copy2(dll,path/binary)
         shutil.copy2(sys.argv[3],root/"new-image")

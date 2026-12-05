@@ -11,6 +11,7 @@ class SettingsMenu : public Menu
 public:
     enum { CLASS = 1031 }; // Free PC menu slot between ClassMenu and SkillsMenu.
     ~SettingsMenu() override;
+    static void QueueRecordRefresh(unsigned fields);
     static bool HandleShortcuts(InterfaceManager& ui);
     SInt32 GetClass() override { return CLASS; }
     bool DoKey(SInt32 key) override;

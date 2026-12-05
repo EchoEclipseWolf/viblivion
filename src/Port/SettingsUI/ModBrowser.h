@@ -3,8 +3,9 @@
 #include <RmlUi/Core.h>
 
 namespace settingsui { namespace modbrowser {
-void Open(Rml::Element* list, Rml::Element* detail, std::vector<NativeMods::MenuPackage>& packages, LogReader logs, bool& preferModAssets);
+void Open(Rml::Element* list, Rml::Element* detail, std::vector<NativeMods::MenuPackage>& packages, ModBrowserServices services, bool& preferModAssets);
 bool WaitingForKey();
+bool TextKey(unsigned key);
 void BindKey(unsigned chord);
 void Close();
 void Hover(Rml::Element* target);

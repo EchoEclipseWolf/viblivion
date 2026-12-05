@@ -7,12 +7,28 @@ class MagicItem;
 class MagicCaster;
 class MagicTarget;
 class ActiveEffect;
+class ExtraDataList;
+class TESBoundObject;
+class BaseExtraList;
 
 namespace NativeMods {
+float ActorCalculation(unsigned hook, Actor* actor, unsigned attribute, float attributeValue, float amount);
 void DescribeSpell(VibAction&, MagicCaster*, MagicItem*, TESForm*, MagicTarget* = nullptr);
 void DescribeActor(VibAction&, Actor* subject, Actor* attacker);
 void DescribeTransfer(Action&, TESObjectREFR* recipient, TESObjectREFR* source, TESForm* item, int count, unsigned origin);
 void DescribeConsumption(Action&, Actor*, TESForm*);
+unsigned StackToken(const BaseExtraList*);
+void ForgetStack(const BaseExtraList*);
+struct EquipmentAction : Action {
+    EquipmentAction* previous = nullptr;
+    bool owner = false, changed = false, blocked = false;
+    enum Mode { Transaction, NotifyCommitted };
+    EquipmentAction(unsigned first, Actor*, TESBoundObject*, int count, ExtraDataList*, bool forced, bool enabled = true, Mode mode = Transaction);
+    ~EquipmentAction();
+    bool allowed();
+    bool replacementBlocked() const;
+    static void didChange(unsigned first, Actor*, TESBoundObject*, ExtraDataList*, bool left);
+};
 struct DamageAction : Action {
     Actor* victim;
     DamageAction(Actor* actor, bool damage, Actor* source, unsigned origin, double delta);

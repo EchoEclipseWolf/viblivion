@@ -53,7 +53,7 @@ public:
     static SInt32 GetFormValue(TESForm* apForm);
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    SInt32 GetFormValue() { return iValue; }
+    SInt32 GetFormValue();
 };
 
 #endif

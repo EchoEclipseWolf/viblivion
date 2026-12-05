@@ -3975,6 +3975,8 @@ void PlayerCharacter::UseSkill(ActorValue::Index aiWhichSkill, float afUsage, TE
         float exp = 0.0f;
         if (ActorValue::IsSkill(aiWhichSkill))
             exp = fSkillUsage[ActorValue::ToArrayIndex(ActorValue::SKILL, aiWhichSkill)];
+        if (afUsage >= 0 && NativeMods::HasActions(VIB_ON_SKILL_USE_GAIN, VIB_ON_SKILL_USE_GAIN))
+            afUsage = NativeMods::ActorCalculation(VIB_ON_SKILL_USE_GAIN, this, aiWhichSkill, float(GetBaseActorValue(aiWhichSkill)), afUsage);
         exp += afUsage;
         SetSkillUsage(aiWhichSkill, exp);
         if (exp > GetSkillAdvancementUses(apSkill))

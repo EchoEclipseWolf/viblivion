@@ -8,6 +8,7 @@
 namespace NativeMods
 {
 class NavigationSnapshot;
+struct RecordHooks;
 struct DisplayHooks {
     VibActorDetailsService details;
     decltype(VibOverlayService::project) project;
@@ -58,13 +59,14 @@ void FinishLoad(bool success);
 
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 void Start(Log log, LookupForm lookup, ReadActor readActor, ScanActors scan = nullptr,
-           ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr, const DisplayHooks* display = nullptr);
+           ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr, const DisplayHooks* display = nullptr,
+           const RecordHooks* records = nullptr);
 void Frame(bool worldReady);
 void PollShortcuts();
 void InvalidateActorViews();
 void Dispatch(const VibEvent& event);
 #else
-inline void Start(Log, LookupForm, ReadActor, ScanActors = nullptr, ScanWorld = nullptr, IsEnemy = nullptr, const DisplayHooks* = nullptr) {}
+inline void Start(Log, LookupForm, ReadActor, ScanActors = nullptr, ScanWorld = nullptr, IsEnemy = nullptr, const DisplayHooks* = nullptr, const RecordHooks* = nullptr) {}
 inline void Frame(bool) {}
 inline void PollShortcuts() {}
 inline void InvalidateActorViews() {}

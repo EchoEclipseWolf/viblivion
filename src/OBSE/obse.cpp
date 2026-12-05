@@ -83,6 +83,7 @@ static int VIB_MOD_CALL ReadNativeModActor(uint32_t id, VibActorSnapshot* out)
 }
 
 #include "NativeMods/GameDisplay.inl"
+#include "NativeMods/GameRecords.inl"
 
 static void ScanNativeModActors(NativeMods::ActorBatch& batch, uint32_t firstTier, uint32_t lastTier)
 {
@@ -165,7 +166,7 @@ void OBSEHooks::OnFrame()
 	if (!g_mainThreadID)
 	{
 		g_mainThreadID = GetCurrentThreadId();
-		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor, ScanNativeModActors, ScanNativeModWorld, NativeModEnemy, displayHooks);
+		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor, ScanNativeModActors, ScanNativeModWorld, NativeModEnemy, displayHooks, recordHooks);
 		PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_GameInitialized, NULL, 0, NULL);
 	}
 

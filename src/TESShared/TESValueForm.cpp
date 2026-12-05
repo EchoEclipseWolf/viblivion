@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESValueForm.cpp).
+#include "NativeMods/Records.h"
 #include "TESShared/TESForm.h"
 #include "TESShared/TESSaveLoadGame.h"
 #include "TESShared/TESValueForm.h"
@@ -99,10 +100,14 @@ SInt32 TESValueForm::GetFormValue(TESForm* apForm)
 {
     TESValueForm* pComponent = dynamic_cast<TESValueForm*>(apForm);
     if (pComponent)
-        return pComponent->iValue;
+        return pComponent->GetFormValue();
     MagicItem* pmagicItem = dynamic_cast<MagicItem*>(apForm);
-    if (pmagicItem)
+    if (pmagicItem) {
+        double gold;
+        if (NativeMods::HasRecordField(VIB_RECORD_VALUE) && NativeMods::FindRecordEdit(apForm->GetFormID(), VIB_RECORD_VALUE, gold))
+            return static_cast<SInt32>(gold);
         return (SInt32)((EffectItemList*)pmagicItem)->GetCost(0);
+    }
     return -1;
 }
 
@@ -140,4 +145,14 @@ void TESValueForm::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags)
 {
     if (aiFlags & kModified_GoldValue)
         pSaveLoadGame->LoadGameData(&iValue, 4);
+}
+
+SInt32 TESValueForm::GetFormValue()
+{
+    if (NativeMods::HasRecordField(VIB_RECORD_VALUE)) {
+        auto* form = dynamic_cast<TESForm*>(this);
+        double value;
+        if (form && NativeMods::FindRecordEdit(form->GetFormID(), VIB_RECORD_VALUE, value)) return static_cast<SInt32>(value);
+    }
+    return iValue;
 }

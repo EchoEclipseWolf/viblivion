@@ -29,7 +29,10 @@ static void factors(float cost, float capacity)
     VibActionResult result{100};
     NativeMods::RunAction(spell, result);
     check(result.amount == 100 * cost, "incorrect effective casting cost");
-    check(NativeMods::GameplayScale(VIB_PLAYER_STRENGTH_CAPACITY) == capacity, "incorrect Strength factor");
+    spell.hook = VIB_ON_CARRY_CAPACITY;
+    result.amount = NativeMods::GameplayScale(VIB_PLAYER_STRENGTH_CAPACITY);
+    NativeMods::RunAction(spell, result);
+    check(result.amount == capacity, "incorrect Strength factor");
 }
 
 // The Python fixture runs this phase inside its disposable package install.
@@ -51,7 +54,7 @@ static void checkBrowser(std::vector<MenuPackage>& rows)
     std::string original{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     input.close();
     auto changed = original;
-    changed.replace(changed.find("factorAtMaximum = 20"), 20, "factorAtMaximum = 39");
+    changed.replace(changed.find("event.amount * settings"), 14, "event.amount * 1.9 * ");
     std::ofstream(path) << changed;
     carry.reload = spell.reload = script.reload = true;
     custom.value = 8;

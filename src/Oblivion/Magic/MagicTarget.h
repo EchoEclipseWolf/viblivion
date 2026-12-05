@@ -22,6 +22,7 @@ class MagicTarget
 {
     friend class ActiveEffect;
     friend class Actor;
+    bool ResolveEffect(MagicCaster*, MagicItem*, ActiveEffect*, bool checkDefenses);
 public:
     // FUNCTION PC1.2.1 0x006A1D50 XB1.2.1 ? PC1.2 0x006A1930 PC1.1 0x0068A170 PC1.0 0x0068A4A0 XB1.0 ?.
     MagicTarget();

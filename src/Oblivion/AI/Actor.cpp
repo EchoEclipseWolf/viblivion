@@ -1,7 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/Actor.cpp).
+#include "NativeMods/GameActions.h"
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "NativeMods/ModSettings.h"
-#include "NativeMods/GameActions.h"
 #endif
 #include "BSShader/GethitShader.h"
 #ifdef TES4_OBSE
@@ -3042,11 +3042,10 @@ bool Actor::CheckReflect(MagicCaster* apCaster, MagicItem* apSpell, ActiveEffect
         SInt32 idieRoll = Random() % 100;
         if (idieRoll < GetActorValue(ActorValue::REFLECT_CHANCE))
         {
+            auto* originalCaster = apActiveEffect->GetCaster();
             apActiveEffect->SetCaster(this);
-            if (((MagicTarget*)pcasterActor)->CheckAbsorb(this, apSpell, apActiveEffect, true))
-                ((MagicTarget*)pcasterActor)->EffectAbsorbed(this, apActiveEffect);
-            else
-                pcasterActor->GetMagicTarget()->CheckAddEffect(this, apSpell, apActiveEffect);
+            pcasterActor->GetMagicTarget()->CheckAddEffect(this, apSpell, apActiveEffect);
+            apActiveEffect->SetCaster(originalCaster);
             return true;
         }
     }
@@ -3989,6 +3988,7 @@ bool Actor::PutItemInReference(TESBoundObject* apObject, ExtraDataList* apExtra,
 }
 
 #include "NativeMods/GameActions.inl"
+#include "NativeMods/GameEquipment.inl"
 
 static float CastingCost(Actor* caster, MagicItem* spell, float cost)
 {
@@ -5411,9 +5411,11 @@ void Actor::StartCombat(Actor* apTarget, bool abForceCombat, bool abIsAggressor,
 
 static float StrengthCapacity(Actor* actor, float strength)
 {
-    const float capacity = GamePlayFormulas::GetActorMaxEncumbrance(strength);
+    float capacity = GamePlayFormulas::GetActorMaxEncumbrance(strength);
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
-    if (actor == pPlayer) return capacity * NativeMods::GameplayScale(VIB_PLAYER_STRENGTH_CAPACITY);
+    if (actor == pPlayer) capacity *= NativeMods::GameplayScale(VIB_PLAYER_STRENGTH_CAPACITY);
+    if (NativeMods::HasActions(VIB_ON_CARRY_CAPACITY, VIB_ON_CARRY_CAPACITY))
+        capacity = NativeMods::ActorCalculation(VIB_ON_CARRY_CAPACITY, actor, ActorValue::STRENGTH, strength, capacity);
 #endif
     return capacity;
 }
@@ -5545,6 +5547,8 @@ extern SettingT<GameSettingCollection> iMaxArrowsInQuiver;
 // FUNCTION PC1.2.1 0x005F3140 XB1.2.1 0x82372C80 PC1.2 0x005F2F80 PC1.1 0x005E01A0 PC1.0 0x005E02C0 XB1.0 ?.
 bool Actor::AddWornItem(TESBoundObject* apObject, SInt32 aiNumber, ExtraDataList* apExtra, bool abForceEquip)
 {
+    NativeMods::EquipmentAction equipment(VIB_BEFORE_EQUIP, this, apObject, aiNumber, apExtra, abForceEquip);
+    if (!equipment.allowed()) return false;
     BipedAnim* pBipedAnim = (BipedAnim*)(this == pPlayer ? pPlayer->GetBiped(false) : GetBiped());
     TESBipedModelForm* pmodel = TESBipedModelForm::GetFormAsBipedModel(apObject);
     TESForm* pform;
@@ -5619,13 +5623,15 @@ bool Actor::AddWornItem(TESBoundObject* apObject, SInt32 aiNumber, ExtraDataList
                             UnEquipObject((TESBoundObject*)psearchForm, 1, pextra, false, false, true);
                         if (pchange)
                             delete pchange;
+                        if (equipment.replacementBlocked()) return false;
                     }
                 }
-                if (bDoReturn && !pSaveLoadGame->GetLoading())
+                if (equipment.replacementBlocked() || (bDoReturn && !pSaveLoadGame->GetLoading()))
                     return false;
             }
         }
     }
+    if (equipment.replacementBlocked()) return false;
     if (pCurrentProcess)
     {
         switch (apObject->GetFormType())
@@ -5641,7 +5647,7 @@ bool Actor::AddWornItem(TESBoundObject* apObject, SInt32 aiNumber, ExtraDataList
                     && weapon->IsFirstExtraLeveledCreature())
                     bDoReturn = true;
                 UnEquipObject(weapon->GetItemChangeObject(), 1, weapon->GetExtraDataList()->GetItem(), false, false, true);
-                if (bDoReturn && !pSaveLoadGame->GetLoading())
+                if (equipment.replacementBlocked() || (bDoReturn && !pSaveLoadGame->GetLoading()))
                     return false;
                 if (breloadTargets)
                     ReloadTargets(false);
@@ -5697,7 +5703,7 @@ bool Actor::AddWornItem(TESBoundObject* apObject, SInt32 aiNumber, ExtraDataList
                 && shield->IsFirstExtraLeveledCreature())
                 bDoReturn = true;
             UnEquipObject(shield->GetItemChangeObject(), 1, shield->GetExtraDataList()->GetItem(), false, false, true);
-            if (bDoReturn && !pSaveLoadGame->GetLoading())
+            if (equipment.replacementBlocked() || (bDoReturn && !pSaveLoadGame->GetLoading()))
                 return false;
             break;
         }
@@ -5710,6 +5716,7 @@ bool Actor::AddWornItem(TESBoundObject* apObject, SInt32 aiNumber, ExtraDataList
         }
         }
     }
+    if (equipment.replacementBlocked()) return false;
     pform = GetObjectReference();
     InventoryChanges::GetInventoryChanges(this, (pform && IsActor()) ? static_cast<TESContainer*>((TESActorBase*)pform) : 0)
         ->AddWorn((TESBoundObject*)apObject, aiNumber, this, (ExtraDataList*)apExtra, bleft, abForceEquip);
@@ -8503,7 +8510,11 @@ void Actor::RestoreFatigue(float afSecondsElapsed)
     float current = FloatFloor(GetActorFloatValue(ActorValue::FATIGUE));
     if (GetBaseActorValue(ActorValue::FATIGUE) + Modifiers > current)
     {
-        float FatigueRegen = GamePlayFormulas::CalcFatigueReturn(GetActorValue(ActorValue::ENDURANCE)) * afSecondsElapsed;
+        const auto endurance = GetActorValue(ActorValue::ENDURANCE);
+        float rate = GamePlayFormulas::CalcFatigueReturn(endurance);
+        if (NativeMods::HasActions(VIB_ON_FATIGUE_RECOVERY, VIB_ON_FATIGUE_RECOVERY))
+            rate = NativeMods::ActorCalculation(VIB_ON_FATIGUE_RECOVERY, this, ActorValue::ENDURANCE, float(endurance), rate);
+        float FatigueRegen = rate * afSecondsElapsed;
         if (FatigueRegen > 0.0f)
             GameModActorValue(ActorValue::FATIGUE, FatigueRegen, 0);
     }
@@ -8525,6 +8536,8 @@ bool Actor::UnEquipObject(TESBoundObject* apObject, SInt32 aiNumber, ExtraDataLi
         ableft = true;
     if (!apObject)
         return false;
+    NativeMods::EquipmentAction equipment(VIB_BEFORE_UNEQUIP, this, apObject, aiNumber, apExtra, abForceUnequip);
+    if (!equipment.allowed()) return false;
     switch (apObject->GetFormType())
     {
     case ARMO_ID:
@@ -13762,6 +13775,10 @@ void Actor::EquipObject(TESBoundObject* apObject, SInt32 aiNumber, ExtraDataList
         fHealth = pHealth->fHealth;
     else
         fHealth = (float)TESHealthForm::GetFormHealth(apObject);
+    const auto type = apObject->GetFormType();
+    NativeMods::EquipmentAction equipment(VIB_BEFORE_EQUIP, this, apObject, aiNumber, apExtra, abForceEquip,
+        type == WEAP_ID || type == ARMO_ID || type == CLOT_ID || type == LIGH_ID || type == AMMO_ID);
+    if (!equipment.allowed()) return;
     bool bEat = false;
     switch (apObject->GetFormType())
     {
@@ -13824,7 +13841,7 @@ void Actor::EquipObject(TESBoundObject* apObject, SInt32 aiNumber, ExtraDataList
         return;
     case AMMO_ID:
         Actor::AddWornItem(apObject, aiNumber, apExtra, abForceEquip);
-        if (ArrowProjectile::GetArrowCount() > 0)
+        if (!equipment.replacementBlocked() && ArrowProjectile::GetArrowCount() > 0)
             ArrowProjectile::DeleteAttachedArrows(apObject, aiNumber, this, true, true);
         break;
     case INGR_ID:

@@ -3,6 +3,9 @@
 #if defined(TES4_PTR64) && !defined(XENON)
 #include <algorithm>
 #include "NativeMods/ModSettings.h"
+#include "NativeMods/Records.h"
+#include "Oblivion/Interface/Menus/InventoryMenu.h"
+#include "Oblivion/Interface/Menus/ContainerMenu.h"
 #include "NativeMods/Shortcuts.h"
 #include "Oblivion/Interface/Menus/MagicMenu.h"
 #include "Oblivion/Interface/Menus/SpellMakingMenu.h"
@@ -17,6 +20,8 @@ namespace {
 // F11 is a singleton. Keep edits through tab switches until the overlay closes.
 std::vector<NativeMods::MenuPackage> modEdits;
 bool preferModAssets;
+unsigned pendingRecordFields;
+bool pendingBarterRefresh;
 
 // An empty modal gives the game its usual pause and input ownership. RmlUi draws every visible control.
 const char modal[] = "<menu name=\"QuickSettings\"><class>1031</class><stackingtype>&no_click_past;</stackingtype>"
@@ -37,8 +42,30 @@ std::string Label(Tile* root, const std::string& name, const char* fallback)
 }
 }
 
+void SettingsMenu::QueueRecordRefresh(unsigned fields)
+{
+    pendingRecordFields |= fields;
+}
+
 bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
 {
+    // A confirmation or quantity dialog still holds pointers to the selected row.
+    if ((pendingRecordFields || pendingBarterRefresh) && !Tile::GetMenuByClass(Interface::eMessageMenu) &&
+        !Tile::GetMenuByClass(Interface::eQuantityMenu) && !Tile::GetMenuByClass(CLASS)) {
+        const bool items = (pendingRecordFields & ((1u << VIB_RECORD_WEIGHT) | (1u << VIB_RECORD_VALUE) |
+            (1u << VIB_RECORD_WEAPON_DAMAGE))) != 0;
+        if (items) InventoryMenu::UpdateList();
+        if (items || pendingBarterRefresh) ContainerMenu::UpdateList();
+        if (pendingRecordFields & (1u << VIB_RECORD_SPELL_COST)) {
+            MagicMenu::UpdateList();
+            if (auto* tile = Tile::GetMenuByClass(Interface::eSpellPurchaseMenu))
+                static_cast<SpellPurchaseMenu*>(tile->GetMenu())->UpdateSpellList();
+            if (auto* tile = Tile::GetMenuByClass(Interface::eSpellMakingMenu))
+                static_cast<SpellMakingMenu*>(tile->GetMenu())->UpdateAddedEffects();
+        }
+        pendingRecordFields = 0;
+        pendingBarterRefresh = false;
+    }
     Controls* controls = appMain->GetControls();
     bool toggle = controls->GetKeyboardButton(0x57, 1) != 0; // F11, pressed this frame.
     Tile* root = Tile::GetMenuByClass(CLASS);
@@ -150,13 +177,8 @@ void SettingsMenu::Close()
             if (container) container->Set(Tile::eUser14, (SInt32)capacity);
         }
     }
-    if (changed & (1u << VIB_PLAYER_SPELL_COST)) {
-        MagicMenu::UpdateList();
-        if (auto* tile = Tile::GetMenuByClass(Interface::eSpellPurchaseMenu))
-            static_cast<SpellPurchaseMenu*>(tile->GetMenu())->UpdateSpellList();
-        if (auto* tile = Tile::GetMenuByClass(Interface::eSpellMakingMenu))
-            static_cast<SpellMakingMenu*>(tile->GetMenu())->UpdateAddedEffects();
-    }
+    if (changed & (1u << VIB_PLAYER_SPELL_COST)) QueueRecordRefresh(1u << VIB_RECORD_SPELL_COST);
+    if (changed & NativeMods::RefreshBarter) pendingBarterRefresh = true;
 }
 
 void SettingsMenu::SetTab(Tab next)
@@ -164,7 +186,7 @@ void SettingsMenu::SetTab(Tab next)
     ReleaseSource();
     tab = next;
     if (tab == Mods) {
-        settingsui::PopulateMods(modEdits, NativeMods::PackageLog, preferModAssets);
+        settingsui::PopulateMods(modEdits, {NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::PressPageButton}, preferModAssets);
         return;
     }
     const int id = tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu;
@@ -298,6 +320,7 @@ void SettingsMenu::AddVideoItems()
 bool SettingsMenu::DoKey(SInt32 key)
 {
     using settingsui::Key;
+    if (settingsui::ModTextKey((UInt32)key)) return true;
     switch ((UInt32)key)
     {
     case 0x80000001: settingsui::Navigate(Key::Left); break;

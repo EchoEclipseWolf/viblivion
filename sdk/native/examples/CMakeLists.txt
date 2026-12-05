@@ -32,6 +32,7 @@ endforeach()
 install(FILES spell-discount/icon.png DESTINATION native-mods/spell-discount)
 install(FILES journal/config.ini DESTINATION native-mods/journal)
 install(DIRECTORY
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/world-notebook"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/strength-capacity"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/path-edge-probe"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/path-grid-viewer"

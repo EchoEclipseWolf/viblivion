@@ -108,7 +108,7 @@ class Listener final : public Rml::EventListener {
             if (id == "mods") { action = Action::Mods; return; }
             if (id == "close") { action = Action::Close; return; }
             if (currentTab == Action::Mods) {
-                if (target->HasAttribute("data-mod") || target->HasAttribute("data-control")) {
+                if (target->HasAttribute("data-mod") || target->HasAttribute("data-control") || target->HasAttribute("data-letter")) {
                     modbrowser::Click(target);
                     return;
                 }
@@ -187,6 +187,7 @@ void Close()
     if (!hud) shutdownRml();
 }
 
+bool ModTextKey(unsigned key) { return currentTab == Action::Mods && modbrowser::TextKey(key); }
 bool WaitingForKey() { return currentTab == Action::Mods && modbrowser::WaitingForKey(); }
 void BindKey(unsigned chord) { modbrowser::BindKey(chord); }
 bool IsOpen() { return context != nullptr; }
@@ -228,13 +229,13 @@ void Populate(Action tab, const std::vector<Item>& newItems)
     RefreshValues();
 }
 
-void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, LogReader logs, bool& preferModAssets)
+void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, ModBrowserServices services, bool& preferModAssets)
 {
     Populate(Action::Mods, {});
 #ifdef __SWITCH__
     rows->SetInnerRML("<mod-description>Mod packages are unavailable on this platform.</mod-description>");
 #else
-    modbrowser::Open(rows, choices, packages, logs, preferModAssets);
+    modbrowser::Open(rows, choices, packages, services, preferModAssets);
 #endif
 }
 

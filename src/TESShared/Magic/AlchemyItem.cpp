@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/AlchemyItem.cpp).
+#include "NativeMods/Records.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiEndian.h"
 #include <float.h>
 #include <stdlib.h>
@@ -198,6 +199,9 @@ void AlchemyItem::LoadMagicItemChunk(TESFile* apFile, CHUNK_ID apChunkID)
 // FUNCTION PC1.2.1 0x00412A80 XB1.2.1 0x82124D38 PC1.2 0x00419660 PC1.1 0x004184E0 PC1.0 0x00418630 XB1.0 ?.
 float AlchemyItem::GetCost(Actor* apActor)
 {
+    double gold;
+    if (NativeMods::HasRecordField(VIB_RECORD_VALUE) && NativeMods::FindRecordEdit(GetFormID(), VIB_RECORD_VALUE, gold))
+        return static_cast<float>(gold);
     if (IsFlagSet(COST_OVERRIDE))
         return (SInt32)data.iCostOverride;
     return EffectItemList::GetCost(0);

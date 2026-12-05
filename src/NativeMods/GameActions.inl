@@ -32,6 +32,19 @@ const CastCharge* CastCharge::find(MagicCaster* c, MagicItem* s) {
     return currentCharge && currentCharge->caster == c && currentCharge->spell == s ? currentCharge : nullptr;
 }
 
+float ActorCalculation(unsigned hook, Actor* actor, unsigned attribute, float attributeValue, float amount) {
+    VibAction e{};
+    e.hook = hook;
+    e.self_id = e.target_id = actor->GetFormID();
+    e.self_is_player = actor == pPlayer;
+    e.skill = attribute;
+    e.skill_value = attributeValue;
+    e.base_amount = amount;
+    VibActionResult result{amount};
+    RunAction(e, result);
+    return static_cast<float>(result.amount);
+}
+
 void DescribeSpell(VibAction& e, MagicCaster* caster, MagicItem* spell, TESForm* item, MagicTarget* target) {
     auto* actor = caster->GetCasterAsActor();
     auto* self = caster->GetCasterStatsObject();

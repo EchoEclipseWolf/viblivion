@@ -49,7 +49,7 @@ Declare each required service in `mod.ini`, import its versioned table at initia
 
 The same build and install commands stage two standalone packages. Copy `native-mods/spell-discount` and `native-mods/strength-capacity` from the staging directory into the game's `native-mods` directory. Start the game and open **F11 → Mods**. The C++ example defaults to a 50% player spell discount and the Luau example defaults to 10× the player's Strength contribution to carry capacity. Select a package and use left/right or the onscreen minus and plus buttons to adjust its option. Close F11 to apply all pending changes together. You can do this with the stock spellbook or inventory open to see its numbers change.
 
-The C++ discount registers an ordinary package setting and changes the running cost inside a callback. The Luau carry example uses the original declarative scale API. Existing declaration-based packages remain compatible. [C++ discount](examples/spell-discount/spell-discount.cpp) · [Luau carry multiplier](../luau/examples/strength-capacity/res/main.luau)
+The C++ discount registers an ordinary package setting and changes the running cost inside a callback. The Luau carry example changes the Strength contribution through the ordered carry-capacity calculation. Existing declaration-based packages remain compatible. [C++ discount](examples/spell-discount/spell-discount.cpp) · [Luau carry multiplier](../luau/examples/strength-capacity/res/main.luau)
 
 ## Ordered gameplay callbacks
 
@@ -67,6 +67,27 @@ Declare `requires_service = viblivion.actions@1.0`. A C++ package imports the se
 The context exposes runtime IDs for the action owner (`selfId`), source, target, item, spell and effect where available. An unknown ID is zero. A cast also supplies spell type, associated skill index and value, caster magicka and delivery flags. Aimed projectiles can have no known target at release. For damage and death the owner is the victim and the source is the attacker. For pickups the owner is the recipient, including the merchant on a sale. Pickup origin codes are defined in the ABI. After hooks observe committed results. A veto is sticky within its phase and prevents later phases. The host suppresses recursive dispatch of the same hook while allowing other hooks to run.
 
 Packages declaring `live = modifiers` can register callbacks and settings, take effect when F11 closes, and retain their VM or DLL while their callbacks are callable. Reload uses a replacement instance and restores the previous one if initialization fails. A modifier that only submits scale declarations still releases its code after registration.
+
+### Editable calculations and transactions
+
+Declare `requires_service = viblivion.actions@1.1` for these hooks. Calculations receive the vanilla input in `base_amount` and the running value in `result->amount`. Keep calculations free of side effects because game menus and gameplay can ask for the same value several times.
+
+| Hook | What the game consumes |
+| --- | --- |
+| `OnCarryCapacityCalculation` | Strength’s contribution to an actor’s capacity, in weight units. `skill` identifies Strength and `skill_value` gives the effective Strength. Feather and Burden are applied separately. |
+| `OnSkillUseGain` | Positive skill-use XP about to be added to the player’s progress. The skill ID and current base skill are supplied. Returning zero suppresses this award. Direct skill-level assignments bypass skill use. |
+| `OnFatigueRecovery` | Natural fatigue recovered per second for the actor. The game multiplies by elapsed time after callbacks. The actor value and input are Endurance. |
+| `BeforeEffect`, `OnEffect`, `AfterEffect` | One effect on one recipient. Before may veto or edit magnitude and duration in seconds. On sees the result after vanilla defenses and effectiveness and may edit or veto it. After reports applied, canceled, reflected, absorbed, resisted or rejected. A reflected application on the caster gets its own target context. The engine still honors intrinsic effect flags such as no duration and the lifetime rules for abilities and worn enchantments. |
+| `BeforeEquip`, `OnEquip`, `AfterEquip` and unequip equivalents | A wearable item, actor and count. Before and On can veto the normal transaction. After reports the committed stack. An uninstanced item can acquire its stack ID only when equipped. A compulsory inventory removal reaching the worn-stack removal path can produce an After notification. Save reconstruction skips these transactions. |
+| `OnBarterPriceCalculation` | Gold per unit for a purchase or sale. Self is the player, target is the merchant and origin indicates buy or sell. The game rounds down to whole gold, snapshots the unit quote for confirmation and multiplies by the accepted quantity during payment. |
+
+A stack ID is an opaque session identifier. Capture its health, remaining charge, poison form ID, count, worn side and forced flag from the event. Zero denotes no instance ID. Read the final context in After callbacks. [Action ABI](include/viblivion_actions.h)
+
+### Loaded records and reversible edits
+
+Declare `requires_service = viblivion.records@1.0`. On the game thread, `list` enumerates sorted runtime form IDs by four-character type and `read` returns the effective values of supported fields. Use `set` or `clear` with a runtime form ID and a field. Weight accepts fractional units, gold value and spell base cost accept whole numbers, and weapon damage accepts a 16-bit unsigned integer. The returned field mask identifies which values the form supports. Resolve plugin-local IDs with the loaded plugin name before storing an edit. [Record ABI](include/viblivion_records.h)
+
+Edits are absolute and owned by the package. The last enabled package in activation order wins independently for each field. Clearing the edit, disabling a live modifier or reloading it reveals the next layer or the current winning ESM/ESP value. The host publishes edits after activation, on F11 apply and at a frame boundary for changes made during play. A read before publication sees the last published state. The game serializes the underlying data. Runtime-created FF forms are outside this API. Enumerating a record type scans the loaded form table, so keep the IDs for repeated access. [Native and Luau regression](../../toolchain/tests/native-mods/editable.cpp)
 
 ## Supplying game assets
 
@@ -273,3 +294,15 @@ For an in-game load-order check, the test build also produces `form_probe`. Inst
 For an in-game actor check, install the test build's `actor_probe` alongside the examples in a disposable profile. Set its package ID to `test.actors`, its version to `1.0` and its `requires_service` to `viblivion.actors@1.0`. Copy the [actor smoke script](../../toolchain/tests/native-mods/actor_smoke.txt) beside the executable. Load a save, run `RunScriptFile actor_smoke.txt`, and compare the two console health values with the player and rat entries in `obse.log`. Reload the save without saving the spawned rat. The probe should report `old actor unavailable` and print its earlier player snapshot. Starting a new game should also report `actor access checks passed`.
 
 Run the shared-query checks alone with `ctest --test-dir <test-build> -R "actor_query|nearby_query|query_reference" --output-on-failure`. Use a Release build for the timing budgets. The correctness and scan-count checks also run in Debug.
+
+## Exposing a framework to Luau
+
+A native framework can attach Luau functions to the same versioned service its C++ consumers already import. Declare the service under `provides` and add `requires_service = viblivion.luau-bindings@1.0` in the provider manifest. During initialization, publish your usual service table, import `VibLuauBindingsService`, then call `add(context, serviceId, major, methodName, callback, user)` for each function. The World Framework example makes the bindings service optional so its native interface also works on an older host. A source-only consumer declares the framework service and can call `require("example.world").snapshot()`. The loader resolves the provider through the same dependency graph as a native import. A provider replacement implements the same named methods to support existing scripts. [World Framework](examples/framework/framework.cpp) and [public ABI](include/viblivion_luau_bindings.h)
+
+The callback receives borrowed arguments and a synchronous output writer. Call `emit(output, &value)` once for each return value. The host copies the entire value during that call, so a provider can build a result on its own stack. Return zero to raise an error in the calling script. The host accepts nil, booleans, finite numbers, byte strings, dense arrays and records with string keys. A record's `items` alternate key and value. `count` is the number of entries including keys. Each call accepts up to 16 arguments and 16 results. Each direction has a 64 KiB string budget, a 256-entry tree budget and eight levels of tables. Methods run synchronously on the game thread. Keep them short. The existing reload rules keep a native framework resident while it has a restart-bound consumer. [Independent provider and consumer tests](../../toolchain/tests/native-mods/framework_luau.py)
+
+## Authoring an F11 page
+
+Declare `requires_service = viblivion.mod-page@1.0` and import `VibModPageService`. During initialization, add sections, status lines, progress bars, action buttons and editable text in display order. An option row places an already registered numeric setting, toggle, scale or shortcut at that position. The inspector appends other registered options at the end. Keys are unique within a page. The host accepts up to 128 rows per package. [Page ABI](include/viblivion_mod_page.h)
+
+Call `update` from the game thread for status text and progress. Pass progress as a fraction from 0 to 1. Each click queues a press, and `pressed` consumes one. A frame callback can therefore update the visible page while F11 stays open. Gameplay frame callbacks run while a world is loaded. Text fields and existing options commit when F11 closes. A text field holds up to 128 bytes and the loader persists it in the package preferences. [Working page example](../luau/examples/world-notebook/res/main.luau)

@@ -1,5 +1,6 @@
 #include "NativeMods.h"
 #include "Actions.h"
+class BaseExtraList;
 
 #include <map>
 #include <string>
@@ -50,6 +51,8 @@ void FinishLoad(bool success)
 
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "Luau/Runtime.h"
+#include "Luau/Framework.h"
+#include "Records.h"
 #include "ActorQueries.h"
 #include "Activity.h"
 #include "Shortcuts.h"
@@ -143,7 +146,21 @@ struct NativeLibrary {
 };
 
 struct ActionSubscription { VibActionCallback call; void* user; };
+struct ModPage {
+    std::vector<MenuOption> rows;
+    std::map<std::string, size_t> indices;
+    std::map<std::string, unsigned> presses;
+    uint64_t revision = 0;
+    MenuOption* find(const std::string& key) {
+        auto it = indices.find(key);
+        return it == indices.end() ? nullptr : &rows[it->second];
+    }
+};
+using RecordLayer = std::map<std::pair<uint32_t, unsigned>, double>;
 struct Package {
+    RecordLayer records;
+    ModPage page;
+    std::map<ServiceKey, FrameworkMethods> methods;
     std::map<unsigned, ActionSubscription> actions;
     fs::path directory;
     std::string id;
@@ -178,6 +195,7 @@ std::atomic<float> scales[VIB_SCALE_COUNT] = {1.f, 1.f};
 fs::path preferencesPath;
 using Preferences = std::map<std::string, std::map<std::string, int>>;
 Preferences preferences;
+std::map<std::string, std::map<std::string, std::string>> textPreferences;
 std::map<std::string, Package> packages;
 std::vector<Package*> listeners, frameListeners, activationOrder;
 std::vector<Package*> actionListeners[VIB_ACTION_HOOK_COUNT];
@@ -289,6 +307,9 @@ void publishAssets(const std::set<std::string>& reloaded)
     hasAssets.store(!next->files.empty(), std::memory_order_release);
 }
 
+#include "ModPage.inl"
+#include "Records.inl"
+
 void readPreferences()
 {
     std::ifstream file(preferencesPath);
@@ -303,6 +324,14 @@ void readPreferences()
         const auto pos = line.find('=');
         if (id.empty() || pos == std::string::npos) continue;
         const auto key = trim(line.substr(0, pos)), value = trim(line.substr(pos + 1));
+        if (key.compare(0, 5, "text.") == 0 && validId(key.substr(5))) {
+            std::string decoded;
+            if (decodeText(value, decoded)) {
+                preferences.try_emplace(id);
+                textPreferences[id][key.substr(5)] = std::move(decoded);
+            }
+            continue;
+        }
         int n = 0;
         const auto parsed = std::from_chars(value.data(), value.data() + value.size(), n);
         if ((validId(key) || (key.compare(0, 7, "option.") == 0 && validId(key.substr(7)))) && parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size())
@@ -323,9 +352,12 @@ void savePreferences()
     tmp += ".tmp." + std::to_string(pid);
     std::ofstream file(tmp, std::ios::trunc);
     for (const auto& [id, values] : preferences) {
-        if (values.empty()) continue;
+        auto texts = textPreferences.find(id);
+        if (values.empty() && texts == textPreferences.end()) continue;
         file << '[' << id << "]\n";
         for (const auto& [key, value] : values) file << key << '=' << value << '\n';
+        if (texts != textPreferences.end())
+            for (const auto& field : texts->second) file << "text." << field.first << '=' << encodeText(field.second) << '\n';
     }
     file.close();
     if (file) fs::rename(tmp, preferencesPath, ec);
@@ -339,7 +371,7 @@ int VIB_MOD_CALL addScale(void* context, uint32_t target, const VibScaleOption* 
 {
     if (!context || !value || target >= VIB_SCALE_COUNT) return 0;
     auto& p = *static_cast<Package*>(context);
-    if (!p.modifierOnly || p.state != State::Loading || !value->label || !*value->label ||
+    if (!p.modifierOnly || p.state != State::Loading || p.page.indices.count(scaleKeys[target]) || !value->label || !*value->label ||
         !value->suffix || std::strlen(value->label) > 96 || std::strlen(value->suffix) > 12) return 0;
     const int lo = value->minimum, hi = value->maximum, step = value->step, initial = value->initial;
     if (lo < 0 || hi > 100000 || lo >= hi || step <= 0 || (hi - lo) % step ||
@@ -360,12 +392,13 @@ int VIB_MOD_CALL addSetting(void* context, const VibSettingOption* opt)
         !opt->suffix || std::strlen(opt->label) > 96 || std::strlen(opt->suffix) > 12) return 0;
     auto& p = *static_cast<Package*>(context);
     const int lo = opt->minimum, hi = opt->maximum, step = opt->step;
-    if (p.state != State::Loading || lo < -100000 || hi > 100000 || lo >= hi || step <= 0 ||
+    if (p.state != State::Loading || p.page.indices.count(opt->key) || lo < -100000 || hi > 100000 || lo >= hi || step <= 0 ||
         (hi - lo) % step || opt->initial < lo || opt->initial > hi || (opt->initial - lo) % step) return 0;
     auto value = opt->initial;
     const auto& prefs = preferences[p.id];
     auto saved = prefs.find(std::string("option.") + opt->key);
-    if (saved == prefs.end() && std::string(opt->key) == scaleKeys[VIB_PLAYER_SPELL_COST]) saved = prefs.find(opt->key);
+    if (saved == prefs.end() && (std::string(opt->key) == scaleKeys[VIB_PLAYER_SPELL_COST] ||
+        std::string(opt->key) == scaleKeys[VIB_PLAYER_STRENGTH_CAPACITY])) saved = prefs.find(opt->key);
     if (saved != prefs.end() && saved->second >= lo && saved->second <= hi && (saved->second - lo) % step == 0)
         value = saved->second;
     return p.settings.emplace(opt->key, MenuOption{0, opt->label, opt->suffix, lo, hi, step, value, opt->key}).second;
@@ -606,6 +639,20 @@ const void* VIB_MOD_CALL importService(void* context, const char* id, uint32_t m
     return serviceTable(provider, imp->first, (std::max)(minor, imp->second.minMinor), bytes);
 }
 
+int VIB_MOD_CALL addFrameworkMethod(void* context, const char* service, uint32_t major, const char* method,
+                                    VibLuauMethod call, void* user)
+{
+    if (!context || !service || !method || !*method || !call || std::strlen(method) > 96) return 0;
+    const std::string name(method);
+    if (name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos ||
+        (name.front() >= '0' && name.front() <= '9')) return 0;
+    auto& p = *static_cast<Package*>(context);
+    const ServiceKey key{service, major};
+    if (p.state != State::Loading || !p.exports.count(key)) return 0;
+    auto& methods = p.methods[key];
+    return methods.size() < 128 && methods.emplace(name, FrameworkMethod{call, user}).second;
+}
+
 int VIB_MOD_CALL lookup(const char* file, uint32_t id, VibForm* out)
 {
     return inEvent && file && *file && id <= 0xffffff && out && lookupForm(file, id, out);
@@ -766,6 +813,9 @@ VibModInit entryPoint(Package& p, std::string& error, NativeLibrary& lease)
 void reject(Package& p, const std::string& reason)
 {
     p.reason = reason;
+    if (!p.records.empty()) { p.records.clear(); recordsDirty = true; }
+    p.page = {};
+    p.methods.clear();
     p.actions.clear();
     p.instance.reset();
     p.options.clear();
@@ -811,7 +861,7 @@ void activate(Package& p)
     if (p.modifierOnly) {
         bool scriptCallbacks = p.runtime == LuauRuntime() && p.instance &&
             (LuauHasFrame(p.instance.get()) || LuauHandles(p.instance.get(), {sizeof(VibEvent), VIB_EVENT_GAME_LOADED}));
-        if ((p.options.empty() && p.actions.empty()) || p.callbacks.on_event || p.callbacks.on_frame || scriptCallbacks) {
+        if ((p.records.empty() && p.options.empty() && p.actions.empty()) || p.callbacks.on_event || p.callbacks.on_frame || scriptCallbacks) {
             reject(p, "expected a modifier-only initializer");
             return;
         }
@@ -843,6 +893,7 @@ void updateFrameListeners()
         }
     }
     actionMask.store(mask, std::memory_order_release);
+    publishRecords();
     chords.clear();
     for (const auto& pair : packages) {
         const auto& p = pair.second;
@@ -884,6 +935,9 @@ bool canReload(const Package& p)
 // Keep the previous registrations and images alive while every candidate initializes.
 // Package addresses and their VibHost contexts remain stable on both success and rollback.
 struct Registration {
+    RecordLayer records;
+    ModPage page;
+    decltype(Package::methods) methods;
     decltype(Package::actions) actions;
     decltype(Package::options) options;
     decltype(Package::settings) settings;
@@ -892,13 +946,20 @@ struct Registration {
     std::unique_ptr<NativeLibrary> library;
     VibCallbacks callbacks{};
     void exchange(Package& p) {
+        records.swap(p.records);
+        std::swap(page, p.page);
+        methods.swap(p.methods);
         actions.swap(p.actions);
         options.swap(p.options); settings.swap(p.settings); config.swap(p.config);
         services.swap(p.services); library.swap(p.library); std::swap(callbacks, p.callbacks);
     }
-    void retire() {
+    void retire(Package& package) {
+        // The old module may clear its edits on unload. Its context address is also
+        // used by the replacement, so expose only the retiring layer during cleanup.
+        records.swap(package.records);
         if (library && callbacks.on_unload) callbacks.on_unload();
         library.reset();
+        records.swap(package.records);
     }
 };
 
@@ -917,7 +978,7 @@ bool reloadFramework(Package& root, std::set<std::string>& reloaded)
             const auto i = --staged;
             auto& p = *group[i];
             old[i].exchange(p); // restore the old image before releasing the failed candidate
-            old[i].retire();
+            old[i].retire(p);
             p.reason.clear();
             p.state = State::Active;
         }
@@ -925,7 +986,7 @@ bool reloadFramework(Package& root, std::set<std::string>& reloaded)
         report(root.id, "reload failed; previous framework and consumers retained");
         return false;
     }
-    for (auto it = old.rbegin(); it != old.rend(); ++it) it->retire();
+    for (size_t i = old.size(); i > 0; --i) old[i - 1].retire(*group[i - 1]);
     for (auto* member : group) {
         releaseGeometry(member);
         reloaded.insert(member->id);
@@ -942,6 +1003,10 @@ bool reloadFramework(Package& root, std::set<std::string>& reloaded)
 bool reload(Package& p)
 {
     // Keep the old VM and declarations until the new code initializes against the same host context.
+    RecordLayer oldRecords;
+    oldRecords.swap(p.records);
+    ModPage oldPage;
+    std::swap(oldPage, p.page);
     auto actions = std::move(p.actions);
     auto library = std::move(p.library);
     auto options = std::move(p.options);
@@ -958,6 +1023,8 @@ bool reload(Package& p)
         report(p.id, "reloaded");
         return true;
     }
+    p.records = std::move(oldRecords);
+    p.page = std::move(oldPage);
     p.actions = std::move(actions);
     p.library = std::move(library);
     p.options = std::move(options);
@@ -1102,7 +1169,53 @@ void resolve()
 }
 }
 
-void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors scan, ScanWorld worldScan, IsEnemy enemy, const DisplayHooks* hooks)
+namespace {
+struct StackTokens {
+    std::mutex mutex;
+    std::map<const void*, uint32_t> ids;
+    uint32_t next = 0;
+};
+StackTokens& stackTokens() { static auto* tokens = new StackTokens; return *tokens; }
+std::atomic<bool> trackingStacks{false};
+}
+unsigned StackToken(const ::BaseExtraList* stack)
+{
+    auto& tokens = stackTokens();
+    std::lock_guard<std::mutex> lock(tokens.mutex);
+    trackingStacks.store(true, std::memory_order_release);
+    auto& id = tokens.ids[stack];
+    if (!id) id = ++tokens.next;
+    return id;
+}
+void ForgetStack(const ::BaseExtraList* stack)
+{
+    if (!trackingStacks.load(std::memory_order_acquire)) return;
+    auto& tokens = stackTokens();
+    std::lock_guard<std::mutex> lock(tokens.mutex);
+    tokens.ids.erase(stack);
+}
+
+bool HasRecordField(unsigned field) { return (recordMask.load(std::memory_order_acquire) & (1u << field)) != 0; }
+bool FindRecordEdit(uint32_t id, unsigned field, double& value)
+{
+    auto snapshot = std::atomic_load(&effectiveRecords);
+    if (!snapshot) return false;
+    auto it = snapshot->find({id, field});
+    if (it == snapshot->end()) return false;
+    value = it->second;
+    return true;
+}
+
+const FrameworkMethods* ImportedMethods(void* context, const char* service, uint32_t major)
+{
+    if (!importService(context, service, major, 0, 1)) return nullptr;
+    const auto& imp = static_cast<const Package*>(context)->imports.at({service, major});
+    const auto& methods = imp.provider->methods;
+    auto it = methods.find({service, major});
+    return it == methods.end() ? nullptr : &it->second;
+}
+
+void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors scan, ScanWorld worldScan, IsEnemy enemy, const DisplayHooks* hooks, const RecordHooks* records)
 {
     if (writeLog) return;
     writeLog = log;
@@ -1112,6 +1225,15 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         engine.exports.emplace(key, 0);
         engine.services.emplace(key, Service{0, &table, sizeof(table)});
     };
+    recordHooks = records;
+    if (records) {
+        static const VibRecordsService service{listRecords, readRecord, setRecord, clearRecord};
+        provide(VIB_RECORDS_SERVICE_ID, service);
+    }
+    static const VibModPageService page{addPageRow, updatePageRow, takePagePress, pageText};
+    provide(VIB_MOD_PAGE_SERVICE_ID, page);
+    static const VibLuauBindingsService bindings{addFrameworkMethod};
+    provide(VIB_LUAU_BINDINGS_SERVICE_ID, bindings);
     static const VibActivityService activity{sampleActivity};
     provide(VIB_ACTIVITY_SERVICE_ID, activity);
     if (display) {
@@ -1151,8 +1273,8 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     engine.services.emplace(settingsKey, Service{0, &settings, sizeof(settings)});
     static const VibActionsService actions{subscribeAction};
     const ServiceKey actionsKey{VIB_ACTIONS_SERVICE_ID, 1};
-    engine.exports.emplace(actionsKey, 0);
-    engine.services.emplace(actionsKey, Service{0, &actions, sizeof(actions)});
+    engine.exports.emplace(actionsKey, 1);
+    engine.services.emplace(actionsKey, Service{1, &actions, sizeof(actions)});
     static const VibGameplayService gameplay{addScale};
     const ServiceKey gameplayKey{VIB_GAMEPLAY_SERVICE_ID, 1};
     engine.exports.emplace(gameplayKey, 0);
@@ -1290,8 +1412,18 @@ std::vector<MenuPackage> MenuPackages()
         const auto icon = p.directory / "icon.png";
         if (fs::is_regular_file(fs::symlink_status(icon, ec))) row.iconPath = icon.u8string();
         row.reloadable = canReload(p);
-        for (const auto& setting : p.settings) row.options.push_back(setting.second);
-        if (live) for (const auto& entry : p.options) row.options.push_back(entry.second.menu);
+        row.customPage = !p.page.rows.empty();
+        row.pageRevision = p.page.revision;
+        for (const auto& item : p.page.rows) {
+            if (item.kind != VIB_PAGE_OPTION) row.options.push_back(item);
+            else if (auto it = p.settings.find(item.key); it != p.settings.end()) row.options.push_back(it->second);
+            else if (live) for (const auto& entry : p.options)
+                if (item.key == scaleKeys[entry.first]) row.options.push_back(entry.second.menu);
+        }
+        for (const auto& setting : p.settings)
+            if (!p.page.indices.count(setting.first)) row.options.push_back(setting.second);
+        if (live) for (const auto& entry : p.options)
+            if (!p.page.indices.count(scaleKeys[entry.first])) row.options.push_back(entry.second.menu);
         rows.push_back(std::move(row));
     };
     std::set<const Package*> displayed;
@@ -1305,6 +1437,32 @@ std::vector<MenuPackage> MenuPackages()
     return rows;
 }
 
+bool RefreshPage(MenuPackage& snapshot)
+{
+    auto it = packages.find(snapshot.id);
+    if (it == packages.end() || it->second.page.revision == snapshot.pageRevision) return false;
+    auto& page = it->second.page;
+    snapshot.pageRevision = page.revision;
+    for (auto& row : snapshot.options) {
+        if (row.kind != VIB_PAGE_STATUS && row.kind != VIB_PAGE_PROGRESS) continue;
+        if (auto* source = page.find(row.key)) { row.text = source->text; row.fraction = source->fraction; }
+    }
+    return true;
+}
+
+bool PressPageButton(const std::string& id, const std::string& key)
+{
+    auto it = packages.find(id);
+    if (it == packages.end() || it->second.state != State::Active) return false;
+    auto& page = it->second.page;
+    auto* row = page.find(key);
+    if (!row || row->kind != VIB_PAGE_BUTTON) return false;
+    auto& presses = page.presses[key];
+    if (presses >= 255) return false;
+    ++presses;
+    return true;
+}
+
 std::vector<std::string> PackageLog(const std::string& key)
 {
     std::lock_guard<std::mutex> lock(logMutex);
@@ -1315,7 +1473,14 @@ std::vector<std::string> PackageLog(const std::string& key)
 
 unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
 {
-    bool refreshCosts = false;
+    auto menuTargets = [](const Package& p) {
+        unsigned mask = 0;
+        if (p.actions.count(VIB_ON_SPELL_COST_CALCULATION)) mask |= 1u << VIB_PLAYER_SPELL_COST;
+        if (p.actions.count(VIB_ON_CARRY_CAPACITY)) mask |= 1u << VIB_PLAYER_STRENGTH_CAPACITY;
+        if (p.actions.count(VIB_ON_BARTER_PRICE)) mask |= RefreshBarter;
+        return mask;
+    };
+    unsigned refresh = 0;
     bool assetsChanged = preferMods != preferModAssets;
     bool dirty = assetsChanged, reloaded = false;
     std::set<std::string> reloadedPackages, frameworkRequests;
@@ -1325,23 +1490,33 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
         if (found == packages.end()) continue;
         auto& p = found->second;
         auto& prefs = preferences[p.id];
-        const bool ownsCost = p.actions.count(VIB_ON_SPELL_COST_CALCULATION) != 0;
+        const auto targets = menuTargets(p);
         if (p.enabled != row.enabled) {
             if (p.assetsOnly || p.modifierOnly) assetsChanged = true;
-            refreshCosts |= ownsCost && p.modifierOnly;
+            if (p.modifierOnly) refresh |= targets;
             p.enabled = row.enabled;
             prefs["enabled"] = p.enabled;
             report(p.id, p.enabled ? "enabled by user" : "disabled by user");
             dirty = true;
         }
         for (const auto& m : row.options) {
+            if (m.kind != VIB_PAGE_OPTION) {
+                if (m.kind == VIB_PAGE_TEXT && validPageText(m.text, 128)) {
+                    auto* field = p.page.find(m.key);
+                    if (field && field->kind == VIB_PAGE_TEXT && field->text != m.text) {
+                        textPreferences[p.id][m.key] = field->text = m.text;
+                        dirty = true;
+                    }
+                }
+                continue;
+            }
             if (!m.key.empty()) {
                 auto it = p.settings.find(m.key);
                 if (it == p.settings.end()) continue;
                 auto& setting = it->second;
                 if (m.value != setting.value && m.value >= setting.minimum && m.value <= setting.maximum &&
                     (m.value - setting.minimum) % setting.step == 0) {
-                    refreshCosts |= ownsCost && (!p.modifierOnly || p.enabled);
+                    if (!p.modifierOnly || p.enabled) refresh |= targets;
                     prefs["option." + m.key] = setting.value = m.value;
                     dirty = true;
                 }
@@ -1360,7 +1535,7 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
         if (p.managed) {
             frameworkRequests.insert(p.id);
         } else if (reload(p)) {
-            refreshCosts |= ownsCost || p.actions.count(VIB_ON_SPELL_COST_CALCULATION) != 0;
+            refresh |= targets | menuTargets(p);
             scanAssets(p);
             reloadedPackages.insert(p.id);
             reloaded = assetsChanged = true;
@@ -1369,22 +1544,25 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
     for (auto* provider : activationOrder) {
         if (!frameworkRequests.count(provider->id) || reloadedPackages.count(provider->id)) continue;
         auto group = frameworkGroup(*provider);
-        auto costHook = [](const Package* p) { return p->actions.count(VIB_ON_SPELL_COST_CALCULATION) != 0; };
-        bool hadCost = std::any_of(group.begin(), group.end(), costHook);
+        unsigned previous = 0;
+        for (const auto* p : group) previous |= menuTargets(*p);
         if (reloadFramework(*provider, reloadedPackages)) {
-            refreshCosts |= hadCost || std::any_of(group.begin(), group.end(), costHook);
+            refresh |= previous;
+            for (const auto* p : group) refresh |= menuTargets(*p);
             reloaded = assetsChanged = true;
         }
     }
     if (!dirty && !reloaded) return 0;
+    recordsDirty = true;
     updateFrameListeners();
     if (assetsChanged) publishAssets(reloadedPackages);
     if (dirty) savePreferences();
-    return updateScales() | (refreshCosts ? 1u << VIB_PLAYER_SPELL_COST : 0u);
+    return updateScales() | refresh;
 }
 
 bool HasActions(unsigned first, unsigned last)
 {
+    static_assert(VIB_ACTION_HOOK_COUNT <= 32, "widen action mask");
     const unsigned bits = ((2u << last) - 1u) & ~((1u << first) - 1u);
     return (actionMask.load(std::memory_order_acquire) & bits) && std::this_thread::get_id() == mainThread;
 }
@@ -1398,8 +1576,11 @@ void RunAction(const VibAction& event, VibActionResult& result)
     active |= bit;
     const bool outer = inEvent;
     inEvent = true;
-    const bool calculation = event.hook == VIB_ON_SPELL_COST_CALCULATION;
-    const bool observation = !calculation && event.hook % 3 == 2;
+    const bool calculation = (event.hook >= VIB_ON_SPELL_COST_CALCULATION && event.hook <= VIB_ON_FATIGUE_RECOVERY) ||
+        event.hook == VIB_ON_BARTER_PRICE;
+    const bool effect = event.hook == VIB_BEFORE_EFFECT || event.hook == VIB_ON_EFFECT;
+    const bool observation = (event.hook < VIB_ON_SPELL_COST_CALCULATION && event.hook % 3 == 2) ||
+        event.hook == VIB_AFTER_EFFECT || event.hook == VIB_AFTER_EQUIP || event.hook == VIB_AFTER_UNEQUIP;
     for (auto* p : actionListeners[event.hook]) {
         auto it = p->actions.find(event.hook);
         if (p->state != State::Active || it == p->actions.end()) continue;
@@ -1408,7 +1589,7 @@ void RunAction(const VibAction& event, VibActionResult& result)
         bool accepted = false;
         try { accepted = it->second.call(it->second.user, &event, &edit) != 0; }
         catch (...) { /* Discard partial edits from an unwinding native callback. */ }
-        if (!accepted ||
+        if (!accepted || (effect && !(edit.duration >= 0 && edit.duration <= 2147483647.0)) ||
             !std::isfinite(edit.amount) || !std::isfinite(edit.health) ||
             edit.amount < 0 || edit.amount > 2147483647.0 || edit.health < 0 || edit.health > 2147483647.0) {
             report(p->id, "disabled a failed gameplay callback");
@@ -1416,7 +1597,8 @@ void RunAction(const VibAction& event, VibActionResult& result)
             continue;
         }
         if (observation) continue;
-        if (calculation || event.hook <= VIB_ON_DAMAGE ||
+        if (effect) result.duration = edit.duration;
+        if (calculation || effect || event.hook <= VIB_ON_DAMAGE ||
             event.hook == VIB_BEFORE_CONSUME || event.hook == VIB_ON_CONSUME) result.amount = edit.amount;
         if (event.hook == VIB_BEFORE_DEATH || event.hook == VIB_ON_DEATH) result.health = edit.health;
         if ((event.hook == VIB_BEFORE_PICKUP || event.hook == VIB_ON_PICKUP) &&
@@ -1447,6 +1629,7 @@ void InvalidateActorViews()
 void Frame(bool worldReady)
 {
     if (std::this_thread::get_id() != mainThread || inFrame) return;
+    publishRecords();
     actorQueries.invalidate();
     if (display) display->clear();
     if (!chords.empty()) {

@@ -46,3 +46,15 @@ select-button.mod-option key { flex: 1 1 auto; }
 select-button.mod-option value { flex: 0 0 54dp; text-align: center; }
 
 select-button.mod-option.binding value { flex: 0 0 auto; text-align: right; }
+
+.mod-detail .choice { width: 100%; }
+mod-track, mod-fill { display: block; height: 6dp; border-radius: 3dp; }
+mod-track { width: 100%; background-color: #312f26; }
+mod-fill { background-color: var(--color-accent); }
+mod-editor { display: flex; flex-direction: column; gap: 6dp; }
+mod-draft { display: block; padding: 8dp; background-color: #27251c; white-space: pre-wrap; }
+mod-keys { display: flex; flex-flow: row wrap; }
+.letter { display: block; width: 10%; text-align: center; padding: 6dp 0;
+    background-color: var(--button-background); border: 1dp #524e38; color: var(--color-text); cursor: pointer; }
+.letter.command { width: 20%; }
+.letter:hover, .letter.focused { border-color: var(--color-accent); background-color: var(--button-background-selected); }

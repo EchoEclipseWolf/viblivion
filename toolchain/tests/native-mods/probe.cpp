@@ -45,14 +45,22 @@ void scanWorldFixture(NativeMods::ActorBatch&);
 bool enemyFixture(uint32_t, uint32_t);
 
 int runDiagnostics();
+int checkModPage(bool restored);
+
+int editableSystems();
+const NativeMods::RecordHooks& fixtureRecordHooks();
 
 int main(int argc, char** argv)
 {
     if (argc == 2 && std::strcmp(argv[1], "diagnostic-tools") == 0) return runDiagnostics();
+    if (argc == 2 && std::string(argv[1]) == "editable") return editableSystems();
     const bool queryTest = argc == 2 && std::string(argv[1]).find("query-") == 0;
     NativeMods::Start([](const char* line) { std::puts(line); }, lookup,
                       argc == 2 && !std::strcmp(argv[1], "no-actors") ? nullptr : readActor,
-                      queryTest ? scanFixture : nullptr, queryTest ? scanWorldFixture : nullptr, enemyFixture);
+                      queryTest ? scanFixture : nullptr, queryTest ? scanWorldFixture : nullptr, enemyFixture, nullptr,
+                      argc == 2 && !std::strncmp(argv[1], "managed", 7) ? &fixtureRecordHooks() : nullptr);
+    if (argc == 2 && (!std::strcmp(argv[1], "mod-page") || !std::strcmp(argv[1], "mod-page-restored")))
+        return checkModPage(!std::strcmp(argv[1], "mod-page-restored"));
     if (queryTest) return runActorLoad(argv[1]);
     if (argc == 2 && !std::strncmp(argv[1], "managed", 7)) return frameworkReload(std::string(argv[1])=="managed-legacy");
     if (argc == 2 && !std::strncmp(argv[1], "code-assets-", 12))

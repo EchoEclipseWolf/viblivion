@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/SpellItem.cpp).
+#include "NativeMods/Records.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiEndian.h"
 #include "Oblivion/AI/Actor.h"
 #include "TESShared/Magic/EffectItem.h"
@@ -137,9 +138,12 @@ float SpellItem::GetCost(Actor* apActor)
 {
     Actor* puseActor = (GetSpellType() == MagicSystem::POWER || GetSpellType() == MagicSystem::LESSER_POWER) ? 0 : apActor;
     float fcost;
-    if (IsFlagSet(COST_OVERRIDE))
+    double baseCost = data.iCostOverride;
+    const bool edited = NativeMods::HasRecordField(VIB_RECORD_SPELL_COST) &&
+        NativeMods::FindRecordEdit(GetFormID(), VIB_RECORD_SPELL_COST, baseCost);
+    if (edited || IsFlagSet(COST_OVERRIDE))
     {
-        fcost = (float)(SInt32)data.iCostOverride;
+        fcost = float(baseCost);
         if (puseActor)
             fcost = MagicFormulas::AdjustMagicSpellCost(fcost, puseActor->GetActorValue((ActorValue::Index)GetAssociatedSkill()), puseActor->GetActorValue(ActorValue::LUCK));
     }

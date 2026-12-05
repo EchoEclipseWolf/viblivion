@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/ExtraDataList.cpp).
+#include "NativeMods/GameActions.h"
 #include "TESShared/Havok/CellMopp.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiPointLight.h"
@@ -197,6 +198,9 @@ EXTRA_TLS_INLINE void BaseExtraList::SetLastExtra(BaseExtraList* apList, BSExtra
 // FUNCTION PC1.2.1 0x00422F00 XB1.2.1 ? PC1.2 0x00422D10 PC1.1 0x0041FC20 PC1.0 0x0041FD90 XB1.0 ?.
 BaseExtraList::~BaseExtraList()
 {
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+    NativeMods::ForgetStack(this);
+#endif
     RemoveAll(true);
 }
 

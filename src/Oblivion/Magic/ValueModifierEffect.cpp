@@ -119,7 +119,7 @@ void ValueModifierEffect::Start()
         }
     }
     if ((pEffect->GetEffectSetting()->IsFlagSet(EffectSetting::RECOVER))
-        || (!pEffect->GetDuration() && !FromWornEnchantment()))
+        || (GetDuration() == 0.0f && !FromWornEnchantment()))
     {
         float amount = CheckAdjustNoNegativeMagnitude(fMagnitude);
         fMagnitude = amount;

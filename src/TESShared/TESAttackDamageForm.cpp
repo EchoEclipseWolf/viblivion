@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESAttackDamageForm.cpp).
+#include "NativeMods/Records.h"
 #include "TESShared/TESAttackDamageForm.h"
 #include "BSHavok/bhkBlendCollisionObject.h"
 #include "BSHavok/bhkBlendCollisionObjectAddRotation.h"
@@ -362,6 +363,11 @@ bool TESAttackDamageForm::CompareComponent(BaseFormComponent* apCompareFC)
 // FUNCTION PC1.2.1 0x00468A40 XB1.2.1 0x8218FA20 PC1.2 0x004688F0 PC1.1 0x004626A0 PC1.0 0x004626E0 XB1.0 ?.
 UInt16 TESAttackDamageForm::GetAttackDamage()
 {
+    if (NativeMods::HasRecordField(VIB_RECORD_WEAPON_DAMAGE)) {
+        auto* form = dynamic_cast<TESForm*>(this);
+        double value;
+        if (form && NativeMods::FindRecordEdit(form->GetFormID(), VIB_RECORD_WEAPON_DAMAGE, value)) return static_cast<UInt16>(value);
+    }
     return sAttackDamage;
 }
 

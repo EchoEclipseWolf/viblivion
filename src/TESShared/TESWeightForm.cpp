@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESWeightForm.cpp).
+#include "NativeMods/Records.h"
 #include "TESShared/Magic/AlchemyItem.h"
 #include "TESShared/TESAmmo.h"
 #include "TESShared/TESKey.h"
@@ -110,4 +111,14 @@ float TESWeightForm::GetFormWeight(TESForm* apForm)
             return pweight->GetFormWeight();
     }
     return -1.0f;
+}
+
+float TESWeightForm::GetFormWeight()
+{
+    if (NativeMods::HasRecordField(VIB_RECORD_WEIGHT)) {
+        auto* form = dynamic_cast<TESForm*>(this);
+        double value;
+        if (form && NativeMods::FindRecordEdit(form->GetFormID(), VIB_RECORD_WEIGHT, value)) return static_cast<float>(value);
+    }
+    return fWeight;
 }

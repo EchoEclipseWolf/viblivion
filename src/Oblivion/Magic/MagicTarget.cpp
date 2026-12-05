@@ -1,5 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicTarget.cpp).
 #include <float.h>
+#include <memory>
+#include "NativeMods/GameActions.h"
 #ifdef TES4_OBSE
 #include "OBSE/Hooks.h"
 #endif
@@ -280,24 +282,7 @@ void MagicTarget::Dispel(TESBoundObject* apEnchantmentSource, bool abNow)
 // FUNCTION PC1.2.1 0x006A2CF0 XB1.2.1 0x8245E670 PC1.2 0x006A28C0 PC1.1 0x0068B000 PC1.0 0x0068B2E0 XB1.0 ?.
 bool MagicTarget::AddTarget(MagicCaster* apCaster, MagicItem* apSpell, ActiveEffect* apActiveEffect, bool abAreaTarget)
 {
-    if (apActiveEffect->GetEffectItem()->data.iRange)
-    {
-        bool bignoreResistance = apActiveEffect->GetEffectItem()->IsScriptEffect() ? apSpell->IgnoreResistance() : false;
-        if (!bignoreResistance && !apSpell->GetNoAbsorbOrReflect())
-        {
-            if (CheckReflect(apCaster, apSpell, apActiveEffect))
-            {
-                EffectReflected(apCaster, apActiveEffect);
-                return false;
-            }
-            if (CheckAbsorb(apCaster, apSpell, apActiveEffect, false))
-            {
-                EffectAbsorbed(apCaster, apActiveEffect);
-                return false;
-            }
-        }
-    }
-    return CheckAddEffect(apCaster, apSpell, apActiveEffect);
+    return ResolveEffect(apCaster, apSpell, apActiveEffect, true);
 }
 
 // Name & args src: OR PDB.
@@ -562,7 +547,79 @@ extern SettingT<GameSettingCollection> sMagicEffectResisted;
 // FUNCTION PC1.2.1 0x006A27F0 XB1.2.1 0x8245E7C8 PC1.2 0x006A23C0 PC1.1 0x0068AB50 PC1.0 0x0068AE80 XB1.0 ?.
 bool MagicTarget::CheckAddEffect(MagicCaster* apCaster, MagicItem* apSpell, ActiveEffect* apActiveEffect)
 {
+    return ResolveEffect(apCaster, apSpell, apActiveEffect, false);
+}
+
+bool MagicTarget::ResolveEffect(MagicCaster* apCaster, MagicItem* apSpell, ActiveEffect* apActiveEffect, bool checkDefenses)
+{
     TESObjectREFR* ptargetRefr = GetTargetStatsObject();
+    NativeMods::Action effect(VIB_BEFORE_EFFECT);
+    if (effect.interested) {
+        auto& e = effect.event;
+        auto* caster = apCaster ? apCaster->GetCasterStatsObject() : nullptr;
+        e.self_id = e.source_id = caster ? caster->GetFormID() : 0;
+        e.self_is_player = caster && caster == pPlayer;
+        e.target_id = ptargetRefr ? ptargetRefr->GetFormID() : 0;
+        e.spell_id = apSpell->GetMagicItemFormID();
+        e.spell_type = apSpell->GetSpellType();
+        auto* effectItem = apActiveEffect->GetEffectItem();
+        e.effect_id = effectItem->GetEffectID();
+        e.skill = MagicSystem::MagicSchoolToSkill(effectItem->GetMagicSchool());
+        if (auto* actor = apCaster ? apCaster->GetCasterAsActor() : nullptr) {
+            if (ActorValue::IsSkill(static_cast<ActorValue::Index>(e.skill)))
+                e.skill_value = actor->GetActorFloatValue(static_cast<ActorValue::Index>(e.skill));
+            e.caster_magicka = actor->GetActorFloatValue(ActorValue::MAGICKA);
+        }
+        e.delivery = 1u << apActiveEffect->GetEffectItem()->data.iRange;
+        if (auto* item = apActiveEffect->GetEnchantmentSource()) e.item_id = item->GetFormID();
+        e.origin = VIB_ORIGIN_MAGIC;
+        e.resistance = 1;
+        effect.result.amount = e.base_amount = apActiveEffect->GetMagnitude();
+        effect.result.duration = e.base_duration = apActiveEffect->GetDuration();
+    }
+    auto finish = [&](unsigned outcome) {
+        if (effect.interested) {
+            effect.event.hook = VIB_AFTER_EFFECT;
+            effect.event.outcome = outcome;
+            NativeMods::RunAction(effect.event, effect.result);
+        }
+        return outcome == VIB_EFFECT_APPLIED;
+    };
+    if (!effect.before()) return finish(VIB_EFFECT_CANCELED);
+    // The casting system can offer the same effect to several targets. Give only this
+    // recipient and its reflected application a copy of any pre-defense edits.
+    std::unique_ptr<ActiveEffect> adjusted;
+    if (effect.interested && (effect.result.amount != effect.event.base_amount ||
+                              effect.result.duration != effect.event.base_duration)) {
+        adjusted.reset(apActiveEffect->Copy());
+        if (!adjusted) return finish(VIB_EFFECT_REJECTED);
+        adjusted->SetMagnitude(float(effect.result.amount));
+        adjusted->SetDuration(float(effect.result.duration));
+        apActiveEffect = adjusted.get();
+    }
+    if (!checkDefenses && CheckAbsorb(apCaster, apSpell, apActiveEffect, true)) {
+        EffectAbsorbed(apCaster, apActiveEffect);
+        return finish(VIB_EFFECT_ABSORBED);
+    }
+    if (checkDefenses && apActiveEffect->GetEffectItem()->data.iRange)
+    {
+        bool bignoreResistance = apActiveEffect->GetEffectItem()->IsScriptEffect() ? apSpell->IgnoreResistance() : false;
+        if (!bignoreResistance && !apSpell->GetNoAbsorbOrReflect())
+        {
+            if (CheckReflect(apCaster, apSpell, apActiveEffect))
+            {
+                finish(VIB_EFFECT_REFLECTED);
+                EffectReflected(apCaster, apActiveEffect);
+                return false;
+            }
+            if (CheckAbsorb(apCaster, apSpell, apActiveEffect, false))
+            {
+                finish(VIB_EFFECT_ABSORBED);
+                EffectAbsorbed(apCaster, apActiveEffect);
+                return false;
+            }
+        }
+    }
     if (ptargetRefr)
         Script::SetActionFlag(apActiveEffect->GetEffectItem()->GetEffectSetting(), ptargetRefr->GetExtra(), 0x2000);
     bool bignoreResistance;
@@ -573,6 +630,7 @@ bool MagicTarget::CheckAddEffect(MagicCaster* apCaster, MagicItem* apSpell, Acti
     bignoreResistance |= (ptargetRefr == pPlayer && !apActiveEffect->GetEffectItem()->data.iRange
         && (!apSpell->GetSpellType() || apSpell->GetSpellType() == MagicSystem::POWER || apSpell->GetSpellType() == MagicSystem::LESSER_POWER));
     float fresistance = (apSpell->GetSpellType() == MagicSystem::ABILITY || apSpell->GetSpellType() == MagicSystem::DISEASE || bignoreResistance) ? 1.0f : CheckResistance(apCaster, apSpell, apActiveEffect);
+    effect.event.resistance = fresistance;
     if (fresistance <= 0.0f)
     {
         if (apCaster == (pPlayer ? (MagicCaster*)pPlayer : 0) && this != (pPlayer ? (MagicTarget*)pPlayer : 0))
@@ -587,11 +645,11 @@ bool MagicTarget::CheckAddEffect(MagicCaster* apCaster, MagicItem* apSpell, Acti
             Interface::PrintLine("Target: %s FULLY RESISTED Spell: %s Effect: %s", pszName, apSpell->GetFullName(), apActiveEffect->GetEffectItem()->GetEffectName().String(),
                 (double)fresistance);
         }
-        return false;
+        return finish(VIB_EFFECT_RESISTED);
     }
     if (this == (pPlayer ? (MagicTarget*)pPlayer : 0) && PlayerCharacter::IsGodMode()
         && apActiveEffect->GetEffectItem()->IsHostile())
-        return false;
+        return finish(VIB_EFFECT_REJECTED);
     if (!apActiveEffect->CheckTarget(this))
     {
         if (MagicSystem::GetShowMagicStats())
@@ -599,48 +657,57 @@ bool MagicTarget::CheckAddEffect(MagicCaster* apCaster, MagicItem* apSpell, Acti
             const char* pszName = GetTargetStatsObject() ? GetTargetStatsObject()->GetFullName() : "{NULL}";
             Interface::PrintLine("Invalid Target: Target: %s Spell: %s Effect: %s", pszName, apSpell->GetFullName(), apActiveEffect->GetEffectItem()->GetEffectName().String());
         }
-        return false;
+        return finish(VIB_EFFECT_REJECTED);
     }
-    if (apActiveEffect->FromWornEnchantment())
-    {
-        if (apActiveEffect->GetEffectSetting()->IsFlagSetAny(0x30000))
-        {
-            for (BSSimpleList<ActiveEffect*>* pactiveEffects = GetActiveEffectList(); pactiveEffects; pactiveEffects = pactiveEffects->m_pkNext)
-            {
-                if (!pactiveEffects->m_pkNext && !pactiveEffects->m_item)
-                    break;
-                ActiveEffect* peffect = pactiveEffects->m_item;
-                if (peffect && MagicSystem::CheckBoundItemEffects(apActiveEffect->GetEffectItem(), peffect->GetEffectItem()))
-                    Dispel(peffect->GetSpell(), 0, peffect);
-            }
-        }
-    }
-    else
-    {
-        bool bdoSpellDispel = true;
-        switch (apSpell->GetSpellType())
-        {
-        case MagicSystem::POTION:
-        case MagicSystem::WORTCRAFT:
-            bdoSpellDispel = false;
-            break;
-        case MagicSystem::ENCHANTMENT:
-            if (apActiveEffect->GetEnchantmentSource() && apActiveEffect->GetEnchantmentSource()->GetFormType() == BOOK_ID)
-                bdoSpellDispel = false;
-            break;
-        }
-        if (bdoSpellDispel)
-            Dispel(apSpell, apCaster, apActiveEffect);
-    }
-    ActiveEffect* pactiveEffect = apActiveEffect->Copy();
-    if (!pactiveEffect)
-        return false;
+    ActiveEffect* pactiveEffect = adjusted ? adjusted.release() : apActiveEffect->Copy();
+    if (!pactiveEffect) return finish(VIB_EFFECT_REJECTED);
     pactiveEffect->SetTarget(this);
     IngredientItem* pingredient = dynamic_cast<IngredientItem*>(apSpell);
     if (!pingredient)
         pactiveEffect->AdjustEffectiveness(fresistance);
+    if (effect.interested) {
+        effect.result.amount = pactiveEffect->GetMagnitude();
+        effect.result.duration = pactiveEffect->GetDuration();
+        if (!effect.on()) {
+            delete pactiveEffect;
+            return finish(VIB_EFFECT_CANCELED);
+        }
+        pactiveEffect->SetMagnitude(float(effect.result.amount));
+        pactiveEffect->SetDuration(float(effect.result.duration));
+    }
     if (GetActiveEffectList())
     {
+        if (apActiveEffect->FromWornEnchantment())
+        {
+            if (apActiveEffect->GetEffectSetting()->IsFlagSetAny(0x30000))
+            {
+                for (BSSimpleList<ActiveEffect*>* pactiveEffects = GetActiveEffectList(); pactiveEffects; pactiveEffects = pactiveEffects->m_pkNext)
+                {
+                    if (!pactiveEffects->m_pkNext && !pactiveEffects->m_item)
+                        break;
+                    ActiveEffect* peffect = pactiveEffects->m_item;
+                    if (peffect && MagicSystem::CheckBoundItemEffects(apActiveEffect->GetEffectItem(), peffect->GetEffectItem()))
+                        Dispel(peffect->GetSpell(), 0, peffect);
+                }
+            }
+        }
+        else
+        {
+            bool bdoSpellDispel = true;
+            switch (apSpell->GetSpellType())
+            {
+            case MagicSystem::POTION:
+            case MagicSystem::WORTCRAFT:
+                bdoSpellDispel = false;
+                break;
+            case MagicSystem::ENCHANTMENT:
+                if (apActiveEffect->GetEnchantmentSource() && apActiveEffect->GetEnchantmentSource()->GetFormType() == BOOK_ID)
+                    bdoSpellDispel = false;
+                break;
+            }
+            if (bdoSpellDispel)
+                Dispel(apSpell, apCaster, apActiveEffect);
+        }
         GetActiveEffectList()->Insert(pactiveEffect, MagicTarget::ActiveEffectListCompareFn);
         EffectAdded(pactiveEffect);
         if (pactiveEffect->GetEffectItem()->GetEffectSetting()->GetEffectID() == 'PMAV')
@@ -654,10 +721,10 @@ bool MagicTarget::CheckAddEffect(MagicCaster* apCaster, MagicItem* apSpell, Acti
 #ifdef TES4_OBSE
         OBSEHooks::MagicApply(this, apCaster, apSpell);
 #endif
-        return true;
+        return finish(VIB_EFFECT_APPLIED);
     }
     delete pactiveEffect;
-    return false;
+    return finish(VIB_EFFECT_REJECTED);
 }
 
 // Name src: OR PDB.
