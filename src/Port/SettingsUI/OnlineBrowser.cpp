@@ -242,12 +242,15 @@ std::string browse() {
     for (int n = pageIndex * pageSize; n < std::min(int(rows.size()), (pageIndex + 1) * pageSize); ++n) {
         int i = rows[n];
         auto &e = state.mods[i];
+        const bool installed = state.installed.count(e.id) || modbrowser::HasPackage(e.id);
+        const char* label = installed ? "<span class='oc-installed'>Installed</span>" : "";
         auto content = "<div class='oc-art'>" + art(e) + emblem(e) +
                        "</div><div class='oc-body'><span class='oc-stamp oc-muted'>" +
                        enc(relativeDate(e.updated)) + "</span>" + categoryTag(e) +
                        "<div class='oc-card-title'>" + enc(e.name) + "</div><div class='oc-by'>by " +
                        enc(e.author) + "</div><div class='oc-summary'>" + enc(e.summary) +
-                       "</div><div class='oc-line'><span>" + downloadCount(e, false) + "</span><span>" +
+                       "</div><div class='oc-line'><div class='oc-tools'>" + label +
+                       "<span>" + downloadCount(e, false) + "</span></div><span>" +
                        sizeText(e.bytes) + "</span></div></div>";
         h += markup("card" + std::to_string(i), "oc-card", content);
     }

@@ -406,6 +406,12 @@ void Close()
     lines.clear();
 }
 
+bool HasPackage(const std::string& id)
+{
+    return packages && std::any_of(packages->begin(), packages->end(),
+                                   [&](const MenuPackage& package) { return package.id == id; });
+}
+
 void Hover(Rml::Element* target)
 {
     if (!detail || showingLogs) return;

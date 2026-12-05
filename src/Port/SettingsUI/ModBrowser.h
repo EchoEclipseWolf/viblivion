@@ -13,6 +13,7 @@ void Hover(Rml::Element* target);
 void Click(Rml::Element* target);
 void Navigate(Key key);
 bool Back();
+bool HasPackage(const std::string& id);
 void Update();
 Texture LoadPng(const std::filesystem::path& path, Rml::Vector2i& size, unsigned maxDimension);
 Texture LoadIcon(const Rml::String& source, Rml::Vector2i& size);

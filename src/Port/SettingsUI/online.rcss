@@ -47,6 +47,7 @@
 .oc-line, .oc-pager, .oc-tools { display: flex; align-items: center; gap: 8dp; }
 .oc-line, .oc-pager { justify-content: space-between; }
 .oc-line { color: #aaa593; font-size: 12dp; }
+.oc-installed { color: var(--color-success); font-size: 14dp; }
 .oc-disabled { opacity: 0.4; }
 .oc-detail { flex: 1 1 auto; min-height: 0; overflow: hidden auto; }
 .oc-hero { height: 222dp; }
