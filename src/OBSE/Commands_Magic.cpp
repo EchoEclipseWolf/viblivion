@@ -464,8 +464,10 @@ static bool GetSpellItemValue(SpellItem* spell, UInt32 valueType, double& result
 			result = (UInt32)data.iSpellType;
 			break;
 		case kMagic_SpellMagickaCost:
-			// OBSE called the list's virtual GetMagickaCost(Actor*), i.e. the game's GetCost
-			result = (UInt32)spell->GetCost(form ? dynamic_cast<Actor*>(form) : NULL);
+			if (Actor* caster = dynamic_cast<Actor*>(form))
+				result = (UInt32)caster->GetSpellCost(spell);
+			else
+				result = (UInt32)spell->GetCost(NULL);
 			break;
 		case kMagic_SpellMasteryLevel:
 			result = (UInt32)spell->GetLevel();

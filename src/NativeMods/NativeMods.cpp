@@ -1,0 +1,1363 @@
+#include "NativeMods.h"
+
+#include <map>
+#include <string>
+#include <vector>
+#include <utility>
+
+namespace NativeMods {
+namespace {
+bool validId(const std::string& id)
+{
+    return !id.empty() && id.size() <= MaxPackageId && id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-") == std::string::npos;
+}
+
+struct SaveRecord {
+    uint32_t schema;
+    std::vector<uint8_t> data;
+};
+std::map<std::string, SaveRecord> worldRecords, pendingRecords;
+}
+
+void WriteRecords(SaveWriter writer)
+{
+    for (const auto& entry : worldRecords) {
+        const auto& record = entry.second;
+        writer(entry.first.c_str(), record.schema, record.data.data(), static_cast<uint32_t>(record.data.size()));
+    }
+}
+
+bool StageRecord(uint32_t schema, const uint8_t* record, uint32_t length)
+{
+    if (!schema || !record || length < 3 || length > MaxRecordLength) return false;
+    const uint32_t offset = 1u + record[0];
+    if (offset >= length || length - offset > VIB_MOD_MAX_SAVE_BYTES) return false;
+    std::string id(reinterpret_cast<const char*>(record + 1), record[0]);
+    if (!validId(id) || pendingRecords.count(id)) return false;
+    pendingRecords.emplace(id, SaveRecord{schema, {record + offset, record + length}});
+    return true;
+}
+
+void ClearPendingRecords() { pendingRecords.clear(); }
+
+void FinishLoad(bool success)
+{
+    if (success) worldRecords.swap(pendingRecords);
+    pendingRecords.clear();
+}
+}
+
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "Luau/Runtime.h"
+#include "ActorQueries.h"
+#include "Activity.h"
+#include "Shortcuts.h"
+#include <bitset>
+#include "NearbyQueries.h"
+#include "ModSettings.h"
+#include "AssetOverrides.h"
+#include "../../sdk/native/include/viblivion_settings.h"
+#include <deque>
+#include <mutex>
+#include <charconv>
+#include <chrono>
+#include <cstring>
+#include <algorithm>
+#include <memory>
+#include <atomic>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <thread>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+#endif
+
+#include "Activity.inl"
+
+namespace NativeMods {
+namespace {
+const DisplayHooks* display;
+std::vector<unsigned> chords;
+std::bitset<2048> pendingKeys, frameKeys;
+thread_local bool inFrame = false;
+namespace fs = std::filesystem;
+
+struct Version {
+    uint32_t major = 0, minor = 0;
+    bool accepts(Version actual) const { return actual.major == major && actual.minor >= minor; }
+    std::string text() const { return std::to_string(major) + "." + std::to_string(minor); }
+};
+
+using ServiceKey = std::pair<std::string, uint32_t>; // stable service ID and ABI major
+struct Package;
+
+struct Dependency {
+    Version version;
+    bool optional;
+};
+
+struct Import {
+    uint32_t minMinor;
+    bool optional;
+    const Package* provider = nullptr;
+};
+
+struct Service {
+    uint32_t minor;
+    const void* table;
+    uint32_t bytes;
+};
+
+struct ScaleOption {
+    MenuOption menu;
+    float low, high;
+};
+
+enum class State { Disabled, Waiting, Checking, Ready, Loading, Active, Rejected };
+
+struct NativeLibrary {
+    void* handle = nullptr;
+    fs::path image;
+    ~NativeLibrary() {
+        if (handle) {
+#ifdef _WIN32
+            FreeLibrary(static_cast<HMODULE>(handle));
+#else
+            dlclose(handle);
+#endif
+        }
+        std::error_code ec;
+        if (!image.empty()) fs::remove(image, ec);
+    }
+};
+
+struct Package {
+    fs::path directory;
+    std::string id;
+    Version version;
+    std::string name, reason, author, description;
+    std::map<std::string, MenuOption> settings;
+    bool managed = false;
+    std::unique_ptr<NativeLibrary> library;
+    bool modifierOnly = false, assetsOnly = false, enabled = true;
+    std::map<std::string, std::string> assets;
+    std::map<uint32_t, ScaleOption> options;
+    std::map<std::string, Dependency> packageDeps; // ABI 1 package-qualified imports
+    std::map<ServiceKey, Import> imports;
+    std::map<ServiceKey, uint32_t> exports;
+    std::set<ServiceKey> runtimeExports;
+    ServiceKey runtimeImport;
+    const VibRuntimeService* runtime = nullptr;
+    std::set<std::string> requiredProviders, optionalProviders;
+    std::map<std::pair<std::string, std::string>, std::string> config;
+    State state = State::Waiting;
+    VibHost host{};
+    VibCallbacks callbacks{};
+    std::map<ServiceKey, Service> services;
+    std::unique_ptr<void, void (VIB_MOD_CALL *)(void*)> instance{nullptr, nullptr};
+};
+
+// Host services are already active when package dependency ordering begins.
+Package engine;
+std::vector<MenuPackage> invalidPackages;
+const char* const scaleKeys[VIB_SCALE_COUNT] = {"spell-cost", "strength-capacity"};
+std::atomic<float> scales[VIB_SCALE_COUNT] = {1.f, 1.f};
+fs::path preferencesPath;
+using Preferences = std::map<std::string, std::map<std::string, int>>;
+Preferences preferences;
+std::map<std::string, Package> packages;
+std::vector<Package*> listeners, frameListeners, activationOrder;
+std::atomic<bool> hasListeners{false};
+std::thread::id mainThread;
+thread_local bool inEvent = false;
+Log writeLog;
+LookupForm lookupForm;
+ReadActor readGameActor;
+ScanActors scanGameActors;
+ActorQueries actorQueries;
+NearbyQueries nearbyQueries;
+ScanWorld scanWorldObjects;
+IsEnemy isGameEnemy;
+
+std::mutex logMutex;
+std::map<std::string, std::deque<std::string>> logHistory;
+
+void report(const std::string& owner, const std::string& message)
+{
+    {
+        std::lock_guard<std::mutex> lock(logMutex);
+        auto& lines = logHistory[owner];
+        if (lines.size() == 100) lines.pop_front();
+        lines.push_back(message.substr(0, 2048));
+    }
+    writeLog(("[native mods] " + owner + ": " + message).c_str());
+}
+
+std::string trim(const std::string& text)
+{
+    const auto first = text.find_first_not_of(" \t\r\n");
+    return first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+struct AssetSource {
+    std::string owner, path;
+};
+struct AssetIndex {
+    bool preferMods = true;
+    std::map<std::string, AssetSource> files;
+};
+std::shared_ptr<const AssetIndex> assetIndex;
+std::atomic<bool> hasAssets{false};
+bool preferMods = true;
+std::set<std::string> changedAssets;
+
+bool linkOrJunction(const fs::path& path, fs::file_status status)
+{
+#ifdef _WIN32
+    const auto attributes = GetFileAttributesW(path.c_str());
+    return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+    return fs::is_symlink(status);
+#endif
+}
+
+void scanAssets(Package& p)
+{
+    const auto root = p.directory / "assets";
+    std::map<std::string, std::string> found;
+    std::error_code ec;
+    const auto rootStatus = fs::symlink_status(root, ec);
+    if (ec == std::errc::no_such_file_or_directory) ec.clear();
+    if (fs::is_directory(rootStatus) && !linkOrJunction(root, rootStatus)) {
+        for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto status = it->symlink_status(ec);
+            if (ec) break;
+            const auto& file = it->path();
+            if (linkOrJunction(file, status)) { it.disable_recursion_pending(); continue; }
+            if (!fs::is_regular_file(status)) continue;
+            auto key = AssetKey(file.lexically_relative(root).generic_u8string().c_str());
+            if (key.empty()) continue;
+            try {
+                auto path = file.string(); // BSFile takes a narrow native path.
+                if (path.size() >= 260) { report(p.id, "asset path exceeds the game path limit: " + key); continue; }
+                auto entry = found.emplace(key, path);
+                if (!entry.second && entry.first->second > path) entry.first->second = std::move(path);
+            } catch (const fs::filesystem_error&) {
+                report(p.id, "asset path cannot be opened by the game: " + key);
+            }
+        }
+    }
+    if (ec) { report(p.id, "could not scan assets: " + ec.message()); return; }
+    p.assets.swap(found);
+}
+
+void publishAssets(const std::set<std::string>& reloaded)
+{
+    auto next = std::make_shared<AssetIndex>();
+    next->preferMods = preferMods;
+    // packages is ordered by manifest ID. The first eligible package wins each path.
+    for (const auto& [id, p] : packages) {
+        if (p.state != State::Active || ((p.assetsOnly || p.modifierOnly) && !p.enabled)) continue;
+        for (const auto& [key, path] : p.assets) next->files.emplace(key, AssetSource{id, path});
+    }
+    const auto old = std::atomic_load(&assetIndex);
+    for (const auto& [key, source] : next->files) {
+        if (old && old->preferMods == preferMods && !reloaded.count(source.owner)) {
+            const auto prior = old->files.find(key);
+            if (prior != old->files.end() && prior->second.path == source.path) continue;
+        }
+        changedAssets.insert(key);
+    }
+    if (old) for (const auto& entry : old->files)
+        if (!next->files.count(entry.first)) changedAssets.insert(entry.first);
+    std::atomic_store(&assetIndex, std::shared_ptr<const AssetIndex>(next));
+    hasAssets.store(!next->files.empty(), std::memory_order_release);
+}
+
+void readPreferences()
+{
+    std::ifstream file(preferencesPath);
+    std::string line, id;
+    while (std::getline(file, line)) {
+        line = trim(line);
+        if (line.size() >= 2 && line.front() == '[' && line.back() == ']') {
+            id = line.substr(1, line.size() - 2);
+            if (id != "@host" && !validId(id)) id.clear();
+            continue;
+        }
+        const auto pos = line.find('=');
+        if (id.empty() || pos == std::string::npos) continue;
+        const auto key = trim(line.substr(0, pos)), value = trim(line.substr(pos + 1));
+        int n = 0;
+        const auto parsed = std::from_chars(value.data(), value.data() + value.size(), n);
+        if ((validId(key) || (key.compare(0, 7, "option.") == 0 && validId(key.substr(7)))) && parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size())
+            preferences[id][key] = n;
+    }
+}
+
+void savePreferences()
+{
+#ifdef _WIN32
+    const auto pid = GetCurrentProcessId();
+#else
+    const auto pid = getpid();
+#endif
+    std::error_code ec;
+    fs::create_directories(preferencesPath.parent_path(), ec);
+    fs::path tmp = preferencesPath;
+    tmp += ".tmp." + std::to_string(pid);
+    std::ofstream file(tmp, std::ios::trunc);
+    for (const auto& [id, values] : preferences) {
+        if (values.empty()) continue;
+        file << '[' << id << "]\n";
+        for (const auto& [key, value] : values) file << key << '=' << value << '\n';
+    }
+    file.close();
+    if (file) fs::rename(tmp, preferencesPath, ec);
+    if (!file || ec) {
+        report("settings", "applied for this session, unable to save preferences");
+        fs::remove(tmp, ec);
+    }
+}
+
+int VIB_MOD_CALL addScale(void* context, uint32_t target, const VibScaleOption* value)
+{
+    if (!context || !value || target >= VIB_SCALE_COUNT) return 0;
+    auto& p = *static_cast<Package*>(context);
+    if (!p.modifierOnly || p.state != State::Loading || !value->label || !*value->label ||
+        !value->suffix || std::strlen(value->label) > 96 || std::strlen(value->suffix) > 12) return 0;
+    const int lo = value->minimum, hi = value->maximum, step = value->step, initial = value->initial;
+    if (lo < 0 || hi > 100000 || lo >= hi || step <= 0 || (hi - lo) % step ||
+        initial < lo || initial > hi || (initial - lo) % step) return 0;
+    const float low = value->factor_at_minimum, high = value->factor_at_maximum;
+    if (!(low >= 0 && low <= 1000 && high >= 0 && high <= 1000)) return 0;
+    const auto& prefs = preferences[p.id];
+    const auto saved = prefs.find(scaleKeys[target]);
+    int current = initial;
+    if (saved != prefs.end() && saved->second >= lo && saved->second <= hi && (saved->second - lo) % step == 0)
+        current = saved->second;
+    return p.options.emplace(target, ScaleOption{{target, value->label, value->suffix, lo, hi, step, current}, low, high}).second;
+}
+
+int VIB_MOD_CALL addSetting(void* context, const VibSettingOption* opt)
+{
+    if (!context || !opt || !opt->key || !validId(opt->key) || !opt->label || !*opt->label ||
+        !opt->suffix || std::strlen(opt->label) > 96 || std::strlen(opt->suffix) > 12) return 0;
+    auto& p = *static_cast<Package*>(context);
+    const int lo = opt->minimum, hi = opt->maximum, step = opt->step;
+    if (p.state != State::Loading || lo < -100000 || hi > 100000 || lo >= hi || step <= 0 ||
+        (hi - lo) % step || opt->initial < lo || opt->initial > hi || (opt->initial - lo) % step) return 0;
+    auto value = opt->initial;
+    const auto& prefs = preferences[p.id];
+    auto saved = prefs.find(std::string("option.") + opt->key);
+    if (saved != prefs.end() && saved->second >= lo && saved->second <= hi && (saved->second - lo) % step == 0)
+        value = saved->second;
+    return p.settings.emplace(opt->key, MenuOption{0, opt->label, opt->suffix, lo, hi, step, value, opt->key}).second;
+}
+
+int VIB_MOD_CALL readSetting(void* context, const char* key, int32_t* value)
+{
+    if (!context || !key || !value || std::this_thread::get_id() != mainThread) return 0;
+    const auto& settings = static_cast<Package*>(context)->settings;
+    const auto found = settings.find(key);
+    if (found == settings.end()) return 0;
+    *value = found->second.value;
+    return 1;
+}
+
+unsigned updateScales()
+{
+    double factors[VIB_SCALE_COUNT] = {1, 1};
+    for (const auto& entry : packages) {
+        const auto& p = entry.second;
+        if (p.state != State::Active || !p.enabled) continue;
+        for (const auto& [target, option] : p.options) {
+            const auto& m = option.menu;
+            const double t = double(m.value - m.minimum) / (m.maximum - m.minimum);
+            const double factor = option.low * (1.0 - t) + option.high * t;
+            factors[target] = factor == 0 ? 0 : factors[target] * factor;
+        }
+    }
+    unsigned changed = 0;
+    for (unsigned i = 0; i < VIB_SCALE_COUNT; ++i) {
+        const float factor = static_cast<float>((std::min)(1000.0, factors[i]));
+        if (scales[i].exchange(factor) != factor) changed |= 1u << i;
+    }
+    return changed;
+}
+
+bool number(const std::string& text, uint32_t& out)
+{
+    if (text.empty() || text.size() > 5 || text.find_first_not_of("0123456789") != std::string::npos)
+        return false;
+    out = static_cast<uint32_t>(std::stoul(text));
+    return out <= 65535;
+}
+
+bool version(const std::string& text, Version& out)
+{
+    const auto dot = text.find('.');
+    return dot != std::string::npos && number(text.substr(0, dot), out.major) && number(text.substr(dot + 1), out.minor);
+}
+
+bool readManifest(Package& p, std::string& error)
+{
+    std::ifstream file(p.directory / "mod.ini", std::ios::binary);
+    if (!file) { error = "cannot read mod.ini"; return false; }
+    bool hasVersion = false;
+    std::string line;
+    unsigned lineNumber = 0;
+    while (std::getline(file, line)) {
+        ++lineNumber;
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+        const auto split = line.find('=');
+        if (split != std::string::npos) {
+            const auto key = trim(line.substr(0, split));
+            const auto value = trim(line.substr(split + 1));
+            if (key == "name" && p.name.empty() && !value.empty() && value.size() <= 96) {
+                p.name = value;
+                continue;
+            }
+            if (key == "author" && p.author.empty() && !value.empty() && value.size() <= 96) {
+                p.author = value;
+                continue;
+            }
+            if (key == "description" && p.description.empty() && !value.empty() && value.size() <= 1024) {
+                p.description = value;
+                continue;
+            }
+            if (key == "type" && !p.assetsOnly && value == "assets") {
+                p.assetsOnly = true;
+                continue;
+            }
+            if (key == "live" && !p.modifierOnly && !p.managed && value == "framework") {
+                p.managed = true;
+                continue;
+            }
+            if (key == "live" && !p.managed && !p.modifierOnly && value == "modifiers") {
+                p.modifierOnly = true;
+                continue;
+            }
+            if (key == "id" && p.id.empty() && validId(value)) {
+                p.id = value;
+                continue;
+            }
+            if (key == "version" && !hasVersion && version(value, p.version)) {
+                hasVersion = true;
+                continue;
+            }
+            const auto at = value.find('@');
+            const auto name = value.substr(0, at);
+            Version wanted;
+            if (at != std::string::npos && validId(name) && version(value.substr(at + 1), wanted)) {
+                const ServiceKey service{name, wanted.major};
+                if (key == "runtime" && p.runtimeImport.first.empty() &&
+                    p.imports.emplace(service, Import{wanted.minor, false}).second) {
+                    p.runtimeImport = service;
+                    continue;
+                }
+                if ((key == "provides" || key == "provides_runtime") && p.exports.emplace(service, wanted.minor).second) {
+                    if (key == "provides_runtime") p.runtimeExports.insert(service);
+                    continue;
+                }
+                if ((key == "requires_service" || key == "optional_service") &&
+                    p.imports.emplace(service, Import{wanted.minor, key == "optional_service"}).second) continue;
+                if ((key == "requires" || key == "optional") &&
+                    p.packageDeps.emplace(name, Dependency{wanted, key == "optional"}).second) continue;
+            }
+        }
+        error = "invalid or repeated manifest entry on line " + std::to_string(lineNumber);
+        return false;
+    }
+    if (file.bad() || p.id.empty() || !hasVersion) { error = "mod.ini needs a readable id and version"; return false; }
+    if (p.assetsOnly && (p.modifierOnly || !p.exports.empty() || !p.runtimeImport.first.empty())) {
+        error = "asset packages cannot declare code or export services"; return false;
+    }
+    if (p.managed && (p.assetsOnly || !p.runtimeImport.first.empty())) {
+        error = "live=framework requires a native module"; return false;
+    }
+    if (p.modifierOnly && !p.exports.empty()) { error = "live modifier packages cannot export services"; return false; }
+    if (!p.runtimeImport.first.empty()) {
+        if (!p.exports.empty()) { error = "script packages cannot export native tables"; return false; }
+        for (const char* binary : {"windows-x64.dll", "linux-x64.so", "linux-arm64.so", "macos-x64.dylib", "macos-arm64.dylib"}) {
+            std::error_code ec;
+            if (fs::exists(p.directory / binary, ec)) { error = "runtime package also contains a native binary"; return false; }
+            if (ec) { error = "cannot inspect runtime package: " + ec.message(); return false; }
+        }
+    }
+    return true;
+}
+
+void VIB_MOD_CALL modLog(void* context, const char* text)
+{
+    if (text) report(static_cast<Package*>(context)->id, text);
+}
+
+bool readConfig(Package& p, std::string& error)
+{
+    const auto path = p.directory / "config.ini";
+    std::error_code ec;
+    if (!fs::exists(path, ec) && !ec) return true;
+    std::ifstream file(path, std::ios::binary);
+    if (!file) { error = "cannot read config.ini"; return false; }
+    std::string line, section;
+    unsigned lineNumber = 0;
+    while (std::getline(file, line)) {
+        ++lineNumber;
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+        if (line.front() == '[' && line.back() == ']') {
+            section = trim(line.substr(1, line.size() - 2));
+            if (validId(section)) continue;
+        } else {
+            const auto split = line.find('=');
+            const auto key = trim(line.substr(0, split));
+            if (!section.empty() && split != std::string::npos && validId(key) && line.find('\0') == std::string::npos
+                && p.config.emplace(std::make_pair(section, key), trim(line.substr(split + 1))).second) continue;
+        }
+        error = "invalid or repeated config.ini entry on line " + std::to_string(lineNumber);
+        return false;
+    }
+    if (file.bad()) { error = "cannot read config.ini"; return false; }
+    return true;
+}
+
+const char* VIB_MOD_CALL getConfig(void* context, const char* section, const char* key)
+{
+    if (!section || !key) return nullptr;
+    const auto& config = static_cast<Package*>(context)->config;
+    const auto value = config.find({section, key});
+    return value == config.end() ? nullptr : value->second.c_str();
+}
+
+int VIB_MOD_CALL getSaveData(void* context, VibSaveData* result)
+{
+    if (!inEvent || !result) return 0;
+    const auto it = worldRecords.find(static_cast<Package*>(context)->id);
+    if (it == worldRecords.end()) { *result = {}; return 0; }
+    const auto& r = it->second;
+    *result = {r.schema, static_cast<uint32_t>(r.data.size()), r.data.data()};
+    return 1;
+}
+
+int VIB_MOD_CALL setSaveData(void* context, uint32_t schema, const void* data, uint32_t size)
+{
+    if (!inEvent) return 0;
+    const auto& id = static_cast<Package*>(context)->id;
+    if (!schema && !data && !size) { worldRecords.erase(id); return 1; }
+    if (!schema || !data || !size || size > VIB_MOD_MAX_SAVE_BYTES) return 0;
+    const auto* begin = static_cast<const uint8_t*>(data);
+    worldRecords[id] = SaveRecord{schema, {begin, begin + size}};
+    return 1;
+}
+
+int VIB_MOD_CALL publish(void* context, const char* name, uint32_t major, uint32_t minor, const void* table, uint32_t bytes)
+{
+    auto& p = *static_cast<Package*>(context);
+    if (p.state != State::Loading || p.modifierOnly || !name || !validId(name) || !table || !bytes) return 0;
+    return p.services.emplace(ServiceKey{name, major}, Service{minor, table, bytes}).second;
+}
+
+const void* serviceTable(const Package& provider, const ServiceKey& key, uint32_t minMinor, uint32_t bytes)
+{
+    if (provider.state != State::Active) return nullptr;
+    const auto s = provider.services.find(key);
+    if (s == provider.services.end() || s->second.minor < minMinor || s->second.bytes < bytes) return nullptr;
+    return s->second.table;
+}
+
+const void* VIB_MOD_CALL findService(void* context, const char* provider, const char* name,
+                                     uint32_t major, uint32_t minor, uint32_t bytes)
+{
+    if (!provider || !name) return nullptr;
+    const auto& consumer = *static_cast<Package*>(context);
+    const auto dep = consumer.packageDeps.find(provider);
+    if (dep == consumer.packageDeps.end() || (dep->second.optional && !consumer.optionalProviders.count(provider))) return nullptr;
+    const auto p = packages.find(provider);
+    if (p == packages.end() || !dep->second.version.accepts(p->second.version)) return nullptr;
+    return serviceTable(p->second, {name, major}, minor, bytes);
+}
+
+const void* VIB_MOD_CALL importService(void* context, const char* id, uint32_t major, uint32_t minor, uint32_t bytes)
+{
+    if (!id) return nullptr;
+    const auto& consumer = *static_cast<Package*>(context);
+    const auto imp = consumer.imports.find({id, major});
+    if (imp == consumer.imports.end() || !imp->second.provider) return nullptr;
+    const Package& provider = *imp->second.provider;
+    if (&provider != &engine && imp->second.optional && !consumer.optionalProviders.count(provider.id)) return nullptr;
+    return serviceTable(provider, imp->first, (std::max)(minor, imp->second.minMinor), bytes);
+}
+
+int VIB_MOD_CALL lookup(const char* file, uint32_t id, VibForm* out)
+{
+    return inEvent && file && *file && id <= 0xffffff && out && lookupForm(file, id, out);
+}
+
+uint64_t VIB_MOD_CALL actorGeneration()
+{
+    return inEvent ? actorQueries.current() : 0;
+}
+
+int VIB_MOD_CALL queryActors(const VibActorQuery* query, VibActorView* out)
+{
+    if (!out) return 0;
+    *out = {};
+    return inEvent && query && actorQueries.query(scanGameActors, *query, *out);
+}
+
+int VIB_MOD_CALL nearby(const VibNearbyQuery* query, VibActorView* out)
+{
+    if (!out) return 0;
+    *out = {};
+    return inEvent && query && nearbyQueries.query(scanWorldObjects, isGameEnemy, actorQueries.current(), *query, *out);
+}
+
+int VIB_MOD_CALL sampleActivity(VibActivitySample* out)
+{
+    if (!out || !inFrame) return 0;
+    *out = requestSample();
+    return 1;
+}
+
+int VIB_MOD_CALL registerShortcut(void* context, const char* key, const char* label, uint32_t chord)
+{
+    if (chordLabel(chord).empty()) return 0;
+    VibSettingOption option{key, label, "", 0, 2047, 1, int32_t(chord)};
+    if (!addSetting(context, &option)) return 0;
+    auto& saved = static_cast<Package*>(context)->settings.at(key);
+    saved.binding = true;
+    if (chordLabel(saved.value).empty()) saved.value = chord;
+    return 1;
+}
+
+int VIB_MOD_CALL shortcutPressed(void* context, const char* key)
+{
+    if (!inFrame || !context || !key) return 0;
+    const auto& settings = static_cast<Package*>(context)->settings;
+    auto found = settings.find(key);
+    return found != settings.end() && found->second.binding && found->second.value &&
+        frameKeys.test(found->second.value);
+}
+
+int VIB_MOD_CALL submitPanel(void* context, const VibPanel* panel)
+{
+    if (!inFrame || !context || !panel || panel->anchor > VIB_PANEL_ABOVE_POINT ||
+        !(panel->x >= 0 && panel->x <= 1 && panel->y >= 0 && panel->y <= 1) ||
+        panel->count > 32 || (panel->count && !panel->lines)) return 0;
+    display->panel(static_cast<Package*>(context)->id.c_str(), *panel);
+    return 1;
+}
+
+int VIB_MOD_CALL project(float x, float y, float z, float* sx, float* sy)
+{
+    return inFrame && sx && sy && display->project(x,y,z,sx,sy);
+}
+
+int VIB_MOD_CALL inspectActor(uint32_t id, VibActorDetails* out)
+{
+    if (!out) return 0;
+    *out = {};
+    return inEvent && display->details.inspect(id,out);
+}
+
+int VIB_MOD_CALL actorAnchor(uint32_t id, float* x, float* y, float* z)
+{
+    return inEvent && x && y && z && display->details.anchor(id,x,y,z);
+}
+
+int VIB_MOD_CALL readActor(uint32_t id, VibActorSnapshot* out)
+{
+    if (!out) return 0;
+    *out = {};
+    return inEvent && id && readGameActor(id, out);
+}
+
+fs::path modsDirectory()
+{
+#ifdef _WIN32
+    wchar_t exe[32768];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, 32768);
+    if (!n || n >= 32768) return {};
+    return fs::path(exe).parent_path() / "native-mods";
+#else
+    std::error_code ec;
+#ifdef __APPLE__
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> path(size);
+    if (!size || _NSGetExecutablePath(path.data(), &size)) return {};
+    auto exe = fs::canonical(path.data(), ec);
+#else
+    auto exe = fs::read_symlink("/proc/self/exe", ec);
+#endif
+    return ec ? fs::path{} : exe.parent_path() / "native-mods";
+#endif
+}
+
+VibModInit entryPoint(Package& p, std::string& error, NativeLibrary& lease)
+{
+#ifdef _WIN32
+    const char* filename = "windows-x64.dll";
+#elif defined(__APPLE__) && defined(__aarch64__)
+    const char* filename = "macos-arm64.dylib";
+#elif defined(__APPLE__) && defined(__x86_64__)
+    const char* filename = "macos-x64.dylib";
+#elif defined(__linux__) && defined(__x86_64__)
+    const char* filename = "linux-x64.so";
+#elif defined(__linux__) && defined(__aarch64__)
+    const char* filename = "linux-arm64.so";
+#else
+    const char* filename = nullptr;
+    error = "unsupported native module architecture";
+    return nullptr;
+#endif
+    auto path = p.directory / filename;
+    if (p.managed) {
+        // Distinct image paths give candidates independent static storage and keep the
+        // author-facing binary replaceable on Windows. Private dependencies stay adjacent.
+        static uint64_t sequence;
+        const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+        auto copy = p.directory / (".vib-" + std::to_string(nonce) + "-" + std::to_string(++sequence) + "-" + filename);
+        std::error_code ec;
+        if (!fs::copy_file(path, copy, fs::copy_options::none, ec)) { error = "cannot stage module: " + ec.message(); return nullptr; }
+        lease.image = copy;
+        path = copy;
+    }
+#ifdef _WIN32
+    HMODULE module = LoadLibraryExW(path.c_str(), nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
+    if (!module) { error = "cannot load windows-x64.dll (Win32 " + std::to_string(GetLastError()) + ")"; return nullptr; }
+    auto entry = reinterpret_cast<VibModInit>(GetProcAddress(module, "viblivion_mod_init_v1"));
+#else
+    void* module = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!module) { error = dlerror(); return nullptr; }
+    auto entry = reinterpret_cast<VibModInit>(dlsym(module, "viblivion_mod_init_v1"));
+#endif
+    if (p.managed || p.modifierOnly || !entry) lease.handle = module;
+    if (!entry) error = "missing viblivion_mod_init_v1";
+    return entry;
+}
+
+void reject(Package& p, const std::string& reason)
+{
+    p.reason = reason;
+    p.instance.reset();
+    p.options.clear();
+    p.settings.clear();
+    p.state = State::Rejected;
+    p.services.clear();
+    report(p.id, reason);
+}
+
+void activate(Package& p)
+{
+    std::string error;
+    NativeLibrary temporary;
+    if (!readConfig(p, error)) { reject(p, error); return; }
+    p.state = State::Loading;
+    p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup, getConfig, getSaveData, setSaveData, importService};
+    if (!p.runtimeImport.first.empty()) {
+        const auto& key = p.runtimeImport;
+        const Package* provider = p.imports.at(key).provider;
+        if (!provider || !provider->runtimeExports.count(key)) { reject(p, "service is not a script runtime"); return; }
+        p.runtime = static_cast<const VibRuntimeService*>(importService(&p, key.first.c_str(), key.second, 0, sizeof(VibRuntimeService)));
+        if (!p.runtime || !p.runtime->create || !p.runtime->on_event || !p.runtime->destroy) {
+            reject(p, "incompatible runtime table"); return;
+        }
+        void* instance = p.runtime->create(&p.host, (p.directory / "res").u8string().c_str());
+        if (!instance) { reject(p, "script initialization failed"); return; }
+        p.instance = decltype(p.instance)(instance, p.runtime->destroy);
+    } else if (!p.assetsOnly) {
+        if (p.managed) p.library = std::make_unique<NativeLibrary>();
+        auto init = entryPoint(p, error, p.managed ? *p.library : temporary);
+        if (!init) { reject(p, error); return; }
+        p.callbacks.size = sizeof(VibCallbacks);
+        if (!init(&p.host, &p.callbacks)) { reject(p, "initialization failed"); return; }
+    }
+    if (p.managed && !p.callbacks.on_unload) { reject(p, "live framework needs on_unload"); return; }
+    for (const auto& [key, minor] : p.exports) {
+        const auto actual = p.services.find(key);
+        if (actual == p.services.end() || actual->second.minor != minor) {
+            reject(p, "did not publish declared service " + key.first + "@" + Version{key.second, minor}.text());
+            return;
+        }
+    }
+    if (p.modifierOnly && (p.options.empty() || p.callbacks.on_event || p.callbacks.on_frame)) { reject(p, "expected a modifier-only initializer"); return; }
+    p.state = State::Active;
+    if (p.modifierOnly) p.instance.reset(); // The host copied the declarations during startup.
+    else if ((p.callbacks.on_event || p.instance) && std::find(listeners.begin(), listeners.end(), &p) == listeners.end()) listeners.push_back(&p);
+    report(p.id, "active " + p.version.text());
+}
+
+void updateFrameListeners()
+{
+    chords.clear();
+    for (const auto& pair : packages) {
+        const auto& p = pair.second;
+        if (p.state != State::Active) continue;
+        for (const auto& entry : p.settings)
+            if (entry.second.binding && entry.second.value) chords.push_back(entry.second.value);
+    }
+    frameListeners.clear();
+    for (auto& entry : packages) {
+        auto& p = entry.second;
+        if (p.state == State::Active && (p.callbacks.on_frame ||
+            (p.runtime == LuauRuntime() && p.instance && LuauHasFrame(p.instance.get()))))
+            frameListeners.push_back(&p);
+    }
+}
+
+std::vector<Package*> frameworkGroup(const Package& root)
+{
+    std::set<std::string> affected{root.id};
+    std::vector<Package*> group;
+    for (auto* p : activationOrder) {
+        if (p->state != State::Active) continue;
+        const auto inGroup = [&](const std::string& id) { return affected.count(id) != 0; };
+        if (p != &root && !std::any_of(p->requiredProviders.begin(), p->requiredProviders.end(), inGroup) &&
+            !std::any_of(p->optionalProviders.begin(), p->optionalProviders.end(), inGroup)) continue;
+        if (!p->managed) return {};
+        affected.insert(p->id);
+        group.push_back(p);
+    }
+    return group;
+}
+
+bool canReload(const Package& p)
+{
+    if (p.managed) return !frameworkGroup(p).empty();
+    return p.state == State::Active && (p.assetsOnly || p.modifierOnly || p.runtimeImport.first == "viblivion.luau");
+}
+
+// Keep the previous registrations and images alive while every candidate initializes.
+// Package addresses and their VibHost contexts remain stable on both success and rollback.
+struct Registration {
+    decltype(Package::options) options;
+    decltype(Package::settings) settings;
+    decltype(Package::config) config;
+    decltype(Package::services) services;
+    std::unique_ptr<NativeLibrary> library;
+    VibCallbacks callbacks{};
+    void exchange(Package& p) {
+        options.swap(p.options); settings.swap(p.settings); config.swap(p.config);
+        services.swap(p.services); library.swap(p.library); std::swap(callbacks, p.callbacks);
+    }
+    void retire() {
+        if (library && callbacks.on_unload) callbacks.on_unload();
+        library.reset();
+    }
+};
+
+bool reloadFramework(Package& root, std::set<std::string>& reloaded)
+{
+    auto group = frameworkGroup(root);
+    if (inEvent || group.empty()) return false;
+    const auto oldListeners = listeners;
+    std::vector<Registration> old(group.size());
+    size_t staged = 0;
+    for (auto* member : group) {
+        old[staged++].exchange(*member);
+        activate(*member);
+        if (member->state == State::Active) continue;
+        while (staged) {
+            const auto i = --staged;
+            auto& p = *group[i];
+            old[i].exchange(p); // restore the old image before releasing the failed candidate
+            old[i].retire();
+            p.reason.clear();
+            p.state = State::Active;
+        }
+        listeners = oldListeners;
+        report(root.id, "reload failed; previous framework and consumers retained");
+        return false;
+    }
+    for (auto it = old.rbegin(); it != old.rend(); ++it) it->retire();
+    for (auto* member : group) {
+        reloaded.insert(member->id);
+        scanAssets(*member);
+        report(member->id, "reloaded with framework " + root.id);
+    }
+    listeners.clear();
+    for (auto* member : activationOrder)
+        if (member->state == State::Active && (member->instance || member->callbacks.on_event)) listeners.push_back(member);
+    hasListeners.store(!listeners.empty(), std::memory_order_release);
+    return true;
+}
+
+bool reload(Package& p)
+{
+    // Keep the old VM and declarations until the new code initializes against the same host context.
+    auto options = std::move(p.options);
+    auto settings = std::move(p.settings);
+    auto config = std::move(p.config);
+    auto instance = std::move(p.instance);
+    p.options.clear();
+    p.settings.clear();
+    p.config.clear();
+    p.callbacks = {};
+    activate(p);
+    if (p.state == State::Active) {
+        report(p.id, "reloaded");
+        return true;
+    }
+    p.options = std::move(options);
+    p.settings = std::move(settings);
+    p.config = std::move(config);
+    p.instance = std::move(instance);
+    p.callbacks = {};
+    p.state = State::Active;
+    p.reason.clear();
+    report(p.id, "reload failed; kept previous version");
+    return false;
+}
+
+// Read exports before loading any DLL so the graph depends only on the service ABI.
+using Providers = std::map<ServiceKey, std::vector<Package*>>;
+
+Providers indexExports()
+{
+    Providers providers;
+    for (const auto& ex : engine.exports) providers[ex.first].push_back(&engine);
+    for (auto& entry : packages) {
+        auto& p = entry.second;
+        if (p.state != State::Waiting) continue;
+        for (const auto& ex : p.exports) {
+            if (engine.exports.count(ex.first)) {
+                reject(p, "service already provided by the game: " + ex.first.first + "@" + std::to_string(ex.first.second));
+                break;
+            }
+        }
+        if (p.state != State::Rejected)
+            for (const auto& ex : p.exports) providers[ex.first].push_back(&p);
+    }
+    for (const auto& [key, owners] : providers) {
+        if (owners.size() == 1) continue;
+        std::string ids;
+        for (const Package* p : owners) ids += " " + p->id;
+        for (Package* p : owners)
+            reject(*p, "duplicate providers for " + key.first + "@" + std::to_string(key.second) + ":" + ids);
+    }
+    return providers;
+}
+
+void bindDependencies(Package& p, const Providers& providers, std::set<std::string>& optional)
+{
+    if (p.state != State::Waiting) return;
+    for (const auto& dep : p.packageDeps) {
+        const auto it = packages.find(dep.first);
+        if (it == packages.end() || !dep.second.version.accepts(it->second.version)) {
+            if (dep.second.optional) continue;
+            const std::string reason = it == packages.end() ? "missing" : "found " + it->second.version.text();
+            reject(p, "requires " + dep.first + "@" + dep.second.version.text() + " (" + reason + ")");
+            return;
+        }
+        (dep.second.optional ? optional : p.requiredProviders).insert(dep.first);
+    }
+    for (auto& [key, imp] : p.imports) {
+        const auto it = providers.find(key);
+        std::string reason;
+        if (it == providers.end()) reason = "missing";
+        else if (it->second.size() != 1) reason = "ambiguous providers";
+        else {
+            const Package& provider = *it->second.front();
+            const auto minor = provider.exports.at(key);
+            if (minor < imp.minMinor) reason = "found " + Version{key.second, minor}.text();
+            else {
+                imp.provider = &provider;
+                if (&provider != &engine) (imp.optional ? optional : p.requiredProviders).insert(provider.id);
+            }
+        }
+        if (!reason.empty() && !imp.optional) {
+            reject(p, "requires service " + key.first + "@" + Version{key.second, imp.minMinor}.text() + " (" + reason + ")");
+            return;
+        }
+    }
+}
+
+bool validateRequired(Package& p)
+{
+    if (p.state == State::Checking) reject(p, "required dependency cycle");
+    if (p.state != State::Waiting) return p.state == State::Ready;
+    p.state = State::Checking;
+    for (const auto& id : p.requiredProviders) {
+        if (!validateRequired(packages.at(id))) {
+            if (p.state != State::Rejected) reject(p, "required provider " + id + " unavailable");
+            return false;
+        }
+    }
+    p.state = State::Ready;
+    return true;
+}
+
+bool dependsOn(const Package& p, const std::string& target, std::set<std::string>& visited)
+{
+    if (p.id == target) return true;
+    if (!visited.insert(p.id).second) return false;
+    for (const auto& id : p.requiredProviders)
+        if (dependsOn(packages.at(id), target, visited)) return true;
+    for (const auto& id : p.optionalProviders)
+        if (dependsOn(packages.at(id), target, visited)) return true;
+    return false;
+}
+
+void activateDependencies(Package& p)
+{
+    if (p.state != State::Ready) return;
+    for (const auto& id : p.requiredProviders) {
+        auto& provider = packages.at(id);
+        activateDependencies(provider);
+        if (provider.state != State::Active) {
+            reject(p, "required provider " + id + " failed to activate");
+            return;
+        }
+    }
+    for (const auto& id : p.optionalProviders) activateDependencies(packages.at(id));
+    activate(p);
+    if (p.state == State::Active) activationOrder.push_back(&p);
+    else if (p.library) {
+        if (p.callbacks.on_unload) p.callbacks.on_unload();
+        p.library.reset();
+    }
+}
+
+void resolve()
+{
+    const Providers providers = indexExports();
+    std::map<std::string, std::set<std::string>> optional;
+    for (auto& entry : packages) bindDependencies(entry.second, providers, optional[entry.first]);
+    for (auto& entry : packages) validateRequired(entry.second);
+    // Consider optional edges in stable ID order. Required edges always take precedence.
+    for (auto& entry : packages) {
+        auto& p = entry.second;
+        if (p.state != State::Ready) continue;
+        for (const auto& id : optional.at(p.id)) {
+            const auto& provider = packages.at(id);
+            if (provider.state != State::Ready) continue;
+            std::set<std::string> visited;
+            if (dependsOn(provider, p.id, visited)) report(p.id, "skipping optional cycle through " + id);
+            else p.optionalProviders.insert(id);
+        }
+    }
+    for (auto& entry : packages) activateDependencies(entry.second);
+}
+}
+
+void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors scan, ScanWorld worldScan, IsEnemy enemy, const DisplayHooks* hooks)
+{
+    if (writeLog) return;
+    writeLog = log;
+    display = hooks;
+    auto provide = [](const char* id, const auto& table) {
+        ServiceKey key{id, 1};
+        engine.exports.emplace(key, 0);
+        engine.services.emplace(key, Service{0, &table, sizeof(table)});
+    };
+    static const VibActivityService activity{sampleActivity};
+    provide(VIB_ACTIVITY_SERVICE_ID, activity);
+    if (display) {
+        static const VibShortcutService shortcuts{registerShortcut, shortcutPressed};
+        static const VibOverlayService overlay{project, submitPanel};
+        static const VibActorDetailsService details{inspectActor,actorAnchor};
+        provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts);
+        provide(VIB_OVERLAY_SERVICE_ID, overlay);
+        provide(VIB_ACTOR_DETAILS_SERVICE_ID, details);
+    }
+    lookupForm = formLookup;
+    readGameActor = actorLookup;
+    scanGameActors = scan;
+    scanWorldObjects = worldScan;
+    isGameEnemy = enemy;
+    if (worldScan) {
+        static const VibWorldService world{nearby, actorGeneration};
+        const ServiceKey key{VIB_WORLD_SERVICE_ID, 1};
+        engine.exports.emplace(key, 0);
+        engine.services.emplace(key, Service{0, &world, sizeof(world)});
+    }
+    static const VibSettingsService settings{addSetting, readSetting};
+    const ServiceKey settingsKey{VIB_SETTINGS_SERVICE_ID, 1};
+    engine.exports.emplace(settingsKey, 0);
+    engine.services.emplace(settingsKey, Service{0, &settings, sizeof(settings)});
+    static const VibGameplayService gameplay{addScale};
+    const ServiceKey gameplayKey{VIB_GAMEPLAY_SERVICE_ID, 1};
+    engine.exports.emplace(gameplayKey, 0);
+    engine.services.emplace(gameplayKey, Service{0, &gameplay, sizeof(gameplay)});
+    const ServiceKey luau{"viblivion.luau", 1};
+    engine.runtimeExports.insert(luau);
+    engine.exports.emplace(luau, 0);
+    engine.services.emplace(luau, Service{0, LuauRuntime(), sizeof(VibRuntimeService)});
+    engine.state = State::Active;
+    if (readGameActor) {
+        static const VibActorService11 actors{{readActor}, queryActors, actorGeneration};
+        const ServiceKey key{VIB_ACTORS_SERVICE_ID, 1};
+        const uint32_t minor = scan ? 1 : 0;
+        engine.exports.emplace(key, minor);
+        engine.services.emplace(key, Service{minor, &actors, scan ? sizeof(actors) : sizeof(VibActorService)});
+    }
+    mainThread = std::this_thread::get_id();
+    auto root = modsDirectory();
+    if (root.empty()) { report("discovery", "cannot determine the executable directory"); return; }
+    std::error_code ec;
+    preferencesPath = root / "preferences.ini";
+    readPreferences();
+    const auto pref = preferences["@host"].find("prefer-mod-assets");
+    preferMods = pref == preferences["@host"].end() || pref->second != 0;
+    fs::directory_iterator it(root, ec), end;
+    if (ec == std::errc::no_such_file_or_directory) return;
+    std::vector<fs::path> dirs;
+    while (!ec && it != end) {
+        std::error_code entryError;
+        if (it->is_directory(entryError)) dirs.push_back(it->path());
+        if (entryError) report(it->path().filename().u8string(), entryError.message());
+        it.increment(ec);
+    }
+    if (ec) { report("discovery", ec.message()); return; }
+    std::sort(dirs.begin(), dirs.end());
+    for (const auto& dir : dirs) {
+        Package p;
+        p.directory = dir;
+        std::string error;
+        if (!readManifest(p, error)) {
+            const auto name = dir.filename().u8string();
+            report(name, error);
+            invalidPackages.push_back({{}, name, {}, {}, error});
+            invalidPackages.back().logKey = name;
+            continue;
+        }
+        const auto& prefs = preferences[p.id];
+        const auto enabled = prefs.find("enabled");
+        p.enabled = enabled == prefs.end() || enabled->second != 0;
+        if (!p.enabled && !p.modifierOnly && !p.assetsOnly) p.state = State::Disabled;
+        const std::string id = p.id;
+        auto inserted = packages.emplace(id, std::move(p));
+        if (!inserted.second)
+            reject(inserted.first->second, "duplicate id in " + inserted.first->second.directory.filename().u8string() + " and " + dir.filename().u8string());
+    }
+    resolve();
+    for (auto& entry : packages)
+        if (entry.second.state == State::Active) scanAssets(entry.second);
+    publishAssets({});
+    updateScales();
+    // Release script instances while their subject and provider contexts are still alive.
+    std::atexit([] {
+        hasListeners.store(false, std::memory_order_release);
+        for (auto it = activationOrder.rbegin(); it != activationOrder.rend(); ++it) {
+            auto& p = **it;
+            p.instance.reset();
+            if (p.library && p.callbacks.on_unload) p.callbacks.on_unload();
+            p.library.reset();
+        }
+    });
+    hasListeners.store(!listeners.empty(), std::memory_order_release);
+    updateFrameListeners();
+}
+
+std::string AssetKey(const char* logicalPath)
+{
+    if (!logicalPath || !*logicalPath) return {};
+    std::string path(logicalPath);
+    for (auto& c : path) {
+        if (c == '\\') c = '/';
+        else if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    }
+    if (path.compare(0, 2, "./") == 0) path.erase(0, 2);
+    if (path.compare(0, 5, "data/") == 0) path.erase(0, 5);
+    if (path.size() < 3 || path.size() >= 260 || path.back() == '/' || path.find(':') != path.npos ||
+        path.find("//") != path.npos || path.find("/../") != path.npos || path.find("/./") != path.npos ||
+        path.compare(path.size() - 3, 3, "/..") == 0 || path.compare(path.size() - 2, 2, "/.") == 0) return {};
+    for (const auto* root : {"textures/", "meshes/", "sound/", "music/", "menus/", "trees/", "fonts/", "distantlod/"})
+        if (path.compare(0, std::strlen(root), root) == 0) return path;
+    return {};
+}
+
+bool HasAssetOverrides() { return hasAssets.load(std::memory_order_acquire); }
+
+AssetMatch FindAsset(const char* logicalPath, char (&physicalPath)[260])
+{
+    if (!HasAssetOverrides()) return AssetMatch::None;
+    const auto snapshot = std::atomic_load(&assetIndex);
+    auto found = snapshot->files.find(AssetKey(logicalPath));
+    if (found == snapshot->files.end()) return AssetMatch::None;
+    std::memcpy(physicalPath, found->second.path.c_str(), found->second.path.size() + 1);
+    return snapshot->preferMods ? AssetMatch::PackageFirst : AssetMatch::GameFirst;
+}
+
+bool PreferModAssets() { return preferMods; }
+
+bool HasChangedAssets() { return !changedAssets.empty(); }
+
+std::set<std::string> TakeChangedAssets()
+{
+    std::set<std::string> paths;
+    paths.swap(changedAssets);
+    return paths;
+}
+
+float GameplayScale(uint32_t target)
+{
+    return target < VIB_SCALE_COUNT ? scales[target].load(std::memory_order_relaxed) : 1.f;
+}
+
+std::vector<MenuPackage> MenuPackages()
+{
+    std::vector<MenuPackage> rows;
+    for (const auto& [id, p] : packages) {
+        const bool live = (p.modifierOnly || p.assetsOnly) && p.state == State::Active;
+        const auto status = p.state == State::Rejected ? p.reason :
+            p.state == State::Disabled ? "Disabled at startup" : live && !p.enabled ? "Off" : "Active";
+        MenuPackage row{id, p.name.empty() ? id : p.name, p.version.text(),
+                        p.assetsOnly ? "Assets" : p.runtimeImport.first.empty() ? "C++" : p.runtimeImport.first, status, p.enabled, live};
+        row.author = p.author;
+        row.description = p.description;
+        row.logKey = id;
+        std::error_code ec;
+        const auto icon = p.directory / "icon.png";
+        if (fs::is_regular_file(fs::symlink_status(icon, ec))) row.iconPath = icon.u8string();
+        row.reloadable = canReload(p);
+        for (const auto& setting : p.settings) row.options.push_back(setting.second);
+        if (live) for (const auto& entry : p.options) row.options.push_back(entry.second.menu);
+        rows.push_back(std::move(row));
+    }
+    std::stable_partition(rows.begin(), rows.end(), [](const MenuPackage& row) { return row.live; });
+    rows.insert(rows.end(), invalidPackages.begin(), invalidPackages.end());
+    return rows;
+}
+
+std::vector<std::string> PackageLog(const std::string& key)
+{
+    std::lock_guard<std::mutex> lock(logMutex);
+    auto it = logHistory.find(key);
+    if (it == logHistory.end()) return {};
+    return {it->second.begin(), it->second.end()};
+}
+
+unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
+{
+    bool assetsChanged = preferMods != preferModAssets;
+    bool dirty = assetsChanged, reloaded = false;
+    std::set<std::string> reloadedPackages, frameworkRequests;
+    if (assetsChanged) preferences["@host"]["prefer-mod-assets"] = preferMods = preferModAssets;
+    for (const auto& row : edited) {
+        auto found = packages.find(row.id);
+        if (found == packages.end()) continue;
+        auto& p = found->second;
+        auto& prefs = preferences[p.id];
+        if (p.enabled != row.enabled) {
+            if (p.assetsOnly || p.modifierOnly) assetsChanged = true;
+            p.enabled = row.enabled;
+            prefs["enabled"] = p.enabled;
+            report(p.id, p.enabled ? "enabled by user" : "disabled by user");
+            dirty = true;
+        }
+        for (const auto& m : row.options) {
+            if (!m.key.empty()) {
+                auto it = p.settings.find(m.key);
+                if (it == p.settings.end()) continue;
+                auto& setting = it->second;
+                if (m.value != setting.value && m.value >= setting.minimum && m.value <= setting.maximum &&
+                    (m.value - setting.minimum) % setting.step == 0) {
+                    prefs["option." + m.key] = setting.value = m.value;
+                    dirty = true;
+                }
+                continue;
+            }
+            auto it = p.options.find(m.target);
+            if (it == p.options.end()) continue;
+            auto& option = it->second.menu;
+            if (m.value == option.value || m.value < option.minimum || m.value > option.maximum ||
+                (m.value - option.minimum) % option.step) continue;
+            option.value = m.value;
+            prefs[scaleKeys[m.target]] = m.value;
+            dirty = true;
+        }
+        if (!row.reload || !p.enabled || reloadedPackages.count(p.id) || !canReload(p)) continue;
+        if (p.managed) {
+            frameworkRequests.insert(p.id);
+        } else if (reload(p)) {
+            scanAssets(p);
+            reloadedPackages.insert(p.id);
+            reloaded = assetsChanged = true;
+        }
+    }
+    for (auto* provider : activationOrder)
+        if (frameworkRequests.count(provider->id) && !reloadedPackages.count(provider->id) &&
+            reloadFramework(*provider, reloadedPackages)) reloaded = assetsChanged = true;
+    if (!dirty && !reloaded) return 0;
+    updateFrameListeners();
+    if (assetsChanged) publishAssets(reloadedPackages);
+    if (dirty) savePreferences();
+    return updateScales();
+}
+
+void PollShortcuts()
+{
+    for (auto chord : chords)
+        if (display->pressed(chord)) pendingKeys.set(chord);
+}
+
+void InvalidateActorViews()
+{
+    pendingKeys.reset();
+    actorQueries.invalidate();
+    resetActivity();
+    if (display) display->clear();
+}
+
+void Frame(bool worldReady)
+{
+    if (std::this_thread::get_id() != mainThread || inFrame) return;
+    actorQueries.invalidate();
+    if (display) display->clear();
+    if (!chords.empty()) {
+        frameKeys = pendingKeys;
+        pendingKeys.reset();
+    }
+    if (!worldReady || frameListeners.empty()) {
+        resetActivity();
+        return;
+    }
+    publishActivity();
+    inFrame = true;
+    const bool outer = inEvent;
+    inEvent = true;
+    for (auto* p : frameListeners) {
+        if (p->state != State::Active) continue;
+        ActivityScope measure(p->instance ? VIB_ACTIVITY_LUAU : VIB_ACTIVITY_NATIVE,
+                              p, 0, p->id.c_str());
+        if (p->callbacks.on_frame) p->callbacks.on_frame();
+        else if (p->instance && !LuauFrame(p->instance.get()))
+            reject(*p, "script frame callback disabled for this session");
+    }
+    inEvent = outer;
+    inFrame = false;
+    if (!requested) resetActivity();
+}
+
+void Dispatch(const VibEvent& event)
+{
+    if (!hasListeners.load(std::memory_order_acquire) || std::this_thread::get_id() != mainThread) return;
+    const bool outer = inEvent;
+    inEvent = true;
+    for (Package* p : listeners) {
+        if (p->state != State::Active || (p->runtime == LuauRuntime() && p->instance && !LuauHandles(p->instance.get(),event))) continue;
+        ActivityScope measure(p->instance ? VIB_ACTIVITY_LUAU : VIB_ACTIVITY_NATIVE,
+                              p, 0, p->id.c_str());
+        if (p->callbacks.on_event) p->callbacks.on_event(&event);
+        else if (p->instance && !p->runtime->on_event(p->instance.get(), &event)) {
+            p->instance.reset();
+            reject(*p, "script callbacks disabled for this session");
+        }
+    }
+    inEvent = outer;
+}
+}
+#endif

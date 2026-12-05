@@ -4,7 +4,7 @@ F11 opens and closes the panel. Escape and controller B return to the previous s
 
 Video rows show each change immediately. The game applies pending graphics changes together two seconds after the last adjustment, or when you leave Video. Volume changes take effect as you adjust them.
 
-The document in `menu.rml` and the styles in `menu.rcss` are rendered by RmlUi into the game's Vulkan back buffer. The build embeds both files, the theme and the two fonts in the executable. The first build downloads the pinned RmlUi and FreeType sources through CMake.
+The document in `menu.rml` and the styles in `menu.rcss` are rendered by RmlUi into the game's Vulkan back buffer. The build embeds the document, styles, text fonts and icon font in the executable. The first build downloads the pinned RmlUi and FreeType sources through CMake.
 
 ## Adding an item
 
@@ -18,8 +18,20 @@ items.push_back({"Feature name", false,
     {}, "Display"});
 ```
 
+## Mod browser
+
+Dusklight builds its mod browser in C++. Its list entry combines an icon, title, author, version, status and two lines of description. Selecting an entry builds a separate detail pane with an action bar, metadata and panels supplied by the selected mod. The action builder changes the available operations with the package state and omits reload for an in-place native library. Logs open with a package ID filter. The stylesheet allocates 360dp to the list at desktop size. [Window implementation](https://github.com/TwilitRealm/dusklight/blob/77705f8bb95ef7b7dca4675b149c4bcb6a48da34/src/dusk/ui/mods_window.cpp) and [mod stylesheet](https://github.com/TwilitRealm/dusklight/blob/77705f8bb95ef7b7dca4675b149c4bcb6a48da34/res/rml/mods.rcss)
+
+Our **Mods** tab uses the same RmlUi fork and Material Symbols for the action icons. The left pane browses locally installed packages. Each detail pane displays the selected package's registered switches and numeric controls. Click either side of a number to decrease or increase it. With a controller, use up/down to select a card, right or A to enter its toolbar, and left/right to choose an action. Down reaches the options, where left/right adjusts a value. Up from the toolbar returns to the list. B leaves logs or closes F11. The left shoulder from Video goes directly to Mods.
+
+The player can queue a reload or enable/disable choice and keep editing until F11 closes. The host reloads the binary of a declaration-only native modifier or the source of a built-in Luau package. Native frameworks and event subscribers keep their loaded code for the session and change activation at the next launch. Online discovery is a separate Dusklight feature. [Host and author guide](../../../sdk/native/README.md)
+
 ## Sources
 
 The layout and theme are adapted from Dusklight. The CMake project pins the RmlUi fork used in its Aurora renderer. [Dusklight settings resources](https://github.com/TwilitRealm/dusklight/tree/77705f8bb95ef7b7dca4675b149c4bcb6a48da34/res/rml) · [Dusklight CC0 dedication](https://github.com/TwilitRealm/dusklight/blob/77705f8bb95ef7b7dca4675b149c4bcb6a48da34/LICENSE.md) · [Aurora dependency pins](https://github.com/encounter/aurora/blob/3227d76c60e1e782ca576610bce61c9e7744d8be/extern/CMakeLists.txt)
 
 Fira Sans and Fira Sans Condensed are distributed under the SIL Open Font License. Portions of this software are copyright © 2026 The FreeType Project. All rights reserved. [Font license](FONT-LICENSE.txt) · [FreeType license](FreeType-LICENSE.txt) · [RmlUi license](RmlUi-LICENSE.txt)
+
+The Material Symbols Rounded font and glyphs used for the example package icons are copyright Google LLC and distributed under Apache 2.0. [Upstream font project](https://github.com/google/material-design-icons) and [license](MaterialSymbols-LICENSE.txt)
+
+LodePNG decodes package icons. Its source and license notice are included in the pinned RmlUi distribution. [Decoder and license](https://github.com/encounter/RmlUi/blob/f00a0fee38391b2f927114e11bea18dc0a7dba1e/Tests/Dependencies/lodepng/lodepng.h)

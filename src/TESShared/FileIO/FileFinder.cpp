@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/FileIO/FileFinder.cpp).
 #include "BSShared/BSArchive.h"
+#ifdef TES4_PTR64
+#include "NativeMods/AssetOverrides.h"
+#endif
 #include "TESShared/FileIO/BSFileLoader.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiObject.h"
 #include <io.h>
@@ -208,6 +211,16 @@ FileFinder::FILE_LOCATION FileFinder::Exist(const char* apName, char* apFilePath
 FileFinder::FILE_LOCATION FileFinder::Exist(const char* apName, char* apFilePath, UInt32 aiFlags)
 {
 #endif
+#ifdef TES4_PTR64
+    char packagePath[260];
+    const auto match = aiFlags == SKIP_NONE ? NativeMods::FindAsset(apName, packagePath) : NativeMods::AssetMatch::None;
+    // APPEND_ONLY also searches for an existing file, but must never write into a package.
+    aiFlags &= ~SKIP_PACKAGES;
+    if (match == NativeMods::AssetMatch::PackageFirst) {
+        if (apFilePath) strcpy(apFilePath, packagePath);
+        return HARDDRIVE;
+    }
+#endif
     char dataPath[0x104];
     if (apName[1] == ':')
         aiFlags |= SKIP_ARCHIVE | SKIP_PATHS;
@@ -224,6 +237,12 @@ FileFinder::FILE_LOCATION FileFinder::Exist(const char* apName, char* apFilePath
     UInt32 eres = LookForFile(dataPath, aiFlags, aiArchiveType);
 #else
     UInt32 eres = LookForFile(dataPath, aiFlags);
+#endif
+#ifdef TES4_PTR64
+    if (!eres && match == NativeMods::AssetMatch::GameFirst) {
+        if (apFilePath) strcpy(apFilePath, packagePath);
+        return HARDDRIVE;
+    }
 #endif
     if (!eres)
     {
@@ -405,7 +424,11 @@ NiFile* FileFinder::GetFile(const char* apName, NiFile::OpenMode aeMode,
         else
         {
             char pfileName[780];
-            UInt32 ewhere = FileFinder::pFinder->Exist(apName, pfileName, 0, 0xFFFFFFFF);
+            UInt32 flags = SKIP_NONE;
+#ifdef TES4_PTR64
+            if (aeMode != NiFile::READ_ONLY) flags = SKIP_PACKAGES;
+#endif
+            UInt32 ewhere = FileFinder::pFinder->Exist(apName, pfileName, flags, 0xFFFFFFFF);
             if (ewhere)
             {
                 if (ewhere == 2)

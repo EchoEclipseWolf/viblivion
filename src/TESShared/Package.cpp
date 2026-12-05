@@ -1,3 +1,4 @@
+#include "NativeMods/Activity.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Package.cpp).
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -338,6 +339,7 @@ TESPackage::TESPackage()
 // FUNCTION PC1.2.1 0x00568640 XB1.2.1 0x822BE3B0 PC1.2 0x005685B0 PC1.1 0x0055C580 PC1.0 0x0055CBD0 XB1.0 ?.
 TESPackage::~TESPackage()
 {
+    NativeMods::RememberFormName(this, nullptr);
     bool closing = pDataHandler->GetClearingData();
     if (!closing)
         g_processManager.NullOutActorsPackage(this);
@@ -507,6 +509,7 @@ bool TESPackage::Load(TESFile* apFile)
                 char* pMessage = (char*)_alloca(apFile->GetChunkSize());
                 apFile->GetChunkData(pMessage, 0x200);
                 SetFormEditorID(pMessage);
+                NativeMods::RememberFormName(this, pMessage);
             }
             break;
         case 'TDLP':

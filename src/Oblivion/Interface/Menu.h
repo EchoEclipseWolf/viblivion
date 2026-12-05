@@ -2,6 +2,10 @@
 #ifndef GAME_MENU_H
 #define GAME_MENU_H
 
+#ifdef TES4_PTR64
+#include <set>
+#include <string>
+#endif
 #include "BSShared/BSUtilities.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTArray.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTStringMap.h"
@@ -200,6 +204,10 @@ public:
         }
         return pName;
     }
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+    static bool RefreshModMenus(const std::set<std::string>& changed);
+#endif
+
     // Looks up the XML storage for a path by file name, loading and optionally caching it.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00585220 XB1.2.1 0x822E19D0 PC1.2 0x00585210 PC1.1 0x00578550 PC1.0 0x00578700 XB1.0 ?.

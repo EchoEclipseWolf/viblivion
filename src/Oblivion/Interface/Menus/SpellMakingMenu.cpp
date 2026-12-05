@@ -580,7 +580,7 @@ void SpellMakingMenu::UpdateAddedEffects()
             pMenu->Set(Tile::eUser6, 1.0f);
     }
     Tile* pnew = pMenu;
-    pnew->Set(Tile::eUser4, pSpell->GetCost(pPlayer));
+    pnew->Set(Tile::eUser4, pPlayer->GetSpellCost(pSpell));
     pnew = pMenu;
     float fGold = pSpell->GetCost(pPlayer) * fSpellmakingGoldMult.uValue.f;
     pnew->Set(Tile::eUser5, fGold);

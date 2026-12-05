@@ -1,0 +1,14 @@
+scn NativeActorSmoke
+ref baseRat
+ref rat
+float playerHealth
+float ratHealth
+begin gamemode
+let baseRat := GetFormFromMod "Oblivion.esm" "025314"
+let rat := player.PlaceAtMe baseRat 1
+player.ModAV2 health -2
+rat.ModAV2 health -1
+let playerHealth := player.GetAV health
+let ratHealth := rat.GetAV health
+PrintToConsole "actor smoke: player %.2f rat %.2f" playerHealth ratHealth
+end

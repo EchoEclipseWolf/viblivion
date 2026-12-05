@@ -1,0 +1,46 @@
+#pragma once
+#include "../../sdk/native/include/viblivion_actor_details.h"
+#include "../../sdk/native/include/viblivion_overlay.h"
+#include "../../sdk/native/include/viblivion_world.h"
+
+namespace NativeMods
+{
+struct DisplayHooks {
+    VibActorDetailsService details;
+    decltype(VibOverlayService::project) project;
+    void (*clear)();
+    void (*panel)(const char* owner, const VibPanel&);
+    bool (*pressed)(uint32_t chord);
+};
+using Log = void (*)(const char*);
+using LookupForm = decltype(VibHost::lookup_form);
+using ReadActor = decltype(VibActorService::read);
+using ActorSink = void (*)(void*, const VibActiveActor&);
+using IsEnemy = bool (*)(uint32_t actor, uint32_t center);
+using ScanWorld = void (*)(void*, ActorSink);
+using ScanActors = void (*)(void*, ActorSink, uint32_t firstTier, uint32_t lastTier); // High to Low, inclusive.
+
+// The co-save can also pass through a package's data on a build without a native loader.
+using SaveWriter = void (*)(const char* id, uint32_t schema, const uint8_t* data, uint32_t size);
+constexpr uint32_t MaxPackageId = 96;
+constexpr uint32_t MaxRecordLength = 1 + MaxPackageId + VIB_MOD_MAX_SAVE_BYTES;
+void WriteRecords(SaveWriter writer);
+bool StageRecord(uint32_t schema, const uint8_t* record, uint32_t length);
+void ClearPendingRecords();
+void FinishLoad(bool success);
+
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+void Start(Log log, LookupForm lookup, ReadActor readActor, ScanActors scan = nullptr,
+           ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr, const DisplayHooks* display = nullptr);
+void Frame(bool worldReady);
+void PollShortcuts();
+void InvalidateActorViews();
+void Dispatch(const VibEvent& event);
+#else
+inline void Start(Log, LookupForm, ReadActor, ScanActors = nullptr, ScanWorld = nullptr, IsEnemy = nullptr, const DisplayHooks* = nullptr) {}
+inline void Frame(bool) {}
+inline void PollShortcuts() {}
+inline void InvalidateActorViews() {}
+inline void Dispatch(const VibEvent&) {}
+#endif
+}

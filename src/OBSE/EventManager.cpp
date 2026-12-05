@@ -16,6 +16,7 @@
 #include "OBSE/GameData.h"
 #include "Oblivion/AI/HighProcess.h"
 #include "OBSE/Hooks.h"
+#include "NativeMods/NativeMods.h"
 
 namespace EventManager {
 
@@ -1043,7 +1044,10 @@ void OBSEHooks::EatIngredient(Actor* actor, TESForm* ingredient)
 
 void OBSEHooks::HealthDamage(Actor* actor, Actor* attacker, float damage)
 {
+	const VibEvent observed{sizeof(VibEvent), VIB_EVENT_HEALTH_DAMAGE,
+		actor ? actor->GetFormID() : 0, attacker ? attacker->GetFormID() : 0, damage};
 	EventManager::HandleEventForCallingObject(EventManager::kEventID_OnHealthDamage, (TESObjectREFR*)actor, FloatArg(damage), (TESObjectREFR*)attacker);
+	NativeMods::Dispatch(observed);
 }
 
 void OBSEHooks::ActionChange(Actor* actor, SInt32 action)

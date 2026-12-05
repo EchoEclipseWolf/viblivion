@@ -1,4 +1,10 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Tile.cpp).
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "NativeMods/AssetOverrides.h"
+#include <map>
+#include <vector>
+#include <algorithm>
+#endif
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -405,11 +411,28 @@ float Tile::GetRealDepth()
     return fdepth;
 }
 
-// Replaces the <INCLUDE src="..."> tags of menu XML with the prefab files they name.
-// Name & args src: OR PDB.
-// FUNCTION PC1.2.1 0x00589110 XB1.2.1 0x822EAAE0 PC1.2 0x005890A0 PC1.1 0x0057BD10 PC1.0 0x0057BEF0 XB1.0 ?.
-XMLStorage* Tile::AddIncludeDirectives(XMLStorage* apdata, bool abdelete)
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+// XML parsing and the tile trees are owned by the UI thread. Remember includes as they are
+// expanded so a change to a shared prefab reaches exactly the menus that read it.
+static std::map<std::string, std::set<std::string>> menuPrefabs;
+
+bool Tile::MenuSourceChanged(const char* key, const std::set<std::string>& changed)
 {
+    if (changed.count(key)) return true;
+    auto it = menuPrefabs.find(key);
+    if (it != menuPrefabs.end())
+        for (const auto& prefab : it->second)
+            if (changed.count(prefab)) return true;
+    return false;
+}
+#endif
+
+// Replaces the <INCLUDE src="..."> tags of menu XML with the prefab files they name.
+static XMLStorage* ExpandMenuIncludes(XMLStorage* apdata, bool abdelete, const char* rootPath)
+{
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+    std::set<std::string> includes;
+#endif
     SInt32 datalen = apdata->iFileSize;
     char* oldbuffer = 0;
     char* data = apdata->pXMLData;
@@ -427,7 +450,6 @@ XMLStorage* Tile::AddIncludeDirectives(XMLStorage* apdata, bool abdelete)
             pincbuf[7] -= 0x20;
         if (!_stricmp(pincbuf, "<INCLUDE"))
         {
-            bfoundOne = true;
             SInt32 iStart = i - 7;
             SInt32 n = 0;
             for (; i < datalen; i++)
@@ -456,6 +478,17 @@ XMLStorage* Tile::AddIncludeDirectives(XMLStorage* apdata, bool abdelete)
             i++;
             sprintf(path, XENON_DATA_ROOT "Data\\Menus\\Prefabs\\%s", fname);
             XMLStorage* pxmlstorage2 = Menu::GetXML(path, false);
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+            if (rootPath) includes.insert(NativeMods::AssetKey(path));
+            if (!pxmlstorage2) {
+                if (rootPath) {
+                    auto& used = menuPrefabs[NativeMods::AssetKey(rootPath)];
+                    used.insert(includes.begin(), includes.end());
+                }
+                if (oldbuffer) delete oldbuffer;
+                return 0;
+            }
+#endif
             char* data2 = pxmlstorage2->pXMLData;
             UInt32 data2len = pxmlstorage2->iFileSize;
             char* tempbuffer = (char*)FormHeap_Allocate(data2len + datalen + 1);
@@ -467,6 +500,7 @@ XMLStorage* Tile::AddIncludeDirectives(XMLStorage* apdata, bool abdelete)
             for (SInt32 j = i; j < datalen; j++)
                 tempbuffer[k++] = data[j];
             tempbuffer[k] = 0;
+            bfoundOne = true;
             datalen = k;
             if (oldbuffer)
                 delete oldbuffer;
@@ -481,9 +515,19 @@ XMLStorage* Tile::AddIncludeDirectives(XMLStorage* apdata, bool abdelete)
                 delete pxmlstorage2;
         }
     }
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+    if (rootPath) menuPrefabs[NativeMods::AssetKey(rootPath)].swap(includes);
+#endif
     if (!bfoundOne)
         return apdata;
     return new XMLStorage(datalen, data);
+}
+
+// Name & args src: OR PDB.
+// FUNCTION PC1.2.1 0x00589110 XB1.2.1 0x822EAAE0 PC1.2 0x005890A0 PC1.1 0x0057BD10 PC1.0 0x0057BEF0 XB1.0 ?.
+XMLStorage* Tile::AddIncludeDirectives(XMLStorage* apdata, bool abdelete)
+{
+    return ExpandMenuIncludes(apdata, abdelete, 0);
 }
 
 // Name & locals src: OR PDB.
@@ -1975,6 +2019,112 @@ Tile::FadeControl* Tile::FadeControl::Terminate()
 // GLOBAL PC1.2.1 0x00B3B0A0 XB1.2.1 0x82AF1543 PC1.2 0x00B3B0A0 PC1.1 0x00AFB650 PC1.0 0x00AE2100 XB1.0 ?. Name src: OR PDB
 bool gb_Parse_Error;
 
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+// A factory destroys its previous tree first. Check the replacement root and class before
+// letting it do so, including when disabling a pack removes a file the old tree required.
+// Keep interaction ownership, focus, list contents, current speech and script state.
+using StylePath = std::vector<std::pair<std::string, int>>;
+using MenuStyle = std::map<std::pair<StylePath, int>, float>;
+static std::map<std::string, MenuStyle> interactionStyles;
+
+static bool isInteractionMenu(const std::string& key)
+{
+    return key == "menus/dialog/dialog_menu.xml" || key == "menus/container_menu.xml";
+}
+
+static MenuStyle readMenuStyle(Tile::BuildStorage* build)
+{
+    MenuStyle values;
+    StylePath path;
+    auto& items = build->GetCurrentTemplate()->xList;
+    for (auto pos = items.GetHeadPos(); pos;) {
+        auto* item = items.GetNext(pos);
+        if (item->iCmd == 0x28) {
+            path.emplace_back(item->xStr.m_data ? item->xStr.m_data : "", int(item->fVal));
+        } else if (item->iCmd == 0x2D) {
+            if (path.empty()) break;
+            path.pop_back();
+        } else if (item->iCmd == 0x32 && !path.empty() && (item->fVal || !item->xStr.Length())) {
+            switch (item->u.iTA) {
+            case Tile::eX: case Tile::eY: case Tile::eWidth: case Tile::eHeight:
+            case Tile::eFont: case Tile::eAlpha: case Tile::eRed: case Tile::eGreen:
+            case Tile::eBlue: case Tile::eZoom: case Tile::eWrapWidth: case Tile::eJustify:
+                values[{path, item->u.iTA}] = item->fVal;
+            }
+        }
+    }
+    return values;
+}
+
+static Tile* styleTarget(Tile* tile, const StylePath& path)
+{
+    if (path.empty() || tile->GetType() != path.front().second) return nullptr;
+    for (size_t i = 1; i < path.size(); ++i) {
+        if (path[i].first.empty()) return nullptr;
+        Tile* match = nullptr;
+        for (auto pos = tile->xChildren.GetHeadPos(); pos;) {
+            auto* child = tile->xChildren.GetNext(pos);
+            if (child->GetType() != path[i].second || !child->GetName() ||
+                path[i].first != child->GetName()) continue;
+            if (match) return nullptr;
+            match = child;
+        }
+        if (!match) return nullptr;
+        tile = match;
+    }
+    return tile;
+}
+
+bool Tile::CanRebuildMenu(const char* key, int menuClass, Tile* restyle)
+{
+    std::string path = std::string("Data/") + key;
+    std::replace(path.begin(), path.end(), '/', '\\');
+    const bool previousError = gb_Parse_Error;
+    const bool previousWarnings = MessageHandler::QDisableWarningMessageBox();
+    gb_Parse_Error = false;
+    MessageHandler::SetDisableWarningMessageBox(true);
+    const auto previousIncludes = menuPrefabs[key];
+    auto* build = ParseFile(path.c_str(), 0, 0);
+    bool valid = false;
+    if (build && !gb_Parse_Error) {
+        auto& list = build->GetCurrentTemplate()->xList;
+        int depth = 0;
+        for (auto pos = list.GetHeadPos(); pos;) {
+            auto* item = list.GetNext(pos);
+            if (item->iCmd == 0x28) { // Begin a tile.
+                if (depth == 0 && item->fVal != eMenu) break;
+                ++depth;
+            } else if (item->iCmd == 0x2D) {
+                if (--depth <= 0) break;
+            } else if (depth == 1 && item->iCmd == 0x32 && item->u.iTA == eClass) {
+                valid = item->fVal == menuClass;
+                break;
+            }
+        }
+    }
+    if (valid && restyle) {
+        auto next = readMenuStyle(build);
+        auto& previous = interactionStyles[key];
+        for (const auto& style : next) {
+            const auto& which = style.first;
+            const float value = style.second;
+            const auto old = previous.find(which);
+            if (old == previous.end() || old->second == value) continue;
+            auto* tile = styleTarget(restyle, which.first);
+            auto* trait = tile ? tile->GetValue(which.second) : nullptr;
+            if (trait && (!trait->pActions || !trait->pActions->pNextAction) && trait->GetFloat() == old->second)
+                tile->Set(which.second, value);
+        }
+        previous = std::move(next);
+    }
+    if (!valid) menuPrefabs[key].insert(previousIncludes.begin(), previousIncludes.end());
+    delete build;
+    MessageHandler::SetDisableWarningMessageBox(previousWarnings);
+    gb_Parse_Error = previousError;
+    return valid;
+}
+#endif
+
 #ifdef XENON
 // Set while a freshly read tree first updates. Name src: inferred
 // GLOBAL PC1.2.1 - XB1.2.1 0x82AF155E PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
@@ -2041,6 +2191,12 @@ Tile* Tile::ReadFile(const char* apName)
     BS_ASSERT_LINE(pParsedBuild, "C:\\Projects\\tes4\\Oblivion\\Interface\\Tile.cpp", 1449);
     if (gb_Parse_Error)
         return 0;
+#if defined(TES4_PTR64) && !defined(__SWITCH__) && !defined(XENON)
+    if (apName && pParsedBuild) {
+        const auto key = NativeMods::AssetKey(apName);
+        if (isInteractionMenu(key)) interactionStyles[key] = readMenuStyle(pParsedBuild);
+    }
+#endif
     Tile* ptile = BuildAndNameTree(pParsedBuild->GetCurrentTemplate());
     if (gb_Parse_Error)
         return 0;
@@ -2091,6 +2247,11 @@ Tile* Tile::ReadXMLText(const char* apName, const char* apText)
     memcpy(pCopy, apText, uiSize + 1);
     XMLStorage* pText = new XMLStorage(uiSize, pCopy);
     XMLStorage* pFull = AddIncludeDirectives(pText, true);
+    if (!pFull) {
+        delete pText;
+        MessageHandler::SetDisableWarningMessageBox(bSaved);
+        return 0;
+    }
     Tile::BuildStorage* pParsedBuild = Tile::ParseFile(apName, pFull->pXMLData, pFull->iFileSize);
     if (pFull != pText)
         delete pFull;
@@ -2467,6 +2628,13 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
     else
     {
         pxmlstorage = Menu::GetXML(apName, false);
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+        if (!pxmlstorage) {
+            gb_Parse_Error = true;
+            delete pNewBuild;
+            return 0;
+        }
+#endif
         data = pxmlstorage->pXMLData;
         datalen = pxmlstorage->iFileSize;
     }
@@ -2483,7 +2651,15 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
     UInt32 b = 0;
     if (pxmlstorage)
     {
-        pnewxmlstorage = Tile::AddIncludeDirectives(pxmlstorage, true);
+        pnewxmlstorage = ExpandMenuIncludes(pxmlstorage, true, apName);
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+        if (!pnewxmlstorage) {
+            gb_Parse_Error = true;
+            delete pxmlstorage;
+            delete pNewBuild;
+            return 0;
+        }
+#endif
         if (pnewxmlstorage != pxmlstorage)
         {
             data = pnewxmlstorage->pXMLData;

@@ -1,0 +1,76 @@
+// Game-side producers for the generic details, input and overlay services.
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "NativeMods/Activity.h"
+#include "NativeMods/Shortcuts.h"
+#include "Oblivion/Interface/Interface.h"
+#include "Oblivion/Misc/Main.h"
+#include "TESShared/Package.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiCamera.h"
+#include "Port/SettingsUI/SettingsView.h"
+
+static int VIB_MOD_CALL InspectActor(uint32_t id, VibActorDetails* out)
+{
+    if (!ReadNativeModActor(id, &out->actor)) return 0;
+    auto* actor = dynamic_cast<Actor*>(LookupFormByID(id));
+    out->level = actor->GetLevel();
+    out->magicka = actor->GetActorFloatValue(ActorValue::MAGICKA);
+    out->fatigue = actor->GetActorFloatValue(ActorValue::FATIGUE);
+    for (unsigned i = 0; i < 8; ++i)
+        out->attributes[i] = actor->GetActorFloatValue(static_cast<ActorValue::Index>(i));
+    if (auto* package = actor->GetCurrentPackage()) {
+        out->package_id = package->GetFormID();
+        NativeMods::CopyFormName(package, out->package_name, sizeof(out->package_name));
+        if (unsigned(package->GetPackType()) < 33)
+            std::snprintf(out->package_type, sizeof(out->package_type), "%s", package->GetPackageTypeName());
+    }
+    return 1;
+}
+
+static int VIB_MOD_CALL ActorAnchor(uint32_t id, float* x, float* y, float* z)
+{
+    auto* actor = dynamic_cast<Actor*>(LookupFormByID(id));
+    if (!actor || actor->GetDeleted() || actor->GetDisabled() || !actor->Get3D() ||
+        !actor->Get3D()->GetParent())
+        return 0;
+    if (!tes || (tes->GetInterior() ? actor->GetParentCell() != tes->GetInterior()
+                                    : actor->GetWorldSpace() != tes->GetWorldSpace()))
+        return 0;
+    const auto& loc = actor->GetLocationOnReference();
+    *x = loc.x;
+    *y = loc.y;
+    *z = loc.z + actor->GetHeight();
+    return 1;
+}
+
+static int VIB_MOD_CALL ProjectPoint(float x, float y, float z, float* sx, float* sy)
+{
+    if (Interface::GetMenuMode() || Interface::IsConsoleVisible()) return 0;
+    auto* camera = Main::WorldRootCamera();
+    if (!camera) return 0;
+    const float* m = camera->GetWorldToCameraMatrix();
+    auto dot = [&](unsigned i) { return x * m[i] + y * m[i + 1] + z * m[i + 2] + m[i + 3]; };
+    float w = dot(12);
+    if (!(w > 0.001f)) return 0;
+    const float depth = dot(8) / w;
+    if (!(depth >= 0 && depth <= 1)) return 0;
+    *sx = .5f + .5f * dot(0) / w;
+    *sy = .5f - .5f * dot(4) / w;
+    return *sx >= 0 && *sx <= 1 && *sy >= 0 && *sy <= 1;
+}
+
+static bool ShortcutPressed(uint32_t chord)
+{
+    auto* keys = appMain ? appMain->GetControls() : nullptr;
+    return keys && keys->GetKeyboardButton(chord & 255, 1) &&
+           (chord & ~255u) == NativeMods::modifierMask(keys) && !settingsui::IsOpen() &&
+           !Interface::IsConsoleVisible();
+}
+static const NativeMods::DisplayHooks gameDisplay{{InspectActor, ActorAnchor},
+                                                  ProjectPoint,
+                                                  settingsui::ClearPanels,
+                                                  settingsui::SubmitPanel,
+                                                  ShortcutPressed};
+static auto* displayHooks = &gameDisplay;
+#else
+static const NativeMods::DisplayHooks* displayHooks = nullptr;
+#endif

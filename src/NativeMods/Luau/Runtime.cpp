@@ -1,0 +1,603 @@
+#include "../../../sdk/native/include/viblivion_overlay.h"
+#include "../../../sdk/native/include/viblivion_activity.h"
+#include "../../../sdk/native/include/viblivion_actor_details.h"
+#include "Runtime.h"
+#include "../../../sdk/native/include/viblivion_gameplay.h"
+#include "../../../sdk/native/include/viblivion_settings.h"
+#include "../../../sdk/native/include/viblivion_world.h"
+#include "Luau/Compiler.h"
+#include "lua.h"
+#include "lualib.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+namespace NativeMods {
+namespace {
+namespace fs = std::filesystem;
+using Clock = std::chrono::steady_clock;
+constexpr size_t VmBytes = 16 * 1024 * 1024;
+constexpr size_t MaxSource = 128 * 1024;
+constexpr size_t TotalSource = 1024 * 1024;
+constexpr size_t MaxModules = 64;
+constexpr int Loading = LUA_NOREF;
+constexpr int Failed = -3;
+
+struct Module {
+    std::string source;
+    int result = LUA_REFNIL;
+};
+
+struct Instance {
+    const VibHost* host;
+    const VibActorService* actors;
+    const VibActorService11* actorQueries;
+    uint64_t sampleSequence = UINT64_MAX;
+    const VibActivityService* activity = nullptr;
+    const VibActorDetailsService* details = nullptr;
+    const VibOverlayService* overlay = nullptr;
+    const VibShortcutService* shortcuts = nullptr;
+    const VibWorldService* world;
+    const VibGameplayService* gameplay;
+    const VibSettingsService* settings;
+    lua_State* vm = nullptr;
+    size_t allocated = 0;
+    std::map<std::string, Module> modules;
+    int callback = LUA_NOREF;
+    int frameCallback = LUA_NOREF;
+    bool starting = true;
+    bool timedOut = false;
+    unsigned logs = 0;
+    Clock::time_point deadline;
+    ~Instance() { if (vm) lua_close(vm); }
+};
+
+void* allocate(void* context, void* ptr, size_t oldSize, size_t size)
+{
+    auto& used = static_cast<Instance*>(context)->allocated;
+    if (!ptr) oldSize = 0;
+    if (!size) { std::free(ptr); used -= oldSize; return nullptr; }
+    if (size > VmBytes - (used - oldSize)) return nullptr;
+    void* result = std::realloc(ptr, size);
+    if (result) used = used - oldSize + size;
+    return result;
+}
+
+Instance& instance(lua_State* L) { return *static_cast<Instance*>(lua_callbacks(L)->userdata); }
+
+void interrupt(lua_State* L, int gc)
+{
+    if (gc >= 0) return;
+    auto& s = instance(L);
+    if (Clock::now() < s.deadline) return;
+    s.timedOut = true;
+    luaL_error(L, "script execution deadline exceeded");
+}
+
+bool linked(const fs::path& path)
+{
+#ifdef _WIN32
+    const auto flags = GetFileAttributesW(path.c_str());
+    return flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+    return fs::is_symlink(fs::symlink_status(path));
+#endif
+}
+
+// Index the package's own source files once. require() never opens an author-supplied path.
+void readSources(Instance& s, const fs::path& root)
+{
+    if (linked(root) || !fs::is_directory(root)) throw std::runtime_error("expected a regular res directory");
+    size_t total = 0, entries = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(root)) {
+        if (++entries > 1024) throw std::runtime_error("too many resource entries");
+        if (linked(entry.path())) throw std::runtime_error("linked resources are unsupported");
+        if (entry.path().extension() != ".luau") continue;
+        if (!entry.is_regular_file()) throw std::runtime_error("expected a regular Luau file");
+        const auto size = entry.file_size();
+        if (size > MaxSource || size > TotalSource - total || s.modules.size() >= MaxModules)
+            throw std::runtime_error("package source limit exceeded");
+        std::string source(static_cast<size_t>(size), '\0');
+        std::ifstream file(entry.path(), std::ios::binary);
+        if (!file.read(source.data(), static_cast<std::streamsize>(size)) || file.peek() != std::ifstream::traits_type::eof())
+            throw std::runtime_error("could not read Luau source");
+        total += static_cast<size_t>(size);
+        auto path = entry.path().lexically_relative(root);
+        s.modules.emplace(path.replace_extension().generic_u8string(), Module{std::move(source)});
+    }
+}
+
+uint32_t integer(lua_State* L, int index)
+{
+    const double n = luaL_checknumber(L, index);
+    if (!(n >= 0 && n <= UINT32_MAX && n == std::floor(n))) luaL_argerror(L, index, "expected uint32");
+    return static_cast<uint32_t>(n);
+}
+
+const char* textArg(lua_State* L, int i, size_t limit)
+{
+    size_t size;
+    const char* value = luaL_checklstring(L, i, &size);
+    if (size > limit || std::char_traits<char>::length(value) != size) luaL_argerror(L, i, "invalid text");
+    return value;
+}
+
+int log(lua_State* L)
+{
+    auto& s = instance(L);
+    const char* value = textArg(L, 1, 2048);
+    if (++s.logs > 32) luaL_error(L, "log limit exceeded");
+    s.host->log(s.host->context, value);
+    return 0;
+}
+
+int config(lua_State* L)
+{
+    const auto* host = instance(L).host;
+    lua_pushstring(L, host->get_config(host->context, textArg(L, 1, 96), textArg(L, 2, 96)));
+    return 1;
+}
+
+void uintField(lua_State* L, const char* key, uint32_t value)
+{
+    lua_pushunsigned(L, value);
+    lua_setfield(L, -2, key);
+}
+
+int lookupForm(lua_State* L)
+{
+    VibForm form{};
+    if (!instance(L).host->lookup_form(textArg(L, 1, 255), integer(L, 2), &form)) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 2);
+    uintField(L, "id", form.id);
+    uintField(L, "type", form.type);
+    return 1;
+}
+
+int readActor(lua_State* L)
+{
+    VibActorSnapshot actor{};
+    if (!instance(L).actors->read(integer(L, 1), &actor)) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 4);
+    uintField(L, "baseId", actor.base_id);
+    uintField(L, "cellId", actor.cell_id);
+    lua_pushnumber(L, actor.health);
+    lua_setfield(L, -2, "health");
+    lua_pushstring(L, actor.name);
+    lua_setfield(L, -2, "name");
+    return 1;
+}
+
+constexpr char ActorViewType[] = "viblivion.actorView";
+
+const VibActorView& activeView(lua_State* L)
+{
+    auto* view = static_cast<VibActorView*>(luaL_checkudata(L, 1, ActorViewType));
+    auto& s = instance(L);
+    if (view->generation != (s.world ? s.world->current_generation() : s.actorQueries->current_generation())) luaL_error(L, "actor view expired");
+    return *view;
+}
+
+int viewCount(lua_State* L) { lua_pushunsigned(L, activeView(L).count); return 1; }
+
+const VibActiveActor& viewRow(lua_State* L)
+{
+    const auto& view = activeView(L);
+    const uint32_t i = integer(L, 2);
+    if (!i || i > view.count) luaL_argerror(L, 2, "index outside actor view");
+    return view.rows[i - 1];
+}
+
+int viewId(lua_State* L) { lua_pushunsigned(L, viewRow(L).id); return 1; }
+
+const char* const levels[] = {"High", "MiddleHigh", "MiddleLow", "Low", nullptr};
+const char* const kinds[] = {"Any", "NPC", "Creature", nullptr};
+const char* const nearbyKinds[] = {"Any", "NPC", "Creature", "Enemy", "Actor", nullptr};
+
+int viewRowValues(lua_State* L)
+{
+    const auto& row = viewRow(L);
+    lua_pushunsigned(L, row.id);
+    lua_pushunsigned(L, row.base_id);
+    lua_pushunsigned(L, row.cell_id);
+    lua_pushstring(L, row.process_level <= VIB_PROCESS_LOW ? levels[row.process_level] : "None");
+    lua_pushstring(L, row.kind ? kinds[row.kind] : "Object");
+    lua_pushnumber(L, row.x);
+    lua_pushnumber(L, row.y);
+    lua_pushnumber(L, row.z);
+    char signature[4];
+    for (unsigned i = 0; i < 4; ++i) signature[i] = char(row.record_type >> (i*8));
+    lua_pushlstring(L, signature, row.record_type ? 4 : 0);
+    return 9;
+}
+
+int queryActors(lua_State* L)
+{
+    VibActorQuery query{};
+    query.min_process = luaL_checkoption(L, 1, "Low", levels);
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        lua_getfield(L, 2, "kind");
+        query.kind = luaL_checkoption(L, -1, "Any", kinds);
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "baseId");
+        if (!lua_isnil(L, -1)) query.base_id = integer(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "cellId");
+        if (!lua_isnil(L, -1)) query.cell_id = integer(L, -1);
+        lua_pop(L, 1);
+    }
+    VibActorView view{};
+    if (!instance(L).actorQueries->query(&query, &view)) { lua_pushnil(L); return 1; }
+    *static_cast<VibActorView*>(lua_newuserdata(L, sizeof(view))) = view;
+    luaL_getmetatable(L, ActorViewType);
+    lua_setmetatable(L, -2);
+    return 1;
+}
+
+int nearby(lua_State* L)
+{
+    VibNearbyQuery q{};
+    q.radius = float(luaL_checknumber(L, 1));
+    if (!std::isfinite(q.radius) || q.radius < 0) luaL_argerror(L, 1, "expected nonnegative finite range");
+    q.min_process = VIB_PROCESS_ANY;
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        lua_getfield(L, 2, "kind");
+        q.kind = luaL_checkoption(L, -1, "Any", nearbyKinds);
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "minProcess");
+        if (!lua_isnil(L, -1)) q.min_process = luaL_checkoption(L, -1, nullptr, levels);
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "type");
+        if (!lua_isnil(L, -1)) {
+            size_t n;
+            const char* t = luaL_checklstring(L, -1, &n);
+            if (n != 4) luaL_error(L, "expected a four-character record signature");
+            q.record_type = VIB_RECORD(t[0],t[1],t[2],t[3]);
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "centerId");
+        if (!lua_isnil(L, -1)) q.center_id = integer(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "baseId");
+        if (!lua_isnil(L, -1)) q.base_id = integer(L, -1);
+        lua_pop(L, 1);
+    }
+    VibActorView view{};
+    if (!instance(L).world->nearby(&q, &view)) { lua_pushnil(L); return 1; }
+    *static_cast<VibActorView*>(lua_newuserdata(L, sizeof(view))) = view;
+    luaL_getmetatable(L, ActorViewType);
+    lua_setmetatable(L, -2);
+    return 1;
+}
+
+int addScale(lua_State* L)
+{
+    const std::string channel = textArg(L, 1, 40);
+    uint32_t target;
+    if (channel == "playerSpellCost") target = VIB_PLAYER_SPELL_COST;
+    else if (channel == "playerStrengthCapacity") target = VIB_PLAYER_STRENGTH_CAPACITY;
+    else luaL_argerror(L, 1, "unknown gameplay target");
+    luaL_checktype(L, 2, LUA_TTABLE);
+    auto field = [&](const char* key) { lua_getfield(L, 2, key); return lua_gettop(L); };
+    VibScaleOption option{};
+    option.label = textArg(L, field("label"), 96);
+    option.suffix = textArg(L, field("suffix"), 12);
+    auto bounded = [&](const char* key) {
+        auto n = integer(L, field(key));
+        if (n > 100000) luaL_error(L, "option value out of range");
+        return static_cast<int32_t>(n);
+    };
+    option.minimum = bounded("minimum");
+    option.maximum = bounded("maximum");
+    option.step = bounded("step");
+    option.initial = bounded("initial");
+    option.factor_at_minimum = static_cast<float>(luaL_checknumber(L, field("factorAtMinimum")));
+    option.factor_at_maximum = static_cast<float>(luaL_checknumber(L, field("factorAtMaximum")));
+    auto& s = instance(L);
+    lua_pushboolean(L, s.gameplay->add_scale(s.host->context, target, &option));
+    return 1;
+}
+
+int addSetting(lua_State* L)
+{
+    const char* key = textArg(L, 1, 96);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    auto field = [&](const char* name) { lua_getfield(L, 2, name); return lua_gettop(L); };
+    auto number = [&](const char* name) {
+        double n = luaL_checknumber(L, field(name));
+        if (!(n >= -100000 && n <= 100000 && n == std::floor(n))) luaL_error(L, "invalid integer setting");
+        return static_cast<int32_t>(n);
+    };
+    VibSettingOption opt{};
+    opt.key = key;
+    opt.label = textArg(L, field("label"), 96);
+    opt.suffix = lua_isnil(L, field("suffix")) ? "" : textArg(L, -1, 12);
+    opt.minimum = number("minimum");
+    opt.maximum = number("maximum");
+    opt.step = number("step");
+    opt.initial = number("initial");
+    auto& s = instance(L);
+    lua_pushboolean(L, s.settings->add(s.host->context, &opt));
+    return 1;
+}
+
+int getSetting(lua_State* L)
+{
+    int32_t value;
+    auto& s = instance(L);
+    if (s.settings->get(s.host->context, textArg(L, 1, 96), &value)) lua_pushinteger(L, value);
+    else lua_pushnil(L);
+    return 1;
+}
+
+int readSave(lua_State* L)
+{
+    const auto* host = instance(L).host;
+    VibSaveData record{};
+    if (!host->get_save_data(host->context, &record)) { lua_pushnil(L); return 1; }
+    lua_pushunsigned(L, record.schema);
+    lua_pushlstring(L, reinterpret_cast<const char*>(record.data), record.size);
+    return 2;
+}
+
+int writeSave(lua_State* L)
+{
+    const auto* host = instance(L).host;
+    const uint32_t schema = integer(L, 1);
+    size_t size = 0;
+    const char* data = lua_isnoneornil(L, 2) ? nullptr : luaL_checklstring(L, 2, &size);
+    lua_pushboolean(L, size <= VIB_MOD_MAX_SAVE_BYTES && host->set_save_data(host->context, schema, data, static_cast<uint32_t>(size)));
+    return 1;
+}
+
+void pushModule(lua_State* L, const std::string& key)
+{
+    auto& s = instance(L);
+    auto found = s.modules.find(key);
+    if (found == s.modules.end()) luaL_error(L, "unknown module %s", key.c_str());
+    auto& mod = found->second;
+    if (mod.result == Loading) luaL_error(L, "cyclic require of %s", key.c_str());
+    if (mod.result == Failed) luaL_error(L, "module previously failed: %s", key.c_str());
+    if (mod.result > LUA_REFNIL) { lua_getref(L, mod.result); return; }
+    if (!s.starting) luaL_error(L, "import modules during activation: %s", key.c_str());
+    mod.result = Loading;
+    try {
+        const std::string chunk = "@" + key;
+        const auto bytecode = Luau::compile(mod.source);
+        if (luau_load(L, chunk.c_str(), bytecode.data(), bytecode.size(), 0)) lua_error(L);
+        lua_call(L, 0, 1);
+        if (lua_isnil(L, -1)) luaL_error(L, "module must return a value: %s", key.c_str());
+        mod.result = lua_ref(L, -1);
+    } catch (...) {
+        mod.result = Failed;
+        throw;
+    }
+}
+
+#include "Display.inl"
+
+int requireModule(lua_State* L)
+{
+    std::string name = textArg(L, 1, 256);
+    if (name == "viblivion.host" || (name == "viblivion.actors" && instance(L).actors) ||
+        (name == VIB_ACTIVITY_SERVICE_ID && instance(L).activity) ||
+        (name == VIB_ACTOR_DETAILS_SERVICE_ID && instance(L).details) ||
+        (name == VIB_OVERLAY_SERVICE_ID && instance(L).overlay) ||
+        (name == VIB_SHORTCUTS_SERVICE_ID && instance(L).shortcuts) ||
+        (name == VIB_WORLD_SERVICE_ID && instance(L).world) || (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay) || (name == VIB_SETTINGS_SERVICE_ID && instance(L).settings)) {
+        lua_getfield(L, LUA_REGISTRYINDEX, name.c_str());
+        return 1;
+    }
+    if (name.rfind("./", 0) != 0 && name.rfind("../", 0) != 0) luaL_error(L, "unknown host module or non-relative import: %s", name.c_str());
+    if (name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789./_-") != std::string::npos)
+        luaL_error(L, "invalid module path");
+    lua_Debug caller{};
+    // A protected import may have pcall between require and its source module.
+    for (int level = 1; ; ++level) {
+        if (!lua_getinfo(L, level, "s", &caller)) luaL_error(L, "require needs a Luau caller");
+        if (caller.source && *caller.source == '@') break;
+    }
+    const auto path = (fs::u8path(caller.source + 1).parent_path() / name).lexically_normal();
+    const auto key = path.generic_u8string();
+    if (key.empty() || key == ".." || key.rfind("../", 0) == 0) luaL_error(L, "import outside package");
+    pushModule(L, key);
+    return 1;
+}
+
+int initialize(lua_State* L)
+{
+    auto& s = instance(L);
+    luaL_openlibs(L);
+    for (const char* global : {"os", "debug", "getfenv", "setfenv", "collectgarbage", "newproxy", "print", "coroutine"}) {
+        lua_pushnil(L);
+        lua_setglobal(L, global);
+    }
+    bindDisplay(L);
+    const luaL_Reg host[] = {{"log", log}, {"config", config}, {"lookupForm", lookupForm},
+                             {"readSave", readSave}, {"writeSave", writeSave}, {nullptr, nullptr}};
+    lua_newtable(L);
+    luaL_register(L, nullptr, host);
+    lua_setreadonly(L, -1, true);
+    lua_setfield(L, LUA_REGISTRYINDEX, "viblivion.host");
+    if (s.settings) {
+        const luaL_Reg settings[] = {{"add", addSetting}, {"get", getSetting}, {nullptr, nullptr}};
+        lua_newtable(L);
+        luaL_register(L, nullptr, settings);
+        lua_setreadonly(L, -1, true);
+        lua_setfield(L, LUA_REGISTRYINDEX, VIB_SETTINGS_SERVICE_ID);
+    }
+    if (s.gameplay) {
+        lua_newtable(L);
+        lua_pushcfunction(L, addScale, "addScale");
+        lua_setfield(L, -2, "addScale");
+        lua_setreadonly(L, -1, true);
+        lua_setfield(L, LUA_REGISTRYINDEX, VIB_GAMEPLAY_SERVICE_ID);
+    }
+    if (s.world || s.actorQueries) {
+        luaL_newmetatable(L, ActorViewType);
+        const luaL_Reg methods[] = {{"count", viewCount}, {"__len", viewCount}, {"id", viewId},
+                           {"get", viewRowValues}, {nullptr, nullptr}};
+        luaL_register(L, nullptr, methods);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, -2, "__index");
+        lua_pushboolean(L, false);
+        lua_setfield(L, -2, "__metatable");
+        lua_setreadonly(L, -1, true);
+        lua_pop(L, 1);
+    }
+    if (s.world) {
+        lua_newtable(L);
+        lua_pushcfunction(L, nearby, "nearby");
+        lua_setfield(L, -2, "nearby");
+        lua_setreadonly(L, -1, true);
+        lua_setfield(L, LUA_REGISTRYINDEX, VIB_WORLD_SERVICE_ID);
+    }
+    if (s.actors) {
+        lua_newtable(L);
+        if (s.actorQueries) {
+            lua_pushcfunction(L, queryActors, "query");
+            lua_setfield(L, -2, "query");
+        }
+        lua_pushcfunction(L, readActor, "read");
+        lua_setfield(L, -2, "read");
+        lua_setreadonly(L, -1, true);
+        lua_setfield(L, LUA_REGISTRYINDEX, "viblivion.actors");
+    }
+    lua_pushcfunction(L, requireModule, "require");
+    lua_setglobal(L, "require");
+    luaL_sandbox(L);
+    pushModule(L, "main");
+    if (!lua_istable(L, -1)) luaL_error(L, "main must return a table");
+    lua_rawgetfield(L, -1, "onEvent");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_isfunction(L, -1)) luaL_error(L, "onEvent must be a function");
+        s.callback = lua_ref(L, -1);
+    }
+    lua_pop(L, 1);
+    lua_rawgetfield(L, -1, "onFrame");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_isfunction(L, -1)) luaL_error(L, "onFrame must be a function");
+        s.frameCallback = lua_ref(L, -1);
+    }
+    return 0;
+}
+
+int dispatch(lua_State* L)
+{
+    auto* event = static_cast<const VibEvent*>(lua_touserdata(L, 1));
+    lua_getref(L, instance(L).callback);
+    lua_createtable(L, 0, 4);
+    const char* kind = event->kind == VIB_EVENT_NEW_GAME ? "newGame" :
+                       event->kind == VIB_EVENT_GAME_LOADED ? "gameLoaded" : "healthDamage";
+    lua_pushstring(L, kind);
+    lua_setfield(L, -2, "kind");
+    if (event->kind == VIB_EVENT_HEALTH_DAMAGE) {
+        uintField(L, "actorId", event->actor_id);
+        uintField(L, "attackerId", event->attacker_id);
+        lua_pushnumber(L, event->damage);
+        lua_setfield(L, -2, "damage");
+    }
+    lua_call(L, 1, 0);
+    return 0;
+}
+
+bool run(Instance& s, lua_CFunction function, void* data, std::chrono::milliseconds budget)
+{
+    s.logs = 0;
+    s.timedOut = false;
+    s.deadline = Clock::now() + budget;
+    const int status = lua_cpcall(s.vm, function, data);
+    s.timedOut = s.timedOut || Clock::now() >= s.deadline;
+    if (status == 0 && !s.timedOut) return true;
+    size_t length = 0;
+    const char* error = status && lua_type(s.vm, -1) == LUA_TSTRING ? lua_tolstring(s.vm, -1, &length) : nullptr;
+    std::string message = s.timedOut ? "script execution deadline exceeded" :
+                          error ? std::string(error, (std::min)(length, size_t{2048})) : "script error";
+    s.host->log(s.host->context, message.c_str());
+    return false;
+}
+
+void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
+{
+    try {
+        auto s = std::make_unique<Instance>();
+        s->host = host;
+        s->settings = static_cast<const VibSettingsService*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 0, sizeof(VibSettingsService)));
+        s->gameplay = static_cast<const VibGameplayService*>(host->import_service(host->context, VIB_GAMEPLAY_SERVICE_ID, 1, 0, sizeof(VibGameplayService)));
+        s->actors = static_cast<const VibActorService*>(host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService)));
+        s->actorQueries = static_cast<const VibActorService11*>(host->import_service(host->context,
+            VIB_ACTORS_SERVICE_ID, 1, 1, sizeof(VibActorService11)));
+        s->activity = static_cast<const VibActivityService*>(host->import_service(host->context,
+            VIB_ACTIVITY_SERVICE_ID, 1, 0, sizeof(VibActivityService)));
+        s->details = static_cast<const VibActorDetailsService*>(host->import_service(host->context,
+            VIB_ACTOR_DETAILS_SERVICE_ID, 1, 0, sizeof(VibActorDetailsService)));
+        s->overlay = static_cast<const VibOverlayService*>(host->import_service(host->context,
+            VIB_OVERLAY_SERVICE_ID, 1, 0, sizeof(VibOverlayService)));
+        s->shortcuts = static_cast<const VibShortcutService*>(host->import_service(host->context,
+            VIB_SHORTCUTS_SERVICE_ID, 1, 0, sizeof(VibShortcutService)));
+        s->world = static_cast<const VibWorldService*>(host->import_service(host->context,
+            VIB_WORLD_SERVICE_ID, 1, 0, sizeof(VibWorldService)));
+        readSources(*s, fs::u8path(resources));
+        s->vm = lua_newstate(allocate, s.get());
+        if (!s->vm) throw std::runtime_error("could not allocate Luau VM");
+        lua_callbacks(s->vm)->userdata = s.get();
+        lua_callbacks(s->vm)->interrupt = interrupt;
+        if (!run(*s, initialize, nullptr, std::chrono::seconds(2))) return nullptr;
+        s->starting = false;
+        for (auto& entry : s->modules) std::string().swap(entry.second.source);
+        return s.release();
+    } catch (const std::exception& e) {
+        host->log(host->context, e.what());
+        return nullptr;
+    }
+}
+
+int VIB_MOD_CALL onEvent(void* context, const VibEvent* event)
+{
+    auto& s = *static_cast<Instance*>(context);
+    if (!LuauHandles(context,*event)) return 1;
+    return run(s, dispatch, const_cast<VibEvent*>(event), std::chrono::milliseconds(100));
+}
+
+void VIB_MOD_CALL destroy(void* context) { delete static_cast<Instance*>(context); }
+}
+
+bool LuauHandles(void* context, const VibEvent& event)
+{
+    return static_cast<Instance*>(context)->callback != LUA_NOREF &&
+        (event.kind == VIB_EVENT_NEW_GAME || event.kind == VIB_EVENT_GAME_LOADED ||
+         event.kind == VIB_EVENT_HEALTH_DAMAGE);
+}
+
+bool LuauHasFrame(void* context) { return static_cast<Instance*>(context)->frameCallback != LUA_NOREF; }
+
+bool LuauFrame(void* context)
+{
+    auto& s = *static_cast<Instance*>(context);
+    return run(s, [](lua_State* L) {
+        lua_getref(L, instance(L).frameCallback);
+        lua_call(L, 0, 0);
+        return 0;
+    }, nullptr, std::chrono::milliseconds(100));
+}
+
+const VibRuntimeService* LuauRuntime()
+{
+    static const VibRuntimeService service{create, onEvent, destroy};
+    return &service;
+}
+}

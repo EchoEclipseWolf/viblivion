@@ -3101,6 +3101,18 @@
 				>
 			</File>
 			<File
+				RelativePath="NativeMods\NativeMods.cpp"
+				>
+				<FileConfiguration
+					Name="Release GOG|Win32"
+					>
+					<Tool
+						Name="VCCLCompilerTool"
+						AdditionalOptions="/std:c++17"
+					/>
+				</FileConfiguration>
+			</File>
+			<File
 				RelativePath="OBSE\obse.cpp"
 				>
 				<FileConfiguration

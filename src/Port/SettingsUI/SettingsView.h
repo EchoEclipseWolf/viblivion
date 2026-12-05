@@ -4,6 +4,9 @@
 #include <vector>
 #include <cstdint>
 
+struct VibPanel;
+namespace NativeMods { struct MenuPackage; }
+
 namespace settingsui {
 struct Item {
     std::string label;
@@ -13,16 +16,23 @@ struct Item {
     std::function<bool()> enabled;
     std::string section;
 };
-enum class Action { None, Video, Audio, Close };
-enum class Key { Up, Down, Left, Right, Confirm, SwitchTab };
+enum class Action { None, Video, Audio, Mods, Close };
+enum class Key { Up, Down, Left, Right, Confirm, SwitchTab, PreviousTab };
 
+void ClearPanels();
+void SubmitPanel(const char* owner, const VibPanel& panel);
+bool WaitingForKey();
+void BindKey(unsigned chord);
 bool Open();
 void Close();
 bool IsOpen();
 bool IsVisible();
 void SetForeground(bool visible);
 void RefreshValues();
-void Populate(bool audio, const std::vector<Item>& items);
+void Populate(Action tab, const std::vector<Item>& items);
+using LogReader = std::vector<std::string> (*)(const std::string&);
+void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, LogReader logs, bool& preferModAssets);
+bool BackFromModLogs();
 void Navigate(Key key);
 void Pointer(float x, float y, bool down, float wheel, bool visible);
 Action TakeAction();

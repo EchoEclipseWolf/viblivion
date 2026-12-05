@@ -1,0 +1,48 @@
+/* The installed-package list and inspector follow Dusklight's mods window. */
+#rows.mod-list { flex: 0 0 33.333%; padding: 14dp; gap: 4dp; }
+#choices.mod-detail { padding: 20dp 24dp 24dp; gap: 12dp; }
+mod-entry { display: flex; flex-flow: row; align-items: flex-start; flex: 0 0 auto; padding: 10dp;
+    gap: 12dp; border: 1dp transparent; border-radius: 10dp; cursor: pointer; }
+mod-entry.current { border-color: rgba(var(--color-border-rgb), 48%); decorator: vertical-gradient(#211f14 #37311a); }
+mod-entry:hover, mod-entry:focus-visible { background-color: #29271b; }
+mod-entry.focused, .mod-action.focused, .mod-option.focused, .mod-back.focused { border-color: var(--color-accent); }
+mod-icon { display: block; flex: 0 0 48dp; width: 48dp; height: 48dp; line-height: 48dp; text-align: center;
+    border-radius: 8dp; background-color: #1d1c13; font-family: Mod Icons; font-size: 31dp; color: #837f6d; }
+mod-icon img { display: block; width: 48dp; height: 48dp; image-color: white; }
+mod-info { display: flex; flex-flow: column; flex: 1 1 0; min-width: 0; gap: 3dp; }
+mod-name, mod-title { display: block; font-family: Fira Sans Condensed; font-weight: bold; }
+mod-name { font-size: 20dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+mod-meta, mod-version, mod-summary, .action-hint { color: #a09c89; }
+mod-meta { display: block; font-size: 13dp; }
+mod-summary { display: block; font-size: 14dp; line-height: 1.3; max-height: 2.6em; overflow: hidden; }
+mod-status.active { color: var(--color-success); } mod-status.pending { color: var(--color-accent); }
+mod-status.failed { color: #e09276; }
+mod-toolbar { display: flex; align-items: center; gap: 6dp; }
+.mod-action, .mod-back { display: block; flex: 0 0 auto; width: 46dp; height: 46dp; line-height: 44dp;
+    padding: 0; text-align: center; font-family: Mod Icons; font-size: 24dp; border-radius: 14dp;
+    color: var(--color-text); background-color: var(--button-background); border: 1dp #625a3a; cursor: pointer; }
+.mod-action:hover, .mod-back:hover, .mod-adjust:hover { border-color: var(--color-accent); }
+.mod-action.unavailable { color: #686454; }
+.action-hint { display: block; flex: 1 1 0; font-size: 14dp; margin-left: 4dp; }
+mod-title { font-size: 28dp; } mod-version { font-family: Fira Sans; font-size: 16dp; font-weight: normal; }
+.mod-detail > mod-meta { font-size: 15dp; }
+mod-description { display: block; line-height: 1.45; font-size: 19dp; }
+.mod-option { justify-content: space-between; }
+.mod-option value { flex: 0 0 auto; }
+.mod-adjust { display: block; flex: 0 0 30dp; height: 28dp; line-height: 26dp; text-align: center;
+    padding: 0; font-size: 22dp; color: var(--color-text); border: 1dp #524e38; border-radius: 6dp; }
+mod-log-line { display: block; font-size: 15dp; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 768dp) { #rows.mod-list { padding: 6dp; flex-basis: 38%; } #choices.mod-detail { padding: 12dp; }
+    mod-entry { padding: 6dp; gap: 6dp; } mod-icon, mod-icon img { width: 32dp; height: 32dp; }
+    mod-icon { flex-basis: 32dp; line-height: 32dp; font-size: 24dp; } }
+
+.browsing-mods tab-bar { flex-basis: 44dp; }
+.browsing-mods tab { line-height: 42dp; }
+.browsing-mods #close { top: 0; height: 40dp; line-height: 40dp; }
+
+.browsing-mods window { background-color: #171710; decorator: horizontal-gradient(#161610 #1d1b14); }
+select-button.mod-option { justify-content: flex-start; }
+select-button.mod-option key { flex: 1 1 auto; }
+select-button.mod-option value { flex: 0 0 54dp; text-align: center; }
+
+select-button.mod-option.binding value { flex: 0 0 auto; text-align: right; }
