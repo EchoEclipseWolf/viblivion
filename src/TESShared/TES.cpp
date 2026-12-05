@@ -1209,8 +1209,8 @@ void TES::LoadInterior(TESObjectCELL* apNewInterior, const NiPoint3* apPos)
             ShowLoadingMenu(true, 0, 0);
         apNewInterior->AttachToWorld(pObjRoot);
         TESPathGrid* pGrid = apNewInterior->GetPathGrid();
-        if (pGrid && pGrid->LoadGrid() && TESPathGrid::GetDrawGridsFlag() && apNewInterior->GetAttached())
-            pGrid->ShowGrid();
+        if (pGrid)
+            pGrid->LoadGrid();
         apNewInterior->AttachModels(true);
         if (pModelLoader->IsFileQueuedForCell(apNewInterior))
             ShowLoadingMenu(true, 0, 0);
@@ -2711,8 +2711,8 @@ void TES::LoadGridCell(SInt32 aiGridX, SInt32 aiGridY, SInt32 aiCellX, SInt32 ai
             FpsUnlock::SubMark(FpsUnlock::SUB_GRID_LAND);
 #endif
             TESPathGrid* pGrid = pcell->GetPathGrid();
-            if (pGrid && pGrid->LoadGrid() && TESPathGrid::GetDrawGridsFlag() && pcell->GetAttached())
-                pGrid->ShowGrid();
+            if (pGrid)
+                pGrid->LoadGrid();
 #ifdef TES4_FPS_UNLOCK
             FpsUnlock::SubMark(FpsUnlock::SUB_GRID_PATHGRID);
 #endif
@@ -4217,7 +4217,6 @@ TES::TES(char* apPathname, NiNode* apRoot, NiNode* apLandRoot, Sky* apSky)
 // FUNCTION PC1.2.1 0x004424D0 XB1.2.1 0x8215D508 PC1.2 0x00442770 PC1.1 0x0043C370 PC1.0 0x0043C390 XB1.0 ?.
 void TES::UpdateCellAnimations(float afTime)
 {
-    if (TESPathGrid::GetDrawGridsFlag()) TESPathGrid::RefreshChangedBorders();
     TESObjectCELL* pcell = pInteriorCell;
     if (pcell) {
         BSWindModifier::SetWind(0.0f, 0.0f);

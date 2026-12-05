@@ -36,7 +36,6 @@ return {
 | `viblivion.activity` | `sample()` returns a frozen table with `seconds` and `rows`. Each row has `name`, `kind` (0 game script, 1 script runtime, 2 native), `formId`, `calls` and `selfNs`. Repeated reads in one VM reuse the same table until the sample changes. Copy rows into your own array to sort them. |
 | `viblivion.actor-details` | `inspect(id)` returns `name`, `level`, `health`, `magicka`, `fatigue`, `attributes` keyed by lowercase attribute name, `packageId`, `packageName` and `packageType`. `anchor(id)` returns three world coordinates. Both return nil for an unavailable reference. |
 | `viblivion.overlay` | `project(x, y, z)` returns two normalized coordinates or nil. `panel(id, x, y, above, title, caption, lines)` takes rows of `{label, value, optionalFraction}`. Set `above` to true for a tag above a projected point. |
-| `viblivion.debug-views` | Declare `viblivion.debug-views@1.0` and call `show("pathGrid")` from `onFrame` while the view should be visible. Returns true for an accepted request. Packages share the same world geometry. The engine releases it after a frame with no requests unless the console also owns the view. |
 | `viblivion.shortcuts` | `add(key, label, chord)` and `pressed(key)` return booleans. Add 256 for Shift, 512 for Ctrl and 1024 for Alt to the scan code. Players can edit bindings under F11 → Mods. |
 
 ## Reading and drawing navigation

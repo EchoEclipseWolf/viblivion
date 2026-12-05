@@ -143,13 +143,6 @@ int shortcutPressed(lua_State* L)
     return 1;
 }
 
-int showDebugView(lua_State* L)
-{
-    const char* view = textArg(L, 1, 64);
-    lua_pushboolean(L, std::strcmp(view, "pathGrid") == 0 && instance(L).debugViews->show(VIB_DEBUG_PATH_GRID));
-    return 1;
-}
-
 #include "WorldDraw.inl"
 
 void bindDisplay(lua_State* L)
@@ -165,14 +158,12 @@ void bindDisplay(lua_State* L)
     const luaL_Reg overlay[] = {{"project", projectPoint}, {"panel", showPanel}, {nullptr, nullptr}};
     const luaL_Reg inputs[] = {{"add", addShortcut}, {"pressed", shortcutPressed}, {nullptr, nullptr}};
     auto& s = instance(L);
-    const luaL_Reg debugViews[] = {{"show", showDebugView}, {nullptr, nullptr}};
     const luaL_Reg nav[] = {{"cells", pathCells}, {"read", pathRead}, {nullptr, nullptr}};
     const luaL_Reg edit[] = {{"setEdge", pathSetEdge}, {nullptr, nullptr}};
     const luaL_Reg draw[] = {{"group", drawGroup}, {"line", drawLine}, {"triangle", drawTriangle}, {nullptr, nullptr}};
     if (s.navigation) expose(VIB_NAVIGATION_SERVICE_ID, nav);
     if (s.navEdit) expose(VIB_NAVIGATION_EDIT_SERVICE_ID, edit);
     if (s.worldDraw) expose(VIB_WORLD_DRAW_SERVICE_ID, draw);
-    if (s.debugViews) expose(VIB_DEBUG_VIEWS_SERVICE_ID, debugViews);
     if (s.activity) expose(VIB_ACTIVITY_SERVICE_ID, activity);
     if (s.details) expose(VIB_ACTOR_DETAILS_SERVICE_ID, details);
     if (s.overlay) expose(VIB_OVERLAY_SERVICE_ID, overlay);

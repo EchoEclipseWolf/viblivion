@@ -43,7 +43,6 @@ Declare each required service in `mod.ini`, import its versioned table at initia
 | [`viblivion.navigation@1.0`](include/viblivion_navigation.h) | List attached cells and read their live path points, directed edges and linked references. Native indices are zero-based. The snapshot is borrowed for the current frame and shared across callers. |
 | [`viblivion.navigation-edit@1.0`](include/viblivion_navigation.h) | Change an actual connection between attached endpoints. A successful edit is visible in the next frame's snapshot. |
 | [`viblivion.world-draw@1.0`](include/viblivion_world_draw.h) | Begin a group with a package-local key and a revision. On a cache miss, append colored vertices in line pairs or triangle triples and call `finish`. Groups expire when omitted and are released on world unload or owner reload. |
-| [`viblivion.debug-views@1.0`](include/viblivion_debug_views.h) | Call `show(VIB_DEBUG_PATH_GRID)` in each frame that needs the loaded path grid. Returns 1 for an accepted request. All requesting packages and the console share the engine's world-space geometry. |
 | [`viblivion.shortcuts@1.0`](include/viblivion_overlay.h) | `add` registers an F11 row with a stable option key, display label and initial DIK scan code combined with modifier flags. `pressed` observes a press edge for the exact chord during a frame callback. |
 
 ## Try the live gameplay examples

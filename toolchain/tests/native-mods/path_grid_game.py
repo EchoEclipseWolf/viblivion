@@ -97,12 +97,13 @@ def exercise(game, stage):
         (stage / "Plugins.txt").write_text(plugins.rstrip() + "\n" + "\n".join(active) + "\n")
         steps = enter + ["capture:before", "key:41", "wait:0.5", "capture:visible"]
         if name == ADD:
+            # TPG samples the native graph on activation. Toggle it afresh for each console capture.
             steps += ["con:SetPathEdgeExists 0 1 0", "wait:0.4", "capture:cut",
                       "con:SetPathEdgeExists 0 1 1", "wait:0.4", "capture:restored",
                       "key:42", "wait:0.5", "capture:modCut",
                       "key:42", "wait:0.5", "capture:modRestored",
                       "key:42", "con:tpg", "key:41", "wait:0.4", "capture:consoleCut",
-                      "key:42", "wait:0.4", "capture:console", "con:tpg"]
+                      "con:tpg", "key:42", "con:tpg", "wait:0.4", "capture:console", "con:tpg"]
         elif name == OVERRIDE:
             steps += ["key:42", "wait:0.5", "capture:triangleCut", "key:42", "wait:0.5",
                       "capture:triangleRestored", "key:41"]

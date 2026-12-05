@@ -14,7 +14,6 @@ struct DisplayHooks {
     void (*clear)();
     void (*panel)(const char* owner, const VibPanel&);
     bool (*pressed)(uint32_t chord);
-    void (*showPathGrid)(bool visible) = nullptr;
     void (*scanNavigation)(NavigationSnapshot&) = nullptr;
     void* (*buildGeometry)(const std::vector<VibDrawVertex>& lines, const std::vector<VibDrawVertex>& triangles) = nullptr;
     void (*dropGeometry)(void*) = nullptr;

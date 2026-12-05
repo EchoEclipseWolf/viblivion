@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copytree(examples.parents[1] / "luau/examples" / name, stage / "native-mods" / name)
     pkg = stage / "native-mods" / "reader"
     (pkg / "res").mkdir(parents=True)
-    imports = ("activity", "shortcuts", "overlay", "actor-details", "debug-views", "navigation", "world-draw")
+    imports = ("activity", "shortcuts", "overlay", "actor-details", "navigation", "world-draw")
     (pkg / "mod.ini").write_text(
         "id=test.reader\nversion=1.0\nruntime=viblivion.luau@1.0\n" +
         "".join(f"requires_service=viblivion.{module}@1.0\n" for module in imports)
@@ -29,17 +29,14 @@ local keys = require("viblivion.shortcuts")
 local overlay = require("viblivion.overlay")
 local details = require("viblivion.actor-details")
 assert(keys.add("read", "Read sample", 0x3c))
-local views = require("viblivion.debug-views")
 local nav = require("viblivion.navigation")
 local draw = require("viblivion.world-draw")
 assert(not pcall(require, "viblivion.navigation-edit"))
-assert(not views.show("pathGrid")) -- frame callbacks only
 assert(keys.add("grid", "Second grid viewer", 0x40))
 local grid = false
 return {onFrame = function()
     if keys.pressed("grid") then grid = not grid end
     if grid then
-        assert(views.show("pathGrid") and not views.show("unknown"))
         assert(nav.cells()[1].id == 42 and nav.cells()[1].pointSlots == 2)
         local page = nav.read(42, 2, 1)
         assert(page.points[1] == nil and page.points[2].preferred)

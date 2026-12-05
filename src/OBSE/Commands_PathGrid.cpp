@@ -252,12 +252,7 @@ int SetAttachedPathEdge(UInt32 cell, UInt32 point, UInt32 other, UInt32 target, 
     auto* grid = a->GetPathGrid();
     auto* dest = b->GetPathGrid();
     if (!grid || !dest || grid->GetDelete() || dest->GetDelete()) return 0;
-    bool changed = SetGridEdge(grid, UInt16(point), UInt16(target), enabled, dest);
-    if (changed) {
-        grid->RefreshDrawnGrid();
-        if (dest != grid) dest->RefreshDrawnGrid();
-    }
-    return changed;
+    return SetGridEdge(grid, UInt16(point), UInt16(target), enabled, dest);
 }
 
 static TESObjectREFR* GetLinkedRef(TESPathGrid* grid, TESPathGridPoint* pt)
@@ -331,10 +326,7 @@ static bool Cmd_SetPathNodeDisabled_Execute(COMMAND_ARGS)
 		TESPathGridPoint* pt = GridPoint(node.GetParentGrid(), node.GetIndex());
 		if (pt) {
 			// ###TODO: game may or may not want disabled nodes removed from the quick lookup table
-			if (pt->IsDisabled() != (bDisable != 0)) {
-				pt->SetDisabled(bDisable != 0);
-				node.GetParentGrid()->RefreshDrawnGrid();
-			}
+			pt->SetDisabled(bDisable ? true : false);
 			result = 1.0;
 		}
 	}
@@ -488,10 +480,7 @@ static bool Cmd_SetPathEdgeExists_Execute(COMMAND_ARGS)
 
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &nodeA, &nodeB, &bEnableEdge)) {
 		TESPathGrid* grid = nodeA.GetParentGrid();
-		TESPathGrid* other = nodeB.GetParentGrid();
-		if (grid && other && SetGridEdge(grid, nodeA.GetIndex(), nodeB.GetIndex(), bEnableEdge != 0, other)) {
-			grid->RefreshDrawnGrid();
-			if (other != grid) other->RefreshDrawnGrid();
+		if (grid && SetGridEdge(grid, nodeA.GetIndex(), nodeB.GetIndex(), bEnableEdge ? true : false, nodeB.GetParentGrid())) {
 			result = 1.0;
 		}
 	}

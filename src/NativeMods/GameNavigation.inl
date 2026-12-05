@@ -1,5 +1,6 @@
 #include "NativeMods/Navigation.h"
 #include "OBSE/Access.h"
+#include "TESShared/TESPathGrid.h"
 #include "TESShared/TESPathGridPoint.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiCriticalSection.h"
 #include <unordered_map>

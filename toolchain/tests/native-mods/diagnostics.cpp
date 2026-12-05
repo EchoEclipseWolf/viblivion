@@ -105,10 +105,9 @@ void measureScopes(const char* state)
 
 int runDiagnostics()
 {
-    static std::vector<bool> gridChanges;
     static const DisplayHooks hooks{
         {inspect, anchor}, project, [] { cards.clear(); }, collect, [](uint32_t key) { return key == chord; },
-        [](bool visible) { gridChanges.push_back(visible); }, scanNavigation,
+        scanNavigation,
         [](const std::vector<VibDrawVertex>& lines, const std::vector<VibDrawVertex>& triangles) -> void* {
             ++meshes;
             require(triangles.size() == 48 && triangles[0].rgb == 0xff0000 && triangles[24].rgb == 0xff,
@@ -127,11 +126,11 @@ int runDiagnostics()
           [](uint32_t id, VibActorSnapshot* out) { out->cell_id = 42; return int(id == 0x14); },
           nullptr, scan, nullptr, &hooks);
     tick();
-    require(gridChanges.empty() && !navScans && !meshes, "hidden viewer is dormant");
+    require(!navScans && !meshes, "hidden viewer is dormant");
     tick(0x41);
-    require(meshes == 1 && yellowVertices == 2 && gridChanges.empty(), "viewer uses only generic geometry");
-    tick(0x40); // second package reads the same snapshot and requests the legacy console-style view
-    require(navScans == 2 && meshes == 1 && gridChanges == std::vector<bool>{true}, "shared read, retained mesh");
+    require(meshes == 1 && yellowVertices == 2, "viewer uses only generic geometry");
+    tick(0x40); // second package reads the same snapshot
+    require(navScans == 2 && meshes == 1, "shared read, retained mesh");
     tick(0x42); // independent editing mod cuts the edge
     tick();
     require(!edgePresent && !yellowVertices && meshes == 2 && drops == 1, "live edit invalidates one cell");
@@ -139,9 +138,8 @@ int runDiagnostics()
     tick();
     require(edgePresent && yellowVertices == 2 && meshes == 3, "independent mod restores edge");
     tick(0x41);
-    require(drops == 3 && gridChanges.size() == 1, "hiding package-owned geometry preserves legacy view");
+    require(drops == 3, "hiding the viewer releases its geometry");
     tick(0x40);
-    require(gridChanges == std::vector<bool>{true, false}, "legacy view released");
     tick(0x41);
     Frame(false);
     tick();
