@@ -14,10 +14,11 @@ with tempfile.TemporaryDirectory() as tmp:
         pkg.mkdir(parents=True)
         shutil.copy2(binary, pkg)
         shutil.copy2(examples / name / "mod.ini", pkg)
-    shutil.copytree(examples.parents[1] / "luau/examples/path-grid-viewer", stage / "native-mods/path-grid-viewer")
+    for name in ("path-grid-viewer", "path-edge-probe"):
+        shutil.copytree(examples.parents[1] / "luau/examples" / name, stage / "native-mods" / name)
     pkg = stage / "native-mods" / "reader"
     (pkg / "res").mkdir(parents=True)
-    imports = ("activity", "shortcuts", "overlay", "actor-details", "debug-views")
+    imports = ("activity", "shortcuts", "overlay", "actor-details", "debug-views", "navigation", "world-draw")
     (pkg / "mod.ini").write_text(
         "id=test.reader\nversion=1.0\nruntime=viblivion.luau@1.0\n" +
         "".join(f"requires_service=viblivion.{module}@1.0\n" for module in imports)
@@ -29,12 +30,24 @@ local overlay = require("viblivion.overlay")
 local details = require("viblivion.actor-details")
 assert(keys.add("read", "Read sample", 0x3c))
 local views = require("viblivion.debug-views")
+local nav = require("viblivion.navigation")
+local draw = require("viblivion.world-draw")
+assert(not pcall(require, "viblivion.navigation-edit"))
 assert(not views.show("pathGrid")) -- frame callbacks only
 assert(keys.add("grid", "Second grid viewer", 0x40))
 local grid = false
 return {onFrame = function()
     if keys.pressed("grid") then grid = not grid end
-    if grid then assert(views.show("pathGrid") and not views.show("unknown")) end
+    if grid then
+        assert(views.show("pathGrid") and not views.show("unknown"))
+        assert(nav.cells()[1].id == 42 and nav.cells()[1].pointSlots == 2)
+        local page = nav.read(42, 2, 1)
+        assert(page.points[1] == nil and page.points[2].preferred)
+        assert(#page.edges == 0 or page.edges[1].from == 2)
+        local key = 42 * 65536
+        assert(not pcall(draw.group, key, 17, function() error("abort") end))
+        assert(draw.group(key, 18, function() end)) -- matching keys in different packages are independent
+    end
     if not keys.pressed("read") then return end
     local sample = assert(activity.sample())
     assert(activity.sample() == sample and table.isfrozen(sample.rows))

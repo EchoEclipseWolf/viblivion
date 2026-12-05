@@ -1,10 +1,13 @@
 #pragma once
 #include "../../sdk/native/include/viblivion_actor_details.h"
 #include "../../sdk/native/include/viblivion_overlay.h"
+#include "../../sdk/native/include/viblivion_world_draw.h"
+#include <vector>
 #include "../../sdk/native/include/viblivion_world.h"
 
 namespace NativeMods
 {
+class NavigationSnapshot;
 struct DisplayHooks {
     VibActorDetailsService details;
     decltype(VibOverlayService::project) project;
@@ -12,6 +15,10 @@ struct DisplayHooks {
     void (*panel)(const char* owner, const VibPanel&);
     bool (*pressed)(uint32_t chord);
     void (*showPathGrid)(bool visible) = nullptr;
+    void (*scanNavigation)(NavigationSnapshot&) = nullptr;
+    void* (*buildGeometry)(const std::vector<VibDrawVertex>& lines, const std::vector<VibDrawVertex>& triangles) = nullptr;
+    void (*dropGeometry)(void*) = nullptr;
+    int (*setPathEdge)(uint32_t, uint32_t, uint32_t, uint32_t, bool) = nullptr;
 };
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);

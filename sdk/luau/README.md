@@ -39,7 +39,19 @@ return {
 | `viblivion.debug-views` | Declare `viblivion.debug-views@1.0` and call `show("pathGrid")` from `onFrame` while the view should be visible. Returns true for an accepted request. Packages share the same world geometry. The engine releases it after a frame with no requests unless the console also owns the view. |
 | `viblivion.shortcuts` | `add(key, label, chord)` and `pressed(key)` return booleans. Add 256 for Shift, 512 for Ctrl and 1024 for Alt to the scan code. Players can edit bindings under F11 → Mods. |
 
-The [Path Grid Viewer](examples/path-grid-viewer/res/main.luau) binds F7 to show or hide the grid. Its red markers are ordinary points, blue markers are preferred paths, and yellow lines are connections. The game reads these from the currently loaded cells, including changes supplied by ESMs and ESPs.
+## Reading and drawing navigation
+
+The [Path Grid Viewer](examples/path-grid-viewer/res/main.luau) imports the read-only navigation service and the independent world drawing service. The [Path Edge Probe](examples/path-edge-probe/res/main.luau) imports navigation and its separate editing service. Add each service a package uses to its manifest as `requires_service = <service-id>@1.0`.
+
+| Module | API |
+| --- | --- |
+| `viblivion.navigation` | `cells()` lists attached cells that have a loaded path grid. Each entry has `id`, `gridId`, `revision` and `pointSlots`. `read(cellId[, firstSlot, count])` returns a package-local copy or nil. Point slots start at one and may have holes. |
+| `viblivion.navigation-edit` | `setEdge(cellId, from, otherCellId, to, enabled)` updates both endpoints of a live connection. Endpoints must be attached and distinct. Returns true when the graph changed. Changes are visible in the next frame's snapshot. |
+| `viblivion.world-draw` | `group(key, revision[, build])` retains a package-owned group for this frame. On a cache miss it invokes `build` if supplied. During the callback, call `line(a, b, rgb)` or `triangle(a, b, c, rgb)` with world-space Luau vectors and a 24-bit RGB color. Returns true if the group is ready. |
+
+A navigation page contains `points[slot]` with `position`, `preferred` and `disabled`, directed `edges` with `from`, `toCell`, `to` and destination `position`, and linked `references` with `point`, reference `id` and `position`. The page includes outgoing edges from its source slots even when the destination is in another attached cell. All readers share one native snapshot per requested frame. A cell keeps its revision until its graph changes.
+
+Call the drawing API from `onFrame`. A group disappears after a frame in which its package omits it. On world unload the host releases all groups. Geometry is depth-tested in the game scene. A key can be any exact nonnegative integer up to `2^53 - 1`. A group can contain up to 262,144 vertices. Each package can retain up to 2,048 groups and 1,048,576 vertices. The viewer builds at most six 256-slot pages per frame when entering a new area.
 
 ## Package-owned controls
 

@@ -15,3 +15,4 @@ extern CommandInfo kCommandInfo_GetPathNodeLinkedRef;
 
 extern CommandInfo kCommandInfo_GetPathNodesInRadius;
 extern CommandInfo kCommandInfo_GetPathNodesInRect;
+int SetAttachedPathEdge(UInt32 cell, UInt32 point, UInt32 other, UInt32 target, bool enabled);

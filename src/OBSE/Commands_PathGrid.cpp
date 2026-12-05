@@ -12,6 +12,7 @@
 #include "OBSE/Access.h"
 #include "TESShared/TESPathGrid.h"
 #include "TESShared/TESPathGridPoint.h"
+#include "Gamebryo2.0/CORELIBS/NiSystem/NiCriticalSection.h"
 #include <math.h>
 #include <set>
 #include <vector>
@@ -220,31 +221,43 @@ static bool SetExternalEdge(TESPathGrid* grid, UInt16 localID, TESPathGridPoint*
 	return true;
 }
 
-static bool SetGridEdge(TESPathGrid* grid, UInt16 localID, UInt16 targetID, bool bEnableEdge, TESPathGrid* targetGrid)
+static bool SetGridEdge(TESPathGrid* grid, UInt16 localID, UInt16 targetID, bool enabled, TESPathGrid* targetGrid)
 {
-	if (targetGrid != NULL && targetGrid != grid) {
-		TESPathGridPoint* a = GridPoint(grid, localID);
-		TESPathGridPoint* b = GridPoint(targetGrid, targetID);
-		if (SetExternalEdge(grid, localID, b, bEnableEdge)) {
-			if (SetExternalEdge(targetGrid, targetID, a, bEnableEdge)) {
-				// external edges also included in each node's own list of connected nodes
-				return SetPointEdgeEnabled(a, b, bEnableEdge) && SetPointEdgeEnabled(b, a, bEnableEdge);
-			}
-		}
+#if OBLIVION_VERSION >= OBLIVION_1_2_0214
+    struct Lock {
+        Lock() { TESPathGrid::PointArrayCrit.Lock(); }
+        ~Lock() { TESPathGrid::PointArrayCrit.Unlock(); }
+    } lock;
+#endif
+    TESPathGridPoint* a = GridPoint(grid, localID);
+    TESPathGridPoint* b = GridPoint(targetGrid, targetID);
+    if (!a || !b || a == b) return false;
+    bool changed = false;
+    if (grid != targetGrid) {
+        changed |= SetExternalEdge(grid, localID, b, enabled);
+        changed |= SetExternalEdge(targetGrid, targetID, a, enabled);
+    }
+    changed |= SetPointEdgeEnabled(a, b, enabled);
+    changed |= SetPointEdgeEnabled(b, a, enabled);
+    return changed;
+}
 
-		return false;
-	}
-
-	// both nodes are local to this grid
-	if (localID != targetID) {	// don't link a node to itself
-		TESPathGridPoint* a = GridPoint(grid, localID);
-		TESPathGridPoint* b = GridPoint(grid, targetID);
-		if (a && b) {
-			return SetPointEdgeEnabled(a, b, bEnableEdge) && SetPointEdgeEnabled(b, a, bEnableEdge);
-		}
-	}
-
-	return false;
+int SetAttachedPathEdge(UInt32 cell, UInt32 point, UInt32 other, UInt32 target, bool enabled)
+{
+    if (point > 0xffff || target > 0xffff) return 0;
+    auto* a = dynamic_cast<TESObjectCELL*>(LookupFormByID(cell));
+    auto* b = dynamic_cast<TESObjectCELL*>(LookupFormByID(other));
+    if (!a || !b || !a->GetAttached() || !b->GetAttached() ||
+        (a != b && (!a->GetWorldSpace() || a->GetWorldSpace() != b->GetWorldSpace()))) return 0;
+    auto* grid = a->GetPathGrid();
+    auto* dest = b->GetPathGrid();
+    if (!grid || !dest || grid->GetDelete() || dest->GetDelete()) return 0;
+    bool changed = SetGridEdge(grid, UInt16(point), UInt16(target), enabled, dest);
+    if (changed) {
+        grid->RefreshDrawnGrid();
+        if (dest != grid) dest->RefreshDrawnGrid();
+    }
+    return changed;
 }
 
 static TESObjectREFR* GetLinkedRef(TESPathGrid* grid, TESPathGridPoint* pt)

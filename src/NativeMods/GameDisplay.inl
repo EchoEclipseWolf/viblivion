@@ -66,12 +66,16 @@ static bool ShortcutPressed(uint32_t chord)
            (chord & ~255u) == NativeMods::modifierMask(keys) && !settingsui::IsOpen() &&
            !Interface::IsConsoleVisible();
 }
+#include "GameNavigation.inl"
+#include "GameWorldDraw.inl"
+#include "OBSE/Commands_PathGrid.h"
 static const NativeMods::DisplayHooks gameDisplay{{InspectActor, ActorAnchor},
                                                   ProjectPoint,
                                                   settingsui::ClearPanels,
                                                   settingsui::SubmitPanel,
                                                   ShortcutPressed,
-                                                  TESPathGrid::SetModDrawGrids};
+                                                  TESPathGrid::SetModDrawGrids, ScanNavigation, BuildWorldGeometry,
+                                                  DropWorldGeometry, SetAttachedPathEdge};
 static auto* displayHooks = &gameDisplay;
 #else
 static const NativeMods::DisplayHooks* displayHooks = nullptr;

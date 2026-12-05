@@ -6,6 +6,8 @@
 #include "../../../sdk/native/include/viblivion_gameplay.h"
 #include "../../../sdk/native/include/viblivion_settings.h"
 #include "../../../sdk/native/include/viblivion_world.h"
+#include "../../../sdk/native/include/viblivion_navigation.h"
+#include "../../../sdk/native/include/viblivion_world_draw.h"
 #include "Luau/Compiler.h"
 #include "lua.h"
 #include "lualib.h"
@@ -50,6 +52,9 @@ struct Instance {
     const VibActivityService* activity = nullptr;
     const VibActorDetailsService* details = nullptr;
     const VibOverlayService* overlay = nullptr;
+    const VibNavigationService* navigation = nullptr;
+    const VibNavigationEditService* navEdit = nullptr;
+    const VibWorldDrawService* worldDraw = nullptr;
     const VibDebugViewService* debugViews = nullptr;
     const VibShortcutService* shortcuts = nullptr;
     const VibWorldService* world;
@@ -400,6 +405,9 @@ int requireModule(lua_State* L)
         (name == VIB_ACTIVITY_SERVICE_ID && instance(L).activity) ||
         (name == VIB_ACTOR_DETAILS_SERVICE_ID && instance(L).details) ||
         (name == VIB_OVERLAY_SERVICE_ID && instance(L).overlay) ||
+        (name == VIB_NAVIGATION_SERVICE_ID && instance(L).navigation) ||
+        (name == VIB_NAVIGATION_EDIT_SERVICE_ID && instance(L).navEdit) ||
+        (name == VIB_WORLD_DRAW_SERVICE_ID && instance(L).worldDraw) ||
         (name == VIB_DEBUG_VIEWS_SERVICE_ID && instance(L).debugViews) ||
         (name == VIB_SHORTCUTS_SERVICE_ID && instance(L).shortcuts) ||
         (name == VIB_WORLD_SERVICE_ID && instance(L).world) || (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay) || (name == VIB_SETTINGS_SERVICE_ID && instance(L).settings)) {
@@ -549,6 +557,12 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
             VIB_ACTIVITY_SERVICE_ID, 1, 0, sizeof(VibActivityService)));
         s->details = static_cast<const VibActorDetailsService*>(host->import_service(host->context,
             VIB_ACTOR_DETAILS_SERVICE_ID, 1, 0, sizeof(VibActorDetailsService)));
+        s->navigation = static_cast<const VibNavigationService*>(host->import_service(host->context,
+            VIB_NAVIGATION_SERVICE_ID, 1, 0, sizeof(VibNavigationService)));
+        s->navEdit = static_cast<const VibNavigationEditService*>(host->import_service(host->context,
+            VIB_NAVIGATION_EDIT_SERVICE_ID, 1, 0, sizeof(VibNavigationEditService)));
+        s->worldDraw = static_cast<const VibWorldDrawService*>(host->import_service(host->context,
+            VIB_WORLD_DRAW_SERVICE_ID, 1, 0, sizeof(VibWorldDrawService)));
         s->debugViews = static_cast<const VibDebugViewService*>(host->import_service(host->context,
             VIB_DEBUG_VIEWS_SERVICE_ID, 1, 0, sizeof(VibDebugViewService)));
         s->overlay = static_cast<const VibOverlayService*>(host->import_service(host->context,

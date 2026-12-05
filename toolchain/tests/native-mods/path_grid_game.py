@@ -99,9 +99,15 @@ def exercise(game, stage):
         if name == ADD:
             steps += ["con:SetPathEdgeExists 0 1 0", "wait:0.4", "capture:cut",
                       "con:SetPathEdgeExists 0 1 1", "wait:0.4", "capture:restored",
-                      "con:tpg", "key:41", "wait:0.4", "capture:console", "con:tpg"]
+                      "key:42", "wait:0.5", "capture:modCut",
+                      "key:42", "wait:0.5", "capture:modRestored",
+                      "key:42", "con:tpg", "key:41", "wait:0.4", "capture:consoleCut",
+                      "key:42", "wait:0.4", "capture:console", "con:tpg"]
+        elif name == OVERRIDE:
+            steps += ["key:42", "wait:0.5", "capture:triangleCut", "key:42", "wait:0.5",
+                      "capture:triangleRestored", "key:41"]
         else:
-            steps += ["key:41"]
+            steps += ["key:42", "key:41"]
         steps += ["wait:0.5", "capture:hidden", "quit"]
         prefix = name.removesuffix(".esp") + "_"
         steps = [s.replace("capture:", "capture:" + prefix) if s.startswith("capture:") else s for s in steps]
@@ -119,6 +125,18 @@ def exercise(game, stage):
             print(f"cut={cut} restored={restored} console={console}", flush=True)
             assert cut[0] > 1500 and cut[2] + 60 < on[2]
             assert restored[2] > cut[2] + 60 and console[0] > 1500
+            mod_cut, mod_restore = [colors(stage, prefix + s) for s in ("modCut", "modRestored")]
+            print(f"Independent Luau edit: cut={mod_cut} restored={mod_restore}", flush=True)
+            assert mod_cut[0] > 1500 and mod_cut[2] + 60 < restored[2]
+            assert mod_restore[0] > 1500 and mod_restore[2] > mod_cut[2] + 60
+            console_cut = colors(stage, prefix + "consoleCut")
+            assert console_cut[0] > 1500 and console[2] > console_cut[2] + 60
+        if name == OVERRIDE:
+            cut = colors(stage, prefix + "triangleCut")
+            restored = colors(stage, prefix + "triangleRestored")
+            print(f"Independent edit of override: cut={cut} restored={restored}", flush=True)
+            assert cut[1] > 1500 and off[2] + 60 < cut[2] < on[2] - 40
+            assert restored[1] > 1500 and restored[2] > cut[2] + 40
 
     # Keep the same request active through an interior/exterior transition in both directions.
     courtyard = ["con:cow AnvilWorld -48 -8", "wait:2", "con:player.setpos x -194790",
@@ -144,6 +162,7 @@ if __name__ == "__main__":
     pack = prepare(game, stage)
     (pack / "mod.ini").unlink()
     pack.rmdir()
-    package = Path(__file__).resolve().parents[3] / "sdk/luau/examples/path-grid-viewer"
-    shutil.copytree(package, stage / "native-mods/path-grid-viewer")
+    examples = Path(__file__).resolve().parents[3] / "sdk/luau/examples"
+    for name in ("path-grid-viewer", "path-edge-probe"):
+        shutil.copytree(examples / name, stage / "native-mods" / name)
     exercise(game, stage)

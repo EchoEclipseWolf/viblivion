@@ -150,6 +150,8 @@ int showDebugView(lua_State* L)
     return 1;
 }
 
+#include "WorldDraw.inl"
+
 void bindDisplay(lua_State* L)
 {
     auto expose = [L](const char* id, const luaL_Reg* lib) {
@@ -164,6 +166,12 @@ void bindDisplay(lua_State* L)
     const luaL_Reg inputs[] = {{"add", addShortcut}, {"pressed", shortcutPressed}, {nullptr, nullptr}};
     auto& s = instance(L);
     const luaL_Reg debugViews[] = {{"show", showDebugView}, {nullptr, nullptr}};
+    const luaL_Reg nav[] = {{"cells", pathCells}, {"read", pathRead}, {nullptr, nullptr}};
+    const luaL_Reg edit[] = {{"setEdge", pathSetEdge}, {nullptr, nullptr}};
+    const luaL_Reg draw[] = {{"group", drawGroup}, {"line", drawLine}, {"triangle", drawTriangle}, {nullptr, nullptr}};
+    if (s.navigation) expose(VIB_NAVIGATION_SERVICE_ID, nav);
+    if (s.navEdit) expose(VIB_NAVIGATION_EDIT_SERVICE_ID, edit);
+    if (s.worldDraw) expose(VIB_WORLD_DRAW_SERVICE_ID, draw);
     if (s.debugViews) expose(VIB_DEBUG_VIEWS_SERVICE_ID, debugViews);
     if (s.activity) expose(VIB_ACTIVITY_SERVICE_ID, activity);
     if (s.details) expose(VIB_ACTOR_DETAILS_SERVICE_ID, details);

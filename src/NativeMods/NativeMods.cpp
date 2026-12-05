@@ -54,6 +54,8 @@ void FinishLoad(bool success)
 #include "Shortcuts.h"
 #include <bitset>
 #include "NearbyQueries.h"
+#include "Navigation.h"
+#include <cmath>
 #include "ModSettings.h"
 #include "AssetOverrides.h"
 #include "../../sdk/native/include/viblivion_settings.h"
@@ -624,6 +626,13 @@ int VIB_MOD_CALL nearby(const VibNearbyQuery* query, VibActorView* out)
     return inEvent && query && nearbyQueries.query(scanWorldObjects, isGameEnemy, actorQueries.current(), *query, *out);
 }
 
+#include "WorldDraw.inl"
+
+int VIB_MOD_CALL setPathEdge(uint32_t cell, uint32_t point, uint32_t other, uint32_t target, int enabled)
+{
+    return inFrame && display->setPathEdge(cell, point, other, target, enabled != 0);
+}
+
 int VIB_MOD_CALL showDebugView(uint32_t view)
 {
     if (!inFrame || view != VIB_DEBUG_PATH_GRID) return 0;
@@ -899,6 +908,7 @@ bool reloadFramework(Package& root, std::set<std::string>& reloaded)
     }
     for (auto it = old.rbegin(); it != old.rend(); ++it) it->retire();
     for (auto* member : group) {
+        releaseGeometry(member);
         reloaded.insert(member->id);
         scanAssets(*member);
         report(member->id, "reloaded with framework " + root.id);
@@ -923,6 +933,7 @@ bool reload(Package& p)
     p.callbacks = {};
     activate(p);
     if (p.state == State::Active) {
+        releaseGeometry(&p);
         report(p.id, "reloaded");
         return true;
     }
@@ -1086,6 +1097,18 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         static const VibActorDetailsService details{inspectActor,actorAnchor};
         provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts);
         provide(VIB_OVERLAY_SERVICE_ID, overlay);
+        if (display->scanNavigation) {
+            static const VibNavigationService nav{listPathCells, readPathCell};
+            provide(VIB_NAVIGATION_SERVICE_ID, nav);
+        }
+        if (display->setPathEdge) {
+            static const VibNavigationEditService edit{setPathEdge};
+            provide(VIB_NAVIGATION_EDIT_SERVICE_ID, edit);
+        }
+        if (display->buildGeometry && display->dropGeometry) {
+            static const VibWorldDrawService draw{beginGroup, appendVertices, finishGroup, cancelGroup};
+            provide(VIB_WORLD_DRAW_SERVICE_ID, draw);
+        }
         if (display->showPathGrid) {
             static const VibDebugViewService debugViews{showDebugView};
             provide(VIB_DEBUG_VIEWS_SERVICE_ID, debugViews);
@@ -1326,6 +1349,8 @@ void PollShortcuts()
 
 void InvalidateActorViews()
 {
+    sweepGeometry(true);
+    navigation.clear();
     applyDebugViews(false);
     pendingKeys.reset();
     actorQueries.invalidate();
@@ -1342,8 +1367,12 @@ void Frame(bool worldReady)
         frameKeys = pendingKeys;
         pendingKeys.reset();
     }
+    navigationUsed = false;
+    navigation.nextFrame();
     pathGridRequested = false;
     if (!worldReady || frameListeners.empty()) {
+        sweepGeometry(true);
+        navigation.clear();
         applyDebugViews(false);
         resetActivity();
         return;
@@ -1356,12 +1385,18 @@ void Frame(bool worldReady)
         if (p->state != State::Active) continue;
         ActivityScope measure(p->instance ? VIB_ACTIVITY_LUAU : VIB_ACTIVITY_NATIVE,
                               p, 0, p->id.c_str());
+        drawingPackage = p;
         if (p->callbacks.on_frame) p->callbacks.on_frame();
         else if (p->instance && !LuauFrame(p->instance.get()))
             reject(*p, "script frame callback disabled for this session");
+        if (p->state != State::Active) releaseGeometry(p);
+        drawingPackage = nullptr;
+        builder.open = false;
     }
     inEvent = outer;
     inFrame = false;
+    sweepGeometry(false);
+    if (!navigationUsed) navigation.clear();
     applyDebugViews(pathGridRequested);
     if (!requested) resetActivity();
 }
