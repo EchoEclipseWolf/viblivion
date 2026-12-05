@@ -1,6 +1,6 @@
 # Native mod system progress
 
-**Current state, December 5, 2026.** The SDK includes independently switchable [script profiling and actor inspection](#live-diagnostics-on-windows-x64) with rebindable shortcuts. The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. The Windows game can refresh textures, equipped and placed meshes, eligible non-player rigs, buffered and streamed audio, and open menu presentation. C++ and Luau packages share active-actor and spatial query results every frame. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
+**Current state, December 5, 2026.** The SDK includes independently switchable [script profiling and actor inspection](#live-diagnostics-on-windows-x64) with rebindable shortcuts. The [Luau Path Grid Viewer](#path-grid-viewer) shows the active navigation graph. The Windows x64 game on `main` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. The Windows game can refresh textures, equipped and placed meshes, eligible non-player rigs, buffered and streamed audio, and open menu presentation. C++ and Luau packages share active-actor and spatial query results every frame. The F11 menu landed on `main` at `0754099`.
 
 ## Implemented
 
@@ -138,6 +138,16 @@ The benchmark alternated three visible and hidden periods with a fixed camera an
 ```powershell
 python toolchain/tests/native-mods/diagnostic_game.py build/native-mod-test/game build/native-mod-test/diagnostics-run --benchmark
 ```
+
+## Path Grid Viewer
+
+The source-only Luau package starts hidden. Press F7 during play or rebind it under F11 → Mods → Path Grid Viewer. Red points are ordinary path nodes. Blue points mark routes that actors prefer for travel. Yellow lines show the actual connections. The game uses its world-space marker meshes and lines, so size, perspective and occlusion come from the scene camera. [Luau package](../sdk/luau/examples/path-grid-viewer/res/main.luau) and [Construction Set guide](https://cs.uesp.net/wiki/Edit_Cell_Path_Grid)
+
+The host publishes `viblivion.debug-views@1.0`. A package requests the path grid for the current frame. Requests share geometry with other packages and the `TPG` console command. Attached cells supply their live `TESPathGrid`, including the winning PGRD record for the current load order. The renderer updates when cells stream, linked references enable or disable points, or OBSE changes an edge. The viewer writes no records to the save. [Service contract](../sdk/native/include/viblivion_debug_views.h) and [renderer](../src/TESShared/TESPathGrid.cpp)
+
+The Windows game regression generates disposable ESPs in TestingHall. It checks ordinary nodes added by one plugin, a later plugin's preferred nodes and replacement connections, a deleted grid, edits to a visible edge, independent console ownership, and travel between an interior and AnvilExterior02. The host regression exercises two packages requesting the same view through a world transition. Run `python toolchain/tests/native-mods/path_grid_game.py <portable-game> <new-output-directory>` with the current executable and the F11 Smoke save. [Game regression](../toolchain/tests/native-mods/path_grid_game.py) and [host regression](../toolchain/tests/native-mods/diagnostics.cpp)
+
+Verified on Windows x64 on December 5, 2026. All ten host tests passed. Four game launches covered the three plugin load orders and round-trip travel to Anvil. Removing the test edge left the red points visible and removed the yellow line. Restoring it brought the line back. The deleted grid remained empty when re-entering the interior with the viewer on.
 
 ## Next work
 

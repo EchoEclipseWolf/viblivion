@@ -264,6 +264,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004E7D10 XB1.2.1 0x82227E80 PC1.2 0x004E7B60 PC1.1 0x004DD650 PC1.0 0x004DD870 XB1.0 ?.
     static void ToggleDrawnGrids();
+    static void SetModDrawGrids(bool visible);
+    void RefreshDrawnGrid();
+    static void RefreshChangedBorders();
+    NiNode* GetDrawNode() const { return sp3Dnode; }
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004E76D0 XB1.2.1 0x82227F68 PC1.2 0x004E7520 PC1.1 0x004DCE60 PC1.0 0x004DD080 XB1.0 ?.
     static void SetDrawGridsFlag(bool abVal);

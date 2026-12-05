@@ -5,6 +5,7 @@
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/Package.h"
+#include "TESShared/TESPathGrid.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiCamera.h"
 #include "Port/SettingsUI/SettingsView.h"
 
@@ -69,7 +70,8 @@ static const NativeMods::DisplayHooks gameDisplay{{InspectActor, ActorAnchor},
                                                   ProjectPoint,
                                                   settingsui::ClearPanels,
                                                   settingsui::SubmitPanel,
-                                                  ShortcutPressed};
+                                                  ShortcutPressed,
+                                                  TESPathGrid::SetModDrawGrids};
 static auto* displayHooks = &gameDisplay;
 #else
 static const NativeMods::DisplayHooks* displayHooks = nullptr;

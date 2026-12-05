@@ -126,6 +126,7 @@
 #include "TESShared/MessageHandler.h"
 #include "SDK/BSMemory/CriticalSection.h"
 #include "SDK/BSMemory/MemoryHeap.h"
+#include <set>
 #include <stdexcept>
 #include <stdio.h>
 #include <stdlib.h>
@@ -903,11 +904,14 @@ void TESPathGrid::EnableLinkedPoints(TESObjectREFR* apRef, bool abEnable)
     if (LinkedPoints.GetAt(apRef, plist))
     {
         bool bmodifiedPoint = false;
+        bool changed = false;
         for (BSSimpleList<TESPathGridPoint*>* pNode = plist; pNode && !pNode->IsEmpty(); pNode = pNode->m_pkNext)
         {
+            changed |= pNode->m_item->IsDisabled() != !abEnable;
             pNode->m_item->SetDisabled(!abEnable);
             bmodifiedPoint = true;
         }
+        if (changed) RefreshDrawnGrid();
         if (!abEnable && bmodifiedPoint)
             ((TESForm*)pParentCell)->AddChange(0x1000000);
     }
@@ -1271,6 +1275,19 @@ void TESPathGrid::AddPointToGridPointMap(TESPathGridPoint* apPoint)
 // GLOBAL PC1.2.1 0x00B35F84 XB1.2.1 0x82AF13E7 PC1.2 0x00B35F84 PC1.1 0x00AF37C4 PC1.0 0x00ADB544 XB1.0 ?. Name src: OR PDB
 bool TESPathGrid::bDrawGrids;
 
+namespace {
+bool consoleDrawGrids, modDrawGrids;
+// Streamed cells can change another grid's connections on the loader thread.
+// Only form IDs cross threads. Scene nodes are rebuilt on the game thread.
+std::set<UInt32> changedBorderGrids;
+struct GridPointLock {
+#if OBLIVION_VERSION >= OBLIVION_1_2_0214
+    GridPointLock() { TESPathGrid::PointArrayCrit.Lock(); }
+    ~GridPointLock() { TESPathGrid::PointArrayCrit.Unlock(); }
+#endif
+};
+}
+
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004E7610 XB1.2.1 0x82226CF8 PC1.2 0x004E7460 PC1.1 0x004DD580 PC1.0 0x004DD7A0 XB1.0 ?.
 bool TESPathGrid::LoadGrid()
@@ -1278,8 +1295,6 @@ bool TESPathGrid::LoadGrid()
     if (IsLoaded())
     {
         LinkInterGridConnections();
-        if (TESPathGrid::bDrawGrids)
-            DrawGrid();
         return true;
     }
     TESFile* pfile = GetFile(-1)->GetThreadSafeFile();
@@ -1289,11 +1304,7 @@ bool TESPathGrid::LoadGrid()
         return false;
     bool bsuccess = LoadPointsAndConnections(pfile);
     if (bsuccess)
-    {
         LinkInterGridConnections();
-        if (TESPathGrid::bDrawGrids)
-            DrawGrid();
-    }
     return bsuccess;
 }
 
@@ -1380,11 +1391,15 @@ void TESPathGrid::LinkInterGridConnections()
             if (pconnpoint && pconnpoint != ppoint && pconngrid)
             {
                 if (!ppoint->IsConnectedTo(pconnpoint))
+                {
                     ppoint->GetConnections()->AddHead(pconnpoint);
+                    if (bDrawGrids) changedBorderGrids.insert(GetFormID());
+                }
                 if (!pconnpoint->IsConnectedTo(ppoint))
                 {
                     pconnpoint->GetConnections()->AddHead(ppoint);
                     pconngrid->AddInterGridConnection(pconnpoint, ppoint->GetCoord());
+                    if (bDrawGrids) changedBorderGrids.insert(pconngrid->GetFormID());
                 }
             }
             plastlist = plist;
@@ -1414,37 +1429,14 @@ void TESPathGrid::LinkInterGridConnections()
 // FUNCTION PC1.2.1 0x004E7D10 XB1.2.1 0x82227E80 PC1.2 0x004E7B60 PC1.1 0x004DD650 PC1.0 0x004DD870 XB1.0 ?.
 void TESPathGrid::ToggleDrawnGrids()
 {
-    TESPathGrid::SetDrawGridsFlag(!TESPathGrid::bDrawGrids);
-    if (tes->GetInterior())
-    {
-        TESPathGrid* pPathGrid = tes->GetInterior()->GetPathGrid();
-        if (pPathGrid)
-        {
-            if (TESPathGrid::bDrawGrids)
-                pPathGrid->DrawGrid();
-            else
-                pPathGrid->ClearGrid3D();
-        }
-        return;
-    }
-    for (int x = 0; x < uGridsToLoad.UInt(); x++)
-    {
-        for (int y = 0; y < uGridsToLoad.UInt(); y++)
-        {
-            TESObjectCELL* pCell = tes->GetGridCell(x, y)->pCell;
-            if (pCell)
-            {
-                TESPathGrid* pPathGrid = pCell->GetPathGrid();
-                if (pPathGrid)
-                {
-                    if (TESPathGrid::bDrawGrids)
-                        pPathGrid->DrawGrid();
-                    else
-                        pPathGrid->ClearGrid3D();
-                }
-            }
-        }
-    }
+    consoleDrawGrids = !consoleDrawGrids;
+    SetDrawGridsFlag(consoleDrawGrids || modDrawGrids);
+}
+
+void TESPathGrid::SetModDrawGrids(bool visible)
+{
+    modDrawGrids = visible;
+    SetDrawGridsFlag(consoleDrawGrids || modDrawGrids);
 }
 
 // Name src: OR PDB.
@@ -1458,20 +1450,38 @@ bool TESPathGrid::GetDrawGridsFlag()
 // FUNCTION PC1.2.1 0x004E76D0 XB1.2.1 0x82227F68 PC1.2 0x004E7520 PC1.1 0x004DCE60 PC1.0 0x004DD080 XB1.0 ?.
 void TESPathGrid::SetDrawGridsFlag(bool abVal)
 {
+    if (abVal && (!tes || !tes->GetRoot())) return;
     if (TESPathGrid::bDrawGrids == abVal)
         return;
-    TESPathGrid::bDrawGrids = abVal;
+    {
+        GridPointLock lock;
+        bDrawGrids = abVal;
+        changedBorderGrids.clear();
+    }
     if (abVal)
     {
         TESPathGrid::spRootDrawNode = new NiNode(0);
         TESPathGrid::spRootDrawNode->AttachProperty(TESPathGrid::GetVertexColorProperty());
         tes->GetRoot()->AttachChild(TESPathGrid::spRootDrawNode, true);
     }
-    else
+    else if (spRootDrawNode)
     {
-        tes->GetRoot()->DetachChild(TESPathGrid::spRootDrawNode);
+        if (NiNode* parent = spRootDrawNode->GetParent()) parent->DetachChild(spRootDrawNode);
         TESPathGrid::spRootDrawNode->RemoveAllChildren();
         TESPathGrid::spRootDrawNode = 0;
+    }
+    if (!tes) return;
+    auto update = [abVal](TESObjectCELL* cell) {
+        TESPathGrid* grid = cell ? cell->GetPathGrid() : nullptr;
+        if (!grid) return;
+        if (!abVal) grid->ClearGrid3D();
+        else if (cell->GetAttached()) grid->ShowGrid();
+    };
+    if (tes->GetInterior()) update(tes->GetInterior());
+    else if (auto* cells = tes->GetGridCellA()) {
+        for (UInt32 x = 0; x < cells->GetDimension(); ++x)
+            for (UInt32 y = 0; y < cells->GetDimension(); ++y)
+                if (auto* slot = cells->Get(x, y)) update(slot->pCell);
     }
 }
 
@@ -1492,13 +1502,30 @@ NiVertexColorProperty* TESPathGrid::GetVertexColorProperty()
 // FUNCTION PC1.2.1 0x004E5550 XB1.2.1 ? PC1.2 0x004E53A0 PC1.1 0x004DB410 PC1.0 0x004DB650 XB1.0 ?.
 void TESPathGrid::ShowGrid()
 {
-    if (sp3Dnode && TESPathGrid::spRootDrawNode)
+    if (!GetDelete() && IsLoaded() && spRootDrawNode &&
+        (!sp3Dnode || sp3Dnode->GetParent() != spRootDrawNode))
+        DrawGrid();
+}
+
+void TESPathGrid::RefreshChangedBorders()
+{
+    std::vector<UInt32> changed;
     {
-        TESPathGrid::spRootDrawNode->AttachChild(sp3Dnode, true);
-        TESPathGrid::spRootDrawNode->UpdateProperties();
-        TESPathGrid::spRootDrawNode->UpdateEffects();
-        TESPathGrid::spRootDrawNode->Update(0.0f, false);
+        GridPointLock lock;
+        if (changedBorderGrids.empty()) return;
+        changed.assign(changedBorderGrids.begin(), changedBorderGrids.end());
+        changedBorderGrids.clear();
     }
+    for (UInt32 id : changed)
+        if (auto* grid = dynamic_cast<TESPathGrid*>(TESForm::GetFormByNumericID(id)))
+            grid->RefreshDrawnGrid();
+}
+
+// Called from main-thread edits to a live grid. Hidden grids build on their next attachment.
+void TESPathGrid::RefreshDrawnGrid()
+{
+    if (sp3Dnode && sp3Dnode->GetParent() && spRootDrawNode && IsLoaded() && !GetDelete())
+        DrawGrid();
 }
 
 // Name src: OR PDB.
@@ -1515,7 +1542,17 @@ void TESPathGrid::UnLinkInterGridConnections()
             {
                 TESPathGridPoint* pPoint = pPointArray->m_pBase[pConnection->sPointIndex];
                 if (pPoint)
+                {
+                    if (bDrawGrids && pParentCell && pParentCell->GetWorldSpace())
+                    {
+                        TESPathGrid* neighbor = 0;
+                        TESPathGridPoint* remote = GetPointFromCoordWorld(&pConnection->ConnectionCoord,
+                            pParentCell->GetWorldSpace(), &neighbor, this);
+                        if (remote && neighbor && pPoint->IsConnectedTo(remote))
+                            changedBorderGrids.insert(neighbor->GetFormID());
+                    }
                     pPoint->BreakInterGridConnection(pConnection->ConnectionCoord);
+                }
             }
             pNode = pNode->m_pkNext;
         }
@@ -1760,6 +1797,8 @@ CLOSE_POINT::CLOSE_POINT()
 // FUNCTION PC1.2.1 0x004E71A0 XB1.2.1 0x82228140 PC1.2 0x004E6FF0 PC1.1 0x004DCFA0 PC1.0 0x004DD1C0 XB1.0 ?.
 void TESPathGrid::DrawGrid()
 {
+    GridPointLock lock;
+    changedBorderGrids.erase(GetFormID());
     if (sp3Dnode)
         ClearGrid3D();
     sp3Dnode = new NiNode(0);

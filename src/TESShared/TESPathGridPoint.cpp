@@ -434,9 +434,8 @@ void TESPathGridPoint::DrawPoint(TESPathGrid* apParentGrid, bool abDrawAllConnec
         pwire->SetWireframe(true);
         pPointNode->AttachProperty(pwire);
     }
-    NiNode* pParent = (NiNode*)((TESObjectREFR*)apParentGrid)->TESObjectREFR::GetObjectReference();
-    if (pParent)
-        ((NiNode*)((TESObjectREFR*)apParentGrid)->TESObjectREFR::GetObjectReference())->AttachChild(pPointNode, true);
+    if (NiNode* parent = apParentGrid->GetDrawNode())
+        parent->AttachChild(pPointNode, true);
 }
 
 // Name src: OR PDB.

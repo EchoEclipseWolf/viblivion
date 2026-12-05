@@ -1,4 +1,5 @@
 #include "../../../sdk/native/include/viblivion_overlay.h"
+#include "../../../sdk/native/include/viblivion_debug_views.h"
 #include "../../../sdk/native/include/viblivion_activity.h"
 #include "../../../sdk/native/include/viblivion_actor_details.h"
 #include "Runtime.h"
@@ -12,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -48,6 +50,7 @@ struct Instance {
     const VibActivityService* activity = nullptr;
     const VibActorDetailsService* details = nullptr;
     const VibOverlayService* overlay = nullptr;
+    const VibDebugViewService* debugViews = nullptr;
     const VibShortcutService* shortcuts = nullptr;
     const VibWorldService* world;
     const VibGameplayService* gameplay;
@@ -397,6 +400,7 @@ int requireModule(lua_State* L)
         (name == VIB_ACTIVITY_SERVICE_ID && instance(L).activity) ||
         (name == VIB_ACTOR_DETAILS_SERVICE_ID && instance(L).details) ||
         (name == VIB_OVERLAY_SERVICE_ID && instance(L).overlay) ||
+        (name == VIB_DEBUG_VIEWS_SERVICE_ID && instance(L).debugViews) ||
         (name == VIB_SHORTCUTS_SERVICE_ID && instance(L).shortcuts) ||
         (name == VIB_WORLD_SERVICE_ID && instance(L).world) || (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay) || (name == VIB_SETTINGS_SERVICE_ID && instance(L).settings)) {
         lua_getfield(L, LUA_REGISTRYINDEX, name.c_str());
@@ -545,6 +549,8 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
             VIB_ACTIVITY_SERVICE_ID, 1, 0, sizeof(VibActivityService)));
         s->details = static_cast<const VibActorDetailsService*>(host->import_service(host->context,
             VIB_ACTOR_DETAILS_SERVICE_ID, 1, 0, sizeof(VibActorDetailsService)));
+        s->debugViews = static_cast<const VibDebugViewService*>(host->import_service(host->context,
+            VIB_DEBUG_VIEWS_SERVICE_ID, 1, 0, sizeof(VibDebugViewService)));
         s->overlay = static_cast<const VibOverlayService*>(host->import_service(host->context,
             VIB_OVERLAY_SERVICE_ID, 1, 0, sizeof(VibOverlayService)));
         s->shortcuts = static_cast<const VibShortcutService*>(host->import_service(host->context,

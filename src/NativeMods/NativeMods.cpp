@@ -57,6 +57,7 @@ void FinishLoad(bool success)
 #include "ModSettings.h"
 #include "AssetOverrides.h"
 #include "../../sdk/native/include/viblivion_settings.h"
+#include "../../sdk/native/include/viblivion_debug_views.h"
 #include <deque>
 #include <mutex>
 #include <charconv>
@@ -85,6 +86,7 @@ void FinishLoad(bool success)
 namespace NativeMods {
 namespace {
 const DisplayHooks* display;
+bool pathGridRequested, pathGridVisible;
 std::vector<unsigned> chords;
 std::bitset<2048> pendingKeys, frameKeys;
 thread_local bool inFrame = false;
@@ -622,6 +624,20 @@ int VIB_MOD_CALL nearby(const VibNearbyQuery* query, VibActorView* out)
     return inEvent && query && nearbyQueries.query(scanWorldObjects, isGameEnemy, actorQueries.current(), *query, *out);
 }
 
+int VIB_MOD_CALL showDebugView(uint32_t view)
+{
+    if (!inFrame || view != VIB_DEBUG_PATH_GRID) return 0;
+    pathGridRequested = true;
+    return 1;
+}
+
+void applyDebugViews(bool visible)
+{
+    if (pathGridVisible == visible) return;
+    display->showPathGrid(visible);
+    pathGridVisible = visible;
+}
+
 int VIB_MOD_CALL sampleActivity(VibActivitySample* out)
 {
     if (!out || !inFrame) return 0;
@@ -1070,6 +1086,10 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         static const VibActorDetailsService details{inspectActor,actorAnchor};
         provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts);
         provide(VIB_OVERLAY_SERVICE_ID, overlay);
+        if (display->showPathGrid) {
+            static const VibDebugViewService debugViews{showDebugView};
+            provide(VIB_DEBUG_VIEWS_SERVICE_ID, debugViews);
+        }
         provide(VIB_ACTOR_DETAILS_SERVICE_ID, details);
     }
     lookupForm = formLookup;
@@ -1306,6 +1326,7 @@ void PollShortcuts()
 
 void InvalidateActorViews()
 {
+    applyDebugViews(false);
     pendingKeys.reset();
     actorQueries.invalidate();
     resetActivity();
@@ -1321,7 +1342,9 @@ void Frame(bool worldReady)
         frameKeys = pendingKeys;
         pendingKeys.reset();
     }
+    pathGridRequested = false;
     if (!worldReady || frameListeners.empty()) {
+        applyDebugViews(false);
         resetActivity();
         return;
     }
@@ -1339,6 +1362,7 @@ void Frame(bool worldReady)
     }
     inEvent = outer;
     inFrame = false;
+    applyDebugViews(pathGridRequested);
     if (!requested) resetActivity();
 }
 

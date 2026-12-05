@@ -11,6 +11,7 @@ struct DisplayHooks {
     void (*clear)();
     void (*panel)(const char* owner, const VibPanel&);
     bool (*pressed)(uint32_t chord);
+    void (*showPathGrid)(bool visible) = nullptr;
 };
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);

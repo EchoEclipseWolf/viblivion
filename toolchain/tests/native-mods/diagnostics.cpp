@@ -94,10 +94,25 @@ void measureScopes(const char* state)
 
 int runDiagnostics()
 {
+    static std::vector<bool> gridChanges;
     static const DisplayHooks hooks{
-        {inspect, anchor}, project, [] { cards.clear(); }, collect, [](uint32_t key) { return key == chord; }};
+        {inspect, anchor}, project, [] { cards.clear(); }, collect, [](uint32_t key) { return key == chord; },
+        [](bool visible) { gridChanges.push_back(visible); }};
     Start([](const char* s) { std::puts(s); }, nullptr, nullptr, nullptr, scan, nullptr, &hooks);
     tick();
+    require(gridChanges.empty(), "path grid starts hidden");
+    tick(0x41); // F7 in the shipped Luau viewer
+    tick(0x40); // another package requests the same view
+    tick(0x41);
+    tick();
+    require(gridChanges == std::vector<bool>{true}, "shared view remains visible without rebuilding");
+    tick(0x40);
+    require(gridChanges == std::vector<bool>{true, false}, "last reader releases the view");
+    tick(0x41);
+    Frame(false);
+    tick();
+    tick(0x41);
+    require(gridChanges == std::vector<bool>{true, false, true, false, true, false}, "world transition");
     measureScopes("hidden");
     require(!recording && cards.empty() && !scans && !inspections, "hidden should be dormant");
     tick(VIB_F10);
@@ -133,7 +148,7 @@ int runDiagnostics()
     tick();
     require(cards.size() == 1 && cards[0].first == "Native", "native callback inclusion");
     tick(VIB_SHIFT | VIB_F10);
-    require(cards.size() == 1 && cards[0].count < 10 && cards[0].caption.find("11-") != std::string::npos,
+    require(cards.size() == 1 && cards[0].count > 0 && cards[0].count <= 10 && cards[0].caption.find("11-") != std::string::npos,
             "pagination");
     tick(0x3c);
     require(cards.size() == 2, "Luau reads same completed window");

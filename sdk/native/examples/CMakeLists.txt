@@ -31,4 +31,7 @@ foreach(mod IN ITEMS framework journal spell-discount script-activity actor-insp
 endforeach()
 install(FILES spell-discount/icon.png DESTINATION native-mods/spell-discount)
 install(FILES journal/config.ini DESTINATION native-mods/journal)
-install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/strength-capacity" DESTINATION native-mods)
+install(DIRECTORY
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/strength-capacity"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/path-grid-viewer"
+    DESTINATION native-mods)

@@ -318,7 +318,10 @@ static bool Cmd_SetPathNodeDisabled_Execute(COMMAND_ARGS)
 		TESPathGridPoint* pt = GridPoint(node.GetParentGrid(), node.GetIndex());
 		if (pt) {
 			// ###TODO: game may or may not want disabled nodes removed from the quick lookup table
-			pt->SetDisabled(bDisable ? true : false);
+			if (pt->IsDisabled() != (bDisable != 0)) {
+				pt->SetDisabled(bDisable != 0);
+				node.GetParentGrid()->RefreshDrawnGrid();
+			}
 			result = 1.0;
 		}
 	}
@@ -472,7 +475,10 @@ static bool Cmd_SetPathEdgeExists_Execute(COMMAND_ARGS)
 
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &nodeA, &nodeB, &bEnableEdge)) {
 		TESPathGrid* grid = nodeA.GetParentGrid();
-		if (grid && SetGridEdge(grid, nodeA.GetIndex(), nodeB.GetIndex(), bEnableEdge ? true : false, nodeB.GetParentGrid())) {
+		TESPathGrid* other = nodeB.GetParentGrid();
+		if (grid && other && SetGridEdge(grid, nodeA.GetIndex(), nodeB.GetIndex(), bEnableEdge != 0, other)) {
+			grid->RefreshDrawnGrid();
+			if (other != grid) other->RefreshDrawnGrid();
 			result = 1.0;
 		}
 	}
