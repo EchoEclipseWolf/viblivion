@@ -12,9 +12,10 @@ struct Item {
     std::function<void(int)> change;
     std::function<bool()> enabled;
     std::string section;
+    std::string detail;
 };
-enum class Action { None, Video, Audio, Close };
-enum class Key { Up, Down, Left, Right, Confirm, SwitchTab };
+enum class Action { None, Video, Audio, Mods, Close };
+enum class Key { Up, Down, Left, Right, Confirm, SwitchTab, PreviousTab };
 
 bool Open();
 void Close();
@@ -22,7 +23,7 @@ bool IsOpen();
 bool IsVisible();
 void SetForeground(bool visible);
 void RefreshValues();
-void Populate(bool audio, const std::vector<Item>& items);
+void Populate(Action tab, const std::vector<Item>& items);
 void Navigate(Key key);
 void Pointer(float x, float y, bool down, float wheel, bool visible);
 Action TakeAction();

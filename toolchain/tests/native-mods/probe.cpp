@@ -34,10 +34,13 @@ static bool stage(const std::string& id, uint32_t schema, const std::vector<uint
     return NativeMods::StageRecord(schema, bytes.data(), static_cast<uint32_t>(bytes.size()));
 }
 
+int liveControls(const std::string& stage);
+
 int main(int argc, char** argv)
 {
     NativeMods::Start([](const char* line) { std::puts(line); }, lookup,
                       argc == 2 && !std::strcmp(argv[1], "no-actors") ? nullptr : readActor);
+    if (argc == 2 && !std::strncmp(argv[1], "controls-", 9)) return liveControls(argv[1]);
     if (argc == 2 && !std::strcmp(argv[1], "actors")) {
         NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
         player = {7, 0x200, 25.25f, "Second actor"};

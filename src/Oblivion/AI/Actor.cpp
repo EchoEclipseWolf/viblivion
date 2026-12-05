@@ -1,4 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/Actor.cpp).
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "NativeMods/ModSettings.h"
+#endif
 #include "BSShader/GethitShader.h"
 #ifdef TES4_OBSE
 #include "OBSE/Hooks.h"
@@ -1388,7 +1391,7 @@ void Actor::PerformOneRoundofCombat()
 bool Actor::IsOverEncumbered()
 {
     // Actor values 0 = strength, 0xB = encumbrance.
-    float capacity = GamePlayFormulas::GetActorMaxEncumbrance(GetActorFloatValue(ActorValue::STRENGTH));
+    float capacity = GetMaxEncumbrance();
     return GetActorValue(ActorValue::ENCUMBRANCE) > capacity;
 }
 
@@ -3966,6 +3969,15 @@ bool Actor::PutItemInReference(TESBoundObject* apObject, ExtraDataList* apExtra,
     return false;
 }
 
+static float CastingCost(Actor* caster, MagicItem* spell, float cost)
+{
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+    if (caster == pPlayer && spell->GetSpellType() == MagicSystem::SPELL)
+        return cost * NativeMods::GameplayScale(VIB_PLAYER_SPELL_COST);
+#endif
+    return cost;
+}
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x005FC890 XB1.2.1 0x82379CA8 PC1.2 0x005FC6D0 PC1.1 0x005EF110 PC1.0 0x005EF200 XB1.0 ?.
 void Actor::SpellCast(MagicItem* apSpellCast, bool abSuccess)
@@ -3989,7 +4001,7 @@ void Actor::SpellCast(MagicItem* apSpellCast, bool abSuccess)
     case MagicSystem::POISON:
         eaction = SA_CAST;
         eskill = effects->GetAssociatedSkill();
-        fmagickaModifier = abSuccess ? fcost : 0.0f;
+        fmagickaModifier = abSuccess ? CastingCost(this, apSpellCast, fcost) : 0.0f;
         fatigue = MagicFormulas::CalcFatigueCasting(fcost);
         break;
     case MagicSystem::POWER:
@@ -4969,7 +4981,7 @@ void Actor::UpdateTimedSystems(float afClockTime)
         }
         if ((pCurrentProcess->GetMoveMode() & 0x200) && pCurrentProcess && (pCurrentProcess->GetMoveMode() & 0xF))
         {
-            float maxEncumbrance = GamePlayFormulas::GetActorMaxEncumbrance(GetActorFloatValue(ActorValue::STRENGTH));
+            float maxEncumbrance = GetMaxEncumbrance();
             float ffatigueMod = CalcFatigueRun(GetActorValue(ActorValue::ENCUMBRANCE) / maxEncumbrance) * fdelta;
             double mult;
             switch (SkillLevel::GetSkillLevel(GetBaseActorValue(ActorValue::ATHLETICS)))
@@ -5355,12 +5367,20 @@ void Actor::StartCombat(Actor* apTarget, bool abForceCombat, bool abIsAggressor,
         Interface::PrintLine("%.20s is entering combat with %.20s!", GetFullName(), apTarget->GetFullName());
 }
 
+static float StrengthCapacity(Actor* actor, float strength)
+{
+    const float capacity = GamePlayFormulas::GetActorMaxEncumbrance(strength);
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+    if (actor == pPlayer) return capacity * NativeMods::GameplayScale(VIB_PLAYER_STRENGTH_CAPACITY);
+#endif
+    return capacity;
+}
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x005E0D20 XB1.2.1 0x82385A68 PC1.2 0x005E0B10 PC1.1 0x005D45D0 PC1.0 0x005D4750 XB1.0 ?.
 float Actor::GetMaxEncumbrance()
 {
-    float fMax = GamePlayFormulas::GetActorMaxEncumbrance(GetActorFloatValue(ActorValue::STRENGTH));
-    return fMax;
+    return StrengthCapacity(this, GetActorFloatValue(ActorValue::STRENGTH));
 }
 
 // Turns the actor to the player and plays a dialogue line.
@@ -10491,7 +10511,7 @@ bool Actor::CheckMoveMode(UInt16 asMovementFlags)
 // FUNCTION PC1.2.1 0x005E0970 XB1.2.1 ? PC1.2 0x005E0760 PC1.1 0x005D3710 PC1.0 0x005D38A0 XB1.0 ?.
 float Actor::GetSpellCost(MagicItem* apSpell)
 {
-    return apSpell->GetCost(this);
+    return CastingCost(this, apSpell, apSpell->GetCost(this));
 }
 
 // Name src: OR PDB.
@@ -13133,7 +13153,7 @@ void Actor::GetDerivedAttributeValues(ActorValue::Index aiWhich, float& afModifi
         afModifier = (float)Calc_ActorBaseFatigue(GetActorValue(ActorValue::STRENGTH), GetActorValue(ActorValue::ENDURANCE), GetActorValue(ActorValue::AGILITY), GetActorValue(ActorValue::WILLPOWER));
         return;
     case ActorValue::ENCUMBRANCE:
-        afModifier = GamePlayFormulas::GetActorMaxEncumbrance((float)GetActorValue(ActorValue::STRENGTH));
+        afModifier = StrengthCapacity(this, (float)GetActorValue(ActorValue::STRENGTH));
         return;
     }
 }
@@ -14159,7 +14179,7 @@ void PrintActorInfo(Actor* apActor, SInt32 aiLineHeight, SInt32* apY, SInt32* ap
         {
             if (i == 0xB)
                 sprintf(acBuffer, acFormat, ActorValue::GetActorValueName((ActorValue::Index)i), (double)apActor->GetActorFloatValue((ActorValue::Index)i),
-                    (SInt32)GamePlayFormulas::GetActorMaxEncumbrance(apActor->GetActorFloatValue(ActorValue::STRENGTH)));
+                    (SInt32)apActor->GetMaxEncumbrance());
             else
                 sprintf(acBuffer, acFormat, ActorValue::GetActorValueName((ActorValue::Index)i), (double)apActor->GetActorFloatValue((ActorValue::Index)i),
                     (SInt32)FloatFloor(apActor->GetBaseActorFloatValue((ActorValue::Index)i)));

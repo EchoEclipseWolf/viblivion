@@ -335,8 +335,8 @@ SInt32 SpellPurchaseMenu::CompareFunc(SpellItem* apA, SpellItem* apB)
     case 0:
         return _mbscmp((const unsigned char*)apA->GetFullName(), (const unsigned char*)apB->GetFullName()) * iDir;
     case 1:
-        iA = apA->GetCost(pPlayer);
-        iB = apB->GetCost(pPlayer);
+        iA = pPlayer->GetSpellCost(apA);
+        iB = pPlayer->GetSpellCost(apB);
         return (iA < iB ? -1 : iA > iB) * iDir;
     case 2:
         iA = apA->GetCost(pPlayer) * fSpellmakingGoldMult.uValue.f;
@@ -471,7 +471,7 @@ void SpellPurchaseMenu::UpdateSpellList()
             pnew->SetName(picon);
             pnew->Set(Tile::eUser3, pspell->GetFullName());
             SInt32 icost = (SInt32)pspell->GetCost(pPlayer);
-            pnew->Set(Tile::eUser5, (float)icost);
+            pnew->Set(Tile::eUser5, (float)(SInt32)pPlayer->GetSpellCost(pspell));
             SInt32 iMin = (SInt32)(icost * fSpellmakingGoldMult.uValue.f);
             float fBuy = pPlayer->GetBuyValuePercentage((Actor*)this->pActor);
             float fpercent = fBuy - pPlayer->ibuypercent * 0.01;

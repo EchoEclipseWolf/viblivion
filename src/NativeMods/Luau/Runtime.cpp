@@ -1,4 +1,5 @@
 #include "Runtime.h"
+#include "../../../sdk/native/include/viblivion_gameplay.h"
 #include "../../../sdk/native/include/viblivion_actors.h"
 #include "Luau/Compiler.h"
 #include "lua.h"
@@ -38,6 +39,7 @@ struct Module {
 struct Instance {
     const VibHost* host;
     const VibActorService* actors;
+    const VibGameplayService* gameplay;
     lua_State* vm = nullptr;
     size_t allocated = 0;
     std::map<std::string, Module> modules;
@@ -165,6 +167,34 @@ int readActor(lua_State* L)
     return 1;
 }
 
+int addScale(lua_State* L)
+{
+    const std::string channel = textArg(L, 1, 40);
+    uint32_t target;
+    if (channel == "playerSpellCost") target = VIB_PLAYER_SPELL_COST;
+    else if (channel == "playerStrengthCapacity") target = VIB_PLAYER_STRENGTH_CAPACITY;
+    else luaL_argerror(L, 1, "unknown gameplay target");
+    luaL_checktype(L, 2, LUA_TTABLE);
+    auto field = [&](const char* key) { lua_getfield(L, 2, key); return lua_gettop(L); };
+    VibScaleOption option{};
+    option.label = textArg(L, field("label"), 96);
+    option.suffix = textArg(L, field("suffix"), 12);
+    auto bounded = [&](const char* key) {
+        auto n = integer(L, field(key));
+        if (n > 100000) luaL_error(L, "option value out of range");
+        return static_cast<int32_t>(n);
+    };
+    option.minimum = bounded("minimum");
+    option.maximum = bounded("maximum");
+    option.step = bounded("step");
+    option.initial = bounded("initial");
+    option.factor_at_minimum = static_cast<float>(luaL_checknumber(L, field("factorAtMinimum")));
+    option.factor_at_maximum = static_cast<float>(luaL_checknumber(L, field("factorAtMaximum")));
+    auto& s = instance(L);
+    lua_pushboolean(L, s.gameplay->add_scale(s.host->context, target, &option));
+    return 1;
+}
+
 int readSave(lua_State* L)
 {
     const auto* host = instance(L).host;
@@ -212,7 +242,8 @@ void pushModule(lua_State* L, const std::string& key)
 int requireModule(lua_State* L)
 {
     std::string name = textArg(L, 1, 256);
-    if (name == "viblivion.host" || (name == "viblivion.actors" && instance(L).actors)) {
+    if (name == "viblivion.host" || (name == "viblivion.actors" && instance(L).actors) ||
+        (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay)) {
         lua_getfield(L, LUA_REGISTRYINDEX, name.c_str());
         return 1;
     }
@@ -246,6 +277,13 @@ int initialize(lua_State* L)
     luaL_register(L, nullptr, host);
     lua_setreadonly(L, -1, true);
     lua_setfield(L, LUA_REGISTRYINDEX, "viblivion.host");
+    if (s.gameplay) {
+        lua_newtable(L);
+        lua_pushcfunction(L, addScale, "addScale");
+        lua_setfield(L, -2, "addScale");
+        lua_setreadonly(L, -1, true);
+        lua_setfield(L, LUA_REGISTRYINDEX, VIB_GAMEPLAY_SERVICE_ID);
+    }
     if (s.actors) {
         lua_newtable(L);
         lua_pushcfunction(L, readActor, "read");
@@ -306,6 +344,7 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
     try {
         auto s = std::make_unique<Instance>();
         s->host = host;
+        s->gameplay = static_cast<const VibGameplayService*>(host->import_service(host->context, VIB_GAMEPLAY_SERVICE_ID, 1, 0, sizeof(VibGameplayService)));
         s->actors = static_cast<const VibActorService*>(host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService)));
         readSources(*s, fs::u8path(resources));
         s->vm = lua_newstate(allocate, s.get());

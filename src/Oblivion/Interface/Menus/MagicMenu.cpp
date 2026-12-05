@@ -656,8 +656,8 @@ SInt32 MagicMenu::SpellListCompareFn(SpellItem* apItem1, SpellItem* apItem2)
         iret = imult;
     else
     {
-        SInt32 i1 = (SInt32)apItem1->GetCost(pPlayer);
-        SInt32 i2 = (SInt32)apItem2->GetCost(pPlayer);
+        SInt32 i1 = (SInt32)pPlayer->GetSpellCost(apItem1);
+        SInt32 i2 = (SInt32)pPlayer->GetSpellCost(apItem2);
         if (i1 < i2)
             iret = -1;
         else if (i1 > i2)
@@ -1045,7 +1045,7 @@ void MagicMenu::UpdateList()
             sprintf(picon, "%s\\%s", "Icons", pPath);
             const char* pSpellName = pSpell->GetFullName();
             xname.Set(pSpellName, 0);
-            icost = (SInt32)static_cast<EffectItemList*>(pSpell)->GetCost(pPlayer);
+            icost = (SInt32)pPlayer->GetSpellCost(pSpell);
             bis_equiped = (MagicItem*)pSpell == pPlayer->GetSelectedSpell();
         }
         else if (pScroll)

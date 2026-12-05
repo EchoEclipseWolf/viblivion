@@ -70,9 +70,9 @@ std::vector<Item> items;
 std::vector<Rml::Element*> rowElements;
 std::vector<std::string> previousValues;
 float uiScale = 1.f;
-bool foreground = false, audio = false, mouseDown = false, mouseVisible = false;
+bool foreground = false, mouseDown = false, mouseVisible = false;
 int selected = -1, mouseX = 0, mouseY = 0;
-Action action = Action::None;
+Action action = Action::None, currentTab = Action::Video;
 
 void Select(int index, bool scroll)
 {
@@ -81,9 +81,12 @@ void Select(int index, bool scroll)
     selected = index;
     rowElements[index]->SetPseudoClass("selected", true);
     if (scroll) rowElements[index]->ScrollIntoView({Rml::ScrollAlignment::Nearest});
-    choices->SetInnerRML(items[index].stepper ?
+    const auto& detail = items[index].detail;
+    std::string markup = detail.empty() ? "" : "<p>" + Rml::StringUtilities::EncodeRml(detail) + "</p>";
+    markup += items[index].stepper ?
         "<section-heading>" + Rml::StringUtilities::EncodeRml(items[index].label) + "</section-heading>"
-        "<button class=\"choice\" id=\"less\">Decrease</button><button class=\"choice\" id=\"more\">Increase</button>" : "");
+        "<button class=\"choice\" id=\"less\">Decrease</button><button class=\"choice\" id=\"more\">Increase</button>" : "";
+    choices->SetInnerRML(markup);
 }
 void Change(int dir)
 {
@@ -98,6 +101,7 @@ class Listener final : public Rml::EventListener {
             const std::string& id = target->GetId();
             if (id == "video") { action = Action::Video; return; }
             if (id == "audio") { action = Action::Audio; return; }
+            if (id == "mods") { action = Action::Mods; return; }
             if (id == "close") { action = Action::Close; return; }
             if (id == "less" || id == "more") { Change(id == "less" ? -1 : 1); return; }
             int index = target->GetAttribute<int>("data-row", -1);
@@ -153,19 +157,20 @@ bool IsOpen() { return context != nullptr; }
 bool IsVisible() { return context && foreground; }
 void SetForeground(bool visible) { foreground = visible; }
 
-void Populate(bool audioTab, const std::vector<Item>& newItems)
+void Populate(Action tab, const std::vector<Item>& newItems)
 {
-    audio = audioTab;
+    currentTab = tab;
     items = newItems;
     selected = -1;
-    document->GetElementById("video")->SetPseudoClass("selected", !audio);
-    document->GetElementById("audio")->SetPseudoClass("selected", audio);
+    document->GetElementById("video")->SetPseudoClass("selected", tab == Action::Video);
+    document->GetElementById("audio")->SetPseudoClass("selected", tab == Action::Audio);
+    document->GetElementById("mods")->SetPseudoClass("selected", tab == Action::Mods);
     std::string markup, lastSection;
     for (int i = 0; i < int(items.size()); ++i) {
         const auto& section = items[i].section;
         if (i == 0 || section != lastSection) {
             markup += "<section-heading class=\"" + std::string(i ? "later" : "") + "\">"
-                + Rml::StringUtilities::EncodeRml(section.empty() ? (audio ? "Volume" : "Display") : section) + "</section-heading>";
+                + Rml::StringUtilities::EncodeRml(section.empty() ? (tab == Action::Audio ? "Volume" : "Display") : section) + "</section-heading>";
             lastSection = section;
         }
         markup += "<select-button data-row=\"" + std::to_string(i) + "\"><key>"
@@ -186,7 +191,12 @@ void Populate(bool audioTab, const std::vector<Item>& newItems)
 void Navigate(Key key)
 {
     if (!document) return;
-    if (key == Key::SwitchTab) { action = audio ? Action::Video : Action::Audio; return; }
+    if (key == Key::SwitchTab || key == Key::PreviousTab) {
+        const Action tabs[] = {Action::Video, Action::Audio, Action::Mods};
+        const int index = currentTab == Action::Video ? 0 : currentTab == Action::Audio ? 1 : 2;
+        action = tabs[(index + (key == Key::SwitchTab ? 1 : 2)) % 3];
+        return;
+    }
     if (items.empty()) return;
     if (key == Key::Down || key == Key::Up)
         Select(std::clamp(selected + (key == Key::Down ? 1 : -1), 0, int(items.size()) - 1), true);

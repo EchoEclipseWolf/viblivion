@@ -355,7 +355,7 @@ void EffectSettingMenu::DoIdle()
     {
         PlayerCharacter* player = pPlayer;
         float fcost = pSpellMakingMenu->pSpell->GetCost(player);
-        sprintf(strTemp, "%d", (SInt32)fcost);
+        sprintf(strTemp, "%d", (SInt32)player->GetSpellCost(pSpellMakingMenu->pSpell));
         this->pMenu->Set(Tile::eUser1, strTemp);
         sprintf(strTemp, "%d", (SInt32)(fSpellmakingGoldMult.Float() * fcost));
         this->pMenu->Set(Tile::eUser2, strTemp);

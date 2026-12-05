@@ -1,6 +1,6 @@
 # Native mod system progress
 
-**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. The next milestone is package status and enable/disable controls in F11. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
+**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 lists installed packages, explains rejected packages and supports live player spell-cost and Strength-capacity modifiers. Asset overrides are next. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
 
 ## Implemented
 
@@ -18,6 +18,8 @@
 | Native save data | Each package can read, replace or clear its versioned record in the existing OBSE co-save. Valid records survive missing packages. The loader stages new records until the game confirms a successful load. | [Co-save integration](../src/OBSE/InternalSerialization.cpp) and [SDK lifetimes and format](../sdk/native/README.md#per-save-data) |
 
 ## Verified
+
+- **F11 gameplay modifiers.** The C++ spell discount and Luau Strength multiplier are independent installed packages. F11 stages their controls until close. A virtual Xbox controller toggled both and adjusted their numeric values over an already-open inventory and spellbook in the Windows game. At 40 Strength, inventory capacity went from 2,000 to 200 with the Luau mod off, then to 2,200 at 11x. The open spellbook showed Heal Minor Wounds at 9 with a 50% discount, 19 with the package off and 4 at 75%. In separate casts on the same save, Soul Trap spent 12 magicka with the native mod off and 6 at its default 50% discount. The new package test covers rollback of a failed initializer, changed controls across restart, invalid edits, endpoints, and disabling and restoring a framework with a required consumer. [C++ example](../sdk/native/examples/spell-discount), [Luau example](../sdk/luau/examples/strength-capacity) and [regression test](../toolchain/tests/native-mods/live_controls.py)
 
 - **Luau in the Windows game.** The source-only journal and the native journal received events together in an isolated profile. Luau reported health 78 for the player and 3 for a spawned rat, matching Oblivion's console. After saving and restarting, Luau recovered visit count 2 and the player's saved health of 78. Its own config suppressed script damage logging while the native journal kept logging. New Game reported visit count 1, health 80 and a zero parent cell at character creation.
 - **Runtime and package tests.** The standalone Windows suites exercise nested relative imports, module caching and cycles, separate VMs, private binary save records, version and runtime-type checks, and a separately compiled C++ runtime. They cover syntax errors, allocation and source limits, an infinite loop at startup, and callback failure or timeout while healthy packages keep receiving events. The MSVC build helper fetched the hash-pinned source from a clean cache and built the interpreter and compiler. The game verification relinked the changed units with existing Debug game objects. [Regression tests](../toolchain/tests/native-mods/luau_packages.py) and [dependency pin](../src/NativeMods/Luau/CMakeLists.txt)
@@ -59,9 +61,8 @@ All eight medians rounded to 16.67 ms. With the DLLs active, the 95th percentile
 
 ## Next work
 
-1. **Show and manage installed packages in F11.** Expose package ID, version, runtime, active or rejected status and the reason. Persist enable/disable choices for the next launch and test their interaction with dependencies.
-2. **Integrate asset overrides.** Define precedence against loose files and BSAs. Live reload will also need explicit callback, service and resource lifetimes.
-3. **Finish platform verification.** Run the desktop SDK and full game on Linux and macOS when available. Linux testing is deferred. For Switch, the bundled interpreter is a candidate because it compiles source to VM bytecode and runs without a JIT or dynamic library. The current Switch build stubs mod startup and dispatch. To enable scripts there, separate package discovery from desktop library loading, root discovery under the port's SD game directory, register built-in services, and test the compiler, memory budget and save lifecycle on hardware. [Switch startup guard](../src/NativeMods/NativeMods.h) and [SD game directory](../src/Port/Switch/Horizon.cpp)
+1. **Integrate asset overrides.** Define precedence against loose files and BSAs. Live reload will also need explicit callback, service and resource lifetimes.
+2. **Finish platform verification.** Run the desktop SDK and full game on Linux and macOS when available. Linux testing is deferred. For Switch, the bundled interpreter is a candidate because it compiles source to VM bytecode and runs without a JIT or dynamic library. The current Switch build stubs mod startup and dispatch. To enable scripts there, separate package discovery from desktop library loading, root discovery under the port's SD game directory, register built-in services, and test the compiler, memory budget and save lifecycle on hardware. [Switch startup guard](../src/NativeMods/NativeMods.h) and [SD game directory](../src/Port/Switch/Horizon.cpp)
 
 ## Work log
 
@@ -72,3 +73,5 @@ All eight medians rounded to 16.67 ms. With the DLLs active, the 95th percentile
 - December 4, 2026 — switched native framework dependencies to service IDs and versions while retaining the package-qualified ABI. Re-ran the Windows SDK suite, real provider swap, incompatible-major case, co-save fixtures, New Game, OBSE scripts, ESP-order and frame-time checks.
 - December 4, 2026 — added and verified the first built-in game service. The combat journal reads actor snapshots through the same versioned import API used for community frameworks.
 - December 4, 2026 — bundled Luau, added runtime delegation and shipped a source-only combat journal example. Verified it beside the C++ journal through damage, save, reload and New Game on Windows.
+
+- December 4, 2026 — added F11 package controls, the versioned gameplay service and the two live gameplay examples. Verified with Windows CTest and a disposable in-game profile.

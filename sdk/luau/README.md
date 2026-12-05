@@ -2,6 +2,12 @@
 
 Copy the [combat journal](examples/combat-journal) directory to `native-mods/combat-journal` beside the running desktop game executable. Restart, load a save, and look for `example.script-journal: gameLoaded` in `obse.log`. The game compiles the source at activation. Players need only the package files and a game build with the runtime.
 
+## Strength carry capacity
+
+Copy the [Strength example](examples/strength-capacity) to `native-mods/strength-capacity` beside the executable. After startup, open **F11 → Mods → Strength Carry Capacity**. Set the multiplier from 1× to 20×, or toggle **Enabled on close**. Edits take effect together when F11 closes. With 40 Strength and the game's usual 5 capacity per point, 10× gives 2,000 capacity and turning the package off restores 200. Feather, Burden and carried item weights keep their own values.
+
+Its manifest declares `live = modifiers` and `requires_service = viblivion.gameplay@1.0`. In `res/main.luau`, import `require("viblivion.gameplay")`, call `addScale("playerStrengthCapacity", descriptor)` and return an empty table. The other supported target is `playerSpellCost`. The descriptor and default values are in the [example script](examples/strength-capacity/res/main.luau). The game retains the declarations and releases this package's VM after startup.
+
 ## A first package
 
 Place this `mod.ini` at the package root.

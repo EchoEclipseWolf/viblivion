@@ -14,6 +14,14 @@ cmake --install build/native-examples --config Release --prefix <staging-directo
 
 Copy the generated `native-mods/framework` and `native-mods/journal` directories beside the game executable under `native-mods`. Load a save and check `obse.log` for the two activation lines followed by the journal's world-entry message. The framework counts world entries and resolves the player's form. The journal imports the world service, calls whichever compatible framework supplies it, and logs observed health changes. The example projects link independently and share only their public headers.
 
+## Try the live gameplay examples
+
+The same build and install commands stage two standalone packages. Copy `native-mods/spell-discount` and `native-mods/strength-capacity` from the staging directory into the game's `native-mods` directory. Start the game and open **F11 → Mods**. The C++ example defaults to a 50% player spell discount and the Luau example defaults to 10× the player's Strength contribution to carry capacity. Select a value and use left/right or the onscreen buttons to adjust it. Close F11 to apply all pending changes together. You can do this with the stock spellbook or inventory open to see its numbers change.
+
+A modifier package sets `live = modifiers` in its manifest, imports `viblivion.gameplay@1.0` and registers its controls at initialization. An optional `name` supplies the F11 section title. The spell example calls `add_scale` with its own host context, a gameplay target and a descriptor. The host copies the label, suffix, integer range, step, default and endpoint factors. It interpolates the factor over the range. The discount control maps 0% to a cost factor of 1 and 100% to a cost factor of 0. See the [C++ package](examples/spell-discount) and [service header](include/viblivion_gameplay.h).
+
+Each package can register one control per target. Enabled modifiers on the same target multiply together, up to a combined factor of 1000. Turning a modifier off removes its factor and preserves the chosen value. Modifier initializers run at startup, even when their effects are disabled, so they should only register declarations. The host owns the effects for the rest of the session. Frameworks and other event-driven packages display **Enabled next launch**. Preferences are stored by package ID in `native-mods/preferences.ini` beside the game, and apply across saves.
+
 ## Package format
 
 A framework advertises the services it will publish in its own `mod.ini`.
