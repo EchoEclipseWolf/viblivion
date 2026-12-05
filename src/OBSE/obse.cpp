@@ -3,6 +3,15 @@
 #include "OBSE/Hooks.h"
 #include "NativeMods/NativeMods.h"
 #include "Oblivion/AI/Actor.h"
+#include "Oblivion/AI/ProcessLists.h"
+#include "Oblivion/AI/BaseProcess.h"
+#include "Oblivion/AI/PlayerCharacter.h"
+#include "TESShared/TESSaveLoadGame.h"
+#include "TESShared/TES.h"
+#include "TESShared/TESWorldSpace.h"
+#include "TESShared/GridCell.h"
+#include <cmath>
+#include <set>
 #include "OBSE/CommandTable.h"
 #include "OBSE/GameAPI.h"
 #include "OBSE/Settings.h"
@@ -73,6 +82,79 @@ static int VIB_MOD_CALL ReadNativeModActor(uint32_t id, VibActorSnapshot* out)
     return 1;
 }
 
+static void ScanNativeModActors(void* context, NativeMods::ActorSink emit, uint32_t firstTier, uint32_t lastTier)
+{
+    if (!pPlayer || !pPlayer->GetParentCell() || !pSaveLoadGame || pSaveLoadGame->GetLoading()) return;
+    for (unsigned level = firstTier; level <= lastTier; ++level) {
+        auto* list = g_processManager.GetReferenceProcessList(static_cast<PROCESS_TYPE>(level));
+        for (auto* node = list->GetMobList(); node; node = node->m_pkNext) {
+            auto* ref = node->m_item;
+            if (!ref || ref == pPlayer || ref->GetDeleted() || ref->GetDisabled()) continue;
+            auto type = ref->GetFormType();
+            if (type != ACHR_ID && type != ACRE_ID) continue;
+            auto* base = ref->GetObjectReference();
+            if (!base || base->GetDeleted() || !ref->GetCurrentAIProcess() ||
+                ref->GetCurrentAIProcess()->GetProcessLevel() != level) continue;
+            auto* cell = ref->GetParentCell();
+            const auto& pos = ref->GetLocationOnReference();
+            emit(context, {ref->GetFormID(), base->GetFormID(), cell ? cell->GetFormID() : 0u, level,
+                type == ACHR_ID ? uint32_t(VIB_ACTOR_NPC) : uint32_t(VIB_ACTOR_CREATURE), pos.x, pos.y, pos.z,
+                formEnumString[base->GetFormType()].iFormString});
+        }
+    }
+}
+
+static bool NativeModEnemy(uint32_t actorId, uint32_t centerId)
+{
+    auto* actor = dynamic_cast<Actor*>(LookupFormByID(actorId));
+    auto* center = dynamic_cast<Actor*>(LookupFormByID(centerId));
+    return actor && center && !actor->GetDeleted() && !center->GetDeleted() && !actor->IsDead(false) &&
+        (actor->GetCombatTarget() == center || actor->GetShouldAttackActor(center));
+}
+
+static void ScanNativeModWorld(void* context, NativeMods::ActorSink emit)
+{
+    if (!tes || !pPlayer || !pPlayer->GetParentCell() || !pSaveLoadGame || pSaveLoadGame->GetLoading()) return;
+    std::set<TESObjectCELL*> cells;
+    std::set<std::pair<int,int>> exterior;
+    TESObjectCELL* persistent = nullptr;
+    if (auto* interior = tes->GetInterior()) cells.insert(interior);
+    else if (auto* grid = tes->GetGridCellA()) {
+        for (UInt32 x=0; x<grid->GetDimension(); ++x) for (UInt32 y=0; y<grid->GetDimension(); ++y) {
+            auto* slot = grid->Get(x,y);
+            if (!slot || !slot->pCell || !slot->pCell->GetAttached()) continue;
+            cells.insert(slot->pCell);
+            exterior.emplace(slot->pCell->GetDataX(), slot->pCell->GetDataY());
+        }
+        if (tes->GetWorldSpace()) persistent = tes->GetWorldSpace()->GetPersistentCell();
+        if (persistent) cells.insert(persistent);
+    }
+    auto collect = [&](TESObjectREFR* ref, bool fromPersistent) {
+        if (!ref || ref->GetDeleted() || ref->GetDisabled()) return;
+        auto* base = ref->GetObjectReference();
+        auto* cell = ref->GetParentCell();
+        if (!base || base->GetDeleted() || !cell) return;
+        const auto& pos = ref->GetLocationOnReference();
+        if (fromPersistent) {
+            const double x = std::floor(pos.x / 4096.), y = std::floor(pos.y / 4096.);
+            if (!(x >= INT32_MIN && x <= INT32_MAX && y >= INT32_MIN && y <= INT32_MAX) ||
+                !exterior.count({int(x), int(y)})) return;
+        }
+        uint32_t kind = VIB_ACTOR_ANY, level = VIB_PROCESS_ANY;
+        const auto type = ref->GetFormType();
+        if (type == ACHR_ID || type == ACRE_ID) {
+            kind = type == ACHR_ID ? VIB_ACTOR_NPC : VIB_ACTOR_CREATURE;
+            if (auto* process = static_cast<Actor*>(ref)->GetCurrentAIProcess()) level = process->GetProcessLevel();
+        }
+        emit(context, {ref->GetFormID(), base->GetFormID(), cell->GetFormID(), level, kind,
+                       pos.x, pos.y, pos.z, formEnumString[base->GetFormType()].iFormString});
+    };
+    collect(pPlayer, false);
+    for (auto* cell : cells)
+        for (auto* node = cell->GetRefList(); node; node = node->m_pkNext)
+            collect(node->m_item, cell == persistent);
+}
+
 void OBSEHooks::OnFrame()
 {
 	if (!s_initialized)
@@ -81,7 +163,7 @@ void OBSEHooks::OnFrame()
 	if (!g_mainThreadID)
 	{
 		g_mainThreadID = GetCurrentThreadId();
-		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor);
+		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor, ScanNativeModActors, ScanNativeModWorld, NativeModEnemy);
 		PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_GameInitialized, NULL, 0, NULL);
 	}
 
@@ -94,6 +176,7 @@ void OBSEHooks::OnFrame()
 	if (InventoryReference::HasData())
 		InventoryReference::Clean();
 
+	NativeMods::Frame(pPlayer && pPlayer->GetParentCell() && pSaveLoadGame && !pSaveLoadGame->GetLoading());
 	EventManager::Tick();
 }
 
@@ -139,6 +222,7 @@ void OBSEHooks::SaveGame(const char* apPath)
 
 void OBSEHooks::PreLoadGame(const char* apPath)
 {
+	NativeMods::InvalidateActorViews();
 	Serialization::HandlePreloadGame(apPath);
 }
 
@@ -156,6 +240,7 @@ void OBSEHooks::LoadGame(const char* apPath)
 
 void OBSEHooks::PostLoadGame(bool abLoaded)
 {
+	NativeMods::InvalidateActorViews();
 	NativeMods::FinishLoad(abLoaded);
 	Serialization::HandlePostLoadGame(abLoaded);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_PostLoadGame, (void*)abLoaded);
@@ -176,6 +261,7 @@ void OBSEHooks::RenameGame(const char* apOldPath, const char* apNewPath)
 
 void OBSEHooks::NewGame()
 {
+	NativeMods::InvalidateActorViews();
 	_MESSAGE("HandleNewGameHook");
 
 	// sent here: Serialization::HandleNewGame() also runs for a save without a co-save, which is not a new game

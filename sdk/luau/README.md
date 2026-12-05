@@ -83,3 +83,37 @@ Activation has a two-second deadline. Each event callback has 100 ms and can log
 An activation error rejects that package. An unhandled callback error or an expired deadline logs the cause, releases that package's VM and stops its callbacks for the session. Other packages keep receiving events. See the [regression cases](../../toolchain/tests/native-mods/luau_packages.py) and [upstream Luau embedding notes](https://luau.org/sandbox/).
 
 Luau packages can also supply game assets under `assets/`. The package layout, priority rules and live asset behavior are shared with native packages. [Supplying game assets](../native/README.md#supplying-game-assets)
+
+## Querying the world every frame
+
+Declare both services in `mod.ini` for the following example. A mod that uses only one service can omit the other import.
+
+```ini
+requires_service=viblivion.world@1.0
+requires_service=viblivion.actors@1.1
+```
+
+```luau
+local world = require("viblivion.world")
+local actors = require("viblivion.actors")
+
+return {
+    onFrame = function()
+        local active = actors.query("MiddleHigh") -- High and MiddleHigh NPCs and creatures
+        local objects = world.nearby(11)
+        local npcs = world.nearby(11, {kind = "NPC"})
+        local enemies = world.nearby(11, {kind = "Enemy"})
+        local weapons = world.nearby(11, {type = "WEAP"})
+
+        if npcs and #npcs > 0 then
+            local first = npcs:id(1)
+            local aroundNPC = world.nearby(11, {centerId = first, kind = "Creature",
+                                               minProcess = "MiddleHigh"})
+        end
+    end,
+}
+```
+
+Range uses inclusive 3D distance in Oblivion world units. The default center is the player. The query excludes its center and searches currently attached cells. An enemy is a living actor targeting or willing to attack the center actor. Filters can also specify an exact `baseId`. Process queries accept `kind`, `baseId` and `cellId`. Process thresholds in descending order are High, MiddleHigh, MiddleLow and Low.
+
+Each successful call returns a read-only view with one-based indices. Use `#view` or `view:count()` for the count, `view:id(i)` for one form ID, and `view:get(i)` for `id, baseId, cellId, process, kind, x, y, z, recordType`. Ordinary objects report kind `Object` and process `None`. Empty views have count zero. An unavailable center or exhausted query budget returns `nil`. Request a fresh view each frame. Accessing an expired view raises a script error. C++ and Luau packages with identical queries share the same host rows, including across separate VMs.

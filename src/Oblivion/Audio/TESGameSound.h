@@ -340,7 +340,7 @@ public:
     IDirectSound3DBuffer* pDS3DBuffer; // 54. Name src: inferred
 #if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
 private:
-    std::string sourceWavPath;
+    std::string sourceSoundPath;
 public:
 #endif
 #endif

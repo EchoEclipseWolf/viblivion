@@ -49,12 +49,15 @@ void FinishLoad(bool success)
 
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "Luau/Runtime.h"
+#include "ActorQueries.h"
+#include "NearbyQueries.h"
 #include "ModSettings.h"
 #include "AssetOverrides.h"
 #include "../../sdk/native/include/viblivion_settings.h"
 #include <deque>
 #include <mutex>
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <algorithm>
 #include <memory>
@@ -111,12 +114,30 @@ struct ScaleOption {
 
 enum class State { Disabled, Waiting, Checking, Ready, Loading, Active, Rejected };
 
+struct NativeLibrary {
+    void* handle = nullptr;
+    fs::path image;
+    ~NativeLibrary() {
+        if (handle) {
+#ifdef _WIN32
+            FreeLibrary(static_cast<HMODULE>(handle));
+#else
+            dlclose(handle);
+#endif
+        }
+        std::error_code ec;
+        if (!image.empty()) fs::remove(image, ec);
+    }
+};
+
 struct Package {
     fs::path directory;
     std::string id;
     Version version;
     std::string name, reason, author, description;
     std::map<std::string, MenuOption> settings;
+    bool managed = false;
+    std::unique_ptr<NativeLibrary> library;
     bool modifierOnly = false, assetsOnly = false, enabled = true;
     std::map<std::string, std::string> assets;
     std::map<uint32_t, ScaleOption> options;
@@ -144,13 +165,18 @@ fs::path preferencesPath;
 using Preferences = std::map<std::string, std::map<std::string, int>>;
 Preferences preferences;
 std::map<std::string, Package> packages;
-std::vector<Package*> listeners;
+std::vector<Package*> listeners, frameListeners, activationOrder;
 std::atomic<bool> hasListeners{false};
 std::thread::id mainThread;
 thread_local bool inEvent = false;
 Log writeLog;
 LookupForm lookupForm;
 ReadActor readGameActor;
+ScanActors scanGameActors;
+ActorQueries actorQueries;
+NearbyQueries nearbyQueries;
+ScanWorld scanWorldObjects;
+IsEnemy isGameEnemy;
 
 std::mutex logMutex;
 std::map<std::string, std::deque<std::string>> logHistory;
@@ -404,7 +430,11 @@ bool readManifest(Package& p, std::string& error)
                 p.assetsOnly = true;
                 continue;
             }
-            if (key == "live" && !p.modifierOnly && value == "modifiers") {
+            if (key == "live" && !p.modifierOnly && !p.managed && value == "framework") {
+                p.managed = true;
+                continue;
+            }
+            if (key == "live" && !p.managed && !p.modifierOnly && value == "modifiers") {
                 p.modifierOnly = true;
                 continue;
             }
@@ -442,6 +472,9 @@ bool readManifest(Package& p, std::string& error)
     if (file.bad() || p.id.empty() || !hasVersion) { error = "mod.ini needs a readable id and version"; return false; }
     if (p.assetsOnly && (p.modifierOnly || !p.exports.empty() || !p.runtimeImport.first.empty())) {
         error = "asset packages cannot declare code or export services"; return false;
+    }
+    if (p.managed && (p.assetsOnly || !p.runtimeImport.first.empty())) {
+        error = "live=framework requires a native module"; return false;
     }
     if (p.modifierOnly && !p.exports.empty()) { error = "live modifier packages cannot export services"; return false; }
     if (!p.runtimeImport.first.empty()) {
@@ -561,6 +594,25 @@ int VIB_MOD_CALL lookup(const char* file, uint32_t id, VibForm* out)
     return inEvent && file && *file && id <= 0xffffff && out && lookupForm(file, id, out);
 }
 
+uint64_t VIB_MOD_CALL actorGeneration()
+{
+    return inEvent ? actorQueries.current() : 0;
+}
+
+int VIB_MOD_CALL queryActors(const VibActorQuery* query, VibActorView* out)
+{
+    if (!out) return 0;
+    *out = {};
+    return inEvent && query && actorQueries.query(scanGameActors, *query, *out);
+}
+
+int VIB_MOD_CALL nearby(const VibNearbyQuery* query, VibActorView* out)
+{
+    if (!out) return 0;
+    *out = {};
+    return inEvent && query && nearbyQueries.query(scanWorldObjects, isGameEnemy, actorQueries.current(), *query, *out);
+}
+
 int VIB_MOD_CALL readActor(uint32_t id, VibActorSnapshot* out)
 {
     if (!out) return 0;
@@ -590,30 +642,11 @@ fs::path modsDirectory()
 #endif
 }
 
-struct ModifierLibrary {
-    void* handle = nullptr;
-    ~ModifierLibrary() {
-        if (!handle) return;
-#ifdef _WIN32
-        FreeLibrary(static_cast<HMODULE>(handle));
-#else
-        dlclose(handle);
-#endif
-    }
-};
-
-VibModInit entryPoint(Package& p, std::string& error, ModifierLibrary& temporary)
+VibModInit entryPoint(Package& p, std::string& error, NativeLibrary& lease)
 {
 #ifdef _WIN32
-    const auto path = p.directory / "windows-x64.dll";
-    // Exact absolute path. Resolve private dependencies in the package directory and the game's normal DLL directories.
-    HMODULE module = LoadLibraryExW(path.c_str(), nullptr,
-        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
-    if (!module) { error = "cannot load windows-x64.dll (Win32 " + std::to_string(GetLastError()) + ")"; return nullptr; }
-    if (p.modifierOnly) temporary.handle = module;
-    auto entry = reinterpret_cast<VibModInit>(GetProcAddress(module, "viblivion_mod_init_v1"));
-#else
-#if defined(__APPLE__) && defined(__aarch64__)
+    const char* filename = "windows-x64.dll";
+#elif defined(__APPLE__) && defined(__aarch64__)
     const char* filename = "macos-arm64.dylib";
 #elif defined(__APPLE__) && defined(__x86_64__)
     const char* filename = "macos-x64.dylib";
@@ -622,19 +655,33 @@ VibModInit entryPoint(Package& p, std::string& error, ModifierLibrary& temporary
 #elif defined(__linux__) && defined(__aarch64__)
     const char* filename = "linux-arm64.so";
 #else
+    const char* filename = nullptr;
     error = "unsupported native module architecture";
     return nullptr;
 #endif
-#if defined(__aarch64__) || defined(__x86_64__)
-    void* module = dlopen((p.directory / filename).c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!module) { error = dlerror(); return nullptr; }
-    if (p.modifierOnly) temporary.handle = module;
-    auto entry = reinterpret_cast<VibModInit>(dlsym(module, "viblivion_mod_init_v1"));
+    auto path = p.directory / filename;
+    if (p.managed) {
+        // Distinct image paths give candidates independent static storage and keep the
+        // author-facing binary replaceable on Windows. Private dependencies stay adjacent.
+        static uint64_t sequence;
+        const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+        auto copy = p.directory / (".vib-" + std::to_string(nonce) + "-" + std::to_string(++sequence) + "-" + filename);
+        std::error_code ec;
+        if (!fs::copy_file(path, copy, fs::copy_options::none, ec)) { error = "cannot stage module: " + ec.message(); return nullptr; }
+        lease.image = copy;
+        path = copy;
+    }
+#ifdef _WIN32
+    HMODULE module = LoadLibraryExW(path.c_str(), nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
+    if (!module) { error = "cannot load windows-x64.dll (Win32 " + std::to_string(GetLastError()) + ")"; return nullptr; }
+    auto entry = reinterpret_cast<VibModInit>(GetProcAddress(module, "viblivion_mod_init_v1"));
 #else
-    VibModInit entry = nullptr;
+    void* module = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!module) { error = dlerror(); return nullptr; }
+    auto entry = reinterpret_cast<VibModInit>(dlsym(module, "viblivion_mod_init_v1"));
 #endif
-#endif
-    // Event subscribers and service providers retain their libraries for the session.
+    if (p.managed || p.modifierOnly || !entry) lease.handle = module;
     if (!entry) error = "missing viblivion_mod_init_v1";
     return entry;
 }
@@ -653,7 +700,7 @@ void reject(Package& p, const std::string& reason)
 void activate(Package& p)
 {
     std::string error;
-    ModifierLibrary temporary;
+    NativeLibrary temporary;
     if (!readConfig(p, error)) { reject(p, error); return; }
     p.state = State::Loading;
     p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup, getConfig, getSaveData, setSaveData, importService};
@@ -669,11 +716,13 @@ void activate(Package& p)
         if (!instance) { reject(p, "script initialization failed"); return; }
         p.instance = decltype(p.instance)(instance, p.runtime->destroy);
     } else if (!p.assetsOnly) {
-        auto init = entryPoint(p, error, temporary);
+        if (p.managed) p.library = std::make_unique<NativeLibrary>();
+        auto init = entryPoint(p, error, p.managed ? *p.library : temporary);
         if (!init) { reject(p, error); return; }
         p.callbacks.size = sizeof(VibCallbacks);
         if (!init(&p.host, &p.callbacks)) { reject(p, "initialization failed"); return; }
     }
+    if (p.managed && !p.callbacks.on_unload) { reject(p, "live framework needs on_unload"); return; }
     for (const auto& [key, minor] : p.exports) {
         const auto actual = p.services.find(key);
         if (actual == p.services.end() || actual->second.minor != minor) {
@@ -681,16 +730,99 @@ void activate(Package& p)
             return;
         }
     }
-    if (p.modifierOnly && (p.options.empty() || p.callbacks.on_event)) { reject(p, "expected a modifier-only initializer"); return; }
+    if (p.modifierOnly && (p.options.empty() || p.callbacks.on_event || p.callbacks.on_frame)) { reject(p, "expected a modifier-only initializer"); return; }
     p.state = State::Active;
     if (p.modifierOnly) p.instance.reset(); // The host copied the declarations during startup.
     else if ((p.callbacks.on_event || p.instance) && std::find(listeners.begin(), listeners.end(), &p) == listeners.end()) listeners.push_back(&p);
     report(p.id, "active " + p.version.text());
 }
 
+void updateFrameListeners()
+{
+    frameListeners.clear();
+    for (auto& entry : packages) {
+        auto& p = entry.second;
+        if (p.state == State::Active && (p.callbacks.on_frame ||
+            (p.runtime == LuauRuntime() && p.instance && LuauHasFrame(p.instance.get()))))
+            frameListeners.push_back(&p);
+    }
+}
+
+std::vector<Package*> frameworkGroup(const Package& root)
+{
+    std::set<std::string> affected{root.id};
+    std::vector<Package*> group;
+    for (auto* p : activationOrder) {
+        if (p->state != State::Active) continue;
+        const auto inGroup = [&](const std::string& id) { return affected.count(id) != 0; };
+        if (p != &root && !std::any_of(p->requiredProviders.begin(), p->requiredProviders.end(), inGroup) &&
+            !std::any_of(p->optionalProviders.begin(), p->optionalProviders.end(), inGroup)) continue;
+        if (!p->managed) return {};
+        affected.insert(p->id);
+        group.push_back(p);
+    }
+    return group;
+}
+
 bool canReload(const Package& p)
 {
+    if (p.managed) return !frameworkGroup(p).empty();
     return p.state == State::Active && (p.assetsOnly || p.modifierOnly || p.runtimeImport.first == "viblivion.luau");
+}
+
+// Keep the previous registrations and images alive while every candidate initializes.
+// Package addresses and their VibHost contexts remain stable on both success and rollback.
+struct Registration {
+    decltype(Package::options) options;
+    decltype(Package::settings) settings;
+    decltype(Package::config) config;
+    decltype(Package::services) services;
+    std::unique_ptr<NativeLibrary> library;
+    VibCallbacks callbacks{};
+    void exchange(Package& p) {
+        options.swap(p.options); settings.swap(p.settings); config.swap(p.config);
+        services.swap(p.services); library.swap(p.library); std::swap(callbacks, p.callbacks);
+    }
+    void retire() {
+        if (library && callbacks.on_unload) callbacks.on_unload();
+        library.reset();
+    }
+};
+
+bool reloadFramework(Package& root, std::set<std::string>& reloaded)
+{
+    auto group = frameworkGroup(root);
+    if (inEvent || group.empty()) return false;
+    const auto oldListeners = listeners;
+    std::vector<Registration> old(group.size());
+    size_t staged = 0;
+    for (auto* member : group) {
+        old[staged++].exchange(*member);
+        activate(*member);
+        if (member->state == State::Active) continue;
+        while (staged) {
+            const auto i = --staged;
+            auto& p = *group[i];
+            old[i].exchange(p); // restore the old image before releasing the failed candidate
+            old[i].retire();
+            p.reason.clear();
+            p.state = State::Active;
+        }
+        listeners = oldListeners;
+        report(root.id, "reload failed; previous framework and consumers retained");
+        return false;
+    }
+    for (auto it = old.rbegin(); it != old.rend(); ++it) it->retire();
+    for (auto* member : group) {
+        reloaded.insert(member->id);
+        scanAssets(*member);
+        report(member->id, "reloaded with framework " + root.id);
+    }
+    listeners.clear();
+    for (auto* member : activationOrder)
+        if (member->state == State::Active && (member->instance || member->callbacks.on_event)) listeners.push_back(member);
+    hasListeners.store(!listeners.empty(), std::memory_order_release);
+    return true;
 }
 
 bool reload(Package& p)
@@ -822,6 +954,11 @@ void activateDependencies(Package& p)
     }
     for (const auto& id : p.optionalProviders) activateDependencies(packages.at(id));
     activate(p);
+    if (p.state == State::Active) activationOrder.push_back(&p);
+    else if (p.library) {
+        if (p.callbacks.on_unload) p.callbacks.on_unload();
+        p.library.reset();
+    }
 }
 
 void resolve()
@@ -846,12 +983,21 @@ void resolve()
 }
 }
 
-void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
+void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors scan, ScanWorld worldScan, IsEnemy enemy)
 {
     if (writeLog) return;
     writeLog = log;
     lookupForm = formLookup;
     readGameActor = actorLookup;
+    scanGameActors = scan;
+    scanWorldObjects = worldScan;
+    isGameEnemy = enemy;
+    if (worldScan) {
+        static const VibWorldService world{nearby, actorGeneration};
+        const ServiceKey key{VIB_WORLD_SERVICE_ID, 1};
+        engine.exports.emplace(key, 0);
+        engine.services.emplace(key, Service{0, &world, sizeof(world)});
+    }
     static const VibSettingsService settings{addSetting, readSetting};
     const ServiceKey settingsKey{VIB_SETTINGS_SERVICE_ID, 1};
     engine.exports.emplace(settingsKey, 0);
@@ -866,10 +1012,11 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
     engine.services.emplace(luau, Service{0, LuauRuntime(), sizeof(VibRuntimeService)});
     engine.state = State::Active;
     if (readGameActor) {
-        static const VibActorService actors{readActor};
+        static const VibActorService11 actors{{readActor}, queryActors, actorGeneration};
         const ServiceKey key{VIB_ACTORS_SERVICE_ID, 1};
-        engine.exports.emplace(key, 0);
-        engine.services.emplace(key, Service{0, &actors, sizeof(actors)});
+        const uint32_t minor = scan ? 1 : 0;
+        engine.exports.emplace(key, minor);
+        engine.services.emplace(key, Service{minor, &actors, scan ? sizeof(actors) : sizeof(VibActorService)});
     }
     mainThread = std::this_thread::get_id();
     auto root = modsDirectory();
@@ -918,9 +1065,15 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
     // Release script instances while their subject and provider contexts are still alive.
     std::atexit([] {
         hasListeners.store(false, std::memory_order_release);
-        for (auto it = listeners.rbegin(); it != listeners.rend(); ++it) (*it)->instance.reset();
+        for (auto it = activationOrder.rbegin(); it != activationOrder.rend(); ++it) {
+            auto& p = **it;
+            p.instance.reset();
+            if (p.library && p.callbacks.on_unload) p.callbacks.on_unload();
+            p.library.reset();
+        }
     });
     hasListeners.store(!listeners.empty(), std::memory_order_release);
+    updateFrameListeners();
 }
 
 std::string AssetKey(const char* logicalPath)
@@ -936,7 +1089,7 @@ std::string AssetKey(const char* logicalPath)
     if (path.size() < 3 || path.size() >= 260 || path.back() == '/' || path.find(':') != path.npos ||
         path.find("//") != path.npos || path.find("/../") != path.npos || path.find("/./") != path.npos ||
         path.compare(path.size() - 3, 3, "/..") == 0 || path.compare(path.size() - 2, 2, "/.") == 0) return {};
-    for (const auto* root : {"textures/", "meshes/", "sound/", "menus/", "trees/", "fonts/", "distantlod/"})
+    for (const auto* root : {"textures/", "meshes/", "sound/", "music/", "menus/", "trees/", "fonts/", "distantlod/"})
         if (path.compare(0, std::strlen(root), root) == 0) return path;
     return {};
 }
@@ -1006,7 +1159,7 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
 {
     bool assetsChanged = preferMods != preferModAssets;
     bool dirty = assetsChanged, reloaded = false;
-    std::set<std::string> reloadedPackages;
+    std::set<std::string> reloadedPackages, frameworkRequests;
     if (assetsChanged) preferences["@host"]["prefer-mod-assets"] = preferMods = preferModAssets;
     for (const auto& row : edited) {
         auto found = packages.find(row.id);
@@ -1041,16 +1194,40 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
             prefs[scaleKeys[m.target]] = m.value;
             dirty = true;
         }
-        if (row.reload && p.enabled && canReload(p) && reload(p)) {
+        if (!row.reload || !p.enabled || reloadedPackages.count(p.id) || !canReload(p)) continue;
+        if (p.managed) {
+            frameworkRequests.insert(p.id);
+        } else if (reload(p)) {
             scanAssets(p);
             reloadedPackages.insert(p.id);
             reloaded = assetsChanged = true;
         }
     }
+    for (auto* provider : activationOrder)
+        if (frameworkRequests.count(provider->id) && !reloadedPackages.count(provider->id) &&
+            reloadFramework(*provider, reloadedPackages)) reloaded = assetsChanged = true;
     if (!dirty && !reloaded) return 0;
+    if (reloaded) updateFrameListeners();
     if (assetsChanged) publishAssets(reloadedPackages);
     if (dirty) savePreferences();
     return updateScales();
+}
+
+void InvalidateActorViews() { actorQueries.invalidate(); }
+
+void Frame(bool worldReady)
+{
+    InvalidateActorViews();
+    if (!worldReady || frameListeners.empty() || std::this_thread::get_id() != mainThread) return;
+    const bool outer = inEvent;
+    inEvent = true;
+    for (auto* p : frameListeners) {
+        if (p->state != State::Active) continue;
+        if (p->callbacks.on_frame) p->callbacks.on_frame();
+        else if (p->instance && !LuauFrame(p->instance.get()))
+            reject(*p, "script frame callback disabled for this session");
+    }
+    inEvent = outer;
 }
 
 void Dispatch(const VibEvent& event)

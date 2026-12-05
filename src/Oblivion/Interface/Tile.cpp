@@ -2,6 +2,7 @@
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "NativeMods/AssetOverrides.h"
 #include <map>
+#include <vector>
 #include <algorithm>
 #endif
 #include "BSShared/BSAssert.h"
@@ -2021,7 +2022,60 @@ bool gb_Parse_Error;
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 // A factory destroys its previous tree first. Check the replacement root and class before
 // letting it do so, including when disabling a pack removes a file the old tree required.
-bool Tile::CanRebuildMenu(const char* key, int menuClass)
+// Keep interaction ownership, focus, list contents, current speech and script state.
+using StylePath = std::vector<std::pair<std::string, int>>;
+using MenuStyle = std::map<std::pair<StylePath, int>, float>;
+static std::map<std::string, MenuStyle> interactionStyles;
+
+static bool isInteractionMenu(const std::string& key)
+{
+    return key == "menus/dialog/dialog_menu.xml" || key == "menus/container_menu.xml";
+}
+
+static MenuStyle readMenuStyle(Tile::BuildStorage* build)
+{
+    MenuStyle values;
+    StylePath path;
+    auto& items = build->GetCurrentTemplate()->xList;
+    for (auto pos = items.GetHeadPos(); pos;) {
+        auto* item = items.GetNext(pos);
+        if (item->iCmd == 0x28) {
+            path.emplace_back(item->xStr.m_data ? item->xStr.m_data : "", int(item->fVal));
+        } else if (item->iCmd == 0x2D) {
+            if (path.empty()) break;
+            path.pop_back();
+        } else if (item->iCmd == 0x32 && !path.empty() && (item->fVal || !item->xStr.Length())) {
+            switch (item->u.iTA) {
+            case Tile::eX: case Tile::eY: case Tile::eWidth: case Tile::eHeight:
+            case Tile::eFont: case Tile::eAlpha: case Tile::eRed: case Tile::eGreen:
+            case Tile::eBlue: case Tile::eZoom: case Tile::eWrapWidth: case Tile::eJustify:
+                values[{path, item->u.iTA}] = item->fVal;
+            }
+        }
+    }
+    return values;
+}
+
+static Tile* styleTarget(Tile* tile, const StylePath& path)
+{
+    if (path.empty() || tile->GetType() != path.front().second) return nullptr;
+    for (size_t i = 1; i < path.size(); ++i) {
+        if (path[i].first.empty()) return nullptr;
+        Tile* match = nullptr;
+        for (auto pos = tile->xChildren.GetHeadPos(); pos;) {
+            auto* child = tile->xChildren.GetNext(pos);
+            if (child->GetType() != path[i].second || !child->GetName() ||
+                path[i].first != child->GetName()) continue;
+            if (match) return nullptr;
+            match = child;
+        }
+        if (!match) return nullptr;
+        tile = match;
+    }
+    return tile;
+}
+
+bool Tile::CanRebuildMenu(const char* key, int menuClass, Tile* restyle)
 {
     std::string path = std::string("Data/") + key;
     std::replace(path.begin(), path.end(), '/', '\\');
@@ -2047,6 +2101,21 @@ bool Tile::CanRebuildMenu(const char* key, int menuClass)
                 break;
             }
         }
+    }
+    if (valid && restyle) {
+        auto next = readMenuStyle(build);
+        auto& previous = interactionStyles[key];
+        for (const auto& style : next) {
+            const auto& which = style.first;
+            const float value = style.second;
+            const auto old = previous.find(which);
+            if (old == previous.end() || old->second == value) continue;
+            auto* tile = styleTarget(restyle, which.first);
+            auto* trait = tile ? tile->GetValue(which.second) : nullptr;
+            if (trait && (!trait->pActions || !trait->pActions->pNextAction) && trait->GetFloat() == old->second)
+                tile->Set(which.second, value);
+        }
+        previous = std::move(next);
     }
     if (!valid) menuPrefabs[key].insert(previousIncludes.begin(), previousIncludes.end());
     delete build;
@@ -2122,6 +2191,12 @@ Tile* Tile::ReadFile(const char* apName)
     BS_ASSERT_LINE(pParsedBuild, "C:\\Projects\\tes4\\Oblivion\\Interface\\Tile.cpp", 1449);
     if (gb_Parse_Error)
         return 0;
+#if defined(TES4_PTR64) && !defined(__SWITCH__) && !defined(XENON)
+    if (apName && pParsedBuild) {
+        const auto key = NativeMods::AssetKey(apName);
+        if (isInteractionMenu(key)) interactionStyles[key] = readMenuStyle(pParsedBuild);
+    }
+#endif
     Tile* ptile = BuildAndNameTree(pParsedBuild->GetCurrentTemplate());
     if (gb_Parse_Error)
         return 0;

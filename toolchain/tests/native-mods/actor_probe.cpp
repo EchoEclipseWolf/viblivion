@@ -58,8 +58,8 @@ extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* 
     actors = static_cast<const VibActorService*>(
         host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService)));
     if (!actors || !unavailable(0x14) ||
-        host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService) + 1) ||
-        host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 1, sizeof(VibActorService)) ||
+        host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService11) + 1) ||
+        host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 2, sizeof(VibActorService)) ||
         host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 2, 0, sizeof(VibActorService))) return 0;
     callbacks->on_event = check;
     return 1;

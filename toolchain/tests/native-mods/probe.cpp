@@ -38,10 +38,20 @@ int liveControls(const std::string& stage);
 int assetOverrides(bool restored);
 int codePackageAssets(bool restarted);
 
+int frameworkReload(bool legacy);
+int runActorLoad(const char* mode);
+void scanFixture(void*, NativeMods::ActorSink, uint32_t, uint32_t);
+void scanWorldFixture(void*, NativeMods::ActorSink);
+bool enemyFixture(uint32_t, uint32_t);
+
 int main(int argc, char** argv)
 {
+    const bool queryTest = argc == 2 && std::string(argv[1]).find("query-") == 0;
     NativeMods::Start([](const char* line) { std::puts(line); }, lookup,
-                      argc == 2 && !std::strcmp(argv[1], "no-actors") ? nullptr : readActor);
+                      argc == 2 && !std::strcmp(argv[1], "no-actors") ? nullptr : readActor,
+                      queryTest ? scanFixture : nullptr, queryTest ? scanWorldFixture : nullptr, enemyFixture);
+    if (queryTest) return runActorLoad(argv[1]);
+    if (argc == 2 && !std::strncmp(argv[1], "managed", 7)) return frameworkReload(std::string(argv[1])=="managed-legacy");
     if (argc == 2 && !std::strncmp(argv[1], "code-assets-", 12))
         return codePackageAssets(!std::strcmp(argv[1], "code-assets-restarted"));
     if (argc == 2 && !std::strncmp(argv[1], "asset-", 6)) return assetOverrides(!std::strcmp(argv[1], "asset-restored"));

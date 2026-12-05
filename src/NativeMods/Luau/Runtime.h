@@ -3,4 +3,6 @@
 
 namespace NativeMods {
 const VibRuntimeService* LuauRuntime();
+bool LuauHasFrame(void* context);
+bool LuauFrame(void* context);
 }

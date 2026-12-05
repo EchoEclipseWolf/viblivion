@@ -381,6 +381,8 @@ bool Menu::RefreshModMenus(const std::set<std::string>& changed)
     if (!ui) return false;
     struct Reloadable { const char* file; int id; Tile* (*create)(); bool pending = false; };
     static Reloadable menus[] = {
+        {"menus/container_menu.xml", Interface::eContainerMenu, nullptr},
+        {"menus/dialog/dialog_menu.xml", Interface::eDialogMenu, nullptr},
         {"menus/main/hud_main_menu.xml", Interface::eHUDMainMenu, HUDMainMenu::Create},
         {"menus/main/hud_info_menu.xml", Interface::eHUDInfoMenu, HUDInfoMenu::Create},
         {"menus/main/inventory_menu.xml", Interface::eInventoryMenu, Interface::CreateInventoryMenu},
@@ -404,10 +406,11 @@ bool Menu::RefreshModMenus(const std::set<std::string>& changed)
             retry = true;
             continue;
         }
-        if (!Tile::CanRebuildMenu(entry.file, entry.id)) {
+        if (!Tile::CanRebuildMenu(entry.file, entry.id, entry.create ? nullptr : old)) {
             rhi::Log("Mods: kept current menu, replacement XML unavailable or invalid: %s", entry.file);
             continue;
         }
+        if (!entry.create) continue; // Interaction owners keep their tree and receive style changes in place.
         const float visible = old->GetFloat(Tile::eVisible), depth = old->GetFloat(Tile::eDepth);
         auto* currentFocus = ui->GetCurrentFocusTarget();
         if (currentFocus && currentFocus->GetMenu() == old->GetMenu())

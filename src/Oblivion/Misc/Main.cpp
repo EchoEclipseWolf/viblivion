@@ -2465,7 +2465,7 @@ void Main::OnIdle()
         if (has("textures/")) ReloadFileTextures(&changed);
 #ifndef __SWITCH__
 #ifdef TES4_FPS_UNLOCK
-        if (has("sound/") && GetAudioManager()) GetAudioManager()->RefreshModSounds(changed);
+        if ((has("sound/") || has("music/")) && GetAudioManager()) GetAudioManager()->RefreshModSounds(changed);
 #endif
         if (has("meshes/") && tes && pModelLoader) pModelLoader->RefreshPlacedMeshes(changed);
         if (pendingMenuRefresh || has("menus/")) pendingMenuRefresh = Menu::RefreshModMenus(changed);

@@ -486,7 +486,7 @@ public:
     Tile* ReadFile(const char* apName);
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
     static bool MenuSourceChanged(const char* key, const std::set<std::string>& changed);
-    static bool CanRebuildMenu(const char* key, int menuClass);
+    static bool CanRebuildMenu(const char* key, int menuClass, Tile* restyle = nullptr);
 #endif
 #if defined(TES4_GAMEPAD_UI) || defined(TES4_PTR64)
     // ReadFile for menu XML held in memory, <include>s and all (apName names it in warnings).

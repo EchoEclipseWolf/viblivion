@@ -444,6 +444,9 @@ namespace VoiceDecoder
 #ifndef XENON // DirectSound; the Xbox plays through XAudio
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x006A9E00 XB1.2.1 - PC1.2 0x006A9930 PC1.1 0x006921F0 PC1.0 0x00691FD0 XB1.0 -.
+#if defined(TES4_FPS_UNLOCK) && defined(TES4_PTR64) && !defined(__SWITCH__)
+static thread_local bool replacingVoice;
+#endif
 UInt16 AudioManager::FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 auiFlags)
 {
     char acPath[260];
@@ -456,7 +459,8 @@ UInt16 AudioManager::FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 
         pExt[2] = 'p';
         pExt[3] = '3';
     }
-    if (!NiFile::Access(acPath, NiFile::READ_ONLY))
+    if (!NiFile::Access(acPath, NiFile::READ_ONLY) &&
+        (!FileFinder::pFinder || !FileFinder::pFinder->Exist(acPath, 0, 0, 0x10)))
     {
         if (!bWavExists)
             Warning("MP3 file '%s' not found", acPath);
@@ -502,6 +506,9 @@ UInt16 AudioManager::FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 
                 void* pLock1 = pDest;
 #ifdef TES4_FPS_UNLOCK
                 UInt32 uiSync = iVoiceSyncFrames.uValue.i > 0 ? (UInt32)iVoiceSyncFrames.uValue.i : 0xFFFFFFFF;
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+                if (replacingVoice) uiSync = 0xFFFFFFFF; // the resumed cursor can be anywhere in the clip
+#endif
                 UInt32 uiDone = 0;
                 while (uiDone < uiSync)
                 {
@@ -1161,11 +1168,15 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
             }
         }
         (*apSnd)->dwBufferSize = desc.dwBufferBytes;
-#if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
-        // Keep the resolved WAV variant even when debug names are off. The handle owns this string.
-        (*apSnd)->sourceWavPath = dataPath;
-#endif
     }
+#if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
+    (*apSnd)->sourceSoundPath = dataPath;
+    if (strstr(dataPath, "voice") && pBuffer) {
+        DSBCAPS caps = {};
+        caps.dwSize = sizeof(caps);
+        if (SUCCEEDED(pBuffer->GetCaps(&caps))) (*apSnd)->dwBufferSize = caps.dwBufferBytes;
+    }
+#endif
     if (AudioManager::bUseSoundDebugInfo.uValue.b && !(*apSnd)->GetFileName())
     {
         char* point = strstr(dataPath, "\\");
@@ -3128,6 +3139,15 @@ TESGameSoundHandle* AudioManager::GetSoundHandle(UInt32 aiID, UInt32 aiSoundType
 // Starts a music track: the given file, else a random track of the music type (the current cell's music type when
 // none is given). A death or success track only plays once over the battle music; a track already playing is kept.
 // The track is loaded into a new DirectShow graph, its event interface queried, and the music volume applied.
+#if defined(TES4_PTR64) && defined(TES4_FPS_UNLOCK) && defined(TES4_SDL) && !defined(__SWITCH__)
+static const char* MusicSource(const char* logical, char (&package)[260])
+{
+    auto match = NativeMods::FindAsset(logical, package);
+    return match == NativeMods::AssetMatch::PackageFirst ||
+        (match == NativeMods::AssetMatch::GameFirst && _access(logical, 0) != 0) ? package : logical;
+}
+#endif
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x006AB160 XB1.2.1 - PC1.2 0x006AAB20 PC1.1 0x00693020 PC1.0 0x00692E00 XB1.0 -.
 bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
@@ -3162,7 +3182,12 @@ bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
         if (!GetMediaFileName(filename, aiMusicType))
             return false;
     }
-    if (_access(filename, 0) == -1)
+    const char* source = filename;
+#if defined(TES4_PTR64) && defined(TES4_FPS_UNLOCK) && defined(TES4_SDL) && !defined(__SWITCH__)
+    char package[260];
+    source = MusicSource(filename, package);
+#endif
+    if (_access(source, 0) == -1)
         return false;
     if (iMediaType != 8 && !strcmp(mediaFilename, filename))
         return false;
@@ -3171,7 +3196,7 @@ bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
     // The graph pointers only flag that a track was opened; the calls go to port::Music*.
     pGraphBuilder = (IGraphBuilder*)port::MusicHandle();
     pBasicAudio = (IBasicAudio*)port::MusicHandle();
-    if (port::MusicOpen(filename))
+    if (port::MusicOpen(source))
 #else
     if (CoCreateInstance(CLSID_FilterGraph, 0, CLSCTX_INPROC_SERVER, IID_IGraphBuilder,
             (void**)&pGraphBuilder) < 0)
@@ -3599,19 +3624,34 @@ void (SendProgramFlowMessage)(const char* fmt, ...);
 #if defined(TES4_PTR64) && defined(TES4_FPS_UNLOCK) && !defined(__SWITCH__) && !defined(XENON)
 void AudioManager::RefreshModSounds(const std::set<std::string>& changed)
 {
+#ifdef TES4_SDL
+    if (pGraphBuilder && changed.count(NativeMods::AssetKey(mediaFilename))) {
+        char package[260];
+        if (port::MusicReload(MusicSource(mediaFilename, package))) rhi::Log("Mods: refreshed music %s", mediaFilename);
+    }
+#endif
     SoundCache::Invalidate(changed);
     if (!pDirectSound || !pSoundList) return;
     for (auto pos = pSoundList->GetFirstPos(); pos;) {
         SInt32 id;
         TESGameSound* sound;
         pSoundList->GetNext(pos, id, sound);
-        const char* path = sound->sourceWavPath.c_str();
-        if (!*path || !sound->pDSBuffer || !changed.count(NativeMods::AssetKey(path))) continue;
+        const char* path = sound->sourceSoundPath.c_str();
+        if (!*path || !sound->pDSBuffer) continue;
+        const auto key = NativeMods::AssetKey(path);
+        const bool voice = key.find("voice") != std::string::npos;
+        bool affected = changed.count(key) != 0;
+        if (voice && !affected && key.size() >= 4 && key.compare(key.size()-4, 4, ".wav") == 0)
+            affected = changed.count(key.substr(0, key.size()-4) + ".mp3") != 0;
+        if (!affected) continue;
 
         // Construct the replacement independently. The sound ID, moving-reference registration,
         // timers and pause/fade flags belong to the existing game sound.
         TESGameSound* replacement = 0;
-        if (CreateTESGameSound(&replacement, &sound->sourceWavPath[0], sound->uiSoundType, id) || !replacement || !replacement->pDSBuffer) {
+        replacingVoice = voice;
+        const auto load = CreateTESGameSound(&replacement, &sound->sourceSoundPath[0], sound->uiSoundType, id);
+        replacingVoice = false;
+        if (load || !replacement || !replacement->pDSBuffer) {
             delete replacement;
             continue;
         }
@@ -3652,7 +3692,7 @@ void AudioManager::RefreshModSounds(const std::set<std::string>& changed)
         sound->dwBufferSize = replacement->dwBufferSize;
         sound->iDurationInMS = replacement->iDurationInMS;
         sound->iSamplesPerSecond = replacement->iSamplesPerSecond;
-        rhi::Log("Mods: refreshed WAV %s on sound %d (%u bytes), %s at byte %u", path, id,
+        rhi::Log("Mods: refreshed %s %s on sound %d (%u bytes), %s at byte %u", voice ? "voice" : "WAV", path, id,
             sound->dwBufferSize, status & DSBSTATUS_PLAYING ? "playing" : "stopped", resumeAt);
         delete replacement;
     }

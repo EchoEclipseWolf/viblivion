@@ -71,6 +71,11 @@ typedef struct VibHost {
 typedef struct VibCallbacks {
     uint32_t size;
     void (VIB_MOD_CALL *on_event)(const VibEvent* event);
+    /* Optional. Once per game frame while a world is available, including paused menus. */
+    void (VIB_MOD_CALL *on_frame)(void);
+    /* Required for live=framework. End all work owned by this image before returning.
+       Called consumer-first, outside event dispatch. Cached providers remain callable here. */
+    void (VIB_MOD_CALL *on_unload)(void);
 } VibCallbacks;
 
 /* Each module exports this symbol. Return nonzero once initialization succeeds. */

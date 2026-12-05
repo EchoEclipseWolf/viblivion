@@ -119,6 +119,7 @@ namespace port
     long AudioCreateDevice(IDirectSound8** appDevice);
     UInt32 AudioErrorCount();   // OpenAL errors so far
     // Music, DirectShow's job: one MP3 stream decoded by minimp3 on a worker into small queued OpenAL buffers.
+    bool MusicReload(const char* path);
     bool MusicOpen(const char* apPath);   // closes the current track
     bool MusicPlay(bool abPaused);        // from the start
     void MusicPause();

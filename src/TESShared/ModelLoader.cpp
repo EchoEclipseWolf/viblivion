@@ -39,6 +39,8 @@ template <> NiPointer<NiObject>::~NiPointer();
 #include "TESShared/TESNPC.h"
 #include "TESShared/TESBipedModelForm.h"
 #include <intrin.h>
+#include <map>
+#include "Oblivion/Interface/Interface.h"
 #include "TESShared/TESModel.h"
 #include "TESShared/TESAnimation.h"
 #include "TESShared/TESAnimGroup.h"
@@ -526,6 +528,30 @@ void ModelLoader::RefreshPlacedMeshes(const std::set<std::string>& changed)
         if (tes->GetWorldSpace()) cells.insert(tes->GetWorldSpace()->GetPersistentCell());
     }
     std::set<TESObjectREFR*> refs;
+    std::map<BipedAnim*, TESObjectREFR*> equipment;
+    std::set<TESObjectREFR*> actorRigs;
+    std::set<std::string> animationFolders;
+    for (const auto& key : changed) {
+        if (key.size() >= 3 && key.compare(key.size() - 3, 3, ".kf") == 0)
+            animationFolders.insert(key.substr(0, key.find_last_of('/')));
+    }
+    auto meshChanged = [&](const char* path) {
+        if (!path || !*path) return false;
+        auto key = NativeMods::AssetKey(path);
+        if (key.empty()) key = NativeMods::AssetKey((std::string("meshes/") + path).c_str());
+        return changed.count(key) != 0;
+    };
+    auto releaseParts = [&](TESObjectREFR* actor, BipedAnim* biped) {
+        if (!biped || !biped->GetRoot() || equipment.count(biped)) return;
+        for (int i = 0; i < 16; ++i) {
+            auto* part = biped->GetBipObject(static_cast<BIPED_OBJECT>(i));
+            if (!part->pPartClone || !part->pPart || !meshChanged(part->pPart->GetModel())) continue;
+            biped->RemovePart(part, true, 0);
+            equipment[biped] = actor;
+        }
+    };
+    releaseParts(pPlayer, pPlayer->GetBiped(false));
+    releaseParts(pPlayer, pPlayer->GetBiped(true));
     for (auto* cell : cells) {
         if (!cell) continue;
         for (auto* node = cell->GetRefList(); node; node = node->m_pkNext) {
@@ -533,21 +559,64 @@ void ModelLoader::RefreshPlacedMeshes(const std::set<std::string>& changed)
             if (!ref || !ref->Get3D() || !ref->Get3D()->GetParent() || ref->HasTemp3D() ||
                 ref->GetDisabled() || ref->GetDelete() || !ref->GetParentCell()) continue;
             auto* base = ref->GetObjectReference();
+            // The engine's detach/queue pair preserves the reference and saves its
+            // attached animation and Havok data. Avoid interrupting interaction owners.
+            if (ref != pPlayer && base && (ref->GetFormType() == ACRE_ID || ref->GetFormType() == ACHR_ID)) {
+                auto* actor = static_cast<Actor*>(ref);
+                const char* path = TESModel::GetModel(base);
+                if (path && *path) {
+                    const auto key = NativeMods::AssetKey((std::string("meshes/") + path).c_str());
+                    if ((changed.count(key) || animationFolders.count(key.substr(0, key.find_last_of('/')))) &&
+                        actor->GetCurrentAIProcess() && !actor->IsDead(false) && !actor->IsKnockedOut() &&
+                        !actor->IsInCombat(true) && !actor->GetHorse() && !actor->GetRider() &&
+                        actor->GetSitSleepState() == SIT_SLEEP_NORMAL && !Interface::GetMenuMode()) {
+                        actorRigs.insert(ref);
+                        continue;
+                    }
+                }
+            }
+            if (ref != pPlayer && base && base->GetFormType() == NPC__ID && ref->GetFormType() == ACHR_ID)
+                releaseParts(ref, ref->GetBiped());
             if (!base || (base->GetFormType() != STAT_ID && base->GetFormType() != MISC_ID)) continue;
             const char* path = TESModel::GetModel(base);
-            if (!path || !*path) continue;
-            auto key = NativeMods::AssetKey(path);
-            if (key.empty()) key = NativeMods::AssetKey((std::string("meshes/") + path).c_str());
-            if (changed.count(key)) refs.insert(ref);
+            if (meshChanged(path)) refs.insert(ref);
         }
     }
     // All clones of a shared base must release it before the first reference reacquires it.
     for (auto* ref : refs) ref->Set3D(0);
+    for (auto* ref : actorRigs) ref->Set3D(0);
     for (const auto& key : changed) {
         if (key.compare(0, 7, "meshes/") != 0) continue;
         auto path = key.substr(7);
         std::replace(path.begin(), path.end(), '/', '\\');
-        if (auto* cached = FindModel(path.c_str())) TryAndRemoveModel(cached, path.c_str());
+        if (key.size() >= 3 && key.compare(key.size() - 3, 3, ".kf") == 0) {
+            KFModel* cached = nullptr;
+            if (pKFModelMap->GetAt(path.c_str(), cached) && cached && !cached->GetRefCount()) {
+                pKFModelMap->RemoveAt(path.c_str());
+                delete cached;
+            }
+        } else if (auto* cached = FindModel(path.c_str())) {
+            TryAndRemoveModel(cached, path.c_str());
+        }
+    }
+    if (!actorRigs.empty()) {
+        for (auto* ref : actorRigs) {
+            QueueReference(ref, IO_TASK_PRIORITY_VERY_HIGH);
+            rhi::Log("Mods: queued actor rig %08X %s", ref->GetFormID(), TESModel::GetModel(ref->GetObjectReference()));
+        }
+    }
+    // Reconstruct only the released equipment from the existing inventory. InitParts
+    // and LoadBipedParts must stay paired because the engine uses shared scratch slots.
+    for (const auto& binding : equipment) {
+        auto* biped = binding.first;
+        auto* ref = binding.second;
+        static_cast<TESNPC*>(ref->GetObjectReference())->InitParts(ref, biped);
+        biped->LoadBipedParts();
+        auto* root = biped->GetRoot();
+        root->UpdateProperties();
+        root->UpdateEffects();
+        root->Update(0.f, false);
+        rhi::Log("Mods: refreshed equipped mesh on %08X", ref->GetFormID());
     }
     for (auto* ref : refs) {
         if (auto* object = ref->Load3D()) {

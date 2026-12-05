@@ -1,6 +1,6 @@
 # Native mod system progress
 
-**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. Closing F11 can refresh visible textures, attached static and miscellaneous meshes, buffered sound effects and five native menu trees in the current session. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
+**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. The Windows game can refresh textures, equipped and placed meshes, eligible non-player rigs, buffered and streamed audio, and open menu presentation. C++ and Luau packages share active-actor and spatial query results every frame. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
 
 ## Implemented
 
@@ -86,11 +86,38 @@ The visual regression compares screenshot pixels, including the archived icon be
 
 The Windows game regression stages private copies of the player's data. It changes priority in both directions and disables the package with the inventory open. The test reads a marker from the live inventory tree and checks controller focus, the placed reference's ID and model bounds, and the WAV buffer size and advancing playback cursor on the same handle. A shared prefab exercises all five supported menu factories. The same lockpick measured 7.17, 1.94 and 7.17 units in radius as its source changed. The sound kept playing while its buffer changed from 880,000 to 1,144,000 bytes and back. An unavailable prefab left the shield selected in the working inventory. Run `python -I toolchain/tests/native-mods/resident_assets.py <qa-game-directory> <new-test-directory>` with the same QA game and save used for the texture regression. [In-game regression](../toolchain/tests/native-mods/resident_assets.py)
 
+The extended Windows fixture changes a player shield, a playing MP3 voice and the active soundtrack. It checks that the same voice handle advances through differently sized buffers, and that an open container and dialogue retain their owner as a root layout value changes from 45 to 12 and back. Equipped parts use typed storage for all sixteen biped slots on x64. A separate pass switches a passive rat's skeleton and idle keyframe between the package and the archive using copies of the stock assets. It checks that the same live reference has a physical bounding box again after each reload. Standing non-player actors use the native detach and queue path. The player, mounted actors, combatants and actors in active interactions retain their rigs. Run `python -I toolchain/tests/native-mods/interaction_assets.py <qa-game> <new-test-directory>`. [Interaction and rig regression](../toolchain/tests/native-mods/interaction_assets.py)
+
+## Shared actor and world queries
+
+Both C++ and Luau packages can request active NPCs and creatures by minimum process tier, or nearby references by exact 3D radius from the player or another loaded reference. Filters include NPC, creature, actor, hostility to the center, four-character base type, exact base ID, and minimum process tier. Actor queries additionally support parent cell. The game shares immutable result rows across packages and languages for one frame. Process queries read only the tiers requested so far. Nearby queries share one spatial index across centers and filters, and reuse hostility evaluations for overlapping searches. The first nearby lookup in a frame pays for collecting the currently attached references. Iterating a large result still costs time per row. [Native query API](../sdk/native/README.md#querying-active-actors-and-nearby-references) and [Luau examples](../sdk/luau/README.md#querying-the-world-every-frame)
+
+### Windows performance measurements
+
+Each figure is a 95th percentile. The synthetic tests use an optimized host over 240 frames. The game measurements use a Debug build with the F11 Smoke save. Burst numbers cover all 100 calls.
+
+| Work measured | Windows x64 p95 |
+| --- | ---: |
+| First filtered MiddleHigh+ request in a 32,768-actor fixture | 258 µs |
+| Next 100 identical process queries | 1.1 µs total |
+| First radius-11 query in 32,773 objects, including building the index | 662 µs |
+| Next 100 identical spatial queries | 0.9 µs total |
+| 100 distinct centers using the same spatial index | 113 µs total |
+| 50 native DLLs and 50 isolated Luau packages receiving frame callbacks and querying the same fixtures | 942 µs total |
+| In-game MiddleHigh+ lookup with the spawned hostile rat | 10.4 µs |
+| In-game first nearby query in the frame | 291.1 µs |
+| In-game next 100 identical nearby queries | 13.5 µs total |
+
+CTest checks the results against an independent full scan of moving references. It also verifies tier visits, one spatial build per requested frame, shared storage, bounded hostility evaluations, exact radius boundaries, stale views, and wall-clock regression budgets. Release gates allow 100 µs for 100 cached calls, 2 ms for 100 distinct centers and 5 ms for the full mixed-language callback batch. The separate real-save regression has a 500 µs gate for its 100 cached calls. It verifies a spawned lockpick and the same rat in the hostile-radius and active-creature results. Run it with `python -I toolchain/tests/native-mods/query_game.py <qa-game> <actor_query_probe.dll> <new-output-directory>`. [Query tests](../toolchain/tests/native-mods/actor_query_perf.cpp) and [game regression](../toolchain/tests/native-mods/query_game.py)
+
+### Native framework reload
+
+Managed native packages opt in with `live=framework` and an unload callback. The host replaces a provider and participating downstream consumers together, including optional consumers bound to that provider. Each generation owns its module image. A failed candidate restores the prior registrations and DLLs. A legacy consumer of the framework makes the group restart-only. The Windows regression swaps a real provider DLL, forces a consumer failure, verifies recovery and checks teardown order. [Author contract](../sdk/native/README.md#reloading-a-native-framework) and [transaction regression](../toolchain/tests/native-mods/framework_reload.py)
+
 ## Next work
 
-1. **Extend live asset coverage.** Actor skeletons, equipped or animated models, streamed voice or music, and interaction menus such as dialogue and containers each hold additional runtime state. Exercise those owners independently before advertising live replacement. Exercise spatial audio on a moving reference and menu-specific state such as active spell selection.
-2. **General C++ framework reload.** Define how consumers release service tables and how outstanding callbacks finish before unloading a provider DLL.
-3. **Finish platform verification.** Run the desktop SDK and full game on Linux and macOS when available. Linux testing is deferred. For Switch, the bundled interpreter is a candidate because it compiles source to VM bytecode and runs without a JIT or dynamic library. The current Switch build stubs mod startup and dispatch. To enable scripts there, separate package discovery from desktop library loading, root discovery under the port's SD game directory, register built-in services, and test the compiler, memory budget and save lifecycle on hardware. [Switch startup guard](../src/NativeMods/NativeMods.h) and [SD game directory](../src/Port/Switch/Horizon.cpp)
+1. Extend rig replacement to the player, mounted actors, combat and ragdolls. These owners retain bone pointers, active controllers and physics attachments. Structural dialogue and container XML changes take effect when the interaction next opens. Exercise spatial audio on a moving reference and preservation of active spell selection separately.
+2. Run the desktop SDK and game on Linux and macOS when available. Linux verification is deferred. Switch still needs package discovery rooted under the SD game directory, built-in service registration, and script, memory and save-lifecycle tests on hardware. [Switch startup guard](../src/NativeMods/NativeMods.h)
 
 ## Work log
 
@@ -107,3 +134,5 @@ The Windows game regression stages private copies of the player's data. It chang
 - December 4, 2026 — matched the F11 Mods tab to the Dusklight package browser, added selected-package logs and reload, and exposed package-owned options to both SDKs.
 - December 4, 2026 — added package asset lookup, the F11 priority option and selective file-texture refresh. Verified the package, loose, BSA and missing-file cases against the same visible ESP-selected inventory row on Windows x64.
 - December 4, 2026 — extended live asset priority to placed static and miscellaneous models, buffered WAV effects, and five native menus with tracked prefab dependencies. Added Windows game regressions for replacement, fallback and retained controller focus.
+- December 4, 2026 — shipped shared per-frame process and radius queries for C++ and Luau on the feature branch. Added a brute-force reference test, native and script package load tests, timing gates and a Windows save regression with a spawned hostile creature and placed object.
+- December 4, 2026 — added opt-in transactional C++ framework reload and extended Windows live resource handling to equipment, eligible creature and NPC rigs, MP3 voice, soundtrack and open interaction-menu styling.

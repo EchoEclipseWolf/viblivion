@@ -37,7 +37,7 @@ type = assets
 
 **F11 → Mods → Asset priority** defaults to **Prefer F11 mods**. **Prefer game assets** tries the normal loose-file and archive lookup first and uses a package on a miss. Among eligible packages, the alphabetically first manifest ID wins each path. An ESP chooses the path through its winning record. The global preference persists across saves.
 
-The index accepts named reads under `textures`, `meshes`, `sound`, `menus`, `trees`, `fonts` and `distantlod`. It matches ASCII case and either slash direction. Place regular files directly in the package tree. Symlinks and junctions are skipped, and the game's narrow file API limits the physical path to 259 bytes.
+The index accepts named reads under `textures`, `meshes`, `sound`, `music`, `menus`, `trees`, `fonts` and `distantlod`. It matches ASCII case and either slash direction. Place regular files directly in the package tree. Symlinks and junctions are skipped, and the game's narrow file API limits the physical path to 259 bytes.
 
 For art packs, choose **Reload** to rescan files after editing, or **Disable** to release the pack's overrides. Close F11 to apply.
 
@@ -50,7 +50,11 @@ The Windows x64 game updates these resources in the current session.
 | Buffered WAV effect | Active handles acquire the replacement PCM buffer. Playing effects resume at the same relative position with their current playback settings. If the replacement fails to load, the current effect can finish. Future plays use the new selection. |
 | Inventory, Magic, Stats, main HUD or info HUD XML | The game rebuilds the loaded tree when its root XML or a prefab it read changes. It retains visibility, depth and a named focus target when that target still exists. A missing include or mismatched root class leaves the old tree in place. |
 
-Other resources, including actor meshes, streamed music and dialogue, and menus tied to an active interaction, use the selected file on their next normal load. Assets bundled with code follow that package's activation lifetime. Event-driven packages apply enable or disable at the next launch.
+| Equipped NPC/player body-part NIF | The biped releases affected slots and rebuilds them from the existing inventory, including first- and third-person player equipment. |
+| Streamed soundtrack or buffered MP3 voice | Existing music tracks can be overridden under assets/music. A track resumes near the same relative byte position. A playing voice keeps its sound handle and maps its PCM cursor to the replacement duration. |
+| Active container or dialogue menu | Changed literal layout, color and font values can apply to the same named tiles. The game keeps the current interaction and selection. A changed tree structure is picked up on the next open. |
+
+Standing non-player actors can reacquire their skeleton and keyframes from its folder through the engine's reference queue. Player rigs, mounted actors, combatants, ragdolls and active interactions keep their current rig through their normal engine lifetime. Assets that are still held by another owner can remain cached. Assets bundled with code follow that package's activation lifetime. Event-driven packages apply enable or disable at the next launch.
 
 ## Giving a package its own options
 
@@ -101,7 +105,7 @@ The host calls `create` once per subject with that subject's `VibHost` and a UTF
 - Earlier ABI 1 packages can keep using `requires` and `optional` with package IDs and `find_service` with a provider and local name. These declarations keep their original package-version meaning. To make an existing framework replaceable, advertise a stable service name with `provides`, publish it under that name, and migrate its consumers to `requires_service` or `optional_service` and `import_service`. The example framework still publishes the local name `world` for older journal DLLs.
 - Use host calls on the game main thread. Initialization runs in dependency order, and event callbacks run in the same order. Calls are synchronous. Keep callbacks short and keep C++ exceptions, STL types, and memory allocation ownership within the module that defines them. The host owns the host table and context for the session. It lends the event record only during the callback.
 - Events cover successful save loads, new games and main-thread health damage. Damage carries the target form ID, the attacker ID when available, and the signed engine value. During an event, `lookup_form` resolves an active ESM/ESP filename plus its 24-bit local record ID and copies the current runtime ID and form type. Resolve again when loading another world or load order.
-- Each package logs diagnostics through the host. The loader reports missing or incompatible requirements, duplicate IDs, cycles and failed initialization to `obse.log`. Providers stay resident until process exit. The first ABI supports startup activation with a restart between package changes.
+- Each package logs diagnostics through the host. The loader reports missing or incompatible requirements, duplicate IDs, cycles and failed initialization to `obse.log`. Providers use startup activation by default. Opt-in groups can replace their DLLs together through F11 as described under Reloading a native framework.
 
 The host table grows by appending function pointers. The original ABI 1 entry point and table prefix are stable. A package using the complete current table can require `host->size >= sizeof(VibHost)`. To use an extension conditionally, check that `host->size >= offsetof(VibHost, member) + sizeof(host->member)` before reading that pointer. Include `<stddef.h>` for `offsetof`.
 
@@ -134,6 +138,45 @@ static void VIB_MOD_CALL on_event(const VibEvent* event)
 A successful read copies the actor's base ID, parent cell ID (zero when absent), health and display name into the caller's storage. The name holds up to 127 bytes in the game's text encoding plus a NUL terminator. The copy remains yours across callbacks and loads. Query again to get current values. Runtime IDs belong to the current world and may be reused after a load.
 
 Reads are available only during a main-thread native event callback. A missing or deleted reference, a base record ID, or a call from a worker thread or initializer returns zero and clears a supplied output. The table stays valid for the session. [Actor service header](include/viblivion_actors.h) and [journal implementation](examples/journal/journal.cpp)
+
+## Querying active actors and nearby references
+
+Declare `requires_service=viblivion.actors@1.1` for process queries, and `requires_service=viblivion.world@1.0` for distance queries. Both work in main-thread gameplay callbacks. Set the optional `VibCallbacks::on_frame` function during initialization to run once per world-ready game frame. Check the supplied callback table size before writing an optional field when supporting older hosts.
+
+```cpp
+#include "viblivion_world.h"
+
+// Import these in viblivion_mod_init_v1 and keep them in your package instance.
+const auto* actors = static_cast<const VibActorService11*>(host->import_service(
+    host->context, VIB_ACTORS_SERVICE_ID, 1, 1, sizeof(VibActorService11)));
+const auto* world = static_cast<const VibWorldService*>(host->import_service(
+    host->context, VIB_WORLD_SERVICE_ID, 1, 0, sizeof(VibWorldService)));
+
+// In your frame callback, test the return value before using each view.
+VibActorView view{};
+VibActorQuery active{VIB_PROCESS_MIDDLE_HIGH, VIB_ACTOR_ANY, 0, 0};
+if (actors->query(&active, &view)) { /* view.rows[0..count) */ }
+
+VibNearbyQuery nearby{0, 11.0f, VIB_NEARBY_ANY, VIB_PROCESS_ANY, 0, 0};
+nearby.record_type = VIB_RECORD('W','E','A','P');
+if (world->nearby(&nearby, &view)) { /* placed weapons within 11 game units */ }
+```
+
+| Query | Scope |
+| --- | --- |
+| Active actors | The engine's NPC and creature process lists, excluding the player, disabled and deleted references. High is the most active tier. MiddleHigh includes High. Low includes all four tiers. Add an actor kind, exact base form ID or parent cell ID to narrow it. |
+| Nearby references | Enabled, nondeleted references in the attached interior or exterior grid, including persistent references positioned in those exterior cells. The default center is the player. An explicit center must be present in the same snapshot. Distance is inclusive Euclidean 3D distance in Oblivion world units. The center itself is excluded. |
+| Nearby filters | Combine NPC, Creature, Actor or Enemy with an optional base record signature, exact base form ID and minimum process tier. Use `VIB_PROCESS_ANY` for a search that includes ordinary objects. `Enemy` requires an actor center and checks living actors that currently target or would attack that center. |
+
+The host builds the spatial index on the first nearby query of a frame. A process query visits each requested tier at most once. An identical request from another mod borrows the same immutable rows. Different nearby searches use the same index. Reading the count takes constant time and visiting every match takes time proportional to the number of matches. Result order is unspecified. An empty result is successful. If the center is unavailable, the request is invalid or the per-frame cache budget is exhausted, the call fails. Each cache supports up to 4,096 distinct filtered results and a combined row budget of at least 1,048,576 per frame.
+
+A borrowed view expires on the next frame or world change. Compare its generation with `current_generation()` before using a retained view in a later callback. Copy form IDs if you need to resolve something again later. The old actor service at 1.0 continues to support individual `read` calls.
+
+## Reloading a native framework
+
+Set `live=framework` in the native provider and each native consumer that uses it. Each must supply `VibCallbacks::on_unload`. Stop and join package-owned work and unregister outside callbacks before that function returns. Keep exported tables, imported pointers and allocations owned by their DLL generation. Avoid externally visible changes during initialization that cannot be undone by teardown.
+
+After the F11 menu closes, Reload loads fresh copies in dependency order so consumers import the new provider's service tables. A successful transaction calls the retiring callbacks in reverse dependency order before releasing those libraries. If a participant fails to initialize, the host discards the candidate registrations and keeps the original group active. A legacy consumer that retains service pointers requires a restart. Changes to manifests and the dependency graph are picked up at startup. The fixture replaces a running framework, then verifies failure recovery and consumer teardown. [Framework reload regression](../../toolchain/tests/native-mods/framework_reload.py)
 
 ## Per-package configuration
 
@@ -182,3 +225,5 @@ Load the save again. The journal logs `world entry 101` when it calls the replac
 For an in-game load-order check, the test build also produces `form_probe`. Install it in a disposable game profile as a native package with `id = test.forms` and `version = 1.0`, using the platform binary name above. Enable Horse Armor and Orrery, load a save, and make a new save. Swap the load order of those two independent ESPs in that profile, then load the new save. The probe logs both book forms. Their high-byte load indices should swap while their local IDs and form types stay the same.
 
 For an in-game actor check, install the test build's `actor_probe` alongside the examples in a disposable profile. Set its package ID to `test.actors`, its version to `1.0` and its `requires_service` to `viblivion.actors@1.0`. Copy the [actor smoke script](../../toolchain/tests/native-mods/actor_smoke.txt) beside the executable. Load a save, run `RunScriptFile actor_smoke.txt`, and compare the two console health values with the player and rat entries in `obse.log`. Reload the save without saving the spawned rat. The probe should report `old actor unavailable` and print its earlier player snapshot. Starting a new game should also report `actor access checks passed`.
+
+Run the shared-query checks alone with `ctest --test-dir <test-build> -R "actor_query|nearby_query|query_reference" --output-on-failure`. Use a Release build for the timing budgets. The correctness and scan-count checks also run in Debug.

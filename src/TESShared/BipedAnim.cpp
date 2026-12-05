@@ -467,7 +467,7 @@ void RecursivelyRemoveAllDecals(NiAVObject* apObject);
 BipedAnim::BipedAnim(TESObjectREFR* apRef, NiNode* apNode)
 {
     memset(this, 0, sizeof(BipedAnim));
-    memset(g_aucSavedBipObjects, 0, sizeof(g_aucSavedBipObjects));
+    memset(g_savedBipObjects, 0, sizeof(g_savedBipObjects));
     this->m_pRequester = apRef;
     if (apNode)
         InitRoot(apNode);
@@ -508,7 +508,7 @@ void BipedAnim::RemovePart(BIPOBJECT* apObj, bool abClear, SInt32 aiClearValue)
 {
     if (apObj->pPartClone)
     {
-        BIPOBJECT* pSaved = (BIPOBJECT*)g_aucSavedBipObjects;
+        BIPOBJECT* pSaved = g_savedBipObjects;
         if (apObj == &pSaved[14] || apObj == &object[14])
             TESObjectREFR::RemoveFlames((NiNode*)apObj->pPartClone);
         BSShaderManager::GetShadowSceneNode(0)->RemoveObject((NiNode*)apObj->pPartClone);
@@ -1002,7 +1002,7 @@ void BipedAnim::InitNaked(TESRace* apRace, SEX aeSex)
 {
     if (!apRace)
         return;
-    BIPOBJECT* pSaved = (BIPOBJECT*)g_aucSavedBipObjects;
+    BIPOBJECT* pSaved = g_savedBipObjects;
     for (SInt32 i = 0; i < 16; i++)
     {
         pSaved[i] = object[i];
@@ -1165,7 +1165,7 @@ void BipedAnim::LoadBipedParts()
         bfirstPerson = true;
     if (bBipedAnimUpdateSkins)
         BSFaceGenManager::ClearBodyTexturesFromPalette(m_pRequester->GetObjectReference()->GetFormID());
-    BIPOBJECT* pSaved = (BIPOBJECT*)g_aucSavedBipObjects;
+    BIPOBJECT* pSaved = g_savedBipObjects;
     for (BIPED_OBJECT n = (BIPED_OBJECT)0; n < 16; n = (BIPED_OBJECT)(n + 1))
     {
         if (object[n].pPart && object[n].pPart == pSaved[n].pPart)

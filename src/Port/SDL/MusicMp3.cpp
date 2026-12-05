@@ -181,16 +181,8 @@ namespace port
         alDeleteBuffers(MUSIC_BUFFERS, m.auiBuffers);
     }
 
-    bool MusicOpen(const char* apPath)
+    static bool OpenDecoder(Music& m, const char* apPath)
     {
-        if (!s_pThread)
-            return false;
-        SDL_LockMutex(s_pLock);
-        Music& m = s_kMusic;
-        StopLocked(m);
-        if (m.pFile)
-            fclose(m.pFile);
-        m.bOpen = m.bFinished = false;
         m.pFile = fopen(apPath, "rb");
         bool bOk = false;
         if (m.pFile)
@@ -216,8 +208,20 @@ namespace port
                 m.pFile = 0;
             }
         }
-        SDL_UnlockMutex(s_pLock);
         return bOk;
+    }
+
+    bool MusicOpen(const char* apPath)
+    {
+        if (!s_pThread) return false;
+        SDL_LockMutex(s_pLock);
+        Music& m = s_kMusic;
+        StopLocked(m);
+        if (m.pFile) fclose(m.pFile);
+        m.bOpen = m.bFinished = false;
+        bool ok = OpenDecoder(m, apPath);
+        SDL_UnlockMutex(s_pLock);
+        return ok;
     }
 
     bool MusicPlay(bool abPaused)
@@ -247,6 +251,53 @@ namespace port
         }
         SDL_UnlockMutex(s_pLock);
         return bOk;
+    }
+
+    bool MusicReload(const char* path)
+    {
+        if (!s_pThread) return false;
+        Music next{};
+        if (!OpenDecoder(next, path)) return false;
+        SDL_LockMutex(s_pLock);
+        Music& m = s_kMusic;
+        if (!m.bOpen || !m.pFile) {
+            SDL_UnlockMutex(s_pLock);
+            fclose(next.pFile);
+            return false;
+        }
+        const bool playing = m.bPlaying, paused = m.bPaused;
+        if (playing) {
+            const long readHead = ftell(m.pFile);
+            const long consumed = readHead - long(m.uiInEnd - m.uiInPos) - m.lDataStart;
+            fseek(m.pFile, 0, SEEK_END);
+            const long total = ftell(m.pFile) - m.lDataStart;
+            fseek(m.pFile, readHead, SEEK_SET);
+            fseek(next.pFile, 0, SEEK_END);
+            const long bytes = ftell(next.pFile) - next.lDataStart;
+            Rewind(next);
+            if (total > 0 && consumed > 0 && consumed < total && bytes > 0) {
+                const long seek = next.lDataStart + long(double(consumed) * bytes / total);
+                fseek(next.pFile, seek, SEEK_SET);
+                mp3dec_frame_info_t info;
+                if (!DecodeFrame(next, nullptr, info)) Rewind(next);
+            }
+        }
+        StopLocked(m);
+        fclose(m.pFile);
+        next.uiSource = m.uiSource;
+        memcpy(next.auiBuffers, m.auiBuffers, sizeof(m.auiBuffers));
+        m = next;
+        if (playing) {
+            unsigned queued = 0;
+            while (queued < MUSIC_BUFFERS && Fill(m, m.auiBuffers[queued])) ++queued;
+            m.bPlaying = queued != 0;
+            m.bFinished = !m.bPlaying;
+            m.bPaused = paused && m.bPlaying;
+            if (m.bPlaying && !paused) alSourcePlay(m.uiSource);
+            SDL_CondSignal(s_pWake);
+        }
+        SDL_UnlockMutex(s_pLock);
+        return true;
     }
 
     void MusicPause()
