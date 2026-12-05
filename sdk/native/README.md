@@ -12,26 +12,40 @@ cmake --build build/native-examples --config Release
 cmake --install build/native-examples --config Release --prefix <staging-directory>
 ```
 
-Copy the generated `native-mods/framework` and `native-mods/journal` directories beside the game executable under `native-mods`. Load a save and check `obse.log` for the two activation lines followed by the journal's world-entry message. The framework counts world entries and resolves the player's form. The journal requires the framework, calls its published service, and logs observed health changes. The example projects link independently and share only their public headers.
+Copy the generated `native-mods/framework` and `native-mods/journal` directories beside the game executable under `native-mods`. Load a save and check `obse.log` for the two activation lines followed by the journal's world-entry message. The framework counts world entries and resolves the player's form. The journal imports the world service, calls whichever compatible framework supplies it, and logs observed health changes. The example projects link independently and share only their public headers.
 
 ## Package format
+
+A framework advertises the services it will publish in its own `mod.ini`.
+
+```ini
+id = example.world-framework
+version = 1.2
+provides = example.world@1.1
+```
+
+The add-on declares the service ABI it uses. Another package ID or package release can supply it.
 
 ```ini
 id = example.journal
 version = 1.0
-requires = example.world-framework@1.1
+requires_service = example.world@1.1
 ```
 
-Save the manifest as `mod.ini`. Give each package one stable ID and one major.minor version. Repeat `requires` for additional dependencies. Blank lines and whole-line `#` comments are accepted. IDs use lowercase ASCII letters, digits, dots, underscores and hyphens. Each numeric version component is in the range 0–65535. A requirement of 1.1 accepts 1.1 or any later 1.x. The directory name is independent of the package ID.
+Each manifest needs a stable package ID and a major.minor package version. Package IDs own configuration and co-save records. Service IDs identify shared APIs. Use lowercase ASCII letters, digits, dots, underscores and hyphens for IDs (up to 96 characters). Version components range from 0 to 65535. Blank lines and whole-line `#` comments are accepted.
 
-Use `optional = provider.id@1.1` when the add-on can run on its own. Declare each provider once. The host initializes compatible providers first. If an optional provider is missing, incompatible or fails to initialize, the consumer can still start. Check the pointer returned by `find_service` and use a fallback when it is null. Required edges take priority in cycles. The host considers optional edges in consumer-ID then provider-ID order and drops any edge that would close a cycle. A dropped edge grants no service access for that session.
+Repeat `provides`, `requires_service` or `optional_service` for additional services. An import of 1.1 accepts service 1.1 or any later 1.x. One provider can export several services or several majors of the same service. Each ID and major has one provider. If multiple packages claim the same pair, the host identifies all conflicting packages in the log and rejects them before calling their initializers. A required consumer waits for a compatible active provider. A consumer with an optional import can start with a null service if a provider is missing, incompatible or fails.
+
+The host reads these declarations before opening the modules so it can order the initializers. Required edges take priority in cycles. Optional edges are considered in consumer-ID then provider-ID order. An optional edge that would close a cycle is dropped for the session.
 
 The host looks in that same directory for `windows-x64.dll`, `linux-x64.so`, `linux-arm64.so`, `macos-x64.dylib` or `macos-arm64.dylib` according to the running target. Windows x64 has been exercised in-game. The progress document records platform verification.
 
 ## Host and service contracts
 
 - Build against [viblivion_mod.h](include/viblivion_mod.h) and export `viblivion_mod_init_v1` with C linkage. Check the ABI and structure sizes before using the host. Return nonzero when initialization succeeds. A zero return discards the package's publications and event callback and blocks its dependents.
-- During initialization, publish immutable function tables under a name and a service major/minor version. Their storage and function pointers must remain valid for the session. A consumer can look up a service from a declared package dependency and specify its required ABI version and minimum table size. A missing or incompatible service returns a null pointer. The [framework-owned header](examples/framework/world_service.h) is an example.
+- During initialization, use `publish` to supply the immutable function table for each declared export with its exact advertised major/minor version. The host validates all promised tables before activating the provider or exposing its callbacks. Keep each table and its function pointers valid for the session.
+- Use `import_service(context, id, major, min_minor, min_bytes)` to get a declared service. The host checks the manifest, version and table size. A missing or incompatible table yields a null pointer. Both providers and consumers compile against the shared [world service header](examples/framework/world_service.h).
+- Earlier ABI 1 packages can keep using `requires` and `optional` with package IDs and `find_service` with a provider and local name. These declarations keep their original package-version meaning. To make an existing framework replaceable, advertise a stable service name with `provides`, publish it under that name, and migrate its consumers to `requires_service` or `optional_service` and `import_service`. The example framework still publishes the local name `world` for older journal DLLs.
 - Use host calls on the game main thread. Initialization runs in dependency order, and event callbacks run in the same order. Calls are synchronous. Keep callbacks short and keep C++ exceptions, STL types, and memory allocation ownership within the module that defines them. The host owns the host table and context for the session. It lends the event record only during the callback.
 - Events cover successful save loads, new games and main-thread health damage. Damage carries the target form ID, the attacker ID when available, and the signed engine value. During an event, `lookup_form` resolves an active ESM/ESP filename plus its 24-bit local record ID and copies the current runtime ID and form type. Resolve again when loading another world or load order.
 - Each package logs diagnostics through the host. The loader reports missing or incompatible requirements, duplicate IDs, cycles and failed initialization to `obse.log`. Providers stay resident until process exit. The first ABI supports startup activation with a restart between package changes.
@@ -71,5 +85,15 @@ ctest --test-dir build/native-mod-tests -C Release --output-on-failure
 ```
 
 The suite launches separate processes against disposable package directories. The [integration tracker](../../docs/native-mod-system-progress.md) records the in-game checks and remaining work.
+
+To repeat the provider swap in a disposable profile, start with the example framework and journal. Load a save and check for `world entry 1` in `obse.log`. Close the game, remove the framework from that profile, and install the test build's `replacement` library under the platform binary name. Give it this manifest and leave the journal as installed.
+
+```ini
+id = test.alternate-world
+version = 7.0
+provides = example.world@1.2
+```
+
+Load the save again. The journal logs `world entry 101` when it calls the replacement implementation.
 
 For an in-game load-order check, the test build also produces `form_probe`. Install it in a disposable game profile as a native package with `id = test.forms` and `version = 1.0`, using the platform binary name above. Enable Horse Armor and Orrery, load a save, and make a new save. Swap the load order of those two independent ESPs in that profile, then load the new save. The probe logs both book forms. Their high-byte load indices should swap while their local IDs and form types stay the same.

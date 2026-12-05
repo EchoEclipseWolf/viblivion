@@ -25,6 +25,9 @@ extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* 
     auto find = [h](const char* provider, uint32_t major, uint32_t minor, uint32_t size) {
         return h->find_service(h->context, provider, "world", major, minor, size);
     };
+    auto service = [h](const char* id, uint32_t major, uint32_t minor, uint32_t bytes) {
+        return h->import_service(h->context, id, major, minor, bytes);
+    };
     VibForm form{};
     VibSaveData saved{};
     host = h;
@@ -34,6 +37,10 @@ extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* 
         && !find("example.world-framework", 1, 2, 1)
         && !find("example.world-framework", 1, 0, 4096)
         && !find("another-provider", 1, 0, 1)
+        && service("example.world", 1, 1, sizeof(void*) * 2)
+        && !service("world", 1, 0, 1) // private package-qualified table
+        && !service("example.world", 2, 0, 1) && !service("example.world", 1, 2, 1)
+        && !service("example.world", 1, 0, 4096)
         && !h->lookup_form("Oblivion.esm", 0x14, &form)
         && !h->get_save_data(h->context, &saved) && !h->set_save_data(h->context, 0, nullptr, 0);
 }

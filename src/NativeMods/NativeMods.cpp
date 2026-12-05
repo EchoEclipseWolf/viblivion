@@ -3,6 +3,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace NativeMods {
 namespace {
@@ -72,8 +73,22 @@ struct Version {
     std::string text() const { return std::to_string(major) + "." + std::to_string(minor); }
 };
 
-struct Service {
+using ServiceKey = std::pair<std::string, uint32_t>; // stable service ID and ABI major
+struct Package;
+
+struct Dependency {
     Version version;
+    bool optional;
+};
+
+struct Import {
+    uint32_t minMinor;
+    bool optional;
+    const Package* provider = nullptr;
+};
+
+struct Service {
+    uint32_t minor;
     const void* table;
     uint32_t bytes;
 };
@@ -84,14 +99,15 @@ struct Package {
     fs::path directory;
     std::string id;
     Version version;
-    std::map<std::string, Version> requiresPackages;
-    std::map<std::string, Version> optionalPackages;
-    std::vector<std::string> optionalProviders;
+    std::map<std::string, Dependency> packageDeps; // ABI 1 package-qualified imports
+    std::map<ServiceKey, Import> imports;
+    std::map<ServiceKey, uint32_t> exports;
+    std::set<std::string> requiredProviders, optionalProviders;
     std::map<std::pair<std::string, std::string>, std::string> config;
     State state = State::Waiting;
     VibHost host{};
     VibCallbacks callbacks{};
-    std::map<std::string, Service> services;
+    std::map<ServiceKey, Service> services;
 };
 
 std::map<std::string, Package> packages;
@@ -150,15 +166,16 @@ bool readManifest(Package& p, std::string& error)
                 hasVersion = true;
                 continue;
             }
-            if (key == "requires" || key == "optional") {
-                const auto at = value.find('@');
-                Version wanted;
-                const auto name = value.substr(0, at);
-                if (at != std::string::npos && validId(name) && version(value.substr(at + 1), wanted)
-                    && !p.requiresPackages.count(name) && !p.optionalPackages.count(name)) {
-                    (key == "requires" ? p.requiresPackages : p.optionalPackages).emplace(name, wanted);
-                    continue;
-                }
+            const auto at = value.find('@');
+            const auto name = value.substr(0, at);
+            Version wanted;
+            if (at != std::string::npos && validId(name) && version(value.substr(at + 1), wanted)) {
+                const ServiceKey service{name, wanted.major};
+                if (key == "provides" && p.exports.emplace(service, wanted.minor).second) continue;
+                if ((key == "requires_service" || key == "optional_service") &&
+                    p.imports.emplace(service, Import{wanted.minor, key == "optional_service"}).second) continue;
+                if ((key == "requires" || key == "optional") &&
+                    p.packageDeps.emplace(name, Dependency{wanted, key == "optional"}).second) continue;
             }
         }
         error = "invalid or repeated manifest entry on line " + std::to_string(lineNumber);
@@ -235,22 +252,38 @@ int VIB_MOD_CALL publish(void* context, const char* name, uint32_t major, uint32
 {
     auto& p = *static_cast<Package*>(context);
     if (p.state != State::Loading || !name || !validId(name) || !table || !bytes) return 0;
-    return p.services.emplace(name, Service{{major, minor}, table, bytes}).second;
+    return p.services.emplace(ServiceKey{name, major}, Service{minor, table, bytes}).second;
+}
+
+const void* serviceTable(const Package& provider, const ServiceKey& key, uint32_t minMinor, uint32_t bytes)
+{
+    if (provider.state != State::Active) return nullptr;
+    const auto s = provider.services.find(key);
+    if (s == provider.services.end() || s->second.minor < minMinor || s->second.bytes < bytes) return nullptr;
+    return s->second.table;
 }
 
 const void* VIB_MOD_CALL findService(void* context, const char* provider, const char* name,
                                      uint32_t major, uint32_t minor, uint32_t bytes)
 {
-    auto& consumer = *static_cast<Package*>(context);
     if (!provider || !name) return nullptr;
-    if (!consumer.requiresPackages.count(provider) &&
-        std::find(consumer.optionalProviders.begin(), consumer.optionalProviders.end(), provider) == consumer.optionalProviders.end()) return nullptr;
-    auto p = packages.find(provider);
-    if (p == packages.end() || p->second.state != State::Active) return nullptr;
-    auto s = p->second.services.find(name);
-    if (s == p->second.services.end() || !Version{major, minor}.accepts(s->second.version) || s->second.bytes < bytes)
-        return nullptr;
-    return s->second.table;
+    const auto& consumer = *static_cast<Package*>(context);
+    const auto dep = consumer.packageDeps.find(provider);
+    if (dep == consumer.packageDeps.end() || (dep->second.optional && !consumer.optionalProviders.count(provider))) return nullptr;
+    const auto p = packages.find(provider);
+    if (p == packages.end() || !dep->second.version.accepts(p->second.version)) return nullptr;
+    return serviceTable(p->second, {name, major}, minor, bytes);
+}
+
+const void* VIB_MOD_CALL importService(void* context, const char* id, uint32_t major, uint32_t minor, uint32_t bytes)
+{
+    if (!id) return nullptr;
+    const auto& consumer = *static_cast<Package*>(context);
+    const auto imp = consumer.imports.find({id, major});
+    if (imp == consumer.imports.end() || !imp->second.provider) return nullptr;
+    const Package& provider = *imp->second.provider;
+    if (imp->second.optional && !consumer.optionalProviders.count(provider.id)) return nullptr;
+    return serviceTable(provider, imp->first, (std::max)(minor, imp->second.minMinor), bytes);
 }
 
 int VIB_MOD_CALL lookup(const char* file, uint32_t id, VibForm* out)
@@ -329,12 +362,74 @@ void activate(Package& p)
     auto init = entryPoint(p, error);
     if (!init) { reject(p, error); return; }
     p.state = State::Loading;
-    p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup, getConfig, getSaveData, setSaveData};
+    p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup, getConfig, getSaveData, setSaveData, importService};
     p.callbacks.size = sizeof(VibCallbacks);
     if (!init(&p.host, &p.callbacks)) { reject(p, "initialization failed"); return; }
+    for (const auto& [key, minor] : p.exports) {
+        const auto actual = p.services.find(key);
+        if (actual == p.services.end() || actual->second.minor != minor) {
+            reject(p, "did not publish declared service " + key.first + "@" + Version{key.second, minor}.text());
+            return;
+        }
+    }
     p.state = State::Active;
     if (p.callbacks.on_event) listeners.push_back(p.callbacks.on_event);
     report(p.id, "active " + p.version.text());
+}
+
+// Read exports before loading any DLL so the graph depends only on the service ABI.
+using Providers = std::map<ServiceKey, std::vector<Package*>>;
+
+Providers indexExports()
+{
+    Providers providers;
+    for (auto& entry : packages) {
+        auto& p = entry.second;
+        if (p.state == State::Rejected) continue;
+        for (const auto& ex : p.exports) providers[ex.first].push_back(&p);
+    }
+    for (const auto& [key, owners] : providers) {
+        if (owners.size() == 1) continue;
+        std::string ids;
+        for (const Package* p : owners) ids += " " + p->id;
+        for (Package* p : owners)
+            reject(*p, "duplicate providers for " + key.first + "@" + std::to_string(key.second) + ":" + ids);
+    }
+    return providers;
+}
+
+void bindDependencies(Package& p, const Providers& providers, std::set<std::string>& optional)
+{
+    if (p.state == State::Rejected) return;
+    for (const auto& dep : p.packageDeps) {
+        const auto it = packages.find(dep.first);
+        if (it == packages.end() || !dep.second.version.accepts(it->second.version)) {
+            if (dep.second.optional) continue;
+            const std::string reason = it == packages.end() ? "missing" : "found " + it->second.version.text();
+            reject(p, "requires " + dep.first + "@" + dep.second.version.text() + " (" + reason + ")");
+            return;
+        }
+        (dep.second.optional ? optional : p.requiredProviders).insert(dep.first);
+    }
+    for (auto& [key, imp] : p.imports) {
+        const auto it = providers.find(key);
+        std::string reason;
+        if (it == providers.end()) reason = "missing";
+        else if (it->second.size() != 1) reason = "ambiguous providers";
+        else {
+            const Package& provider = *it->second.front();
+            const auto minor = provider.exports.at(key);
+            if (minor < imp.minMinor) reason = "found " + Version{key.second, minor}.text();
+            else {
+                imp.provider = &provider;
+                (imp.optional ? optional : p.requiredProviders).insert(provider.id);
+            }
+        }
+        if (!reason.empty() && !imp.optional) {
+            reject(p, "requires service " + key.first + "@" + Version{key.second, imp.minMinor}.text() + " (" + reason + ")");
+            return;
+        }
+    }
 }
 
 bool validateRequired(Package& p)
@@ -342,14 +437,9 @@ bool validateRequired(Package& p)
     if (p.state == State::Checking) reject(p, "required dependency cycle");
     if (p.state != State::Waiting) return p.state == State::Ready;
     p.state = State::Checking;
-    for (const auto& req : p.requiresPackages) {
-        auto it = packages.find(req.first);
-        std::string reason;
-        if (it == packages.end()) reason = "missing";
-        else if (!req.second.accepts(it->second.version)) reason = "found " + it->second.version.text();
-        else if (!validateRequired(it->second)) reason = "unavailable";
-        if (!reason.empty()) {
-            if (p.state != State::Rejected) reject(p, "requires " + req.first + "@" + req.second.text() + " (" + reason + ")");
+    for (const auto& id : p.requiredProviders) {
+        if (!validateRequired(packages.at(id))) {
+            if (p.state != State::Rejected) reject(p, "required provider " + id + " unavailable");
             return false;
         }
     }
@@ -361,8 +451,8 @@ bool dependsOn(const Package& p, const std::string& target, std::set<std::string
 {
     if (p.id == target) return true;
     if (!visited.insert(p.id).second) return false;
-    for (const auto& req : p.requiresPackages)
-        if (dependsOn(packages.at(req.first), target, visited)) return true;
+    for (const auto& id : p.requiredProviders)
+        if (dependsOn(packages.at(id), target, visited)) return true;
     for (const auto& id : p.optionalProviders)
         if (dependsOn(packages.at(id), target, visited)) return true;
     return false;
@@ -371,11 +461,11 @@ bool dependsOn(const Package& p, const std::string& target, std::set<std::string
 void activateDependencies(Package& p)
 {
     if (p.state != State::Ready) return;
-    for (const auto& req : p.requiresPackages) {
-        auto& provider = packages.at(req.first);
+    for (const auto& id : p.requiredProviders) {
+        auto& provider = packages.at(id);
         activateDependencies(provider);
         if (provider.state != State::Active) {
-            reject(p, "requires " + req.first + "@" + req.second.text() + " (unavailable)");
+            reject(p, "required provider " + id + " failed to activate");
             return;
         }
     }
@@ -385,17 +475,20 @@ void activateDependencies(Package& p)
 
 void resolve()
 {
+    const Providers providers = indexExports();
+    std::map<std::string, std::set<std::string>> optional;
+    for (auto& entry : packages) bindDependencies(entry.second, providers, optional[entry.first]);
     for (auto& entry : packages) validateRequired(entry.second);
     // Consider optional edges in stable ID order. Required edges always take precedence.
     for (auto& entry : packages) {
         auto& p = entry.second;
         if (p.state != State::Ready) continue;
-        for (const auto& optional : p.optionalPackages) {
-            const auto it = packages.find(optional.first);
-            if (it == packages.end() || it->second.state != State::Ready || !optional.second.accepts(it->second.version)) continue;
+        for (const auto& id : optional.at(p.id)) {
+            const auto& provider = packages.at(id);
+            if (provider.state != State::Ready) continue;
             std::set<std::string> visited;
-            if (dependsOn(it->second, p.id, visited)) report(p.id, "skipping optional cycle through " + optional.first);
-            else p.optionalProviders.push_back(optional.first);
+            if (dependsOn(provider, p.id, visited)) report(p.id, "skipping optional cycle through " + id);
+            else p.optionalProviders.insert(id);
         }
     }
     for (auto& entry : packages) activateDependencies(entry.second);

@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-probe, framework, journal, failing, contract, optional_mod = map(Path, sys.argv[1:])
+probe, framework, journal, failing, contract, optional_mod, replacement = map(Path, sys.argv[1:])
 sdk = Path(__file__).resolve().parents[3] / 'sdk/native/examples'
 provider = (sdk / 'framework/mod.ini').read_text()
 consumer = (sdk / 'journal/mod.ini').read_text()
@@ -37,52 +37,95 @@ for first, second in [('00-addon', '99-framework'), ('99-addon', '00-framework')
     assert output.index('example.world-framework: active') < output.index('example.journal: active'), output
     assert 'world entry 1, player 00000014' in output, output
 
+fw = ('framework', provider, framework)
+alt_manifest = 'id=new.implementation\nversion=7.0\nprovides=example.world@1.2'
+alt = ('replacement', alt_manifest, replacement)
+# Same journal DLL and manifest. Only the service contract is shared between providers.
+output = run([('journal', consumer, journal), alt])
+assert 'new.implementation: active 7.0' in output and 'world entry 101, player 00000014' in output, output
+output = run([('journal', consumer, journal), ('framework', provider.replace('version = 1.2', 'version = 0.4'), framework)])
+assert 'world entry 1' in output, output
+
 for packages, expected in [
     ([], 'missing'),
-    ([('old', provider.replace('1.2', '1.0'), framework)], 'found 1.0'),
-    ([('other-major', provider.replace('1.2', '2.0'), framework)], 'found 2.0'),
+    ([('old', provider.replace('world@1.1', 'world@1.0'), framework)], 'found 1.0'),
+    ([('other-major', alt_manifest.replace('world@1.2', 'world@2.0'), replacement)], 'missing'),
     ([('one', provider, framework), ('two', provider, framework)], 'duplicate id'),
+    ([fw, alt], 'duplicate providers for example.world@1'),
     ([('cycle', provider + '\nrequires = example.journal@1.0', framework)], 'dependency cycle'),
     ([('broken', provider, failing)], 'initialization failed'),
+    ([('missing-export', provider, optional_mod)], 'did not publish declared service'),
+    ([('wrong-minor', provider.replace('world@1.1', 'world@1.2'), framework)], 'did not publish declared service'),
+    ([('private-only', 'id=example.world-framework\nversion=1.2', framework)], 'missing'),
     ([('no-library', provider, None)], 'cannot load' if sys.platform == 'win32' else framework.name),
 ]:
-    independent = provider.replace('example.world-framework', 'unrelated')
-    output = run([('addon', consumer, journal), ('unrelated', independent, framework)] + packages)
+    output = run([('addon', consumer, journal), ('independent', 'id=unrelated\nversion=1.0', optional_mod)] + packages)
     assert expected in output and active(output, 'unrelated'), output
     assert not active(output, 'example.journal') and 'world entry' not in output, output
     assert 'failed module received an event' not in output, output
     if expected == 'initialization failed':
         assert 'published before failure' in output, output
 
-output = run([('bad', 'id=bad\nversion=1.0\nrequires=oops', framework),
-              ('extra', provider, framework), ('addon', consumer, journal)])
-assert 'line 3' in output and active(output, 'example.journal'), output
-output = run([('framework', provider, framework),
-              ('another', provider.replace('example.world-framework', 'another-provider'), framework),
-              ('contract', 'id=zz.contract\nversion=1.0\nrequires=example.world-framework@1.0', contract)])
+for bad in ['provides=oops', 'provides=svc@1.0\nprovides=svc@1.1',
+            'requires_service=svc@1.0\noptional_service=svc@1.2', 'requires=oops']:
+    output = run([('bad', 'id=bad\nversion=1.0\n' + bad, optional_mod), fw, ('addon', consumer, journal)])
+    assert 'invalid or repeated manifest entry on line' in output and active(output, 'example.journal'), output
+
+output = run([fw, ('another', 'id=another-provider\nversion=1.2', framework),
+              ('contract', 'id=zz.contract\nversion=1.0\nrequires=example.world-framework@1.0\nrequires_service=example.world@1.1', contract)])
 assert active(output, 'zz.contract') and 'save contract passed' in output, output
 
-optional_manifest = 'id=aaa.addon\nversion=1.0\noptional=example.world-framework@1.1'
+optional_manifest = 'id=aaa.addon\nversion=1.0\noptional_service=example.world@1.1'
 addon = ('addon', optional_manifest, optional_mod)
-fw = ('framework', provider, framework)
 for providers, mode in [
     ([fw], 'using framework'),
+    ([alt], 'using framework'),
     ([], 'using fallback'),
-    ([('framework', provider.replace('1.2', '1.0'), framework)], 'using fallback'),
-    ([('framework', provider.replace('1.2', '2.0'), framework)], 'using fallback'),
+    ([fw, alt], 'using fallback'),
+    ([('framework', provider.replace('world@1.1', 'world@1.0'), framework)], 'using fallback'),
+    ([('framework', alt_manifest.replace('world@1.2', 'world@2.0'), replacement)], 'using fallback'),
     ([('framework', provider, failing)], 'using fallback'),
-    ([('framework', provider + '\nrequires=missing@1.0', framework)], 'using fallback'),
-    ([('framework', provider + '\nrequires=example.world-framework@1.0', framework)], 'using fallback'),
+    ([('framework', provider + '\nrequires_service=missing@1.0', framework)], 'using fallback'),
+    ([('framework', provider + '\nrequires_service=example.world@1.1', framework)], 'using fallback'),
     ([('framework', provider + '\nrequires=aaa.addon@1.0', framework)], 'using fallback'),
     ([('framework', provider + '\noptional=aaa.addon@1.0', framework)], 'using framework'),
 ]:
     log = run([addon, *providers])
-    assert active(log, 'aaa.addon') and mode in log, log
+    assert active(log, 'aaa.addon') and f'aaa.addon: {mode}' in log, log
     if mode == 'using framework':
-        assert log.index('example.world-framework: active') < log.index('aaa.addon: using framework'), log
+        assert log.index(': active ') < log.index('aaa.addon: using framework'), log
 
-log = run([('addon', optional_manifest + '\nrequires=example.world-framework@1.0', optional_mod), fw])
-assert 'invalid or repeated manifest' in log and not active(log, 'aaa.addon'), log
+# The original ABI still resolves package dependencies and limits package-qualified access.
+for key in ['requires', 'optional']:
+    for package_version, visible in [('1.2', True), ('1.0', False), ('2.0', False)]:
+        old = ('addon', f'id=aaa.addon\nversion=1.0\n{key}=example.world-framework@1.1', optional_mod)
+        legacy_fw = provider.replace('version = 1.2', 'version = ' + package_version)
+        log = run([old, ('framework', legacy_fw, framework)])
+        assert ('package-qualified lookup succeeded' in log) == visible, log
+        assert active(log, 'aaa.addon') == (visible or key == 'optional'), log
+        assert 'using framework' not in log, log
+log = run([addon, fw])
+assert 'package-qualified lookup succeeded' not in log, log
+log = run([('addon', optional_manifest + '\noptional=example.world-framework@2.0', optional_mod), fw])
+assert 'aaa.addon: using framework' in log and 'package-qualified lookup succeeded' not in log, log
+
+both_majors = ('addon', optional_manifest + '\nrequires_service=example.world@2.0', optional_mod)
+v2 = ('v2', alt_manifest.replace('world@1.2', 'world@2.0'), replacement)
+for providers in [[fw, v2], [('both', alt_manifest + '\nprovides=example.world@2.0', replacement)]]:
+    log = run([both_majors, *providers])
+    assert 'aaa.addon: using framework' in log and 'aaa.addon: using second major' in log, log
+    log = run([addon, *providers])
+    assert 'aaa.addon: using framework' in log and 'using second major' not in log, log
+
+# Multiple dependencies from the same consumer to the same package must preserve the import's own minimum.
+log = run([('addon', optional_manifest.replace('world@1.1','world@1.3') + '\nrequires=example.world-framework@1.0', optional_mod), fw])
+assert active(log, 'aaa.addon') and 'aaa.addon: using fallback' in log, log
+# Service dependencies alone can form a cycle, regardless of the providers' package IDs.
+cycle_a = 'id=aaa\nversion=1.0\nprovides=a@1.0\nrequires_service=b@1.0'
+cycle_b = 'id=bbb\nversion=1.0\nprovides=b@1.0\nrequires_service=a@1.0'
+log = run([('aaa', cycle_a, optional_mod), ('bbb', cycle_b, optional_mod), fw])
+assert 'required dependency cycle' in log and not active(log, 'aaa') and not active(log, 'bbb') and active(log, 'example.world-framework'), log
+
 log = run([addon, ('other', 'id=other\nversion=1.0', optional_mod)],
           {'addon': '# comment\n [probe] \n label = alpha=1 \n', 'other': '[probe]\nlabel=beta'})
 assert 'aaa.addon: alpha=1' in log and 'other: beta' in log, log

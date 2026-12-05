@@ -52,7 +52,7 @@ typedef struct VibHost {
     /* Initialization only. The provider owns the immutable table for the session. */
     int (VIB_MOD_CALL *publish)(void* context, const char* name, uint32_t major, uint32_t minor,
                                const void* table, uint32_t bytes);
-    /* The provider must be a resolved required or optional dependency. */
+    /* ABI 1 package-qualified lookup. Use import_service for service-based dependencies. */
     const void* (VIB_MOD_CALL *find_service)(void* context, const char* provider, const char* name,
                                             uint32_t major, uint32_t minor, uint32_t bytes);
     /* Use in an event callback. local_id is the low 24 bits of a record from an active ESM or ESP. */
@@ -63,6 +63,9 @@ typedef struct VibHost {
     int (VIB_MOD_CALL *get_save_data)(void* context, VibSaveData* result);
     /* Copies 1..VIB_MOD_MAX_SAVE_BYTES with a nonzero schema. (0, NULL, 0) clears the record. */
     int (VIB_MOD_CALL *set_save_data)(void* context, uint32_t schema, const void* data, uint32_t size);
+    /* Resolve a declared service import by ID, exact major, minimum minor and table size. */
+    const void* (VIB_MOD_CALL *import_service)(void* context, const char* id, uint32_t major,
+                                              uint32_t min_minor, uint32_t min_bytes);
 } VibHost;
 
 typedef struct VibCallbacks {

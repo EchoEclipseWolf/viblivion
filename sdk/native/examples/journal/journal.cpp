@@ -57,7 +57,7 @@ extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* 
     }
     logDamage = !setting || !std::strcmp(setting, "true");
     world = static_cast<const ExampleWorldService*>(
-        host->find_service(host->context, "example.world-framework", "world", 1, 1, sizeof(ExampleWorldService)));
+        host->import_service(host->context, EXAMPLE_WORLD_SERVICE_ID, 1, 1, sizeof(ExampleWorldService)));
     if (!world) { host->log(host->context, "requires the world service 1.1"); return 0; }
     callbacks->on_event = observe;
     return 1;

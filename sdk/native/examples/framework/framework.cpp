@@ -22,5 +22,7 @@ extern "C" VIB_MOD_EXPORT int VIB_MOD_CALL viblivion_mod_init_v1(const VibHost* 
     game = host;
     static const ExampleWorldService world{worldEntries, playerReference};
     callbacks->on_event = observe;
-    return host->publish(host->context, "world", 1, 1, &world, sizeof(world));
+    // Keep the original package-qualified name available to already shipped journals.
+    return host->publish(host->context, "world", 1, 1, &world, sizeof(world)) &&
+           host->publish(host->context, EXAMPLE_WORLD_SERVICE_ID, 1, 1, &world, sizeof(world));
 }
