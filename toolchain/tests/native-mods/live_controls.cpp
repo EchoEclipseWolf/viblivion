@@ -1,6 +1,8 @@
 #include "NativeMods/NativeMods.h"
 #include "NativeMods/ModSettings.h"
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -24,6 +26,51 @@ static void factors(float cost, float capacity)
     check(NativeMods::GameplayScale(VIB_PLAYER_STRENGTH_CAPACITY) == capacity, "incorrect Strength factor");
 }
 
+// The Python fixture runs this phase inside its disposable package install.
+static void checkBrowser(std::vector<MenuPackage>& rows)
+{
+    namespace fs = std::filesystem;
+    auto& spell = package(rows, "example.spell-discount");
+    auto& carry = package(rows, "example.strength-capacity");
+    auto& journal = package(rows, "example.journal");
+    auto& script = package(rows, "test.options");
+    check(spell.reloadable && carry.reloadable && script.reloadable && !journal.reloadable, "reload availability");
+    check(!carry.author.empty() && !carry.description.empty(), "card metadata");
+    auto& custom = script.options.at(0);
+    check(custom.key == "depth" && custom.value == 2, "script-owned numeric setting");
+    auto& toggle = journal.options.at(0);
+    check(toggle.key == "log-damage" && toggle.value == 1, "native-owned switch");
+    const auto path = fs::path("native-mods/strength-capacity/res/main.luau");
+    std::ifstream input(path);
+    std::string original{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    input.close();
+    auto changed = original;
+    changed.replace(changed.find("factorAtMaximum = 20"), 20, "factorAtMaximum = 39");
+    std::ofstream(path) << changed;
+    carry.reload = spell.reload = script.reload = true;
+    custom.value = 8;
+    toggle.value = 0;
+    check(NativeMods::ApplyMenu(rows) == 2, "refresh changed capacity on reload");
+    factors(0.5f, 19);
+    std::ofstream(path) << "error('bad edit')";
+    spell.reload = script.reload = false;
+    check(!NativeMods::ApplyMenu(rows), "failed reload changed a factor");
+    factors(0.5f, 19);
+    auto log = NativeMods::PackageLog(carry.id);
+    check(std::find(log.begin(), log.end(), "reload failed; kept previous version") != log.end(), "failed reload missing from log");
+    log = NativeMods::PackageLog(spell.id);
+    check(std::count(log.begin(), log.end(), "reloaded") == 1, "native reload or log isolation");
+    std::ofstream(path) << original;
+    check(NativeMods::ApplyMenu(rows) == 2, "retry after fixing the script");
+    factors(0.5f, 10);
+    NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_HEALTH_DAMAGE, 0x14, 0, -2});
+    log = NativeMods::PackageLog(script.id);
+    check(std::count(log.begin(), log.end(), "depth 8") == 1, "script option or duplicate listener after reload");
+    log = NativeMods::PackageLog(journal.id);
+    check(std::none_of(log.begin(), log.end(), [](const std::string& line) { return line.find("health damage") == 0; }),
+          "journal ignored its own F11 switch");
+}
+
 int liveControls(const std::string& stage)
 {
     auto rows = NativeMods::MenuPackages();
@@ -33,6 +80,7 @@ int liveControls(const std::string& stage)
     auto& journal = package(rows, "example.journal");
     auto& rejected = package(rows, "example.invalid-modifier");
     try {
+        if (stage == "controls-browser") { checkBrowser(rows); return 0; }
         check(spell.live && carry.live && !framework.live, "incorrect activation mode");
         check(!rejected.live && rejected.options.empty(), "failed initializer retained controls");
         auto& discount = spell.options.at(0);

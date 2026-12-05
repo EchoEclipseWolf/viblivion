@@ -16,30 +16,6 @@ namespace {
 // F11 is a singleton. Keep edits through tab switches until the overlay closes.
 std::vector<NativeMods::MenuPackage> modEdits;
 
-void AddModItems(std::vector<settingsui::Item>& items)
-{
-    auto info = [&](const std::string& section, const std::string& label, std::string value) {
-        items.push_back({label, false, [value] { return value; }, [](int) {}, [] { return false; }, section});
-    };
-    if (modEdits.empty()) info("Mods", "Installed packages", "None");
-    for (auto& mod : modEdits) {
-        if (mod.id.empty()) {
-            info(mod.name, "Status", mod.status);
-            continue;
-        }
-        const auto detail = mod.id + " / " + mod.version + " / " + mod.runtime + " / " + mod.status + " at menu open";
-        items.push_back({mod.live ? "Enabled on close" : "Enabled next launch", false,
-            [&mod] { return mod.enabled ? "On" : "Off"; },
-            [&mod](int) { mod.enabled = !mod.enabled; }, {}, mod.name, detail});
-        for (auto& option : mod.options) {
-            items.push_back({option.label, true, [&option] { return std::to_string(option.value) + option.suffix; },
-                [&option](int dir) {
-                    option.value = (std::max)(option.minimum, (std::min)(option.maximum, option.value + dir * option.step));
-                }, {}, mod.name, detail});
-        }
-    }
-}
-
 // An empty modal gives the game its usual pause and input ownership. RmlUi draws every visible control.
 const char modal[] = "<menu name=\"QuickSettings\"><class>1031</class><stackingtype>&no_click_past;</stackingtype>"
                      "<explorefade>0.03</explorefade></menu>";
@@ -70,7 +46,7 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
         if (ui.GetEnterStackTop() != CLASS)
             return root->GetMenu()->xFadeState == FADING_OUT;
         SettingsMenu* menu = static_cast<SettingsMenu*>(root->GetMenu());
-        if (toggle || controls->GetKeyboardButton(0x01, 1))
+        if (toggle || (controls->GetKeyboardButton(0x01, 1) && !settingsui::BackFromModLogs()))
             menu->Close();
         else
         {
@@ -178,8 +154,7 @@ void SettingsMenu::SetTab(Tab next)
     ReleaseSource();
     tab = next;
     if (tab == Mods) {
-        AddModItems(items);
-        settingsui::Populate(settingsui::Action::Mods, items);
+        settingsui::PopulateMods(modEdits, NativeMods::PackageLog);
         return;
     }
     const int id = tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu;
@@ -337,7 +312,7 @@ bool SettingsMenu::DoGamepad(Interface::enumGamepadButtons button, float)
     case Interface::eButtonDPadLeft: settingsui::Navigate(Key::Left); break;
     case Interface::eButtonDPadRight: settingsui::Navigate(Key::Right); break;
     case Interface::eButtonA: settingsui::Navigate(Key::Confirm); break;
-    case Interface::eButtonB: Close(); break;
+    case Interface::eButtonB: if (!settingsui::BackFromModLogs()) Close(); break;
     case Interface::eButtonLB: settingsui::Navigate(Key::PreviousTab); break;
     case Interface::eButtonRB: settingsui::Navigate(Key::SwitchTab); break;
     default: break;

@@ -1,4 +1,5 @@
 #include "SettingsView.h"
+#include "ModBrowser.h"
 #include "settings_assets.h"
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/StringUtilities.h>
@@ -36,7 +37,7 @@ class Renderer final : public Rml::RenderInterface {
         Draw(mesh.vertices.data(), int(mesh.vertices.size()), mesh.indices.data(), int(mesh.indices.size()), texture);
     }
     void ReleaseGeometry(Rml::CompiledGeometryHandle h) override { delete reinterpret_cast<Mesh*>(h); }
-    Rml::TextureHandle LoadTexture(Rml::Vector2i&, const Rml::String&) override { return 0; }
+    Rml::TextureHandle LoadTexture(Rml::Vector2i& size, const Rml::String& source) override { return modbrowser::LoadIcon(source, size); }
     Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> data, Rml::Vector2i size) override {
         return Upload(data.data(), size.x, size.y);
     }
@@ -81,12 +82,9 @@ void Select(int index, bool scroll)
     selected = index;
     rowElements[index]->SetPseudoClass("selected", true);
     if (scroll) rowElements[index]->ScrollIntoView({Rml::ScrollAlignment::Nearest});
-    const auto& detail = items[index].detail;
-    std::string markup = detail.empty() ? "" : "<p>" + Rml::StringUtilities::EncodeRml(detail) + "</p>";
-    markup += items[index].stepper ?
+    choices->SetInnerRML(items[index].stepper ?
         "<section-heading>" + Rml::StringUtilities::EncodeRml(items[index].label) + "</section-heading>"
-        "<button class=\"choice\" id=\"less\">Decrease</button><button class=\"choice\" id=\"more\">Increase</button>" : "";
-    choices->SetInnerRML(markup);
+        "<button class=\"choice\" id=\"less\">Decrease</button><button class=\"choice\" id=\"more\">Increase</button>" : "");
 }
 void Change(int dir)
 {
@@ -97,12 +95,23 @@ void Change(int dir)
 
 class Listener final : public Rml::EventListener {
     void ProcessEvent(Rml::Event& e) override {
+        if (e.GetId() != Rml::EventId::Click) {
+            if (currentTab == Action::Mods) modbrowser::Hover(e.GetId() == Rml::EventId::Mouseover ? e.GetTargetElement() : nullptr);
+            return;
+        }
         for (auto* target = e.GetTargetElement(); target; target = target->GetParentNode()) {
             const std::string& id = target->GetId();
             if (id == "video") { action = Action::Video; return; }
             if (id == "audio") { action = Action::Audio; return; }
             if (id == "mods") { action = Action::Mods; return; }
             if (id == "close") { action = Action::Close; return; }
+            if (currentTab == Action::Mods) {
+                if (target->HasAttribute("data-mod") || target->HasAttribute("data-control")) {
+                    modbrowser::Click(target);
+                    return;
+                }
+                continue;
+            }
             if (id == "less" || id == "more") { Change(id == "less" ? -1 : 1); return; }
             int index = target->GetAttribute<int>("data-row", -1);
             if (index >= 0 && index < int(items.size())) {
@@ -125,15 +134,19 @@ bool Open()
         Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal, true)
         && Rml::LoadFontFace({FiraSansCondensed_Bold, sizeof(FiraSansCondensed_Bold)}, "Fira Sans Condensed",
             Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Bold);
+    fonts = fonts && Rml::LoadFontFace({MaterialSymbolsRounded_Regular, sizeof(MaterialSymbolsRounded_Regular)}, "Mod Icons",
+        Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal);
     if (fonts) context = Rml::CreateContext("F11", {1280, 720});
     std::string rml = menurml;
-    rml.insert(rml.find("</head>"), std::string("<style>") + themercss + menurcss + "</style>");
+    rml.insert(rml.find("</head>"), std::string("<style>") + themercss + menurcss + modsrcss + "</style>");
     document = context ? context->LoadDocumentFromMemory(rml) : nullptr;
     if (!document) { Close(); return false; }
     rows = document->GetElementById("rows");
     choices = document->GetElementById("choices");
     if (!rows || !choices) { Close(); return false; }
     document->AddEventListener(Rml::EventId::Click, &listener);
+    document->AddEventListener(Rml::EventId::Mouseover, &listener);
+    document->AddEventListener(Rml::EventId::Mouseout, &listener);
     document->Show();
     foreground = true;
     return true;
@@ -141,6 +154,7 @@ bool Open()
 
 void Close()
 {
+    modbrowser::Close();
     rowElements.clear();
     previousValues.clear();
     items.clear();
@@ -159,6 +173,10 @@ void SetForeground(bool visible) { foreground = visible; }
 
 void Populate(Action tab, const std::vector<Item>& newItems)
 {
+    modbrowser::Close();
+    rows->SetClass("mod-list", tab == Action::Mods);
+    choices->SetClass("mod-detail", tab == Action::Mods);
+    document->SetClass("browsing-mods", tab == Action::Mods);
     currentTab = tab;
     items = newItems;
     selected = -1;
@@ -188,6 +206,14 @@ void Populate(Action tab, const std::vector<Item>& newItems)
     RefreshValues();
 }
 
+void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, LogReader logs)
+{
+    Populate(Action::Mods, {});
+    modbrowser::Open(rows, choices, packages, logs);
+}
+
+bool BackFromModLogs() { return currentTab == Action::Mods && modbrowser::Back(); }
+
 void Navigate(Key key)
 {
     if (!document) return;
@@ -197,6 +223,7 @@ void Navigate(Key key)
         action = tabs[(index + (key == Key::SwitchTab ? 1 : 2)) % 3];
         return;
     }
+    if (currentTab == Action::Mods) { modbrowser::Navigate(key); return; }
     if (items.empty()) return;
     if (key == Key::Down || key == Key::Up)
         Select(std::clamp(selected + (key == Key::Down ? 1 : -1), 0, int(items.size()) - 1), true);
@@ -228,12 +255,13 @@ void Resize(int width, int height)
     if (!context) return;
     if (context->GetDimensions() != Rml::Vector2i(width, height)) context->SetDimensions({width, height});
     // Dusklight's reference panel is 64dp from each edge at 125% (1216 x 896).
-    float dp = std::max(0.65f, height / 720.0f * uiScale);
+    float dp = std::max(0.65f, height / (currentTab == Action::Mods ? 896.0f : 720.0f) * uiScale);
     if (context->GetDensityIndependentPixelRatio() != dp) context->SetDensityIndependentPixelRatio(dp);
 }
 
 void RefreshValues()
 {
+    if (currentTab == Action::Mods) modbrowser::Update();
     for (size_t i = 0; i < items.size(); ++i) {
         auto value = items[i].read();
         if (value != previousValues[i]) {

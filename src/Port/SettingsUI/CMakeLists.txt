@@ -26,10 +26,12 @@ FetchContent_Declare(rmlui URL https://codeload.github.com/encounter/RmlUi/tar.g
 FetchContent_MakeAvailable(rmlui)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-set(assets menu.rml menu.rcss theme.rcss FiraSans-Regular.ttf FiraSansCondensed-Bold.ttf)
+set(assets menu.rml menu.rcss mods.rcss theme.rcss MaterialSymbolsRounded-Regular.ttf FiraSans-Regular.ttf FiraSansCondensed-Bold.ttf)
 add_custom_command(OUTPUT settings_assets.h
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/embed.py ${CMAKE_CURRENT_BINARY_DIR}/settings_assets.h ${assets}
     DEPENDS embed.py ${assets} WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} VERBATIM)
-add_library(SettingsView STATIC SettingsView.cpp ${CMAKE_CURRENT_BINARY_DIR}/settings_assets.h)
-target_include_directories(SettingsView PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+set(png_dir "${rmlui_SOURCE_DIR}/Tests/Dependencies/lodepng")
+add_library(SettingsView STATIC SettingsView.cpp ModBrowser.cpp "${png_dir}/lodepng.cpp" ${CMAKE_CURRENT_BINARY_DIR}/settings_assets.h)
+target_compile_definitions(SettingsView PRIVATE LODEPNG_NO_COMPILE_ENCODER LODEPNG_NO_COMPILE_DISK)
+target_include_directories(SettingsView PRIVATE "${png_dir}" ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(SettingsView PRIVATE RmlUi::Core)

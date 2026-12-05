@@ -50,6 +50,9 @@ void FinishLoad(bool success)
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "Luau/Runtime.h"
 #include "ModSettings.h"
+#include "../../sdk/native/include/viblivion_settings.h"
+#include <deque>
+#include <mutex>
 #include <charconv>
 #include <cstring>
 #include <algorithm>
@@ -111,7 +114,8 @@ struct Package {
     fs::path directory;
     std::string id;
     Version version;
-    std::string name, reason;
+    std::string name, reason, author, description;
+    std::map<std::string, MenuOption> settings;
     bool modifierOnly = false, enabled = true;
     std::map<uint32_t, ScaleOption> options;
     std::map<std::string, Dependency> packageDeps; // ABI 1 package-qualified imports
@@ -146,8 +150,17 @@ Log writeLog;
 LookupForm lookupForm;
 ReadActor readGameActor;
 
+std::mutex logMutex;
+std::map<std::string, std::deque<std::string>> logHistory;
+
 void report(const std::string& owner, const std::string& message)
 {
+    {
+        std::lock_guard<std::mutex> lock(logMutex);
+        auto& lines = logHistory[owner];
+        if (lines.size() == 100) lines.pop_front();
+        lines.push_back(message.substr(0, 2048));
+    }
     writeLog(("[native mods] " + owner + ": " + message).c_str());
 }
 
@@ -173,7 +186,7 @@ void readPreferences()
         const auto key = trim(line.substr(0, pos)), value = trim(line.substr(pos + 1));
         int n = 0;
         const auto parsed = std::from_chars(value.data(), value.data() + value.size(), n);
-        if (validId(key) && parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size())
+        if ((validId(key) || (key.compare(0, 7, "option.") == 0 && validId(key.substr(7)))) && parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size())
             preferences[id][key] = n;
     }
 }
@@ -219,6 +232,32 @@ int VIB_MOD_CALL addScale(void* context, uint32_t target, const VibScaleOption* 
     if (saved != prefs.end() && saved->second >= lo && saved->second <= hi && (saved->second - lo) % step == 0)
         current = saved->second;
     return p.options.emplace(target, ScaleOption{{target, value->label, value->suffix, lo, hi, step, current}, low, high}).second;
+}
+
+int VIB_MOD_CALL addSetting(void* context, const VibSettingOption* opt)
+{
+    if (!context || !opt || !opt->key || !validId(opt->key) || !opt->label || !*opt->label ||
+        !opt->suffix || std::strlen(opt->label) > 96 || std::strlen(opt->suffix) > 12) return 0;
+    auto& p = *static_cast<Package*>(context);
+    const int lo = opt->minimum, hi = opt->maximum, step = opt->step;
+    if (p.state != State::Loading || lo < -100000 || hi > 100000 || lo >= hi || step <= 0 ||
+        (hi - lo) % step || opt->initial < lo || opt->initial > hi || (opt->initial - lo) % step) return 0;
+    auto value = opt->initial;
+    const auto& prefs = preferences[p.id];
+    auto saved = prefs.find(std::string("option.") + opt->key);
+    if (saved != prefs.end() && saved->second >= lo && saved->second <= hi && (saved->second - lo) % step == 0)
+        value = saved->second;
+    return p.settings.emplace(opt->key, MenuOption{0, opt->label, opt->suffix, lo, hi, step, value, opt->key}).second;
+}
+
+int VIB_MOD_CALL readSetting(void* context, const char* key, int32_t* value)
+{
+    if (!context || !key || !value || std::this_thread::get_id() != mainThread) return 0;
+    const auto& settings = static_cast<Package*>(context)->settings;
+    const auto found = settings.find(key);
+    if (found == settings.end()) return 0;
+    *value = found->second.value;
+    return 1;
 }
 
 unsigned updateScales()
@@ -273,6 +312,14 @@ bool readManifest(Package& p, std::string& error)
             const auto value = trim(line.substr(split + 1));
             if (key == "name" && p.name.empty() && !value.empty() && value.size() <= 96) {
                 p.name = value;
+                continue;
+            }
+            if (key == "author" && p.author.empty() && !value.empty() && value.size() <= 96) {
+                p.author = value;
+                continue;
+            }
+            if (key == "description" && p.description.empty() && !value.empty() && value.size() <= 1024) {
+                p.description = value;
                 continue;
             }
             if (key == "live" && !p.modifierOnly && value == "modifiers") {
@@ -458,7 +505,19 @@ fs::path modsDirectory()
 #endif
 }
 
-VibModInit entryPoint(Package& p, std::string& error)
+struct ModifierLibrary {
+    void* handle = nullptr;
+    ~ModifierLibrary() {
+        if (!handle) return;
+#ifdef _WIN32
+        FreeLibrary(static_cast<HMODULE>(handle));
+#else
+        dlclose(handle);
+#endif
+    }
+};
+
+VibModInit entryPoint(Package& p, std::string& error, ModifierLibrary& temporary)
 {
 #ifdef _WIN32
     const auto path = p.directory / "windows-x64.dll";
@@ -466,6 +525,7 @@ VibModInit entryPoint(Package& p, std::string& error)
     HMODULE module = LoadLibraryExW(path.c_str(), nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
     if (!module) { error = "cannot load windows-x64.dll (Win32 " + std::to_string(GetLastError()) + ")"; return nullptr; }
+    if (p.modifierOnly) temporary.handle = module;
     auto entry = reinterpret_cast<VibModInit>(GetProcAddress(module, "viblivion_mod_init_v1"));
 #else
 #if defined(__APPLE__) && defined(__aarch64__)
@@ -483,12 +543,13 @@ VibModInit entryPoint(Package& p, std::string& error)
 #if defined(__aarch64__) || defined(__x86_64__)
     void* module = dlopen((p.directory / filename).c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!module) { error = dlerror(); return nullptr; }
+    if (p.modifierOnly) temporary.handle = module;
     auto entry = reinterpret_cast<VibModInit>(dlsym(module, "viblivion_mod_init_v1"));
 #else
     VibModInit entry = nullptr;
 #endif
 #endif
-    // Modules stay resident for the session. Only successful initializers become visible to other mods.
+    // Event subscribers and service providers retain their libraries for the session.
     if (!entry) error = "missing viblivion_mod_init_v1";
     return entry;
 }
@@ -498,6 +559,7 @@ void reject(Package& p, const std::string& reason)
     p.reason = reason;
     p.instance.reset();
     p.options.clear();
+    p.settings.clear();
     p.state = State::Rejected;
     p.services.clear();
     report(p.id, reason);
@@ -506,6 +568,7 @@ void reject(Package& p, const std::string& reason)
 void activate(Package& p)
 {
     std::string error;
+    ModifierLibrary temporary;
     if (!readConfig(p, error)) { reject(p, error); return; }
     p.state = State::Loading;
     p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup, getConfig, getSaveData, setSaveData, importService};
@@ -521,7 +584,7 @@ void activate(Package& p)
         if (!instance) { reject(p, "script initialization failed"); return; }
         p.instance = decltype(p.instance)(instance, p.runtime->destroy);
     } else {
-        auto init = entryPoint(p, error);
+        auto init = entryPoint(p, error, temporary);
         if (!init) { reject(p, error); return; }
         p.callbacks.size = sizeof(VibCallbacks);
         if (!init(&p.host, &p.callbacks)) { reject(p, "initialization failed"); return; }
@@ -536,8 +599,40 @@ void activate(Package& p)
     if (p.modifierOnly && (p.options.empty() || p.callbacks.on_event)) { reject(p, "expected a modifier-only initializer"); return; }
     p.state = State::Active;
     if (p.modifierOnly) p.instance.reset(); // The host copied the declarations during startup.
-    else if (p.callbacks.on_event || p.instance) listeners.push_back(&p);
+    else if ((p.callbacks.on_event || p.instance) && std::find(listeners.begin(), listeners.end(), &p) == listeners.end()) listeners.push_back(&p);
     report(p.id, "active " + p.version.text());
+}
+
+bool canReload(const Package& p)
+{
+    return p.state == State::Active && (p.modifierOnly || p.runtimeImport.first == "viblivion.luau");
+}
+
+bool reload(Package& p)
+{
+    // Keep the old VM and declarations until the new code initializes against the same host context.
+    auto options = std::move(p.options);
+    auto settings = std::move(p.settings);
+    auto config = std::move(p.config);
+    auto instance = std::move(p.instance);
+    p.options.clear();
+    p.settings.clear();
+    p.config.clear();
+    p.callbacks = {};
+    activate(p);
+    if (p.state == State::Active) {
+        report(p.id, "reloaded");
+        return true;
+    }
+    p.options = std::move(options);
+    p.settings = std::move(settings);
+    p.config = std::move(config);
+    p.instance = std::move(instance);
+    p.callbacks = {};
+    p.state = State::Active;
+    p.reason.clear();
+    report(p.id, "reload failed; kept previous version");
+    return false;
 }
 
 // Read exports before loading any DLL so the graph depends only on the service ABI.
@@ -672,6 +767,10 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
     writeLog = log;
     lookupForm = formLookup;
     readGameActor = actorLookup;
+    static const VibSettingsService settings{addSetting, readSetting};
+    const ServiceKey settingsKey{VIB_SETTINGS_SERVICE_ID, 1};
+    engine.exports.emplace(settingsKey, 0);
+    engine.services.emplace(settingsKey, Service{0, &settings, sizeof(settings)});
     static const VibGameplayService gameplay{addScale};
     const ServiceKey gameplayKey{VIB_GAMEPLAY_SERVICE_ID, 1};
     engine.exports.emplace(gameplayKey, 0);
@@ -712,6 +811,7 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
             const auto name = dir.filename().u8string();
             report(name, error);
             invalidPackages.push_back({{}, name, {}, {}, error});
+            invalidPackages.back().logKey = name;
             continue;
         }
         const auto& prefs = preferences[p.id];
@@ -747,6 +847,14 @@ std::vector<MenuPackage> MenuPackages()
             p.state == State::Disabled ? "Disabled at startup" : live && !p.enabled ? "Off" : "Active";
         MenuPackage row{id, p.name.empty() ? id : p.name, p.version.text(),
                         p.runtimeImport.first.empty() ? "C++" : p.runtimeImport.first, status, p.enabled, live};
+        row.author = p.author;
+        row.description = p.description;
+        row.logKey = id;
+        std::error_code ec;
+        const auto icon = p.directory / "icon.png";
+        if (fs::is_regular_file(fs::symlink_status(icon, ec))) row.iconPath = icon.u8string();
+        row.reloadable = canReload(p);
+        for (const auto& setting : p.settings) row.options.push_back(setting.second);
         if (live) for (const auto& entry : p.options) row.options.push_back(entry.second.menu);
         rows.push_back(std::move(row));
     }
@@ -755,9 +863,17 @@ std::vector<MenuPackage> MenuPackages()
     return rows;
 }
 
+std::vector<std::string> PackageLog(const std::string& key)
+{
+    std::lock_guard<std::mutex> lock(logMutex);
+    auto it = logHistory.find(key);
+    if (it == logHistory.end()) return {};
+    return {it->second.begin(), it->second.end()};
+}
+
 unsigned ApplyMenu(const std::vector<MenuPackage>& edited)
 {
-    bool dirty = false;
+    bool dirty = false, reloaded = false;
     for (const auto& row : edited) {
         auto found = packages.find(row.id);
         if (found == packages.end()) continue;
@@ -766,9 +882,21 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited)
         if (p.enabled != row.enabled) {
             p.enabled = row.enabled;
             prefs["enabled"] = p.enabled;
+            report(p.id, p.enabled ? "enabled by user" : "disabled by user");
             dirty = true;
         }
         for (const auto& m : row.options) {
+            if (!m.key.empty()) {
+                auto it = p.settings.find(m.key);
+                if (it == p.settings.end()) continue;
+                auto& setting = it->second;
+                if (m.value != setting.value && m.value >= setting.minimum && m.value <= setting.maximum &&
+                    (m.value - setting.minimum) % setting.step == 0) {
+                    prefs["option." + m.key] = setting.value = m.value;
+                    dirty = true;
+                }
+                continue;
+            }
             auto it = p.options.find(m.target);
             if (it == p.options.end()) continue;
             auto& option = it->second.menu;
@@ -778,9 +906,10 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited)
             prefs[scaleKeys[m.target]] = m.value;
             dirty = true;
         }
+        if (row.reload && p.enabled && canReload(p)) reloaded |= reload(p);
     }
-    if (!dirty) return 0;
-    savePreferences();
+    if (!dirty && !reloaded) return 0;
+    if (dirty) savePreferences();
     return updateScales();
 }
 

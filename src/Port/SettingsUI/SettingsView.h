@@ -4,6 +4,8 @@
 #include <vector>
 #include <cstdint>
 
+namespace NativeMods { struct MenuPackage; }
+
 namespace settingsui {
 struct Item {
     std::string label;
@@ -12,7 +14,6 @@ struct Item {
     std::function<void(int)> change;
     std::function<bool()> enabled;
     std::string section;
-    std::string detail;
 };
 enum class Action { None, Video, Audio, Mods, Close };
 enum class Key { Up, Down, Left, Right, Confirm, SwitchTab, PreviousTab };
@@ -24,6 +25,9 @@ bool IsVisible();
 void SetForeground(bool visible);
 void RefreshValues();
 void Populate(Action tab, const std::vector<Item>& items);
+using LogReader = std::vector<std::string> (*)(const std::string&);
+void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, LogReader logs);
+bool BackFromModLogs();
 void Navigate(Key key);
 void Pointer(float x, float y, bool down, float wheel, bool visible);
 Action TakeAction();

@@ -1,7 +1,11 @@
 local host = require("viblivion.host")
 local actors = require("viblivion.actors")
 local describe = require("./format")
-local logDamage = host.config("events", "log_damage") ~= "false"
+local settings = require("viblivion.settings")
+assert(settings.add("log-damage", {
+    label = "Log health damage", minimum = 0, maximum = 1, step = 1,
+    initial = if host.config("events", "log_damage") == "false" then 0 else 1,
+}))
 
 local function visit()
     local schema, bytes = host.readSave()
@@ -19,7 +23,7 @@ end
 return {
     onEvent = function(event)
         if event.kind == "healthDamage" then
-            if logDamage then
+            if settings.get("log-damage") == 1 then
                 local actor = actors.read(event.actorId)
                 if actor then host.log("damage " .. describe(actor)) end
             end

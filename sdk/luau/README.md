@@ -4,9 +4,23 @@ Copy the [combat journal](examples/combat-journal) directory to `native-mods/com
 
 ## Strength carry capacity
 
-Copy the [Strength example](examples/strength-capacity) to `native-mods/strength-capacity` beside the executable. After startup, open **F11 → Mods → Strength Carry Capacity**. Set the multiplier from 1× to 20×, or toggle **Enabled on close**. Edits take effect together when F11 closes. With 40 Strength and the game's usual 5 capacity per point, 10× gives 2,000 capacity and turning the package off restores 200. Feather, Burden and carried item weights keep their own values.
+Copy the [Strength example](examples/strength-capacity) to `native-mods/strength-capacity` beside the executable. After startup, open **F11 → Mods → Strength Carry Capacity**. Set the multiplier from 1× to 20×, or use the Disable and Enable buttons. Edits take effect together when F11 closes. With 40 Strength and the game's usual 5 capacity per point, 10× gives 2,000 capacity and turning the package off restores 200. Feather, Burden and carried item weights keep their own values.
 
 Its manifest declares `live = modifiers` and `requires_service = viblivion.gameplay@1.0`. In `res/main.luau`, import `require("viblivion.gameplay")`, call `addScale("playerStrengthCapacity", descriptor)` and return an empty table. The other supported target is `playerSpellCost`. The descriptor and default values are in the [example script](examples/strength-capacity/res/main.luau). The game retains the declarations and releases this package's VM after startup.
+
+## Package-owned controls
+
+Declare `requires_service = viblivion.settings@1.0` in the manifest. Import the module at startup, register an integer range, and read the value in the code that uses it. F11 presents a 0/1 range with an empty suffix as a switch. Other ranges appear as numeric controls. Each package owns its keys, labels, defaults and behavior. [Working journal example](examples/combat-journal/res/main.luau)
+
+```luau
+local settings = require("viblivion.settings")
+assert(settings.add("log-damage", {
+    label = "Log health damage", minimum = 0, maximum = 1, step = 1, initial = 1,
+}))
+
+-- In your event handler
+local loggingEnabled = settings.get("log-damage") == 1
+```
 
 ## A first package
 

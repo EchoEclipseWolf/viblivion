@@ -1,5 +1,6 @@
 #include "Runtime.h"
 #include "../../../sdk/native/include/viblivion_gameplay.h"
+#include "../../../sdk/native/include/viblivion_settings.h"
 #include "../../../sdk/native/include/viblivion_actors.h"
 #include "Luau/Compiler.h"
 #include "lua.h"
@@ -40,6 +41,7 @@ struct Instance {
     const VibHost* host;
     const VibActorService* actors;
     const VibGameplayService* gameplay;
+    const VibSettingsService* settings;
     lua_State* vm = nullptr;
     size_t allocated = 0;
     std::map<std::string, Module> modules;
@@ -195,6 +197,38 @@ int addScale(lua_State* L)
     return 1;
 }
 
+int addSetting(lua_State* L)
+{
+    const char* key = textArg(L, 1, 96);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    auto field = [&](const char* name) { lua_getfield(L, 2, name); return lua_gettop(L); };
+    auto number = [&](const char* name) {
+        double n = luaL_checknumber(L, field(name));
+        if (!(n >= -100000 && n <= 100000 && n == std::floor(n))) luaL_error(L, "invalid integer setting");
+        return static_cast<int32_t>(n);
+    };
+    VibSettingOption opt{};
+    opt.key = key;
+    opt.label = textArg(L, field("label"), 96);
+    opt.suffix = lua_isnil(L, field("suffix")) ? "" : textArg(L, -1, 12);
+    opt.minimum = number("minimum");
+    opt.maximum = number("maximum");
+    opt.step = number("step");
+    opt.initial = number("initial");
+    auto& s = instance(L);
+    lua_pushboolean(L, s.settings->add(s.host->context, &opt));
+    return 1;
+}
+
+int getSetting(lua_State* L)
+{
+    int32_t value;
+    auto& s = instance(L);
+    if (s.settings->get(s.host->context, textArg(L, 1, 96), &value)) lua_pushinteger(L, value);
+    else lua_pushnil(L);
+    return 1;
+}
+
 int readSave(lua_State* L)
 {
     const auto* host = instance(L).host;
@@ -243,7 +277,7 @@ int requireModule(lua_State* L)
 {
     std::string name = textArg(L, 1, 256);
     if (name == "viblivion.host" || (name == "viblivion.actors" && instance(L).actors) ||
-        (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay)) {
+        (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay) || (name == VIB_SETTINGS_SERVICE_ID && instance(L).settings)) {
         lua_getfield(L, LUA_REGISTRYINDEX, name.c_str());
         return 1;
     }
@@ -277,6 +311,13 @@ int initialize(lua_State* L)
     luaL_register(L, nullptr, host);
     lua_setreadonly(L, -1, true);
     lua_setfield(L, LUA_REGISTRYINDEX, "viblivion.host");
+    if (s.settings) {
+        const luaL_Reg settings[] = {{"add", addSetting}, {"get", getSetting}, {nullptr, nullptr}};
+        lua_newtable(L);
+        luaL_register(L, nullptr, settings);
+        lua_setreadonly(L, -1, true);
+        lua_setfield(L, LUA_REGISTRYINDEX, VIB_SETTINGS_SERVICE_ID);
+    }
     if (s.gameplay) {
         lua_newtable(L);
         lua_pushcfunction(L, addScale, "addScale");
@@ -344,6 +385,7 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
     try {
         auto s = std::make_unique<Instance>();
         s->host = host;
+        s->settings = static_cast<const VibSettingsService*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 0, sizeof(VibSettingsService)));
         s->gameplay = static_cast<const VibGameplayService*>(host->import_service(host->context, VIB_GAMEPLAY_SERVICE_ID, 1, 0, sizeof(VibGameplayService)));
         s->actors = static_cast<const VibActorService*>(host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService)));
         readSources(*s, fs::u8path(resources));
