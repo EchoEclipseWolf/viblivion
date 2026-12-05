@@ -1,5 +1,6 @@
 #include "NativeMods/NativeMods.h"
 #include "NativeMods/ModSettings.h"
+#include "NativeMods/Actions.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -22,7 +23,12 @@ static void check(bool condition, const char* message)
 
 static void factors(float cost, float capacity)
 {
-    check(NativeMods::GameplayScale(VIB_PLAYER_SPELL_COST) == cost, "incorrect casting cost factor");
+    VibAction spell{};
+    spell.hook = VIB_ON_SPELL_COST_CALCULATION;
+    spell.self_is_player = 1;
+    VibActionResult result{100};
+    NativeMods::RunAction(spell, result);
+    check(result.amount == 100 * cost, "incorrect effective casting cost");
     check(NativeMods::GameplayScale(VIB_PLAYER_STRENGTH_CAPACITY) == capacity, "incorrect Strength factor");
 }
 
@@ -50,7 +56,7 @@ static void checkBrowser(std::vector<MenuPackage>& rows)
     carry.reload = spell.reload = script.reload = true;
     custom.value = 8;
     toggle.value = 0;
-    check(NativeMods::ApplyMenu(rows) == 2, "refresh changed capacity on reload");
+    check(NativeMods::ApplyMenu(rows) == 3, "refresh reloaded spell callback and changed capacity");
     factors(0.5f, 19);
     std::ofstream(path) << "error('bad edit')";
     spell.reload = script.reload = false;
@@ -71,8 +77,48 @@ static void checkBrowser(std::vector<MenuPackage>& rows)
           "journal ignored its own F11 switch");
 }
 
+static void checkActionChains()
+{
+    VibAction spell{};
+    spell.hook = VIB_ON_SPELL_COST_CALCULATION;
+    spell.self_is_player = 1;
+    spell.spell_id = 42;
+    VibActionResult price{100};
+    NativeMods::RunAction(spell, price);
+    check(price.amount == 57, "Luau +10, native 50% discount, Luau +2 in activation order");
+    price.amount = 100;
+    spell.self_is_player = 0;
+    NativeMods::RunAction(spell, price);
+    check(price.amount == 112, "NPC costs and previous listener error isolation");
+    NativeMods::Action cast(VIB_BEFORE_CAST);
+    cast.result.amount = 57;
+    check(cast.begin() && cast.result.amount == 7, "per-cast price is independently adjustable");
+    cast.committed();
+    check(cast.result.amount == 7, "after observer changed final price");
+
+    NativeMods::Action damage(VIB_BEFORE_DAMAGE);
+    damage.result.amount = damage.event.base_amount = 10;
+    check(damage.begin() && damage.result.amount == 23, "damage arithmetic");
+    damage.committed();
+    NativeMods::Action death(VIB_BEFORE_DEATH);
+    death.event.target_id = 42;
+    check(!death.begin() && death.result.health == 100 && death.result.cancel, "death veto and recovery");
+    NativeMods::Action pickup(VIB_BEFORE_PICKUP);
+    pickup.event.origin = VIB_ORIGIN_BUY;
+    pickup.result.count = pickup.event.count = 4;
+    check(pickup.begin() && pickup.result.count == 2, "vendor quantity");
+    pickup.committed();
+    NativeMods::Action consume(VIB_BEFORE_CONSUME);
+    check(!consume.begin(), "consumption veto");
+    const auto logs = NativeMods::PackageLog("z.last");
+    check(std::count(logs.begin(), logs.end(), "observed committed damage") == 1, "after callback missing");
+    const auto broken = NativeMods::PackageLog("b.broken");
+    check(std::count(broken.begin(), broken.end(), "disabled a failed gameplay callback") == 1, "faulting hook was retained");
+}
+
 int liveControls(const std::string& stage)
 {
+    if (stage == "controls-chain") { checkActionChains(); return 0; }
     auto rows = NativeMods::MenuPackages();
     auto& spell = package(rows, "example.spell-discount");
     auto& carry = package(rows, "example.strength-capacity");

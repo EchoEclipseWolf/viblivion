@@ -22,10 +22,30 @@ struct DisplayHooks {
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);
 using ReadActor = decltype(VibActorService::read);
-using ActorSink = void (*)(void*, const VibActiveActor&);
+// Engine scanners fill a small row batch inline. The cache receives a span
+// instead of making an indirect call for every loaded reference.
+class ActorBatch {
+public:
+    using Sink = void (*)(void*, const VibActiveActor*, size_t);
+    ActorBatch(void* context, Sink sink) : context(context), sink(sink) {}
+    void add(const VibActiveActor& row) {
+        rows[count++] = row;
+        if (count == Capacity) flush();
+    }
+    void flush() {
+        if (count) sink(context, rows, count);
+        count = 0;
+    }
+private:
+    static constexpr size_t Capacity = 64;
+    void* context;
+    Sink sink;
+    size_t count = 0;
+    VibActiveActor rows[Capacity];
+};
 using IsEnemy = bool (*)(uint32_t actor, uint32_t center);
-using ScanWorld = void (*)(void*, ActorSink);
-using ScanActors = void (*)(void*, ActorSink, uint32_t firstTier, uint32_t lastTier); // High to Low, inclusive.
+using ScanWorld = void (*)(ActorBatch&);
+using ScanActors = void (*)(ActorBatch&, uint32_t firstTier, uint32_t lastTier); // High to Low, inclusive.
 
 // The co-save can also pass through a package's data on a build without a native loader.
 using SaveWriter = void (*)(const char* id, uint32_t schema, const uint8_t* data, uint32_t size);

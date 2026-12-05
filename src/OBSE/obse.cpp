@@ -84,7 +84,7 @@ static int VIB_MOD_CALL ReadNativeModActor(uint32_t id, VibActorSnapshot* out)
 
 #include "NativeMods/GameDisplay.inl"
 
-static void ScanNativeModActors(void* context, NativeMods::ActorSink emit, uint32_t firstTier, uint32_t lastTier)
+static void ScanNativeModActors(NativeMods::ActorBatch& batch, uint32_t firstTier, uint32_t lastTier)
 {
     if (!pPlayer || !pPlayer->GetParentCell() || !pSaveLoadGame || pSaveLoadGame->GetLoading()) return;
     for (unsigned level = firstTier; level <= lastTier; ++level) {
@@ -99,7 +99,7 @@ static void ScanNativeModActors(void* context, NativeMods::ActorSink emit, uint3
                 ref->GetCurrentAIProcess()->GetProcessLevel() != level) continue;
             auto* cell = ref->GetParentCell();
             const auto& pos = ref->GetLocationOnReference();
-            emit(context, {ref->GetFormID(), base->GetFormID(), cell ? cell->GetFormID() : 0u, level,
+            batch.add({ref->GetFormID(), base->GetFormID(), cell ? cell->GetFormID() : 0u, level,
                 type == ACHR_ID ? uint32_t(VIB_ACTOR_NPC) : uint32_t(VIB_ACTOR_CREATURE), pos.x, pos.y, pos.z,
                 formEnumString[base->GetFormType()].iFormString});
         }
@@ -114,7 +114,7 @@ static bool NativeModEnemy(uint32_t actorId, uint32_t centerId)
         (actor->GetCombatTarget() == center || actor->GetShouldAttackActor(center));
 }
 
-static void ScanNativeModWorld(void* context, NativeMods::ActorSink emit)
+static void ScanNativeModWorld(NativeMods::ActorBatch& batch)
 {
     if (!tes || !pPlayer || !pPlayer->GetParentCell() || !pSaveLoadGame || pSaveLoadGame->GetLoading()) return;
     std::set<TESObjectCELL*> cells;
@@ -148,7 +148,7 @@ static void ScanNativeModWorld(void* context, NativeMods::ActorSink emit)
             kind = type == ACHR_ID ? VIB_ACTOR_NPC : VIB_ACTOR_CREATURE;
             if (auto* process = static_cast<Actor*>(ref)->GetCurrentAIProcess()) level = process->GetProcessLevel();
         }
-        emit(context, {ref->GetFormID(), base->GetFormID(), cell->GetFormID(), level, kind,
+        batch.add({ref->GetFormID(), base->GetFormID(), cell->GetFormID(), level, kind,
                        pos.x, pos.y, pos.z, formEnumString[base->GetFormType()].iFormString});
     };
     collect(pPlayer, false);

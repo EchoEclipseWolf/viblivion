@@ -1,3 +1,4 @@
+#include "NativeMods/GameActions.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/PlayerCharacter.cpp).
 #include "BSHavok/bhkBlendController.h"
 #ifdef TES4_OBSE
@@ -1094,9 +1095,12 @@ void PlayerCharacter::CombatVocalization(Actor* apTarget, SInt32 aiDialogueTopic
 void PlayerCharacter::MagicModActorValue(ActorValue::Index aiWhich, float afValue, Actor* apAttacker)
 {
     afValue = DifficultyLevelCheckModHealth(aiWhich, afValue, apAttacker);
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && afValue < 0, apAttacker, VIB_ORIGIN_MAGIC, afValue);
+    if (!damage.apply(afValue)) return;
     if (aiWhich != ActorValue::VALUE_NONE)
         MagicActorValueModifiers[aiWhich] = ModifierList::ModifyAndClamp(MagicActorValueModifiers[aiWhich], afValue, (ModifierList::ClampStyle)true);
     Interface::UpdateActorValue(aiWhich);
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && afValue < 0.0f)
         HandleHealthDamage(apAttacker, afValue);
     CheckSkillLevelChange(aiWhich, 0);
@@ -1109,8 +1113,11 @@ void PlayerCharacter::GameModActorValue(ActorValue::Index aiWhich, float afValue
     if (CheckGodMode(aiWhich, afValue))
         return;
     afValue = DifficultyLevelCheckModHealth((ActorValue::Index)aiWhich, afValue, apAttacker);
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && afValue < 0, apAttacker, VIB_ORIGIN_GAME, afValue);
+    if (!damage.apply(afValue)) return;
     AlterModifier(GAME, aiWhich, afValue, ModifierList::LE_ZERO);
     Interface::UpdateActorValue(aiWhich);
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && afValue < 0.0f)
         HandleHealthDamage(apAttacker, afValue);
     CheckSkillLevelChange((ActorValue::Index)aiWhich, 0);
@@ -1257,8 +1264,11 @@ void PlayerCharacter::UseSkill(ActorValue::Index aiWhichSkill, SKILL_ACTION aeSk
 void PlayerCharacter::MagicModActorValue(ActorValue::Index aiWhich, SInt32 aiValue, Actor* apAttacker)
 {
     aiValue = DifficultyLevelCheckModHealth(aiWhich, aiValue, apAttacker);
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && aiValue < 0, apAttacker, VIB_ORIGIN_MAGIC, aiValue);
+    if (!damage.apply(aiValue)) return;
     AlterModifier(MAGIC, aiWhich, (float)aiValue, ModifierList::NO_CLAMP);
     Interface::UpdateActorValue(aiWhich);
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && aiValue < 0)
         HandleHealthDamage(apAttacker, (float)aiValue);
     CheckSkillLevelChange(aiWhich, 0);
@@ -1288,9 +1298,12 @@ void PlayerCharacter::GameModActorValue(ActorValue::Index aiWhich, SInt32 aiValu
     if (CheckGodMode(aiWhich, aiValue))
         return;
     SInt32 applied = DifficultyLevelCheckModHealth((ActorValue::Index)aiWhich, aiValue, apAttacker);
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && applied < 0, apAttacker, VIB_ORIGIN_GAME, applied);
+    if (!damage.apply(applied)) return;
     float delta = applied;
     AlterModifier(GAME, aiWhich, delta, ModifierList::LE_ZERO);
     Interface::UpdateActorValue(aiWhich);
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && applied < 0)
         HandleHealthDamage(apAttacker, delta);
     CheckSkillLevelChange((ActorValue::Index)aiWhich, 0);
@@ -1392,9 +1405,12 @@ void PlayerCharacter::ScriptModActorValue(ActorValue::Index aiWhich, float afVal
     if (CheckGodMode(aiWhich, afValue))
         return;
     afValue = DifficultyLevelCheckModHealth(aiWhich, afValue, apAttacker);
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && afValue < 0, apAttacker, VIB_ORIGIN_SCRIPT, afValue);
+    if (!damage.apply(afValue)) return;
     if (aiWhich != ActorValue::VALUE_NONE)
         ScriptActorValueModifiers[aiWhich] = ModifierList::ModifyAndClamp(ScriptActorValueModifiers[aiWhich], afValue, (ModifierList::ClampStyle)true);
     Interface::UpdateActorValue(aiWhich);
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && afValue < 0.0f)
         HandleHealthDamage(apAttacker, afValue);
     CheckSkillLevelChange(aiWhich, 0);
@@ -1462,8 +1478,11 @@ void PlayerCharacter::ScriptModActorValue(ActorValue::Index aiWhich, SInt32 aiVa
     if (CheckGodMode(aiWhich, aiValue))
         return;
     SInt32 applied = DifficultyLevelCheckModHealth(aiWhich, aiValue, apAttacker);
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && applied < 0, apAttacker, VIB_ORIGIN_SCRIPT, applied);
+    if (!damage.apply(applied)) return;
     AlterModifier(SCRIPTS, aiWhich, (float)applied, ModifierList::NO_CLAMP);
     Interface::UpdateActorValue(aiWhich);
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && applied < 0)
         HandleHealthDamage(apAttacker, (float)applied);
     CheckSkillLevelChange(aiWhich, 0);
@@ -1937,6 +1956,10 @@ static TESObjectREFR* pContainerOwner;
 // FUNCTION PC1.2.1 0x00660910 XB1.2.1 0x8241BB90 PC1.2 0x006603C0 PC1.1 0x0064D490 PC1.0 0x0064D720 XB1.0 ?.
 void PlayerCharacter::PickUpObject(TESObjectREFR* apobjREFR, SInt32 aicount, bool abflag)
 {
+    NativeMods::Action pickup(VIB_BEFORE_PICKUP, !NativeMods::PickupDelivery::active(apobjREFR));
+    if (pickup.interested) NativeMods::DescribeTransfer(pickup, this, apobjREFR, apobjREFR->GetObjectReference(), aicount, VIB_ORIGIN_GROUND);
+    if (!pickup.begin()) return;
+    NativeMods::CommitOnExit pickedUp(pickup);
     PlayPickUpSound(apobjREFR->GetObjectReference(), 1, 0);
     bhkWorld::Activate(apobjREFR->Get3D(), true, true, false);
     BSSimpleList<TESObjectREFR*>* apactorlist = g_processManager.GetActorTargetinganObject(apobjREFR->GetFormID(), this);

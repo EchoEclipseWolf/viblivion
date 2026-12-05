@@ -1,3 +1,4 @@
+#include "NativeMods/GameActions.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESDataHandler.cpp).
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkBlendController.h"
@@ -4223,6 +4224,7 @@ void TESDataHandler::RemoveItemBarterContainer(ItemChange* apitem, SInt32 aiNumb
                     {
                         pref->GetExtra()->RemoveOwnership();
                         pref->GetExtra()->RemoveOriginalReferenceExtra();
+                        NativeMods::PickupDelivery delivery(pref);
                         pPlayer->PickUpObject(pref, iremove, 0);
                         pitem->pExtraObjectList->Remove(pextra);
                         plist = pitem->pExtraObjectList;

@@ -1,3 +1,5 @@
+#include "NativeMods/GameActions.h"
+#include <set>
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/InventoryChanges.cpp).
 #include "BSHavok/bhkBlendController.h"
 #ifdef TES4_OBSE
@@ -2080,6 +2082,7 @@ inline void ItemChange::RemoveOriginalChanges()
 float InventoryChanges::RemoveAllItems(TESObjectREFR* apRef, TESObjectREFR* apStolenContainer, bool abStealing, bool abowner,
     bool abRemoveOwnership)
 {
+    std::set<TESBoundObject*> vetoed;
     float fvalue = 0.0f;
     bool bJailed = false;
     if (apRef == pPlayer && pPlayer->GetisInJail())
@@ -2127,6 +2130,10 @@ float InventoryChanges::RemoveAllItems(TESObjectREFR* apRef, TESObjectREFR* apSt
         SInt32 inumberremove = pitem ? pitem->iNumber + ioriginalcount : ioriginalcount;
         if (inumberremove <= 0)
             continue;
+        NativeMods::Action pickup(VIB_BEFORE_PICKUP, apStolenContainer != nullptr);
+        NativeMods::DescribeTransfer(pickup, apStolenContainer, apRef, pObj, inumberremove, VIB_ORIGIN_TAKE_ALL);
+        if (!pickup.begin()) continue;
+        NativeMods::CommitOnExit pickedUp(pickup);
         fvalue += (float)(TESValueForm::GetFormValue(pObj) * inumberremove);
         if (pitem && pitem->pExtraObjectList && pitem->pExtraObjectList->m_item)
         {
@@ -2241,6 +2248,17 @@ float InventoryChanges::RemoveAllItems(TESObjectREFR* apRef, TESObjectREFR* apSt
                 continue;
             }
             TESBoundObject* pObj = pitem->pContainerObj;
+            NativeMods::Action pickup(VIB_BEFORE_PICKUP, apStolenContainer != nullptr);
+            if (pickup.interested) {
+                if (vetoed.count(pObj)) { pListInv = pListInv->m_pkNext; continue; }
+                NativeMods::DescribeTransfer(pickup, apStolenContainer, apRef, pObj, pitem->iNumber, VIB_ORIGIN_TAKE_ALL);
+                if (!pickup.begin()) {
+                    vetoed.insert(pObj);
+                    pListInv = pListInv->m_pkNext;
+                    continue;
+                }
+            }
+            NativeMods::CommitOnExit pickedUp(pickup);
             fvalue += (float)(TESValueForm::GetFormValue(pObj) * pitem->iNumber);
             SInt32 iContainerCount = 0;
             bool bDone = false;

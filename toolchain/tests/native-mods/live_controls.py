@@ -41,3 +41,34 @@ return {onEvent=function(e) h.log("depth " .. tostring(s.get("depth"))) end}
         assert result.returncode == 0, result.stdout + result.stderr
         assert ("world entry 1" in result.stdout) == (phase != "reload"), result.stdout
     assert (mods / "preferences.ini").is_file()
+
+
+    (mods / "preferences.ini").unlink()
+    scripts = {
+        "a.first": """
+on("OnSpellCostCalculation", function(e) assert(e.spellId == 42) return {amount=e.amount+10} end)
+on("BeforeCast", function() return {amount=9} end)
+on("BeforeDamage", function(e) return {amount=e.amount*2} end)
+on("BeforeDeath", function(e) assert(e.targetId == 42) return {cancel=true, health=100} end)
+on("BeforeConsume", function() return {cancel=true} end)
+on("BeforePickup", function(e) return {count=e.count-2} end)
+""",
+        "b.broken": """
+on("OnSpellCostCalculation", function() error("intentional failure") end)
+""",
+        "z.last": """
+on("OnSpellCostCalculation", function(e) return {amount=e.amount+2} end)
+on("OnCast", function(e) assert(e.amount==9) return {amount=7} end)
+on("AfterCast", function(e) assert(e.amount==7) return {amount=100} end)
+on("OnDamage", function(e) return {amount=e.amount+3} end)
+on("AfterDamage", function(e) assert(e.amount==23) host.log("observed committed damage") end)
+on("BeforeDeath", function(e) assert(e.cancel and e.health==100) return {cancel=false} end)
+on("OnPickup", function(e) assert(e.count==2) end)
+""",
+    }
+    for package, script in scripts.items():
+        dest = mods / package
+        (dest / "res").mkdir(parents=True)
+        (dest / "mod.ini").write_text(f"id={package}\nversion=1.0\nruntime=viblivion.luau@1.0\nrequires_service=viblivion.actions@1.0\n")
+        (dest / "res/main.luau").write_text('local on=require("viblivion.actions").on\nlocal host=require("viblivion.host")\n' + script + "\nreturn {}")
+    subprocess.run([exe, "controls-chain"], cwd=stage, check=True)

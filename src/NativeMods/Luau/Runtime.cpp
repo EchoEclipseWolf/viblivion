@@ -2,6 +2,7 @@
 #include "../../../sdk/native/include/viblivion_activity.h"
 #include "../../../sdk/native/include/viblivion_actor_details.h"
 #include "Runtime.h"
+#include "../../../sdk/native/include/viblivion_actions.h"
 #include "../../../sdk/native/include/viblivion_gameplay.h"
 #include "../../../sdk/native/include/viblivion_settings.h"
 #include "../../../sdk/native/include/viblivion_world.h"
@@ -45,6 +46,8 @@ struct Module {
 
 struct Instance {
     const VibHost* host;
+    const VibActionsService* actions = nullptr;
+    int actionRefs[VIB_ACTION_HOOK_COUNT]{};
     const VibActorService* actors;
     const VibActorService11* actorQueries;
     uint64_t sampleSequence = UINT64_MAX;
@@ -186,11 +189,12 @@ int readActor(lua_State* L)
     return 1;
 }
 
-constexpr char ActorViewType[] = "viblivion.actorView";
+constexpr int ActorViewTag = 1; // Private to the host's Luau VMs.
 
 const VibActorView& activeView(lua_State* L)
 {
-    auto* view = static_cast<VibActorView*>(luaL_checkudata(L, 1, ActorViewType));
+    auto* view = static_cast<VibActorView*>(lua_touserdatatagged(L, 1, ActorViewTag));
+    if (!view) luaL_typeerror(L, 1, "viblivion.actorView");
     auto& s = instance(L);
     if (view->generation != (s.world ? s.world->current_generation() : s.actorQueries->current_generation())) luaL_error(L, "actor view expired");
     return *view;
@@ -247,9 +251,7 @@ int queryActors(lua_State* L)
     }
     VibActorView view{};
     if (!instance(L).actorQueries->query(&query, &view)) { lua_pushnil(L); return 1; }
-    *static_cast<VibActorView*>(lua_newuserdata(L, sizeof(view))) = view;
-    luaL_getmetatable(L, ActorViewType);
-    lua_setmetatable(L, -2);
+    *static_cast<VibActorView*>(lua_newuserdatataggedwithmetatable(L, sizeof(view), ActorViewTag)) = view;
     return 1;
 }
 
@@ -284,9 +286,7 @@ int nearby(lua_State* L)
     }
     VibActorView view{};
     if (!instance(L).world->nearby(&q, &view)) { lua_pushnil(L); return 1; }
-    *static_cast<VibActorView*>(lua_newuserdata(L, sizeof(view))) = view;
-    luaL_getmetatable(L, ActorViewType);
-    lua_setmetatable(L, -2);
+    *static_cast<VibActorView*>(lua_newuserdatataggedwithmetatable(L, sizeof(view), ActorViewTag)) = view;
     return 1;
 }
 
@@ -396,10 +396,91 @@ void pushModule(lua_State* L, const std::string& key)
 
 #include "Display.inl"
 
+bool run(Instance&, lua_CFunction, void*, std::chrono::milliseconds);
+const char* const actionNames[] = {"BeforeCast", "OnCast", "AfterCast", "BeforeDamage", "OnDamage", "AfterDamage",
+    "BeforeDeath", "OnDeath", "AfterDeath", "BeforeConsume", "OnConsume", "AfterConsume",
+    "BeforePickup", "OnPickup", "AfterPickup", "OnSpellCostCalculation", nullptr};
+static_assert(sizeof(actionNames) / sizeof(*actionNames) == VIB_ACTION_HOOK_COUNT + 1);
+struct ActionCall { const VibAction& event; VibActionResult& result; };
+
+int invokeAction(lua_State* L)
+{
+    auto& call = *static_cast<ActionCall*>(lua_touserdata(L, 1));
+    const auto& e = call.event;
+    auto& result = call.result;
+    lua_getref(L, instance(L).actionRefs[e.hook]);
+    lua_createtable(L, 0, 19);
+    textField(L, "kind", actionNames[e.hook]);
+    uintField(L, "selfId", e.self_id);
+    uintField(L, "targetId", e.target_id);
+    uintField(L, "sourceId", e.source_id);
+    uintField(L, "itemId", e.item_id);
+    uintField(L, "spellId", e.spell_id);
+    uintField(L, "skill", e.skill);
+    uintField(L, "spellType", e.spell_type);
+    static const char* const origins[] = {"unknown", "game", "magic", "script", "ground", "transfer", "buy", "sell", "takeAll"};
+    uintField(L, "origin", e.origin);
+    textField(L, "originName", e.origin < sizeof(origins) / sizeof(*origins) ? origins[e.origin] : "unknown");
+    uintField(L, "effectId", e.effect_id);
+    uintField(L, "delivery", e.delivery);
+    numberField(L, "casterMagicka", e.caster_magicka);
+    numberField(L, "count", result.count);
+    numberField(L, "baseAmount", e.base_amount);
+    numberField(L, "amount", result.amount);
+    numberField(L, "skillValue", e.skill_value);
+    numberField(L, "healthBefore", e.health_before);
+    numberField(L, "healthAfter", e.health_after);
+    numberField(L, "health", result.health);
+    lua_pushboolean(L, e.self_is_player); lua_setfield(L, -2, "selfIsPlayer");
+    lua_pushboolean(L, result.cancel); lua_setfield(L, -2, "cancel");
+    lua_setreadonly(L, -1, true);
+    lua_call(L, 1, 1);
+    if (lua_isnil(L, -1)) return 0;
+    luaL_checktype(L, -1, LUA_TTABLE);
+    for (auto field : {"amount", "health"}) {
+        lua_getfield(L, -1, field);
+        if (!lua_isnil(L, -1)) {
+            luaL_checktype(L, -1, LUA_TNUMBER);
+            (field[0] == 'a' ? result.amount : result.health) = lua_tonumber(L, -1);
+        }
+        lua_pop(L, 1);
+    }
+    lua_getfield(L, -1, "count");
+    if (!lua_isnil(L, -1)) result.count = luaL_checkinteger(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, -1, "cancel");
+    if (!lua_isnil(L, -1)) {
+        luaL_checktype(L, -1, LUA_TBOOLEAN);
+        result.cancel = lua_toboolean(L, -1);
+    }
+    return 0;
+}
+
+int VIB_MOD_CALL actionCallback(void* user, const VibAction* e, VibActionResult* result)
+{
+    auto& s = *static_cast<Instance*>(user);
+    ActionCall call{*e, *result};
+    int top = lua_gettop(s.vm);
+    bool ok = run(s, invokeAction, &call, std::chrono::milliseconds(4));
+    lua_settop(s.vm, top);
+    return ok;
+}
+
+int subscribe(lua_State* L)
+{
+    auto& s = instance(L);
+    unsigned hook = luaL_checkoption(L, 1, nullptr, actionNames);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    if (!s.starting || !s.actions->subscribe(s.host->context, hook, actionCallback, &s))
+        luaL_error(L, "register each gameplay hook once during initialization");
+    s.actionRefs[hook] = lua_ref(L, 2);
+    return 0;
+}
+
 int requireModule(lua_State* L)
 {
     std::string name = textArg(L, 1, 256);
-    if (name == "viblivion.host" || (name == "viblivion.actors" && instance(L).actors) ||
+    if ((name == VIB_ACTIONS_SERVICE_ID && instance(L).actions) || name == "viblivion.host" || (name == "viblivion.actors" && instance(L).actors) ||
         (name == VIB_ACTIVITY_SERVICE_ID && instance(L).activity) ||
         (name == VIB_ACTOR_DETAILS_SERVICE_ID && instance(L).details) ||
         (name == VIB_OVERLAY_SERVICE_ID && instance(L).overlay) ||
@@ -449,6 +530,13 @@ int initialize(lua_State* L)
         lua_setreadonly(L, -1, true);
         lua_setfield(L, LUA_REGISTRYINDEX, VIB_SETTINGS_SERVICE_ID);
     }
+    if (s.actions) {
+        lua_newtable(L);
+        lua_pushcfunction(L, subscribe, "on");
+        lua_setfield(L, -2, "on");
+        lua_setreadonly(L, -1, true);
+        lua_setfield(L, LUA_REGISTRYINDEX, VIB_ACTIONS_SERVICE_ID);
+    }
     if (s.gameplay) {
         lua_newtable(L);
         lua_pushcfunction(L, addScale, "addScale");
@@ -457,7 +545,7 @@ int initialize(lua_State* L)
         lua_setfield(L, LUA_REGISTRYINDEX, VIB_GAMEPLAY_SERVICE_ID);
     }
     if (s.world || s.actorQueries) {
-        luaL_newmetatable(L, ActorViewType);
+        lua_newtable(L);
         const luaL_Reg methods[] = {{"count", viewCount}, {"__len", viewCount}, {"id", viewId},
                            {"get", viewRowValues}, {nullptr, nullptr}};
         luaL_register(L, nullptr, methods);
@@ -466,7 +554,7 @@ int initialize(lua_State* L)
         lua_pushboolean(L, false);
         lua_setfield(L, -2, "__metatable");
         lua_setreadonly(L, -1, true);
-        lua_pop(L, 1);
+        lua_setuserdatametatable(L, ActorViewTag);
     }
     if (s.world) {
         lua_newtable(L);
@@ -524,12 +612,13 @@ int dispatch(lua_State* L)
     return 0;
 }
 
-bool run(Instance& s, lua_CFunction function, void* data, std::chrono::milliseconds budget)
+template<class Call>
+bool runWithBudget(Instance& s, std::chrono::milliseconds budget, Call call)
 {
     s.logs = 0;
     s.timedOut = false;
     s.deadline = Clock::now() + budget;
-    const int status = lua_cpcall(s.vm, function, data);
+    const int status = call();
     s.timedOut = s.timedOut || Clock::now() >= s.deadline;
     if (status == 0 && !s.timedOut) return true;
     size_t length = 0;
@@ -540,11 +629,17 @@ bool run(Instance& s, lua_CFunction function, void* data, std::chrono::milliseco
     return false;
 }
 
+bool run(Instance& s, lua_CFunction function, void* data, std::chrono::milliseconds budget)
+{
+    return runWithBudget(s, budget, [&] { return lua_cpcall(s.vm, function, data); });
+}
+
 void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
 {
     try {
         auto s = std::make_unique<Instance>();
         s->host = host;
+        s->actions = static_cast<const VibActionsService*>(host->import_service(host->context, VIB_ACTIONS_SERVICE_ID, 1, 0, sizeof(VibActionsService)));
         s->settings = static_cast<const VibSettingsService*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 0, sizeof(VibSettingsService)));
         s->gameplay = static_cast<const VibGameplayService*>(host->import_service(host->context, VIB_GAMEPLAY_SERVICE_ID, 1, 0, sizeof(VibGameplayService)));
         s->actors = static_cast<const VibActorService*>(host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService)));
@@ -603,11 +698,10 @@ bool LuauHasFrame(void* context) { return static_cast<Instance*>(context)->frame
 bool LuauFrame(void* context)
 {
     auto& s = *static_cast<Instance*>(context);
-    return run(s, [](lua_State* L) {
-        lua_getref(L, instance(L).frameCallback);
-        lua_call(L, 0, 0);
-        return 0;
-    }, nullptr, std::chrono::milliseconds(100));
+    return runWithBudget(s, std::chrono::milliseconds(100), [&] {
+        lua_getref(s.vm, s.frameCallback);
+        return lua_pcall(s.vm, 0, 0, 0);
+    });
 }
 
 const VibRuntimeService* LuauRuntime()

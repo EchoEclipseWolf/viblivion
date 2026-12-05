@@ -1,3 +1,4 @@
+#include "NativeMods/GameActions.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicCaster.cpp).
 #include "BSHavok/bhkAabbPhantom.h"
 #ifdef TES4_OBSE
@@ -822,8 +823,32 @@ void MagicCaster::ReleaseCast(TESBoundObject* apSource)
     float feffectStrength = 0.0f;
     MagicItem* pspell = GetCurrentSpell();
     IngredientItem* pingredient = dynamic_cast<IngredientItem*>(pspell);
+    NativeMods::Action cast(VIB_BEFORE_CAST);
+    auto cancel = [&] {
+        eState = MagicCaster::ERR_CANNOT_CAST;
+        SetCurrentSpell(nullptr);
+        SetDesiredTarget(nullptr);
+    };
+    if (cast.interested) {
+        NativeMods::DescribeSpell(cast.event, this, pspell, apSource, GetDesiredTarget());
+        if (Actor* actor = GetCasterAsActor())
+            cast.result.amount = cast.event.base_amount = actor->GetSpellCost(pspell);
+        if (!cast.before()) { cancel(); return; }
+    }
+    // Check silence, skill and other prerequisites before OnCast. Defer the price
+    // check when a subscriber can still make an otherwise unaffordable spell free.
+    const bool canEditCharge = NativeMods::HasActions(VIB_ON_CAST, VIB_ON_CAST);
+    NativeMods::CastCharge charge(cast.interested ? this : nullptr, pspell,
+        canEditCharge ? 0.f : static_cast<float>(cast.result.amount));
     ereason = MagicItem::NOCAST_OK;
-    if (!CheckCast((MagicItem*)GetCurrentSpell(), &feffectStrength, &ereason, false))
+    bool eligible = CheckCast(pspell, &feffectStrength, &ereason, false);
+    if (eligible && cast.interested) {
+        if (!cast.on()) { cancel(); return; }
+        charge.amount = static_cast<float>(cast.result.amount);
+        if (canEditCharge && charge.amount > 0.f)
+            eligible = CheckCast(pspell, &feffectStrength, &ereason, false);
+    }
+    if (!eligible)
     {
         Actor* pcasterActor = GetCasterAsActor();
         EffectSetting* pavEffect = GetCurrentSpell()->GetAVEffect((MagicSystem::Range)0);
@@ -850,6 +875,7 @@ void MagicCaster::ReleaseCast(TESBoundObject* apSource)
     MagicItem* puseSpell = GetCurrentSpell();
     FindTargets(feffectStrength, apSource, 0);
     SpellCast(puseSpell, true);
+    cast.committed();
     if (pLight)
         pLight->Fade(0, 0.75f);
 }
@@ -1090,6 +1116,17 @@ void MagicCaster::FindTargets(float afEffectStrength, TESBoundObject* apSource, 
 {
     if (!GetCurrentSpell())
         return;
+    NativeMods::Action direct(VIB_BEFORE_CAST, !abLoadCast && !NativeMods::CastCharge::find(this, GetCurrentSpell()));
+    if (direct.interested) {
+        NativeMods::DescribeSpell(direct.event, this, GetCurrentSpell(), apSource, GetDesiredTarget());
+        if (!direct.begin()) {
+            SetCurrentSpell(nullptr);
+            SetDesiredTarget(nullptr);
+            eState = MagicCaster::ERR_CANNOT_CAST;
+            return;
+        }
+    }
+    NativeMods::CommitOnExit finished(direct);
     eState = MagicCaster::FIND_TARGETS;
     TESObjectREFR* pcasterObject = (TESObjectREFR*)GetCasterStatsObject();
     Actor* pactor = GetCasterAsActor();
@@ -1125,6 +1162,7 @@ void MagicCaster::FindTargets(float afEffectStrength, TESBoundObject* apSource, 
     TESObjectREFR* pobject = ptarget ? ptarget->GetTargetStatsObject() : 0;
     bool bHit = false;
     MagicItem* puseSpell = GetCurrentSpell();
+    const float potency = NativeMods::ConsumptionScope::potency(pcasterObject, puseSpell);
     IngredientItem* pingredient = dynamic_cast<IngredientItem*>(puseSpell);
     EffectItem* pDominantSelfEffect = puseSpell->GetCostliestEffect((MagicSystem::Range)0, false);
     EffectItem* pDominantTouchEffect = puseSpell->GetCostliestEffect((MagicSystem::Range)1, false);
@@ -1183,6 +1221,8 @@ void MagicCaster::FindTargets(float afEffectStrength, TESBoundObject* apSource, 
                 }
                     break;
                 }
+                if (potency != 1.f)
+                    pactiveEffect->SetMagnitude(pactiveEffect->GetMagnitude() * potency);
                 if (!pitem->data.iRange && !bpoisonPotion)
                 {
                     if (pitem != pDominantSelfEffect)

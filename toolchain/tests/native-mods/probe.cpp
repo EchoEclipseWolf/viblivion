@@ -40,8 +40,8 @@ int codePackageAssets(bool restarted);
 
 int frameworkReload(bool legacy);
 int runActorLoad(const char* mode);
-void scanFixture(void*, NativeMods::ActorSink, uint32_t, uint32_t);
-void scanWorldFixture(void*, NativeMods::ActorSink);
+void scanFixture(NativeMods::ActorBatch&, uint32_t, uint32_t);
+void scanWorldFixture(NativeMods::ActorBatch&);
 bool enemyFixture(uint32_t, uint32_t);
 
 int runDiagnostics();

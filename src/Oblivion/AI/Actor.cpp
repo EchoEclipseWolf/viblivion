@@ -1,6 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/Actor.cpp).
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "NativeMods/ModSettings.h"
+#include "NativeMods/GameActions.h"
 #endif
 #include "BSShader/GethitShader.h"
 #ifdef TES4_OBSE
@@ -1814,12 +1815,15 @@ void Actor::MagicModActorValue(ActorValue::Index aiWhich, float afValue, Actor* 
 {
     if (aiWhich == ActorValue::FATIGUE && afValue < 0 && !HasRagDoll())
         return;
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && afValue < 0, apAttacker, VIB_ORIGIN_MAGIC, afValue);
+    if (!damage.apply(afValue)) return;
     BaseProcess* proc = pCurrentProcess;
     if (proc)
     {
         TESActorBase* actorBase = GetActorBase(false);
         proc->MagicModActorValue(actorBase, aiWhich, afValue);
     }
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && afValue < 0.0f)
         HandleHealthDamage(apAttacker, afValue);
     AddChange(CHANGE_ACTOR_MAGIC_MODIFIERS);
@@ -1833,12 +1837,15 @@ void Actor::GameModActorValue(ActorValue::Index aiWhich, float afValue, Actor* a
 {
     if (aiWhich == ActorValue::FATIGUE && afValue < 0 && !HasRagDoll())
         return;
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && afValue < 0, apAttacker, VIB_ORIGIN_GAME, afValue);
+    if (!damage.apply(afValue)) return;
     BaseProcess* proc = pCurrentProcess;
     if (proc)
     {
         TESActorBase* actorBase = GetActorBase(false);
         proc->GameModActorValue(actorBase, aiWhich, afValue);
     }
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && afValue < 0.0f)
         HandleHealthDamage(apAttacker, afValue);
     AddChange(CHANGE_ACTOR_GAME_MODIFIERS);
@@ -2256,12 +2263,15 @@ void Actor::MagicModActorValue(ActorValue::Index aiWhich, SInt32 aiValue, Actor*
 {
     if (aiWhich == ActorValue::FATIGUE && aiValue < 0 && !HasRagDoll())
         return;
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && aiValue < 0, apAttacker, VIB_ORIGIN_MAGIC, aiValue);
+    if (!damage.apply(aiValue)) return;
     aiValue = (SInt32)FloatFloor((float)aiValue);
     if (BaseProcess* actorProcess = pCurrentProcess)
     {
         TESActorBase* form = GetActorBase(false);
         actorProcess->MagicModActorValue(form, aiWhich, aiValue);
     }
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && aiValue < 0)
         HandleHealthDamage(apAttacker, (float)aiValue);
     AddChange(CHANGE_ACTOR_MAGIC_MODIFIERS);
@@ -2274,11 +2284,14 @@ void Actor::ScriptModActorValue(ActorValue::Index aiWhich, SInt32 aiValue, Actor
 {
     if (aiWhich == ActorValue::FATIGUE && aiValue < 0 && !HasRagDoll())
         return;
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && aiValue < 0, apAttacker, VIB_ORIGIN_SCRIPT, aiValue);
+    if (!damage.apply(aiValue)) return;
     float value = (float)aiValue;
     value = FloatFloor(value);
     aiValue = (SInt32)value;
     value = (float)aiValue;
     pScriptModifiers.AdjustModifier(aiWhich, value, ModifierList::NO_CLAMP);
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && aiValue < 0)
         HandleHealthDamage(apAttacker, value);
     AddChange(CHANGE_ACTOR_SCRIPT_MODIFIERS);
@@ -2291,6 +2304,8 @@ void Actor::GameModActorValue(ActorValue::Index aiWhich, SInt32 aiValue, Actor* 
 {
     if (aiWhich == ActorValue::FATIGUE && aiValue < 0 && !HasRagDoll())
         return;
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && aiValue < 0, apAttacker, VIB_ORIGIN_GAME, aiValue);
+    if (!damage.apply(aiValue)) return;
     float value = (float)aiValue;
     value = FloatFloor(value);
     aiValue = (SInt32)value;
@@ -2299,6 +2314,7 @@ void Actor::GameModActorValue(ActorValue::Index aiWhich, SInt32 aiValue, Actor* 
         TESActorBase* form = GetActorBase(false);
         actorProcess->GameModActorValue(form, aiWhich, aiValue);
     }
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && aiValue < 0)
         HandleHealthDamage(apAttacker, (float)aiValue);
     AddChange(CHANGE_ACTOR_GAME_MODIFIERS);
@@ -2311,7 +2327,10 @@ void Actor::ScriptModActorValue(ActorValue::Index aiWhich, float afValue, Actor*
 {
     if (aiWhich == ActorValue::FATIGUE && afValue < 0.0f && !HasRagDoll())
         return;
+    NativeMods::DamageAction damage(this, aiWhich == ActorValue::HEALTH && afValue < 0, apAttacker, VIB_ORIGIN_SCRIPT, afValue);
+    if (!damage.apply(afValue)) return;
     pScriptModifiers.AdjustModifier(aiWhich, afValue, ModifierList::NO_CLAMP);
+    damage.finish();
     if (aiWhich == ActorValue::HEALTH && afValue < 0.0f)
         HandleHealthDamage(apAttacker, afValue);
     AddChange(CHANGE_ACTOR_SCRIPT_MODIFIERS);
@@ -3969,11 +3988,23 @@ bool Actor::PutItemInReference(TESBoundObject* apObject, ExtraDataList* apExtra,
     return false;
 }
 
+#include "NativeMods/GameActions.inl"
+
 static float CastingCost(Actor* caster, MagicItem* spell, float cost)
 {
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
+    if (auto* charge = NativeMods::CastCharge::find(caster, spell)) return charge->amount;
     if (caster == pPlayer && spell->GetSpellType() == MagicSystem::SPELL)
-        return cost * NativeMods::GameplayScale(VIB_PLAYER_SPELL_COST);
+        cost *= NativeMods::GameplayScale(VIB_PLAYER_SPELL_COST); // ABI 1 declaration providers.
+    if (NativeMods::HasActions(VIB_ON_SPELL_COST_CALCULATION, VIB_ON_SPELL_COST_CALCULATION)) {
+        VibAction event{};
+        event.hook = VIB_ON_SPELL_COST_CALCULATION;
+        NativeMods::DescribeSpell(event, caster, spell, nullptr);
+        event.base_amount = cost;
+        VibActionResult result{cost};
+        NativeMods::RunAction(event, result);
+        return static_cast<float>(result.amount);
+    }
 #endif
     return cost;
 }
@@ -4008,7 +4039,7 @@ void Actor::SpellCast(MagicItem* apSpellCast, bool abSuccess)
         if (abSuccess)
             AddCastPower(dynamic_cast<SpellItem*>(apSpellCast));
     case MagicSystem::LESSER_POWER:
-        fmagickaModifier = abSuccess ? fcost : 0.0f;
+        fmagickaModifier = abSuccess ? CastingCost(this, apSpellCast, fcost) : 0.0f;
         fatigue = MagicFormulas::CalcFatigueCasting(fcost);
         break;
     case MagicSystem::WORTCRAFT:
@@ -4118,6 +4149,10 @@ bool Actor::DamageEquipment(ItemChange* apEquipment, float afDamage, bool abIgno
 // FUNCTION PC1.2.1 0x005FBB10 XB1.2.1 0x82375BA8 PC1.2 0x005FB950 PC1.1 0x005EE950 PC1.0 0x005EEA40 XB1.0 ?.
 void Actor::PickUpObject(TESObjectREFR* apobjREFR, SInt32 aicount, bool abflag)
 {
+    NativeMods::Action pickup(VIB_BEFORE_PICKUP);
+    if (pickup.interested) NativeMods::DescribeTransfer(pickup, this, apobjREFR, apobjREFR->GetObjectReference(), aicount, VIB_ORIGIN_GROUND);
+    if (!pickup.begin()) return;
+    NativeMods::CommitOnExit pickedUp(pickup);
     apobjREFR->RemoveChange(CHANGEFLAG_OBJECT_DROPPED_NON_QUEST_ITEM);
     bhkWorld::Activate(apobjREFR->Get3D(), true, true, false);
     TESBoundObject* pref = apobjREFR->GetObjectReference();
@@ -4382,7 +4417,14 @@ void Actor::StartCast()
 {
     Animation* panim = this == pPlayer ? pPlayer->GetAnimation(false) : GetAnimation();
     MagicItem::CannotCastReason ereason;
-    if (!CheckCast((MagicItem*)GetCurrentSpell(), 0, &ereason, 0))
+    bool eligible;
+    if (GetCurrentSpell() && NativeMods::HasActions(VIB_BEFORE_CAST, VIB_ON_CAST)) {
+        NativeMods::CastCharge provisional(this, GetCurrentSpell(), 0);
+        eligible = CheckCast(GetCurrentSpell(), nullptr, &ereason, false);
+    } else {
+        eligible = CheckCast(GetCurrentSpell(), nullptr, &ereason, false);
+    }
+    if (!eligible)
     {
         if (this != pPlayer)
             return;
@@ -7186,6 +7228,7 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
         if (IsPc() && arrow)
             HUDReticle::SetEnemyActor(target);
         bool wasAlive = !target->IsDead(false);
+        NativeMods::WeaponSource strike(weapon);
         bool killed = target->DoDamage(damage, fatigue, this);
         if (wasAlive && killed && !arrow && target->GetBaseActorValue(ActorValue::SPEED) > 0)
             DoWeaponKillForce(target, damage);
@@ -8600,6 +8643,13 @@ void Actor::DoDeathStuff()
             pCurrentProcess->SetSitSleepState(this, SIT_SLEEP_NORMAL, 0, 0x7F);
         }
         SetLifeState(ACTOR_LIFE_STATE_DEAD);
+        if (NativeMods::HasActions(VIB_AFTER_DEATH, VIB_AFTER_DEATH)) {
+            VibAction event{};
+            event.hook = VIB_AFTER_DEATH;
+            NativeMods::DescribeActor(event, this, pMyKiller);
+            VibActionResult result{};
+            NativeMods::RunAction(event, result);
+        }
         return;
     }
     SetLifeState(ACTOR_LIFE_STATE_DEAD);
@@ -12808,6 +12858,10 @@ bool Actor::DrinkPotion(AlchemyItem* apPotion, ExtraDataList* pextra, bool abNow
 {
     if (!apPotion)
         return false;
+    NativeMods::Action consume(VIB_BEFORE_CONSUME, !NativeMods::ConsumptionScope::active(GetFormID(), apPotion->GetFormID()));
+    NativeMods::DescribeConsumption(consume, this, apPotion);
+    if (!consume.begin()) return false;
+    NativeMods::ConsumptionScope consuming(consume);
     bool bconsumed = true;
     if (this == pPlayer && !abNow)
     {
@@ -12828,6 +12882,7 @@ bool Actor::DrinkPotion(AlchemyItem* apPotion, ExtraDataList* pextra, bool abNow
     if (bconsumed && abNow)
         OBSEHooks::DrinkPotion(this, apPotion);
 #endif
+    if (bconsumed) consume.committed();
     return bconsumed;
 }
 
@@ -12994,6 +13049,10 @@ void Actor::Eat(TESBoundObject* apfood, ExtraDataList* pextra, bool abNow)
         Interface::ShowText(sNoEatQuestItem.uValue.str, 0, 1, -1.0f);
         return;
     }
+    NativeMods::Action consume(VIB_BEFORE_CONSUME, !NativeMods::ConsumptionScope::active(GetFormID(), apfood->GetFormID()));
+    NativeMods::DescribeConsumption(consume, this, apfood);
+    if (!consume.begin()) return;
+    NativeMods::ConsumptionScope consuming(consume);
     if (!pSaveLoadGame->GetLoading())
     {
         Script::SetActionFlag(this, pextra, 2);
@@ -13009,8 +13068,10 @@ void Actor::Eat(TESBoundObject* apfood, ExtraDataList* pextra, bool abNow)
     if (this == pPlayer && !abNow)
     {
         pPlayer->IncMiscStat(PlayerCharacter::MSL_INGREDIENTS_EATEN, 1);
-        if (pPlayer->AddEatDrinkItem(peatspell))
+        if (pPlayer->AddEatDrinkItem(peatspell)) {
             RemoveItem(apfood, pextra, 1, 0, 0, 0, 0, 0, 1, 0);
+            consume.committed();
+        }
         return;
     }
     SetCurrentSpell(peatspell);
@@ -13019,6 +13080,7 @@ void Actor::Eat(TESBoundObject* apfood, ExtraDataList* pextra, bool abNow)
         RemoveItem(apfood, pextra, 1, 0, 0, 0, 0, 0, 1, 0);
     if (this == pPlayer)
         QuickKeysMenu::CheckForItemsGone();
+    consume.committed();
 }
 
 // Name & args & locals src: OR PDB.
@@ -14296,6 +14358,18 @@ void Actor::Kill(Actor* apAttacker, float afDamage)
 {
     if (IsDead(false))
         return;
+    // Essential knockdown is a separate game action.
+    NativeMods::Action death(VIB_BEFORE_DEATH, !(bEssentialTakeNoDamage.uValue.b && GetEssential()));
+    if (death.interested) {
+        NativeMods::DescribeActor(death.event, this, apAttacker);
+        death.result.amount = death.event.base_amount = afDamage < 0 ? -afDamage : afDamage;
+        death.result.health = death.event.health_before > 1 ? death.event.health_before : 1;
+        if (!death.begin()) {
+            const float desired = static_cast<float>(death.result.health < 1 ? 1 : death.result.health);
+            NativeMods::RestoreVetoedHealth(this, desired);
+            return;
+        }
+    }
     bMurderAlarm = 0;
     StopCurrentDialogue();
     if (this == pPlayer->pLastRiddenHorse)

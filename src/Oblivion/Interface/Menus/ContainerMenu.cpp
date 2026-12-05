@@ -1,3 +1,4 @@
+#include "NativeMods/GameActions.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/ContainerMenu.cpp).
 #ifdef TES4_OBSE
 #include "OBSE/Hooks_Menu.h"
@@ -654,6 +655,21 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 delete pitem;
                 return;
             }
+            NativeMods::Action pickup(VIB_BEFORE_PICKUP, !bIsBarter || bAgreedtobuy);
+            if (pickup.interested) {
+                const int requested = iNumberItemschoose < 0 ? 1 : iNumberItemschoose;
+                const unsigned origin = !bIsBarter ? VIB_ORIGIN_TRANSFER :
+                    (psource == pPlayer ? VIB_ORIGIN_SELL : VIB_ORIGIN_BUY);
+                NativeMods::DescribeTransfer(pickup, pdest, psource, pitem->GetItemChangeObject(), requested, origin);
+                if (!pickup.begin()) {
+                    bAgreedtobuy = false;
+                    g_bGiveAwayConfirm = false;
+                    ResetQuantities();
+                    delete pitem;
+                    return;
+                }
+                icount = iNumberItemschoose = pickup.result.count;
+            }
             bool bstolen = false;
             bool bSkip = false;
             if (this->bIsBarter)
@@ -799,6 +815,7 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
 #endif
                             Script::SetActionFlag(pact, pitem->pExtraObjectList ? pitem->pExtraObjectList->m_item : 0, 0x4000);
                             pDataHandler->RemoveItemBarterContainer(pitem, icount, pact);
+                            pickup.committed();
                             ResetQuantities();
                             {
                                 TESTopic* pTopic = TESTopic::GetTopic(DT_SERVICE, 6);
@@ -931,6 +948,7 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                         if (pobject && pobject->GetFormType() == AMMO_ID && ArrowProjectile::GetArrowCount() > 0)
                             ArrowProjectile::DeleteAttachedArrows(pobject, 0x7FFFFFFF, pContainerActor, true, false);
                     }
+                    pickup.committed();
                     ResetQuantities();
                     UpdateList();
                 }

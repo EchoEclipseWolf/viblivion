@@ -1,3 +1,4 @@
+#include "NativeMods/GameActions.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/ActiveEffect.cpp).
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -882,6 +883,7 @@ void ActiveEffect::StartSound()
 // FUNCTION PC1.2.1 0x0068E670 XB1.2.1 0x82445488 PC1.2 0x0068E060 PC1.1 0x00677AE0 PC1.0 0x00677D70 XB1.0 ?.
 void ActiveEffect::UpdateEffect(float afSecondsElapsed)
 {
+    NativeMods::EffectSource source(this);
     if (afSecondsElapsed > 0.0f && !bFinished)
     {
         if (!bStarted)

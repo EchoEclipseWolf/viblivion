@@ -8,6 +8,23 @@ Copy the [Strength example](examples/strength-capacity) to `native-mods/strength
 
 Its manifest declares `live = modifiers` and `requires_service = viblivion.gameplay@1.0`. In `res/main.luau`, import `require("viblivion.gameplay")`, call `addScale("playerStrengthCapacity", descriptor)` and return an empty table. The other supported target is `playerSpellCost`. The descriptor and default values are in the [example script](examples/strength-capacity/res/main.luau). The game retains the declarations and releases this package's VM after startup.
 
+## Editing gameplay actions
+
+Declare `requires_service = viblivion.actions@1.0` in the manifest. Register during initialization. The callback receives a read-only table and may return a table containing its edits. Returning nothing preserves the current result. This example protects one runtime reference and sets its surviving health before the engine can commit the kill.
+
+```luau
+local actions = require("viblivion.actions")
+local protectedRef = 0x14 -- the player; use a resolved reference ID for an NPC
+actions.on("BeforeDeath", function(event)
+    if event.selfId == protectedRef then
+        return {cancel = true, health = 100}
+    end
+end)
+return {}
+```
+
+Use `OnSpellCostCalculation` for a change that should appear in spell menus. Use `BeforeCast` or `OnCast` to change the debit of an individual cast. The next subscriber receives the updated `amount`. [Hook families, fields and ordering](../native/README.md#ordered-gameplay-callbacks)
+
 ## Diagnostics and overlays
 
 Declare `requires_service = viblivion.<name>@1.0` for each module used below. Register shortcuts when the package loads and submit visible panels in `onFrame`. Labels, ordering and display policy belong to the script. [Sample semantics and controls](../native/README.md#script-activity-and-actor-inspector)
@@ -124,7 +141,7 @@ The runtime indexes regular Luau source files under `res/` during startup and re
 
 Activation has a two-second deadline. Each event callback has 100 ms and can log up to 32 messages of 2,048 bytes each. The same log allowance applies during activation. The runtime checks time at VM interrupt points and when control returns to the host. A compiler or native library call can run until its next interrupt or return. The interpreter exposes read-only globals and libraries, package-relative imports, and the documented host bindings. Scripts have no raw filesystem or network API.
 
-An activation error rejects that package. An unhandled callback error or an expired deadline logs the cause, releases that package's VM and stops its callbacks for the session. Other packages keep receiving events. See the [regression cases](../../toolchain/tests/native-mods/luau_packages.py) and [upstream Luau embedding notes](https://luau.org/sandbox/).
+An activation error rejects the package. If a `viblivion.actions` callback errors, times out or returns an invalid amount, the host discards its edit and disables that subscription. The next mod receives the last accepted value. An unhandled error or timeout in the package's ordinary event or frame callback releases its VM and stops that package's callbacks for the session. [Action regression](../../toolchain/tests/native-mods/live_controls.py) · [Runtime regression](../../toolchain/tests/native-mods/luau_packages.py)
 
 Luau packages can also supply game assets under `assets/`. The package layout, priority rules and live asset behavior are shared with native packages. [Supplying game assets](../native/README.md#supplying-game-assets)
 

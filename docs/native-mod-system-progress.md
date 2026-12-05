@@ -1,6 +1,6 @@
 # Native mod system progress
 
-**Current state, December 5, 2026.** The SDK includes independently switchable [script profiling and actor inspection](#live-diagnostics-on-windows-x64) with rebindable shortcuts. The [Luau Path Grid Viewer](#path-grid-viewer) shows the active navigation graph. The Windows x64 game on `main` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. The Windows game can refresh textures, equipped and placed meshes, eligible non-player rigs, buffered and streamed audio, and open menu presentation. C++ and Luau packages share active-actor and spatial query results every frame. The F11 menu landed on `main` at `0754099`.
+**Current state, December 5, 2026.** The SDK includes independently switchable [script profiling and actor inspection](#live-diagnostics-on-windows-x64) with rebindable shortcuts. The [Luau Path Grid Viewer](#path-grid-viewer) shows the active navigation graph. The Windows x64 game on `main` runs source-only Luau packages alongside C++ mods. Mods in both languages can [edit a gameplay action before it commits](#ordered-gameplay-callbacks) and share the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. The Windows game can refresh textures, equipped and placed meshes, eligible non-player rigs, buffered and streamed audio, and open menu presentation. C++ and Luau packages share active-actor and spatial query results every frame. The F11 menu landed on `main` at `0754099`.
 
 ## Implemented
 
@@ -152,6 +152,30 @@ The independent [Path Edge Probe](../sdk/luau/examples/path-edge-probe/res/main.
 The [Windows game regression](../toolchain/tests/native-mods/path_grid_game.py) builds disposable ESPs that add, override and delete TestingHall's path grid. It captures F8 removing and restoring an edge while F7 stays on, independent edits made through OBSE, and travel between that interior and AnvilExterior02. Run `python toolchain/tests/native-mods/path_grid_game.py <portable-game> <new-output-directory>` with the current executable and the F11 Smoke save. The [host regression](../toolchain/tests/native-mods/diagnostics.cpp) checks shared snapshots, shape dimensions, per-package retention, page boundaries and world unload.
 
 Windows x64 verification on December 5, 2026 passed all ten host tests. In the two-point ESP fixture, F8 removed all 362 yellow connection pixels while both red markers remained. Restoring the edge brought back 362 yellow pixels. On the three-point override, the cut left the other connections visible. With the Luau viewer hidden, toggling the stock `TPG` console command samples the current connections.
+
+## Ordered gameplay callbacks
+
+The desktop mod host exposes `viblivion.actions@1.0` to C++ and Luau. Packages can participate in cast, health damage, death, consume and pickup transactions and in the shared spell-cost calculation. The C++ spell discount now owns its eligibility and cost formula. The Strength carry example still uses its original declarative target. The host keeps ABI 1 scale providers working. [Action SDK and semantics](../sdk/native/README.md#ordered-gameplay-callbacks) · [Example discount](../sdk/native/examples/spell-discount/spell-discount.cpp)
+
+The host regression passed sequential edits across C++ and Luau packages, subscriber failure isolation, cancellation, read-only After hooks and vendor quantity edits. In the Windows x64 game regression, one NPC survived both lethal damage and a direct `Kill` at 100 health while an unprotected NPC died. A spell priced at 8 consumed exactly 3 magicka after a cast-specific edit. The save also exercised fire damage, potion use, ground pickup and Take All. In Rindir’s barter menu the player kept 10,000 gold when a mod vetoed the purchase of a placed Green Robe Hood, spent 2 gold when the mod allowed it, retained the hood on a vetoed sale and received 1 gold on the allowed sale. The game delivered one pickup transaction to the mod for each completed trade. Linux, macOS and Switch remain unverified. [Host regression](../toolchain/tests/native-mods/live_controls.py) · [Windows game regression](../toolchain/tests/native-mods/action_game.py)
+
+### Actor and spatial query follow-up
+
+The 100-package test measures the entire frame, including the first active-actor scan, nearby filters, C++ and Luau dispatch, and 50 separate script VMs. Before the fix, two reproductions took 9.28 and 12.89 ms at p95. The shared lookups already took about 2 µs per 100 calls. Profiling showed that the slow frames spent time both rebuilding the world index and running callbacks. In the earlier failing spatial run, refreshing the index took 10.55 ms and querying 100 distinct centers took 2.34 ms. The 256-unit grid squares required checking many distant candidates for an 11-unit search.
+
+The engine still scans the requested tiers and attached references each queried frame. It now sends rows in batches, checks complete records before reusing them, and rebuilds the ID or spatial links when membership or grid positions change. The spatial grid uses 64-unit squares. Actor filters can reuse an exactly verified snapshot, and a changed snapshot can reuse the output allocation. Luau uses tagged view objects and invokes the registered frame function directly under its existing execution budget. [Actor cache](../src/NativeMods/ActorQueries.h) · [Spatial cache](../src/NativeMods/NearbyQueries.h) · [Luau binding](../src/NativeMods/Luau/Runtime.cpp)
+
+Five consecutive complete Windows Release suites passed all ten tests each. The mixed workload verified updated positions in all 50 C++ and 50 Luau packages through frame 240. A separate run inside each spatial test replaced all 32,768 non-player reference IDs on every frame. All times below are p95 ranges across the five suites. [Timing gates and correctness fixtures](../toolchain/tests/native-mods/actor_query_perf.cpp)
+
+| Workload | Measured p95 | Limit |
+| --- | ---: | ---: |
+| Full frame with 100 packages | 1.09–4.15 ms | 5 ms |
+| First nearby query among 32,773 references | 0.73–3.37 ms | 10 ms |
+| 100 identical nearby queries | 1.4–1.7 µs | 100 µs |
+| 100 distinct nearby centers | 70–235 µs | 2 ms |
+| Full ID and spatial rebuild after replacement | 0.79–2.56 ms | 10 ms |
+
+The Windows x64 Debug game loaded the F11 Smoke save with 1,897 active actors. A spawned hostile rat appeared in both the enemy-radius query and the active-creature query, and the placed lockpick appeared in the object query. The first actor and spatial queries measured 38.5 and 845.5 µs at p95. The next 100 shared nearby calls took 27.5 µs against the in-game 500 µs limit. [Live game regression](../toolchain/tests/native-mods/query_game.py)
 
 ## Next work
 

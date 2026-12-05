@@ -74,12 +74,12 @@ int project(float x, float y, float, float* sx, float* sy)
     *sy = y;
     return x >= 0;
 }
-void scan(void* ctx, ActorSink emit)
+void scan(ActorBatch& batch)
 {
     ++scans;
-    emit(ctx, {20, 7, 1, 0, 1});
-    emit(ctx, {2, 9, 1, 0, 1});
-    emit(ctx, {3, 10, 1, 1, 2});
+    batch.add({20, 7, 1, 0, 1});
+    batch.add({2, 9, 1, 0, 1});
+    batch.add({3, 10, 1, 1, 2});
 }
 void tick(unsigned key = 0)
 {

@@ -33,6 +33,10 @@ static void VIB_MOD_CALL frame()
         VibNearbyQuery enemies{0, 11, VIB_NEARBY_ENEMY, VIB_PROCESS_ANY, 0, 0};
         VibActorView hostile{};
         require(world && world->nearby(&enemies, &hostile) && hostile.count == 1 && hostile.rows[0].id == 3);
+        static float lastActorZ, lastEnemyZ;
+        require(first.count && first.rows[0].z > lastActorZ && hostile.rows[0].z != lastEnemyZ);
+        lastActorZ = first.rows[0].z;
+        lastEnemyZ = hostile.rows[0].z;
     }
     if (realWorld && world) {
         if (frames < 180) actorCold.push_back(firstActorTime);
@@ -75,7 +79,7 @@ static void VIB_MOD_CALL frame()
             host->log(host->context, message);
         }
     }
-    if (++frames == 2) host->log(host->context, "native frame verified");
+    if (++frames == 240) host->log(host->context, "native frame verified");
     previous = first;
 }
 
