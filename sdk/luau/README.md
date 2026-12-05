@@ -8,6 +8,36 @@ Copy the [Strength example](examples/strength-capacity) to `native-mods/strength
 
 Its manifest declares `live = modifiers` and `requires_service = viblivion.gameplay@1.0`. In `res/main.luau`, import `require("viblivion.gameplay")`, call `addScale("playerStrengthCapacity", descriptor)` and return an empty table. The other supported target is `playerSpellCost`. The descriptor and default values are in the [example script](examples/strength-capacity/res/main.luau). The game retains the declarations and releases this package's VM after startup.
 
+## Diagnostics and overlays
+
+Declare `requires_service = viblivion.<name>@1.0` for each module used below. Register shortcuts when the package loads and submit visible panels in `onFrame`. Labels, ordering and display policy belong to the script. [Sample semantics and controls](../native/README.md#script-activity-and-actor-inspector)
+
+```luau
+local activity = require("viblivion.activity")
+local keys = require("viblivion.shortcuts")
+local overlay = require("viblivion.overlay")
+assert(keys.add("display", "Show activity count", 0x42)) -- F8
+local visible = false
+
+return {
+    onFrame = function()
+        if keys.pressed("display") then visible = not visible end
+        if not visible then return end
+        local sample = activity.sample()
+        if sample.seconds == 0 then return end
+        overlay.panel(1, 0.02, 0.1, false, "Activity", "Last completed window",
+            {{"Active entries", tostring(#sample.rows)}})
+    end,
+}
+```
+
+| Module | Return values and arguments |
+| --- | --- |
+| `viblivion.activity` | `sample()` returns a frozen table with `seconds` and `rows`. Each row has `name`, `kind` (0 game script, 1 script runtime, 2 native), `formId`, `calls` and `selfNs`. Repeated reads in one VM reuse the same table until the sample changes. Copy rows into your own array to sort them. |
+| `viblivion.actor-details` | `inspect(id)` returns `name`, `level`, `health`, `magicka`, `fatigue`, `attributes` keyed by lowercase attribute name, `packageId`, `packageName` and `packageType`. `anchor(id)` returns three world coordinates. Both return nil for an unavailable reference. |
+| `viblivion.overlay` | `project(x, y, z)` returns two normalized coordinates or nil. `panel(id, x, y, above, title, caption, lines)` takes rows of `{label, value, optionalFraction}`. Set `above` to true for a tag above a projected point. |
+| `viblivion.shortcuts` | `add(key, label, chord)` and `pressed(key)` return booleans. Add 256 for Shift, 512 for Ctrl and 1024 for Alt to the scan code. Players can edit bindings under F11 → Mods. |
+
 ## Package-owned controls
 
 Declare `requires_service = viblivion.settings@1.0` in the manifest. Import the module at startup, register an integer range, and read the value in the code that uses it. F11 presents a 0/1 range with an empty suffix as a switch. Other ranges appear as numeric controls. Each package owns its keys, labels, defaults and behavior. [Working journal example](examples/combat-journal/res/main.luau)

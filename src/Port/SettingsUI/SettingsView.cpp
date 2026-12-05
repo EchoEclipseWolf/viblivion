@@ -1,4 +1,6 @@
 #include "SettingsView.h"
+#include "../../../sdk/native/include/viblivion_overlay.h"
+#include <map>
 #include "ModBrowser.h"
 #include "settings_assets.h"
 #include <RmlUi/Core.h>
@@ -124,9 +126,10 @@ class Listener final : public Rml::EventListener {
 } listener;
 }
 
-bool Open()
+static bool ready;
+static bool initRml()
 {
-    if (context) return true;
+    if (ready) return true;
     Rml::SetRenderInterface(&renderer);
     Rml::SetSystemInterface(&systemInterface);
     if (!Rml::Initialise()) return false;
@@ -136,7 +139,23 @@ bool Open()
             Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Bold);
     fonts = fonts && Rml::LoadFontFace({MaterialSymbolsRounded_Regular, sizeof(MaterialSymbolsRounded_Regular)}, "Mod Icons",
         Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal);
-    if (fonts) context = Rml::CreateContext("F11", {1280, 720});
+    if (!fonts) Rml::Shutdown();
+    return ready = fonts;
+}
+
+static void shutdownRml()
+{
+    if (ready) Rml::Shutdown();
+    ready = false;
+}
+
+#include "Panels.inl"
+
+bool Open()
+{
+    if (context) return true;
+    if (!initRml()) return false;
+    context = Rml::CreateContext("F11", {1280, 720});
     std::string rml = menurml;
     rml.insert(rml.find("</head>"), std::string("<style>") + themercss + menurcss + modsrcss + "</style>");
     document = context ? context->LoadDocumentFromMemory(rml) : nullptr;
@@ -164,11 +183,14 @@ void Close()
     selected = -1;
     mouseDown = mouseVisible = false;
     action = Action::None;
-    Rml::Shutdown();
+    Rml::RemoveContext("F11");
+    if (!hud) shutdownRml();
 }
 
+bool WaitingForKey() { return currentTab == Action::Mods && modbrowser::WaitingForKey(); }
+void BindKey(unsigned chord) { modbrowser::BindKey(chord); }
 bool IsOpen() { return context != nullptr; }
-bool IsVisible() { return context && foreground; }
+bool IsVisible() { return context ? foreground : submissions || hud; }
 void SetForeground(bool visible) { foreground = visible; }
 
 void Populate(Action tab, const std::vector<Item>& newItems)
@@ -220,6 +242,7 @@ bool BackFromModLogs() { return currentTab == Action::Mods && modbrowser::Back()
 
 void Navigate(Key key)
 {
+    if (WaitingForKey()) return;
     if (!document) return;
     if (key == Key::SwitchTab || key == Key::PreviousTab) {
         const Action tabs[] = {Action::Video, Action::Audio, Action::Mods};
@@ -256,6 +279,8 @@ void SetScale(float scale) { uiScale = scale; }
 
 void Resize(int width, int height)
 {
+    screenW = width;
+    screenH = height;
     if (!context) return;
     if (context->GetDimensions() != Rml::Vector2i(width, height)) context->SetDimensions({width, height});
     // Dusklight's reference panel is 64dp from each edge at 125% (1216 x 896).
@@ -278,6 +303,7 @@ void RefreshValues()
 
 void Render()
 {
+    if (!context) { drawPanels(); return; }
     context->Update();
     context->Render();
     if (mouseVisible) {

@@ -50,6 +50,9 @@ void FinishLoad(bool success)
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 #include "Luau/Runtime.h"
 #include "ActorQueries.h"
+#include "Activity.h"
+#include "Shortcuts.h"
+#include <bitset>
 #include "NearbyQueries.h"
 #include "ModSettings.h"
 #include "AssetOverrides.h"
@@ -77,8 +80,14 @@ void FinishLoad(bool success)
 #endif
 #endif
 
+#include "Activity.inl"
+
 namespace NativeMods {
 namespace {
+const DisplayHooks* display;
+std::vector<unsigned> chords;
+std::bitset<2048> pendingKeys, frameKeys;
+thread_local bool inFrame = false;
 namespace fs = std::filesystem;
 
 struct Version {
@@ -613,6 +622,59 @@ int VIB_MOD_CALL nearby(const VibNearbyQuery* query, VibActorView* out)
     return inEvent && query && nearbyQueries.query(scanWorldObjects, isGameEnemy, actorQueries.current(), *query, *out);
 }
 
+int VIB_MOD_CALL sampleActivity(VibActivitySample* out)
+{
+    if (!out || !inFrame) return 0;
+    *out = requestSample();
+    return 1;
+}
+
+int VIB_MOD_CALL registerShortcut(void* context, const char* key, const char* label, uint32_t chord)
+{
+    if (chordLabel(chord).empty()) return 0;
+    VibSettingOption option{key, label, "", 0, 2047, 1, int32_t(chord)};
+    if (!addSetting(context, &option)) return 0;
+    auto& saved = static_cast<Package*>(context)->settings.at(key);
+    saved.binding = true;
+    if (chordLabel(saved.value).empty()) saved.value = chord;
+    return 1;
+}
+
+int VIB_MOD_CALL shortcutPressed(void* context, const char* key)
+{
+    if (!inFrame || !context || !key) return 0;
+    const auto& settings = static_cast<Package*>(context)->settings;
+    auto found = settings.find(key);
+    return found != settings.end() && found->second.binding && found->second.value &&
+        frameKeys.test(found->second.value);
+}
+
+int VIB_MOD_CALL submitPanel(void* context, const VibPanel* panel)
+{
+    if (!inFrame || !context || !panel || panel->anchor > VIB_PANEL_ABOVE_POINT ||
+        !(panel->x >= 0 && panel->x <= 1 && panel->y >= 0 && panel->y <= 1) ||
+        panel->count > 32 || (panel->count && !panel->lines)) return 0;
+    display->panel(static_cast<Package*>(context)->id.c_str(), *panel);
+    return 1;
+}
+
+int VIB_MOD_CALL project(float x, float y, float z, float* sx, float* sy)
+{
+    return inFrame && sx && sy && display->project(x,y,z,sx,sy);
+}
+
+int VIB_MOD_CALL inspectActor(uint32_t id, VibActorDetails* out)
+{
+    if (!out) return 0;
+    *out = {};
+    return inEvent && display->details.inspect(id,out);
+}
+
+int VIB_MOD_CALL actorAnchor(uint32_t id, float* x, float* y, float* z)
+{
+    return inEvent && x && y && z && display->details.anchor(id,x,y,z);
+}
+
 int VIB_MOD_CALL readActor(uint32_t id, VibActorSnapshot* out)
 {
     if (!out) return 0;
@@ -739,6 +801,13 @@ void activate(Package& p)
 
 void updateFrameListeners()
 {
+    chords.clear();
+    for (const auto& pair : packages) {
+        const auto& p = pair.second;
+        if (p.state != State::Active) continue;
+        for (const auto& entry : p.settings)
+            if (entry.second.binding && entry.second.value) chords.push_back(entry.second.value);
+    }
     frameListeners.clear();
     for (auto& entry : packages) {
         auto& p = entry.second;
@@ -983,10 +1052,26 @@ void resolve()
 }
 }
 
-void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors scan, ScanWorld worldScan, IsEnemy enemy)
+void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors scan, ScanWorld worldScan, IsEnemy enemy, const DisplayHooks* hooks)
 {
     if (writeLog) return;
     writeLog = log;
+    display = hooks;
+    auto provide = [](const char* id, const auto& table) {
+        ServiceKey key{id, 1};
+        engine.exports.emplace(key, 0);
+        engine.services.emplace(key, Service{0, &table, sizeof(table)});
+    };
+    static const VibActivityService activity{sampleActivity};
+    provide(VIB_ACTIVITY_SERVICE_ID, activity);
+    if (display) {
+        static const VibShortcutService shortcuts{registerShortcut, shortcutPressed};
+        static const VibOverlayService overlay{project, submitPanel};
+        static const VibActorDetailsService details{inspectActor,actorAnchor};
+        provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts);
+        provide(VIB_OVERLAY_SERVICE_ID, overlay);
+        provide(VIB_ACTOR_DETAILS_SERVICE_ID, details);
+    }
     lookupForm = formLookup;
     readGameActor = actorLookup;
     scanGameActors = scan;
@@ -1207,27 +1292,54 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
         if (frameworkRequests.count(provider->id) && !reloadedPackages.count(provider->id) &&
             reloadFramework(*provider, reloadedPackages)) reloaded = assetsChanged = true;
     if (!dirty && !reloaded) return 0;
-    if (reloaded) updateFrameListeners();
+    updateFrameListeners();
     if (assetsChanged) publishAssets(reloadedPackages);
     if (dirty) savePreferences();
     return updateScales();
 }
 
-void InvalidateActorViews() { actorQueries.invalidate(); }
+void PollShortcuts()
+{
+    for (auto chord : chords)
+        if (display->pressed(chord)) pendingKeys.set(chord);
+}
+
+void InvalidateActorViews()
+{
+    pendingKeys.reset();
+    actorQueries.invalidate();
+    resetActivity();
+    if (display) display->clear();
+}
 
 void Frame(bool worldReady)
 {
-    InvalidateActorViews();
-    if (!worldReady || frameListeners.empty() || std::this_thread::get_id() != mainThread) return;
+    if (std::this_thread::get_id() != mainThread || inFrame) return;
+    actorQueries.invalidate();
+    if (display) display->clear();
+    if (!chords.empty()) {
+        frameKeys = pendingKeys;
+        pendingKeys.reset();
+    }
+    if (!worldReady || frameListeners.empty()) {
+        resetActivity();
+        return;
+    }
+    publishActivity();
+    inFrame = true;
     const bool outer = inEvent;
     inEvent = true;
     for (auto* p : frameListeners) {
         if (p->state != State::Active) continue;
+        ActivityScope measure(p->instance ? VIB_ACTIVITY_LUAU : VIB_ACTIVITY_NATIVE,
+                              p, 0, p->id.c_str());
         if (p->callbacks.on_frame) p->callbacks.on_frame();
         else if (p->instance && !LuauFrame(p->instance.get()))
             reject(*p, "script frame callback disabled for this session");
     }
     inEvent = outer;
+    inFrame = false;
+    if (!requested) resetActivity();
 }
 
 void Dispatch(const VibEvent& event)
@@ -1236,6 +1348,9 @@ void Dispatch(const VibEvent& event)
     const bool outer = inEvent;
     inEvent = true;
     for (Package* p : listeners) {
+        if (p->state != State::Active || (p->runtime == LuauRuntime() && p->instance && !LuauHandles(p->instance.get(),event))) continue;
+        ActivityScope measure(p->instance ? VIB_ACTIVITY_LUAU : VIB_ACTIVITY_NATIVE,
+                              p, 0, p->id.c_str());
         if (p->callbacks.on_event) p->callbacks.on_event(&event);
         else if (p->instance && !p->runtime->on_event(p->instance.get(), &event)) {
             p->instance.reset();

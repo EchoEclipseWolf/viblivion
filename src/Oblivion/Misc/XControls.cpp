@@ -372,6 +372,7 @@
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiBinaryStream.h"
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiCriticalSection.h"
 #include "Port/Platform.h"
+#include "NativeMods/NativeMods.h"
 #if !defined(XENON) && !defined(TES4_SDL)
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
@@ -397,7 +398,9 @@ void Controls::Poll()
         port::InputPollPad(i, *(port::PadState*)pState);
     }
     memcpy(keyboardState[1], keyboardState[0], sizeof(keyboardState[0]));
+    // Sample mod chords before the game synthesizes movement controls such as Shift.
     port::InputPollKeyboard((UInt8*)keyboardState[0]);
+    NativeMods::PollShortcuts();
     mouseState[1] = mouseState[0];
     memset(doubleClicked, 0, sizeof(doubleClicked));
     port::InputPollMouse(*(port::MouseState*)&mouseState[0]);
@@ -430,6 +433,7 @@ void Controls::Poll()
         }
         else
             memset(keyboardState[0], 0, sizeof(keyboardState[0]));
+        NativeMods::PollShortcuts();
     }
     if (pMouseDevice)
     {

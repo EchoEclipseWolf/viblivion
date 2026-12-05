@@ -1,4 +1,5 @@
 #include "ModBrowser.h"
+#include "../../NativeMods/Shortcuts.h"
 #include "../../NativeMods/ModSettings.h"
 #include <RmlUi/Core/StringUtilities.h>
 #include "lodepng.h"
@@ -17,7 +18,7 @@ Rml::Element *list = nullptr, *detail = nullptr;
 std::vector<MenuPackage>* packages = nullptr;
 LogReader readLogs = nullptr;
 int selected = 0, focus = Reload;
-bool inDetail = false, showingLogs = false;
+bool inDetail = false, showingLogs = false, capturing = false;
 std::vector<std::string> lines;
 Clock::time_point nextLogRead;
 std::string selectedId;
@@ -99,6 +100,7 @@ std::string toolbar(const MenuPackage& p)
 
 std::string valueText(const MenuOption& o)
 {
+    if (o.binding) return escape(NativeMods::chordLabel(o.value));
     return isSwitch(o) ? (o.value ? "On" : "Off") : std::to_string(o.value) + escape(o.suffix);
 }
 
@@ -108,8 +110,8 @@ std::string optionRow(const MenuOption& o, int index)
     const auto adjust = [&](int dir, const char* symbol) {
         return "<button class='mod-adjust' data-control='" + n + "' data-dir='" + std::to_string(dir) + "'>" + symbol + "</button>";
     };
-    const bool toggle = isSwitch(o);
-    return "<select-button class='mod-option" + std::string(inDetail && focus == index ? " focused" : "")
+    const bool toggle = o.binding || isSwitch(o);
+    return "<select-button class='mod-option" + std::string(inDetail && focus == index ? " focused" : "") + (o.binding ? " binding" : "")
         + "' id='control-" + n + "' data-control='" + n + "'><key>" + escape(o.label) + "</key>"
         + (toggle ? "" : adjust(-1, "&#8722;")) + "<value id='value-" + n + "'>" + valueText(o) + "</value>"
         + (toggle ? "" : adjust(1, "+")) + "</select-button>";
@@ -198,6 +200,11 @@ void activate(int dir)
         if (!p.id.empty()) { p.enabled = !p.enabled; if (!p.enabled) p.reload = false; }
     } else {
         auto& o = p.options.at(focus - FirstOption);
+        if (o.binding) {
+            capturing = true;
+            detail->GetElementById("value-" + std::to_string(focus))->SetInnerRML("Press key &#183; Esc cancels");
+            return;
+        }
         o.value = isSwitch(o) ? !o.value : std::clamp(o.value + dir * o.step, o.minimum, o.maximum);
         detail->GetElementById("value-" + std::to_string(focus))->SetInnerRML(valueText(o));
         updateFocus();
@@ -218,8 +225,33 @@ void Open(Rml::Element* sidebar, Rml::Element* inspectorPane, std::vector<MenuPa
     selectMod(selected);
 }
 
+bool WaitingForKey() { return capturing; }
+
+void BindKey(unsigned chord)
+{
+    if (!capturing) return;
+    auto& option = current().options.at(focus - FirstOption);
+    const unsigned scan = chord & 255;
+    if (scan == 0x0e) chord = 0; // Backspace clears the binding.
+    if (scan != 1) {
+        if (NativeMods::chordLabel(chord).empty()) return;
+        for (auto& package : *packages) {
+            for (auto& other : package.options) {
+                if (chord && &other != &option && other.binding && other.value == int(chord)) {
+                    detail->GetElementById("value-" + std::to_string(focus))->SetInnerRML("In use &#183; press key");
+                    return;
+                }
+            }
+        }
+        option.value = chord;
+    }
+    capturing = false;
+    inspector(false);
+}
+
 void Close()
 {
+    capturing = false;
     list = detail = nullptr;
     packages = nullptr;
     preferMods = nullptr;
@@ -239,7 +271,7 @@ void Hover(Rml::Element* target)
 
 void Click(Rml::Element* target)
 {
-    if (!packages) return;
+    if (capturing || !packages) return;
     if (target->HasAttribute("data-mod")) { selectMod(target->GetAttribute<int>("data-mod", 0)); return; }
     inDetail = true;
     focus = target->GetAttribute<int>("data-control", Reload);
@@ -248,7 +280,7 @@ void Click(Rml::Element* target)
 
 void Navigate(Key key)
 {
-    if (!packages) return;
+    if (capturing || !packages) return;
     if (showingLogs) {
         if (key == Key::Left || key == Key::Confirm) Back();
         else if (key == Key::Up || key == Key::Down) detail->SetScrollTop(detail->GetScrollTop() + (key == Key::Up ? -60.f : 60.f));
@@ -282,6 +314,7 @@ void Navigate(Key key)
 
 bool Back()
 {
+    if (capturing) { BindKey(1); return true; }
     if (!showingLogs) return false;
     showingLogs = false;
     inspector(true);

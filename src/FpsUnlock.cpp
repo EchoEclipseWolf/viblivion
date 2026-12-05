@@ -952,6 +952,13 @@ static void HarnessPadScript(LONGLONG aiNow)
         HarnessLog(acMsg);
         return;
     }
+    if (!_stricmp(acName, "capture") && pArg) // final back buffer, including RmlUi panels
+    {
+        char path[96];
+        _snprintf(path, sizeof(path) - 1, "Pad_%.77s.png", pArg);
+        rhi::RequestScreenshot(path);
+        return;
+    }
     if (!_stricmp(acName, "shot"))
     {
         _snprintf(s_acHarnessShot, sizeof(s_acHarnessShot) - 1, "Pad_%s.bmp", pArg ? pArg : "shot");
@@ -981,7 +988,16 @@ static void HarnessPadScript(LONGLONG aiNow)
     }
     if (!_stricmp(acName, "key") && pArg)   // key:DIK (hex): a key press, which hands the menus back to the keyboard
     {
-        port::InputVirtualKey((UInt8)strtoul(pArg, 0, 16));
+        // key:1d+44 presses Ctrl and F10 during the same input poll.
+        const char* part = pArg;
+        while (*part) {
+            char* end = nullptr;
+            unsigned long scan = strtoul(part, &end, 16);
+            if (end == part || scan > 255) break;
+            port::InputVirtualKey((UInt8)scan);
+            if (*end != '+') break;
+            part = end + 1;
+        }
         s_iUntil = aiNow + (LONGLONG)(0.5 * fFreq);
         s_iButton = -1;
         GamepadUI::Describe(acFocus, sizeof(acFocus));

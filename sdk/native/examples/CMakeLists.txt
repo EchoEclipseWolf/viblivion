@@ -16,7 +16,7 @@ else()
     message(FATAL_ERROR "Unsupported native mod target: ${CMAKE_SYSTEM_NAME} ${cpu}")
 endif()
 
-foreach(mod IN ITEMS framework journal spell-discount)
+foreach(mod IN ITEMS framework journal spell-discount script-activity actor-inspector)
     add_library(${mod} SHARED ${mod}/${mod}.cpp)
     target_compile_features(${mod} PRIVATE cxx_std_11)
     target_compile_definitions(${mod} PRIVATE VIB_MOD_BUILD)

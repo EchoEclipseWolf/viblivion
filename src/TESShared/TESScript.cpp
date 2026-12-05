@@ -1,3 +1,4 @@
+#include "NativeMods/Activity.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESScript.cpp).
 #include "BSHavok/bhkAvoidBox.h"
 #include "BSHavok/bhkBlendController.h"
@@ -1848,6 +1849,7 @@ void* Script_Calloc(UInt32 auiCount, UInt32 auiSize)
 // FUNCTION PC1.2.1 0x004FC980 XB1.2.1 ? PC1.2 0x004FCAD0 PC1.1 0x004F24B0 PC1.0 0x004F2980 XB1.0 ?.
 Script::~Script()
 {
+    NativeMods::RememberFormName(this, nullptr);
     g_formHeap.FreeIfNotNull(m_data);
     void* oldText = m_text;
     g_formHeap.FreeIfNotNull(oldText);
@@ -1994,6 +1996,7 @@ bool Script::Load(TESFile* pFile)
                 char* pMessage = (char*)_alloca(pFile->GetChunkSize());
                 pFile->GetChunkData(pMessage, 0x200);
                 SetName(pMessage);
+                NativeMods::RememberFormName(this, pMessage);
             }
             break;
         case 'ADCS':

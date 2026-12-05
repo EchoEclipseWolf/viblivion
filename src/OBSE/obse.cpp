@@ -82,6 +82,8 @@ static int VIB_MOD_CALL ReadNativeModActor(uint32_t id, VibActorSnapshot* out)
     return 1;
 }
 
+#include "NativeMods/GameDisplay.inl"
+
 static void ScanNativeModActors(void* context, NativeMods::ActorSink emit, uint32_t firstTier, uint32_t lastTier)
 {
     if (!pPlayer || !pPlayer->GetParentCell() || !pSaveLoadGame || pSaveLoadGame->GetLoading()) return;
@@ -163,7 +165,7 @@ void OBSEHooks::OnFrame()
 	if (!g_mainThreadID)
 	{
 		g_mainThreadID = GetCurrentThreadId();
-		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor, ScanNativeModActors, ScanNativeModWorld, NativeModEnemy);
+		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor, ScanNativeModActors, ScanNativeModWorld, NativeModEnemy, displayHooks);
 		PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_GameInitialized, NULL, 0, NULL);
 	}
 

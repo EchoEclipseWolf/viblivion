@@ -44,3 +44,5 @@ mod-log-line { display: block; font-size: 15dp; line-height: 1.35; white-space: 
 select-button.mod-option { justify-content: flex-start; }
 select-button.mod-option key { flex: 1 1 auto; }
 select-button.mod-option value { flex: 0 0 54dp; text-align: center; }
+
+select-button.mod-option.binding value { flex: 0 0 auto; text-align: right; }

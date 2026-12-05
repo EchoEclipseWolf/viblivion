@@ -10,6 +10,7 @@ struct MenuOption {
     std::string label, suffix;
     int minimum, maximum, step, value;
     std::string key; // Set for a package-owned setting.
+    bool binding = false;
 };
 struct MenuPackage {
     std::string id, name, version, runtime, status;

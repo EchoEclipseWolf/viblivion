@@ -6,7 +6,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 add_subdirectory("${root}/sdk/native/examples" examples)
 add_subdirectory("${root}/src/NativeMods/Luau" luau-runtime)
-add_executable(mod_probe probe.cpp framework_reload.cpp actor_query_perf.cpp live_controls.cpp asset_overrides.cpp "${root}/src/NativeMods/NativeMods.cpp")
+add_executable(mod_probe probe.cpp diagnostics.cpp framework_reload.cpp actor_query_perf.cpp live_controls.cpp asset_overrides.cpp "${root}/src/NativeMods/NativeMods.cpp")
 target_compile_features(mod_probe PRIVATE cxx_std_17)
 target_compile_definitions(mod_probe PRIVATE TES4_PTR64)
 target_include_directories(mod_probe PRIVATE "${root}/src")
@@ -54,3 +54,6 @@ target_compile_definitions(managed_two PRIVATE REVISION=2)
 target_compile_definitions(managed_consumer PRIVATE CONSUMER)
 add_test(NAME framework_reload COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/framework_reload.py"
     "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:managed_one>" "$<TARGET_FILE:managed_two>" "$<TARGET_FILE:managed_consumer>")
+
+add_test(NAME diagnostic_tools COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/diagnostics.py"
+    "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:script-activity>" "$<TARGET_FILE:actor-inspector>")

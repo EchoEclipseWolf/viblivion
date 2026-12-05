@@ -4,6 +4,8 @@
 
 namespace settingsui { namespace modbrowser {
 void Open(Rml::Element* list, Rml::Element* detail, std::vector<NativeMods::MenuPackage>& packages, LogReader logs, bool& preferModAssets);
+bool WaitingForKey();
+void BindKey(unsigned chord);
 void Close();
 void Hover(Rml::Element* target);
 void Click(Rml::Element* target);

@@ -14,6 +14,34 @@ cmake --install build/native-examples --config Release --prefix <staging-directo
 
 Copy the generated `native-mods/framework` and `native-mods/journal` directories beside the game executable under `native-mods`. Load a save and check `obse.log` for the two activation lines followed by the journal's world-entry message. The framework counts world entries and resolves the player's form. The journal imports the world service, calls whichever compatible framework supplies it, and logs observed health changes. The example projects link independently and share only their public headers.
 
+## Script Activity and Actor Inspector
+
+The examples build installs two independent C++ packages into the staging directory. Copy either or both of `native-mods/script-activity` and `native-mods/actor-inspector` under `native-mods` beside a game built from the diagnostics branch. Start the game and load a save. Both displays start hidden and run over the live game without taking focus. Each package can be reloaded from F11.
+
+| Default chord | Action |
+| --- | --- |
+| F10 | Show or hide Script Activity |
+| Ctrl+F10 | Switch between self time and calls per second while the profiler is visible |
+| Shift+F10 | Advance ten rows and wrap to the first page |
+| Alt+F10 | Show or hide Actor Inspector independently |
+
+In **F11 → Mods**, choose a package, activate the binding row, and press the new key with any combination of Ctrl, Alt and Shift. Esc cancels and Backspace unbinds. F11 is reserved. The browser checks for duplicate mod chords. Close F11 to apply and persist changes to `native-mods/preferences.ini`. The shortcuts observe the game's input, so choose a chord that suits your gameplay bindings.
+
+**Script Activity** collects a completed window of approximately one second. Each bar is proportional to the top result across all pages. Calls count completed invocations of the game script runner, grouped by script form, including scripts from loaded plugins. Luau frame and event callbacks group by package. **Include C++ mod callbacks** adds native frame and event callbacks, including the diagnostic tools themselves. Self time in ms/s is wall time inside the invocation with nested measured invocations subtracted, divided by the actual window duration. A call crossing a sample boundary belongs to its completion window. Ranking covers the entire sample before selecting a page. A script disappears when it has zero completions in the next window. [Profiler source](examples/script-activity)
+
+**Actor Inspector** queries NPCs and creatures in attached cells and projects the top of each actor's scaled bound through the game camera. Labels show name, level, current health, magicka and fatigue, and the type and editor ID of the running AI package when available. **Show attributes** adds all eight current attributes. Labels are screen-space cards anchored in world space and can reveal actors through scenery. Only anchors inside the view are inspected. [Inspector source](examples/actor-inspector)
+
+### Building another diagnostic mod
+
+Declare each required service in `mod.ini`, import its versioned table at initialization, and read or submit data from `on_frame`. The game supplies measurements, actor data, input and rendering. Each package decides what to include, its order, its units and what to draw.
+
+| Service | Contract |
+| --- | --- |
+| [`viblivion.activity@1.0`](include/viblivion_activity.h) | Call `sample` each frame while interested. All readers share the last completed snapshot. A zero duration signals warmup. The row pointer is borrowed for the callback. Copy rows for sorting, and use `sequence` to detect changes. Recording stops after a frame with zero readers. |
+| [`viblivion.actor-details@1.0`](include/viblivion_actor_details.h) | `anchor(id)` reads a world point for an attached actor. `inspect(id)` copies current stats and running package data. Check the return value since a reference can disappear. Combine with the shared world or process queries. |
+| [`viblivion.overlay@1.0`](include/viblivion_overlay.h) | `project` returns normalized coordinates from the top left, rejecting offscreen points. Submit each visible panel once per frame using a stable package-local ID. Use top-left or above-point alignment, a title, caption and up to 32 label/value rows. A fraction from 0 to 1 draws a bar. A negative fraction omits it. RmlUi copies and escapes text, retaining layout across frames. Limits are 192 bytes per string and 2,048 panel submissions per frame. |
+| [`viblivion.shortcuts@1.0`](include/viblivion_overlay.h) | `add` registers an F11 row with a stable option key, display label and initial DIK scan code combined with modifier flags. `pressed` observes a press edge for the exact chord during a frame callback. |
+
 ## Try the live gameplay examples
 
 The same build and install commands stage two standalone packages. Copy `native-mods/spell-discount` and `native-mods/strength-capacity` from the staging directory into the game's `native-mods` directory. Start the game and open **F11 → Mods**. The C++ example defaults to a 50% player spell discount and the Luau example defaults to 10× the player's Strength contribution to carry capacity. Select a package and use left/right or the onscreen minus and plus buttons to adjust its option. Close F11 to apply all pending changes together. You can do this with the stock spellbook or inventory open to see its numbers change.

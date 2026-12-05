@@ -1,6 +1,6 @@
 # Native mod system progress
 
-**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. The Windows game can refresh textures, equipped and placed meshes, eligible non-player rigs, buffered and streamed audio, and open menu presentation. C++ and Luau packages share active-actor and spatial query results every frame. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
+**Current state, December 5, 2026.** The SDK includes independently switchable [script profiling and actor inspection](#live-diagnostics-on-windows-x64) with rebindable shortcuts. The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. The Windows game can refresh textures, equipped and placed meshes, eligible non-player rigs, buffered and streamed audio, and open menu presentation. C++ and Luau packages share active-actor and spatial query results every frame. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
 
 ## Implemented
 
@@ -113,6 +113,31 @@ CTest checks the results against an independent full scan of moving references. 
 ### Native framework reload
 
 Managed native packages opt in with `live=framework` and an unload callback. The host replaces a provider and participating downstream consumers together, including optional consumers bound to that provider. Each generation owns its module image. A failed candidate restores the prior registrations and DLLs. A legacy consumer of the framework makes the group restart-only. The Windows regression swaps a real provider DLL, forces a consumer failure, verifies recovery and checks teardown order. [Author contract](../sdk/native/README.md#reloading-a-native-framework) and [transaction regression](../toolchain/tests/native-mods/framework_reload.py)
+
+## Live diagnostics on Windows x64
+
+December 5, 2026. Two independently reloadable SDK examples consume the new activity, actor details, projection, panel and shortcut interfaces. The host measures completed executions and supplies data. The examples own the presentation, filtering, ranking, pagination and visibility. Both C++ and Luau can use the services. [Installation, controls and SDK contracts](../sdk/native/README.md#script-activity-and-actor-inspector) · [Luau example](../sdk/luau/README.md#diagnostics-and-overlays)
+
+- **Script Activity** opens with F10. Ctrl+F10 swaps descending self ms/s and calls/s. Shift+F10 pages through the entire ranked sample. The engine measures accepted script runs and mod frame/event callbacks. Nested measured calls charge their own time. Consumers share one completed window, and recording ends after a frame with zero readers. The default view covers game scripts and Luau callbacks. Native callbacks are an F11 option. [Timing implementation](../src/NativeMods/Activity.inl) · [Profiler package](../sdk/native/examples/script-activity)
+- **Actor Inspector** opens with Alt+F10. It uses the shared loaded-world query, projects each attached actor's scaled height above its position and reads details for anchors inside the camera frustum. The game supplies current vitals, eight attributes, and the running package's type, ID and editor name. The package chooses compact or expanded labels. Labels can show through scenery and may overlap in crowds. [Game adapters](../src/NativeMods/GameDisplay.inl) · [Inspector package](../sdk/native/examples/actor-inspector)
+- **Input and rendering** use the existing F11 preferences and RmlUi renderer. Chord presses are sampled before Oblivion synthesizes its run modifier. The player can rebind each action through its package, clear with Backspace, or cancel with Esc. A separate noninteractive RmlUi context retains elements by package and panel ID. Text changes rebuild the affected content. Moving an actor adjusts its panel position. F11 takes visual priority. [Panel renderer](../src/Port/SettingsUI/Panels.inl) · [Binding editor](../src/Port/SettingsUI/ModBrowser.cpp)
+
+### Diagnostics verification
+
+The Windows x64 host suite passed all ten CTest cases. The tool fixture loads the actual DLLs alongside a Luau consumer. It checks exclusive nested timings, count and time ordering, full-list paging, optional native callbacks, shared frozen Luau samples, projection before inspection, attributes, rebinding, managed reload and world invalidation. With both displays hidden it checks zero recording, scans, inspections and panel submissions. In 120 batches of 1,000 empty instrumented scopes, the release host measured 0.40 µs per batch at p95 while dormant and 48.60 µs while recording. These numbers describe the timing hook alone. [Host regression](../toolchain/tests/native-mods/diagnostics.cpp)
+
+The Vulkan game loaded a private copy of the smoke save and spawned an Imperial Watch NPC and a sheep in the testing hall. Final back-buffer captures verified the profiler bars, both labels together, independent toggles, and camera-relative motion. F11 navigation changed the inspector chord to Alt+F8 and enabled its attributes. A fresh game process started hidden, ignored the previous chord and displayed both expanded cards with the saved chord. The test uses virtual input through the game's keyboard poll. [Visual regression](../toolchain/tests/native-mods/diagnostic_game.py)
+
+| Settled scene | Frames | Median frame time | p95 frame time |
+| --- | ---: | ---: | ---: |
+| Both overlays hidden | 360 | 16.666 ms | 16.734 ms |
+| Both overlays visible, two expanded labels | 360 | 16.667 ms | 16.760 ms |
+
+The benchmark alternated three visible and hidden periods with a fixed camera and AI paused. Frame pacing held at about 60 Hz. This measures delivered frame times in the two-actor scene. Uncapped rendering cost, dense crowds, physical keyboard testing and other platforms remain open. To reproduce, use Python with Pillow, a portable Windows QA game with both installed tools and `Saves/F11 Smoke.ess`, and a fresh output directory outside the source game. The runner copies the QA data to that directory.
+
+```powershell
+python toolchain/tests/native-mods/diagnostic_game.py build/native-mod-test/game build/native-mod-test/diagnostics-run --benchmark
+```
 
 ## Next work
 

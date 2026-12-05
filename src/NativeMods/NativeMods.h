@@ -1,8 +1,17 @@
 #pragma once
+#include "../../sdk/native/include/viblivion_actor_details.h"
+#include "../../sdk/native/include/viblivion_overlay.h"
 #include "../../sdk/native/include/viblivion_world.h"
 
 namespace NativeMods
 {
+struct DisplayHooks {
+    VibActorDetailsService details;
+    decltype(VibOverlayService::project) project;
+    void (*clear)();
+    void (*panel)(const char* owner, const VibPanel&);
+    bool (*pressed)(uint32_t chord);
+};
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);
 using ReadActor = decltype(VibActorService::read);
@@ -22,13 +31,15 @@ void FinishLoad(bool success);
 
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 void Start(Log log, LookupForm lookup, ReadActor readActor, ScanActors scan = nullptr,
-           ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr);
+           ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr, const DisplayHooks* display = nullptr);
 void Frame(bool worldReady);
+void PollShortcuts();
 void InvalidateActorViews();
 void Dispatch(const VibEvent& event);
 #else
-inline void Start(Log, LookupForm, ReadActor, ScanActors = nullptr, ScanWorld = nullptr, IsEnemy = nullptr) {}
+inline void Start(Log, LookupForm, ReadActor, ScanActors = nullptr, ScanWorld = nullptr, IsEnemy = nullptr, const DisplayHooks* = nullptr) {}
 inline void Frame(bool) {}
+inline void PollShortcuts() {}
 inline void InvalidateActorViews() {}
 inline void Dispatch(const VibEvent&) {}
 #endif

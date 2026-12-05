@@ -3,6 +3,7 @@
 #if defined(TES4_PTR64) && !defined(XENON)
 #include <algorithm>
 #include "NativeMods/ModSettings.h"
+#include "NativeMods/Shortcuts.h"
 #include "Oblivion/Interface/Menus/MagicMenu.h"
 #include "Oblivion/Interface/Menus/SpellMakingMenu.h"
 #include "Oblivion/Interface/Menus/SpellPurchaseMenu.h"
@@ -47,6 +48,13 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
         if (ui.GetEnterStackTop() != CLASS)
             return root->GetMenu()->xFadeState == FADING_OUT;
         SettingsMenu* menu = static_cast<SettingsMenu*>(root->GetMenu());
+        if (settingsui::WaitingForKey()) {
+            for (unsigned scan = 1; scan <= 0x58; ++scan) {
+                if (controls->GetKeyboardButton(scan, 1))
+                    settingsui::BindKey(scan | NativeMods::modifierMask(controls));
+            }
+            return true;
+        }
         if (toggle || (controls->GetKeyboardButton(0x01, 1) && !settingsui::BackFromModLogs()))
             menu->Close();
         else

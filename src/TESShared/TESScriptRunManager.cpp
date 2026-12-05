@@ -1,3 +1,4 @@
+#include "NativeMods/Activity.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESScriptRunManager.cpp).
 #include "BSShared/BSAssert.h"
 #include "Oblivion/Interface/Interface.h"
@@ -93,6 +94,7 @@ bool ScriptRunner::Run(Script* apScript, TESObjectREFR* apOwnerObject, ScriptLoc
             m_scriptRunning->GetFormEditorID(), apScript->GetFormEditorID());
         return this->m_bStopObjectScriptExecution;
     }
+    NativeMods::ActivityScope measure(VIB_ACTIVITY_SCRIPT, apScript, apScript->GetFormID(), nullptr);
     this->m_scriptRunning = apScript;
 #ifdef TES4_OBSE
     ScriptRunner* pPrevActive = s_pActive;

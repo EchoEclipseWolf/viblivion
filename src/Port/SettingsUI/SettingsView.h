@@ -4,6 +4,7 @@
 #include <vector>
 #include <cstdint>
 
+struct VibPanel;
 namespace NativeMods { struct MenuPackage; }
 
 namespace settingsui {
@@ -18,6 +19,10 @@ struct Item {
 enum class Action { None, Video, Audio, Mods, Close };
 enum class Key { Up, Down, Left, Right, Confirm, SwitchTab, PreviousTab };
 
+void ClearPanels();
+void SubmitPanel(const char* owner, const VibPanel& panel);
+bool WaitingForKey();
+void BindKey(unsigned chord);
 bool Open();
 void Close();
 bool IsOpen();

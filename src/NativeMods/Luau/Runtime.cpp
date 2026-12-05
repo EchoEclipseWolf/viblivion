@@ -1,3 +1,6 @@
+#include "../../../sdk/native/include/viblivion_overlay.h"
+#include "../../../sdk/native/include/viblivion_activity.h"
+#include "../../../sdk/native/include/viblivion_actor_details.h"
 #include "Runtime.h"
 #include "../../../sdk/native/include/viblivion_gameplay.h"
 #include "../../../sdk/native/include/viblivion_settings.h"
@@ -41,6 +44,11 @@ struct Instance {
     const VibHost* host;
     const VibActorService* actors;
     const VibActorService11* actorQueries;
+    uint64_t sampleSequence = UINT64_MAX;
+    const VibActivityService* activity = nullptr;
+    const VibActorDetailsService* details = nullptr;
+    const VibOverlayService* overlay = nullptr;
+    const VibShortcutService* shortcuts = nullptr;
     const VibWorldService* world;
     const VibGameplayService* gameplay;
     const VibSettingsService* settings;
@@ -380,10 +388,16 @@ void pushModule(lua_State* L, const std::string& key)
     }
 }
 
+#include "Display.inl"
+
 int requireModule(lua_State* L)
 {
     std::string name = textArg(L, 1, 256);
     if (name == "viblivion.host" || (name == "viblivion.actors" && instance(L).actors) ||
+        (name == VIB_ACTIVITY_SERVICE_ID && instance(L).activity) ||
+        (name == VIB_ACTOR_DETAILS_SERVICE_ID && instance(L).details) ||
+        (name == VIB_OVERLAY_SERVICE_ID && instance(L).overlay) ||
+        (name == VIB_SHORTCUTS_SERVICE_ID && instance(L).shortcuts) ||
         (name == VIB_WORLD_SERVICE_ID && instance(L).world) || (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay) || (name == VIB_SETTINGS_SERVICE_ID && instance(L).settings)) {
         lua_getfield(L, LUA_REGISTRYINDEX, name.c_str());
         return 1;
@@ -412,6 +426,7 @@ int initialize(lua_State* L)
         lua_pushnil(L);
         lua_setglobal(L, global);
     }
+    bindDisplay(L);
     const luaL_Reg host[] = {{"log", log}, {"config", config}, {"lookupForm", lookupForm},
                              {"readSave", readSave}, {"writeSave", writeSave}, {nullptr, nullptr}};
     lua_newtable(L);
@@ -526,6 +541,14 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
         s->actors = static_cast<const VibActorService*>(host->import_service(host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService)));
         s->actorQueries = static_cast<const VibActorService11*>(host->import_service(host->context,
             VIB_ACTORS_SERVICE_ID, 1, 1, sizeof(VibActorService11)));
+        s->activity = static_cast<const VibActivityService*>(host->import_service(host->context,
+            VIB_ACTIVITY_SERVICE_ID, 1, 0, sizeof(VibActivityService)));
+        s->details = static_cast<const VibActorDetailsService*>(host->import_service(host->context,
+            VIB_ACTOR_DETAILS_SERVICE_ID, 1, 0, sizeof(VibActorDetailsService)));
+        s->overlay = static_cast<const VibOverlayService*>(host->import_service(host->context,
+            VIB_OVERLAY_SERVICE_ID, 1, 0, sizeof(VibOverlayService)));
+        s->shortcuts = static_cast<const VibShortcutService*>(host->import_service(host->context,
+            VIB_SHORTCUTS_SERVICE_ID, 1, 0, sizeof(VibShortcutService)));
         s->world = static_cast<const VibWorldService*>(host->import_service(host->context,
             VIB_WORLD_SERVICE_ID, 1, 0, sizeof(VibWorldService)));
         readSources(*s, fs::u8path(resources));
@@ -546,12 +569,18 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
 int VIB_MOD_CALL onEvent(void* context, const VibEvent* event)
 {
     auto& s = *static_cast<Instance*>(context);
-    if (s.callback == LUA_NOREF || (event->kind != VIB_EVENT_NEW_GAME && event->kind != VIB_EVENT_GAME_LOADED &&
-                                    event->kind != VIB_EVENT_HEALTH_DAMAGE)) return 1;
+    if (!LuauHandles(context,*event)) return 1;
     return run(s, dispatch, const_cast<VibEvent*>(event), std::chrono::milliseconds(100));
 }
 
 void VIB_MOD_CALL destroy(void* context) { delete static_cast<Instance*>(context); }
+}
+
+bool LuauHandles(void* context, const VibEvent& event)
+{
+    return static_cast<Instance*>(context)->callback != LUA_NOREF &&
+        (event.kind == VIB_EVENT_NEW_GAME || event.kind == VIB_EVENT_GAME_LOADED ||
+         event.kind == VIB_EVENT_HEALTH_DAMAGE);
 }
 
 bool LuauHasFrame(void* context) { return static_cast<Instance*>(context)->frameCallback != LUA_NOREF; }
