@@ -110,6 +110,8 @@ struct Package {
     std::map<ServiceKey, Service> services;
 };
 
+// Host services are already active when package dependency ordering begins.
+Package engine;
 std::map<std::string, Package> packages;
 std::vector<void (VIB_MOD_CALL *)(const VibEvent*)> listeners;
 std::atomic<bool> hasListeners{false};
@@ -117,6 +119,7 @@ std::thread::id mainThread;
 thread_local bool inEvent = false;
 Log writeLog;
 LookupForm lookupForm;
+ReadActor readGameActor;
 
 void report(const std::string& owner, const std::string& message)
 {
@@ -282,13 +285,20 @@ const void* VIB_MOD_CALL importService(void* context, const char* id, uint32_t m
     const auto imp = consumer.imports.find({id, major});
     if (imp == consumer.imports.end() || !imp->second.provider) return nullptr;
     const Package& provider = *imp->second.provider;
-    if (imp->second.optional && !consumer.optionalProviders.count(provider.id)) return nullptr;
+    if (&provider != &engine && imp->second.optional && !consumer.optionalProviders.count(provider.id)) return nullptr;
     return serviceTable(provider, imp->first, (std::max)(minor, imp->second.minMinor), bytes);
 }
 
 int VIB_MOD_CALL lookup(const char* file, uint32_t id, VibForm* out)
 {
     return inEvent && file && *file && id <= 0xffffff && out && lookupForm(file, id, out);
+}
+
+int VIB_MOD_CALL readActor(uint32_t id, VibActorSnapshot* out)
+{
+    if (!out) return 0;
+    *out = {};
+    return inEvent && id && readGameActor(id, out);
 }
 
 fs::path modsDirectory()
@@ -383,10 +393,18 @@ using Providers = std::map<ServiceKey, std::vector<Package*>>;
 Providers indexExports()
 {
     Providers providers;
+    for (const auto& ex : engine.exports) providers[ex.first].push_back(&engine);
     for (auto& entry : packages) {
         auto& p = entry.second;
         if (p.state == State::Rejected) continue;
-        for (const auto& ex : p.exports) providers[ex.first].push_back(&p);
+        for (const auto& ex : p.exports) {
+            if (engine.exports.count(ex.first)) {
+                reject(p, "service already provided by the game: " + ex.first.first + "@" + std::to_string(ex.first.second));
+                break;
+            }
+        }
+        if (p.state != State::Rejected)
+            for (const auto& ex : p.exports) providers[ex.first].push_back(&p);
     }
     for (const auto& [key, owners] : providers) {
         if (owners.size() == 1) continue;
@@ -422,7 +440,7 @@ void bindDependencies(Package& p, const Providers& providers, std::set<std::stri
             if (minor < imp.minMinor) reason = "found " + Version{key.second, minor}.text();
             else {
                 imp.provider = &provider;
-                (imp.optional ? optional : p.requiredProviders).insert(provider.id);
+                if (&provider != &engine) (imp.optional ? optional : p.requiredProviders).insert(provider.id);
             }
         }
         if (!reason.empty() && !imp.optional) {
@@ -495,11 +513,19 @@ void resolve()
 }
 }
 
-void Start(Log log, LookupForm formLookup)
+void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
 {
     if (writeLog) return;
     writeLog = log;
     lookupForm = formLookup;
+    readGameActor = actorLookup;
+    if (readGameActor) {
+        static const VibActorService actors{readActor};
+        const ServiceKey key{VIB_ACTORS_SERVICE_ID, 1};
+        engine.exports.emplace(key, 0);
+        engine.services.emplace(key, Service{0, &actors, sizeof(actors)});
+        engine.state = State::Active;
+    }
     mainThread = std::this_thread::get_id();
     auto root = modsDirectory();
     if (root.empty()) { report("discovery", "cannot determine the executable directory"); return; }

@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-probe, framework, journal, failing, contract, optional_mod, replacement = map(Path, sys.argv[1:])
+probe, framework, journal, failing, contract, optional_mod, replacement, actor_probe = map(Path, sys.argv[1:])
 sdk = Path(__file__).resolve().parents[3] / 'sdk/native/examples'
 provider = (sdk / 'framework/mod.ini').read_text()
 consumer = (sdk / 'journal/mod.ini').read_text()
@@ -144,4 +144,23 @@ assert log.count('record absent schema=87 bytes=00ff') == 1 and 'record aborted'
 assert log.rstrip().endswith('empty world'), log
 log = run([], args=['saves'])
 assert 'record example.journal schema=1 bytes=29' in log and 'record absent schema=87 bytes=00ff' in log, log
-print('Passed package discovery, dependency resolution, service access, config isolation, save migration and rollback.')
+actor_manifest = 'id=actors.test\nversion=1.0\nrequires_service=viblivion.actors@1.0'
+actor_package = ('actors', actor_manifest, actor_probe)
+log = run([*both, actor_package], args=['actors'])
+assert log.count('actor access checks passed') == 2 and 'checks failed' not in log, log
+assert 'name="First actor" base=00000007 cell=00000100 health=75.50' in log, log
+assert 'name="Second actor" base=00000007 cell=00000200 health=25.25' in log, log
+assert 'previous snapshot name=First actor cell=00000100 health=75.50' in log, log
+damage = next(line for line in log.splitlines() if 'health damage actor=' in line)
+assert 'name=' not in damage, damage
+log = run([*both, actor_package], args=['no-actors'])
+assert active(log, 'example.journal') and not active(log, 'actors.test'), log
+assert 'health damage actor=' in log and 'name=' not in log and 'missing' in log, log
+for manifest in [actor_manifest.split('\nrequires_service')[0], actor_manifest.replace('@1.0', '@1.1')]:
+    log = run([*both, ('actors', manifest, actor_probe)])
+    assert not active(log, 'actors.test') and active(log, 'example.journal'), log
+log = run([*both, actor_package,
+           ('collision', 'id=collision\nversion=1.0\nprovides=viblivion.actors@1.0\nprovides=example.world@1.1', failing)])
+assert 'service already provided by the game: viblivion.actors@1' in log, log
+assert active(log, 'example.journal') and 'actor access checks passed' in log, log
+print('Passed package, service, configuration, save and actor snapshot checks.')

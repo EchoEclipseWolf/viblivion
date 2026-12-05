@@ -30,6 +30,7 @@ The add-on declares the service ABI it uses. Another package ID or package relea
 id = example.journal
 version = 1.0
 requires_service = example.world@1.1
+optional_service = viblivion.actors@1.0
 ```
 
 Each manifest needs a stable package ID and a major.minor package version. Package IDs own configuration and co-save records. Service IDs identify shared APIs. Use lowercase ASCII letters, digits, dots, underscores and hyphens for IDs (up to 96 characters). Version components range from 0 to 65535. Blank lines and whole-line `#` comments are accepted.
@@ -51,6 +52,36 @@ The host looks in that same directory for `windows-x64.dll`, `linux-x64.so`, `li
 - Each package logs diagnostics through the host. The loader reports missing or incompatible requirements, duplicate IDs, cycles and failed initialization to `obse.log`. Providers stay resident until process exit. The first ABI supports startup activation with a restart between package changes.
 
 The host table grows by appending function pointers. The original ABI 1 entry point and table prefix are stable. A package using the complete current table can require `host->size >= sizeof(VibHost)`. To use an extension conditionally, check that `host->size >= offsetof(VibHost, member) + sizeof(host->member)` before reading that pointer. Include `<stddef.h>` for `offsetof`.
+
+## Reading live actors
+
+The host provides `viblivion.actors@1.0`. Declare it with `requires_service` if your mod needs actor data to start. The journal uses `optional_service` so it can still log the event IDs and damage on a service-aware host without actor access. A package claiming the same built-in ID and major is rejected before initialization.
+
+Include `viblivion_actors.h` and import the table once during initialization. Pass a runtime **reference ID**, such as the target in a health-damage event. The journal uses this pattern after checking the host table size.
+
+```c
+#include "viblivion_actors.h"
+
+static const VibActorService* actors;
+
+static void import_actors(const VibHost* host)
+{
+    actors = (const VibActorService*)host->import_service(
+        host->context, VIB_ACTORS_SERVICE_ID, 1, 0, sizeof(VibActorService));
+}
+
+static void VIB_MOD_CALL on_event(const VibEvent* event)
+{
+    VibActorSnapshot actor;
+    if (event->kind == VIB_EVENT_HEALTH_DAMAGE && actors && actors->read(event->actor_id, &actor)) {
+        /* actor.health is the current engine value. event->damage is the signed change. */
+    }
+}
+```
+
+A successful read copies the actor's base ID, parent cell ID (zero when absent), health and display name into the caller's storage. The name holds up to 127 bytes in the game's text encoding plus a NUL terminator. The copy remains yours across callbacks and loads. Query again to get current values. Runtime IDs belong to the current world and may be reused after a load.
+
+Reads are available only during a main-thread native event callback. A missing or deleted reference, a base record ID, or a call from a worker thread or initializer returns zero and clears a supplied output. The table stays valid for the session. [Actor service header](include/viblivion_actors.h) and [journal implementation](examples/journal/journal.cpp)
 
 ## Per-package configuration
 
@@ -97,3 +128,5 @@ provides = example.world@1.2
 Load the save again. The journal logs `world entry 101` when it calls the replacement implementation.
 
 For an in-game load-order check, the test build also produces `form_probe`. Install it in a disposable game profile as a native package with `id = test.forms` and `version = 1.0`, using the platform binary name above. Enable Horse Armor and Orrery, load a save, and make a new save. Swap the load order of those two independent ESPs in that profile, then load the new save. The probe logs both book forms. Their high-byte load indices should swap while their local IDs and form types stay the same.
+
+For an in-game actor check, install the test build's `actor_probe` alongside the examples in a disposable profile. Set its package ID to `test.actors`, its version to `1.0` and its `requires_service` to `viblivion.actors@1.0`. Copy the [actor smoke script](../../toolchain/tests/native-mods/actor_smoke.txt) beside the executable. Load a save, run `RunScriptFile actor_smoke.txt`, and compare the two console health values with the player and rat entries in `obse.log`. Reload the save without saving the spawned rat. The probe should report `old actor unavailable` and print its earlier player snapshot. Starting a new game should also report `actor access checks passed`.

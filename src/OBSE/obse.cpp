@@ -2,6 +2,7 @@
 // Start-up, the main loop hook and the save/load hooks, called directly by the game (OBSE/Hooks.h).
 #include "OBSE/Hooks.h"
 #include "NativeMods/NativeMods.h"
+#include "Oblivion/AI/Actor.h"
 #include "OBSE/CommandTable.h"
 #include "OBSE/GameAPI.h"
 #include "OBSE/Settings.h"
@@ -57,6 +58,21 @@ static int VIB_MOD_CALL LookupNativeModForm(const char* filename, uint32_t local
     return 1;
 }
 
+static int VIB_MOD_CALL ReadNativeModActor(uint32_t id, VibActorSnapshot* out)
+{
+    Actor* actor = dynamic_cast<Actor*>(LookupFormByID(id));
+    if (!actor || actor->GetDeleted()) return 0;
+    TESBoundObject* base = actor->GetObjectReference();
+    if (!base || base->GetDeleted()) return 0;
+    TESObjectCELL* cell = actor->GetParentCell();
+    out->base_id = base->GetFormID();
+    out->cell_id = cell ? cell->GetFormID() : 0;
+    out->health = actor->GetActorFloatValue(ActorValue::HEALTH);
+    const char* name = actor->GetFullName();
+    std::snprintf(out->name, sizeof(out->name), "%s", name ? name : "");
+    return 1;
+}
+
 void OBSEHooks::OnFrame()
 {
 	if (!s_initialized)
@@ -65,7 +81,7 @@ void OBSEHooks::OnFrame()
 	if (!g_mainThreadID)
 	{
 		g_mainThreadID = GetCurrentThreadId();
-		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm);
+		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor);
 		PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_GameInitialized, NULL, 0, NULL);
 	}
 

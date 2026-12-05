@@ -11,6 +11,14 @@ static int VIB_MOD_CALL lookup(const char* filename, uint32_t id, VibForm* out)
     return 1;
 }
 
+static VibActorSnapshot player{7, 0x100, 75.5f, "First actor"};
+static int VIB_MOD_CALL readActor(uint32_t id, VibActorSnapshot* out)
+{
+    if (id != 0x14 || !player.base_id) return 0;
+    *out = player;
+    return 1;
+}
+
 static void dump(const char* id, uint32_t schema, const uint8_t* bytes, uint32_t size)
 {
     std::printf("record %s schema=%u bytes=", id, schema);
@@ -28,7 +36,16 @@ static bool stage(const std::string& id, uint32_t schema, const std::vector<uint
 
 int main(int argc, char** argv)
 {
-    NativeMods::Start([](const char* line) { std::puts(line); }, lookup);
+    NativeMods::Start([](const char* line) { std::puts(line); }, lookup,
+                      argc == 2 && !std::strcmp(argv[1], "no-actors") ? nullptr : readActor);
+    if (argc == 2 && !std::strcmp(argv[1], "actors")) {
+        NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
+        player = {7, 0x200, 25.25f, "Second actor"};
+        NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_NEW_GAME, 0, 0, 0});
+        player = {};
+        NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_HEALTH_DAMAGE, 0x14, 0, -2});
+        return 0;
+    }
     if (argc == 2 && !std::strcmp(argv[1], "saves")) {
         if (stage("", 1, {2}) || stage("UPPER", 1, {2}) || stage("valid", 0, {2}) || stage("valid", 1, {}) ||
             stage("large", 1, std::vector<uint8_t>(VIB_MOD_MAX_SAVE_BYTES + 1)) ||
