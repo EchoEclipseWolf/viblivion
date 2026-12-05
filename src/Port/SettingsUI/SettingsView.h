@@ -42,6 +42,9 @@ struct ModBrowserServices {
     std::string (*clipboard)() = nullptr;
 };
 void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, ModBrowserServices services, bool& preferModAssets);
+namespace modbrowser {
+void ReplacePackages(std::vector<NativeMods::MenuPackage>& edits, std::vector<NativeMods::MenuPackage> fresh);
+}
 bool BackFromModLogs();
 void Navigate(Key key);
 void Pointer(float x, float y, bool down, float wheel, bool visible);

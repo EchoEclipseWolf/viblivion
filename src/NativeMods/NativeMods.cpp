@@ -1404,15 +1404,16 @@ std::string applyDownloads(const std::map<std::string, fs::path>& downloads, uns
         publishAssets(accepted);
         refresh |= updateScales();
     }
+    if (!fresh.empty() || !accepted.empty()) refresh |= RefreshModList;
     return status;
 }
 }
 
-unsigned PollCatalog(bool settingsClosed)
+unsigned PollCatalog()
 {
     if (std::this_thread::get_id() != mainThread || inEvent || inFrame) return 0;
     ModCatalog::Poll();
-    return settingsClosed ? ModCatalog::ApplyPending(applyDownloads) : 0;
+    return ModCatalog::ApplyPending(applyDownloads);
 }
 
 namespace {
@@ -1659,9 +1660,11 @@ float GameplayScale(uint32_t target)
     return target < VIB_SCALE_COUNT ? scales[target].load(std::memory_order_relaxed) : 1.f;
 }
 
-std::vector<MenuPackage> MenuPackages()
+std::vector<MenuPackage> MenuPackages(const std::vector<MenuPackage>& edits)
 {
     std::vector<MenuPackage> rows;
+    std::map<std::string, const MenuPackage*> previous;
+    for (const auto& row : edits) previous.emplace(row.id, &row);
     auto append = [&](const Package& p) {
         const auto& id = p.id;
         const bool live = p.liveToggle() && p.state == State::Active;
@@ -1670,6 +1673,7 @@ std::vector<MenuPackage> MenuPackages()
         MenuPackage row{id, p.name.empty() ? id : p.name, p.version.text(),
                         p.assetsOnly ? "Assets" : p.runtimeImport.first.empty() ? "C++" : p.runtimeImport.first, status, p.enabled, live};
         row.author = p.author;
+        row.originalEnabled = p.enabled;
         row.description = p.description;
         row.logKey = id;
         row.cleanupPending = pendingCleanup.count(&p) != 0;
@@ -1693,6 +1697,23 @@ std::vector<MenuPackage> MenuPackages()
             if (option.liveValue) option.value = p.settings.at(option.key).current();
             option.originalValue = option.value;
             if (option.kind == VIB_PAGE_TEXT) option.originalText = option.text;
+        }
+        // Keep uncommitted edits by setting identity, including when a new build rearranges its page.
+        if (auto it = previous.find(id); it != previous.end()) {
+            const auto& old = *it->second;
+            if (!old.live && old.enabled != old.originalEnabled) row.enabled = old.enabled;
+            row.reload = row.reloadable && row.enabled && old.reload;
+            for (const auto& edit : old.options) {
+                const bool number = edit.kind == VIB_PAGE_OPTION && !edit.liveValue && edit.value != edit.originalValue;
+                const bool text = edit.kind == VIB_PAGE_TEXT && edit.text != edit.originalText;
+                if (!number && !text) continue;
+                auto opt = std::find_if(row.options.begin(), row.options.end(), [&](const MenuOption& o) {
+                    return o.kind == edit.kind && o.key == edit.key && o.target == edit.target && o.binding == edit.binding;
+                });
+                if (opt == row.options.end()) continue;
+                if (text) opt->text = edit.text;
+                else if (!opt->liveValue) opt->value = std::clamp(edit.value, opt->minimum, opt->maximum);
+            }
         }
         rows.push_back(std::move(row));
     };

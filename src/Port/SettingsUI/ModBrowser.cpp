@@ -60,29 +60,37 @@ std::string meta(const MenuPackage& p, bool card)
     return "<mod-meta>" + text + badge(p) + "</mod-meta>";
 }
 
+std::string iconSource(const MenuPackage& p)
+{
+    return "modicon-" + std::to_string(std::hash<std::string>{}(p.iconPath));
+}
+
 void cards()
 {
-    std::string html = "<mod-entry id='online-entry' data-online='open'><mod-icon>&#xe2c0;</mod-icon><mod-info><mod-name>Online mods</mod-name><mod-summary>Browse community mods and check for updates.</mod-summary></mod-info></mod-entry>";
+    std::string html = "<mod-entry id='online-entry' data-online='open' class='" + std::string(onlineFocused ? "focused" : "")
+        + "'><mod-icon>&#xe2c0;</mod-icon><mod-info><mod-name>Online mods</mod-name><mod-summary>Browse community mods and check for updates.</mod-summary></mod-info></mod-entry>";
     for (size_t i = 0; i < packages->size(); ++i) {
         const auto& p = (*packages)[i];
         const bool chosen = int(i) == selected;
         html += "<mod-entry id='card-" + std::to_string(i) + "' data-mod='" + std::to_string(i) + "' class='"
-            + (chosen ? (inDetail ? "current" : "current focused") : "") + "'><mod-icon>";
+            + (chosen ? (inDetail || onlineFocused ? "current" : "current focused") : "") + "'><mod-icon>";
         if (p.iconPath.empty()) html += "&#xe87b;";
-        else html += "<img src='modicon-" + std::to_string(i) + "'/>";
+        else html += "<img src='" + iconSource(p) + "'/>";
         html += "</mod-icon><mod-info><mod-name>" + escape(p.name) + "</mod-name>" + meta(p, true);
         if (!p.description.empty()) html += "<mod-summary>" + escape(p.description) + "</mod-summary>";
         html += "</mod-info></mod-entry>";
     }
     const auto index = std::to_string(packages->size());
     html += "<mod-entry id='card-" + index + "' data-mod='" + index + "' class='"
-        + (prioritySelected() ? (inDetail ? "current" : "current focused") : "")
+        + (prioritySelected() ? (inDetail || onlineFocused ? "current" : "current focused") : "")
         + "'><mod-icon>&#xe429;</mod-icon><mod-info><mod-name>Asset priority</mod-name><mod-meta>"
         + priorityLabel() + "</mod-meta></mod-info></mod-entry>";
     const float scroll = list->GetScrollTop();
     list->SetInnerRML(html);
     list->SetScrollTop(scroll);
-    if (!inDetail)
+    if (onlineFocused)
+        list->GetElementById("online-entry")->ScrollIntoView({Rml::ScrollAlignment::Nearest});
+    else if (!inDetail)
         list->GetElementById("card-" + std::to_string(selected))->ScrollIntoView({Rml::ScrollAlignment::Nearest});
 }
 
@@ -160,7 +168,8 @@ std::string optionRow(const MenuOption& o, int index)
     const bool toggle = o.binding || isSwitch(o);
     return "<select-button class='mod-option" + std::string(inDetail && focus == index ? " focused" : "") + (o.binding ? " binding" : "")
         + "' id='control-" + n + "' data-control='" + n + "'><key>" + escape(o.label) + "</key>"
-        + (toggle ? "" : adjust(-1, "&#8722;")) + "<value id='value-" + n + "'>" + valueText(o) + "</value>"
+        + (toggle ? "" : adjust(-1, "&#8722;")) + "<value id='value-" + n + "'>"
+        + (capturing && focus == index ? "Press key &#183; Esc cancels" : valueText(o)) + "</value>"
         + (toggle ? "" : adjust(1, "+")) + "</select-button>";
 }
 
@@ -340,29 +349,54 @@ void activate(int dir)
     cards();
     inspector(focus == Logs);
 }
+
+void rememberControl()
+{
+    if (packages && inDetail && !prioritySelected() && focus >= FirstOption) {
+        const auto& row = current().options.at(focus - FirstOption);
+        focusedKey = row.key;
+        focusedKind = row.kind;
+        focusedTarget = row.target;
+    }
 }
 
-void Open(Rml::Element* sidebar, Rml::Element* inspectorPane, std::vector<MenuPackage>& mods, ModBrowserServices services, bool& preferModAssets)
+void restoreSelection(bool resetScroll)
 {
-    preferMods = &preferModAssets;
-    list = sidebar; detail = inspectorPane; packages = &mods; browser = services;
+    const auto& mods = *packages;
     auto it = std::find_if(mods.begin(), mods.end(), [](const MenuPackage& p) { return p.logKey == selectedId; });
     selected = selectedId == "@host" ? int(mods.size()) : it == mods.end() ? 0 : int(it - mods.begin());
     const auto id = prioritySelected() ? "@host" : current().logKey;
     if (id != selectedId) {
         focus = Reload;
-        inDetail = showingLogs = false;
+        inDetail = showingLogs = capturing = editing = false;
     } else if (inDetail && !prioritySelected() && focus >= FirstOption) {
         const auto& options = current().options;
         auto row = std::find_if(options.begin(), options.end(), [](const MenuOption& o) {
             return interactive(o) && o.kind == focusedKind && o.key == focusedKey && o.target == focusedTarget;
         });
         focus = row == options.end() ? int(Reload) : FirstOption + int(row - options.begin());
+        if (row == options.end() || !row->binding) capturing = false;
+        if (row == options.end()) editing = false;
     }
     selectedId = id;
     if (showingLogs && !prioritySelected()) lines = browser.logs(current().logKey);
     cards();
-    inspector(true);
+    inspector(resetScroll);
+}
+}
+
+void Open(Rml::Element* sidebar, Rml::Element* inspectorPane, std::vector<MenuPackage>& mods, ModBrowserServices services, bool& preferModAssets)
+{
+    preferMods = &preferModAssets;
+    list = sidebar; detail = inspectorPane; packages = &mods; browser = services;
+    restoreSelection(true);
+}
+
+void ReplacePackages(std::vector<MenuPackage>& edits, std::vector<MenuPackage> fresh)
+{
+    rememberControl();
+    edits = std::move(fresh);
+    if (packages) restoreSelection(false);
 }
 
 bool WaitingForKey() { return capturing; }
@@ -391,12 +425,7 @@ void BindKey(unsigned chord)
 
 void Close()
 {
-    if (packages && inDetail && !prioritySelected() && focus >= FirstOption) {
-        const auto& row = current().options.at(focus - FirstOption);
-        focusedKey = row.key;
-        focusedKind = row.kind;
-        focusedTarget = row.target;
-    }
+    rememberControl();
     onlineFocused = false;
     online::Close();
     capturing = editing = false;
@@ -484,11 +513,15 @@ void Navigate(Key key)
             auto* entry = list->GetElementById("online-entry");
             if (onlineFocused && (key == Key::Confirm || key == Key::Right)) {
                 online::Open(list->GetOwnerDocument(), browser);
+            } else if (key == Key::Down) {
+                onlineFocused = false;
+                entry->SetClass("focused", false);
+                selectMod(0);
             } else {
-                onlineFocused = key != Key::Down;
-                entry->SetClass("focused", onlineFocused);
-                list->GetElementById("card-" + std::to_string(selected))->SetClass("focused", !onlineFocused);
-                if (onlineFocused) entry->ScrollIntoView({Rml::ScrollAlignment::Nearest});
+                onlineFocused = true;
+                entry->SetClass("focused", true);
+                list->GetElementById("card-" + std::to_string(selected))->SetClass("focused", false);
+                entry->ScrollIntoView({Rml::ScrollAlignment::Nearest});
             }
             return;
         }
@@ -579,11 +612,11 @@ Texture LoadIcon(const Rml::String& source, Rml::Vector2i& size)
 {
     const auto prefix = source.rfind("modicon-");
     if (!packages || prefix == std::string::npos) return 0;
-    const auto index = source.substr(prefix + 8);
-    if (index.empty() || index.size() > 7 || index.find_first_not_of("0123456789") != std::string::npos) return 0;
-    const auto i = std::stoul(index);
-    if (i >= packages->size()) return 0;
-    return LoadPng(std::filesystem::u8path((*packages)[i].iconPath), size, 512);
+    const auto key = source.substr(prefix);
+    for (const auto& p : *packages)
+        if (!p.iconPath.empty() && iconSource(p) == key)
+            return LoadPng(std::filesystem::u8path(p.iconPath), size, 512);
+    return 0;
 }
 
 Texture LoadPng(const std::filesystem::path& path, Rml::Vector2i& size, unsigned maxDimension)

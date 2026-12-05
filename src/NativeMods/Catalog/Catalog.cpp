@@ -498,7 +498,7 @@ void Install(const Listing &entry) {
         v.installed[e.id] = {e.source, e.version, e.digest, folder};
         saveLocked(v);
         if (!reuse) cleanup.path = stage;
-        v.status = e.name + " installed. Close F11 to apply.";
+        v.status = e.name + " installed.";
         return v;
     });
 }

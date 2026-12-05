@@ -79,7 +79,10 @@ void SettingsMenu::QueueRecordRefresh(unsigned fields)
 bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
 {
     Tile* root = Tile::GetMenuByClass(CLASS);
-    RefreshGameplayMenus(NativeMods::PollCatalog(!root));
+    const unsigned changed = NativeMods::PollCatalog();
+    RefreshGameplayMenus(changed);
+    if ((changed & NativeMods::RefreshModList) && settingsui::IsOpen())
+        settingsui::modbrowser::ReplacePackages(modEdits, NativeMods::MenuPackages(modEdits));
     // A confirmation or quantity dialog still holds pointers to the selected row.
     if ((pendingRecordFields || pendingBarterRefresh) && !Tile::GetMenuByClass(Interface::eMessageMenu) &&
         !Tile::GetMenuByClass(Interface::eQuantityMenu) && !Tile::GetMenuByClass(CLASS)) {

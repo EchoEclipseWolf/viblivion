@@ -36,7 +36,7 @@ void RemoveSource(const std::string &source);
 void Community(bool enabled);
 void Install(const Listing &entry);
 void Poll();
-// Called between game frames, after the settings menu has released its package snapshot.
+// Called on the game thread between callbacks.
 using ApplyInstalls = std::string (*)(const std::map<std::string, std::filesystem::path>&, unsigned&,
                                      std::set<std::string>& failedReplacements);
 unsigned ApplyPending(ApplyInstalls apply);
