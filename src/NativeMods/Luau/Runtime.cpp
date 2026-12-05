@@ -73,6 +73,7 @@ struct Instance {
     std::map<std::string, Module> modules;
     int callback = LUA_NOREF;
     int frameCallback = LUA_NOREF;
+    int disableCallback = LUA_NOREF;
     bool starting = true;
     bool timedOut = false;
     unsigned logs = 0;
@@ -647,6 +648,12 @@ int initialize(lua_State* L)
         if (!lua_isfunction(L, -1)) luaL_error(L, "onFrame must be a function");
         s.frameCallback = lua_ref(L, -1);
     }
+    lua_pop(L, 1);
+    lua_rawgetfield(L, -1, "onDisable");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_isfunction(L, -1)) luaL_error(L, "onDisable must be a function");
+        s.disableCallback = lua_ref(L, -1);
+    }
     return 0;
 }
 
@@ -761,6 +768,22 @@ bool LuauHandles(void* context, const VibEvent& event)
 }
 
 bool LuauHasFrame(void* context) { return static_cast<Instance*>(context)->frameCallback != LUA_NOREF; }
+
+bool LuauHasDisable(void* context) { return static_cast<Instance*>(context)->disableCallback != LUA_NOREF; }
+
+CleanupResult LuauDisable(void* context, bool worldChanged)
+{
+    auto& s = *static_cast<Instance*>(context);
+    const int top = lua_gettop(s.vm);
+    const bool ok = runWithBudget(s, std::chrono::milliseconds(100), [&] {
+        lua_getref(s.vm, s.disableCallback);
+        lua_pushboolean(s.vm, worldChanged);
+        return lua_pcall(s.vm, 1, 1, 0);
+    });
+    const bool retry = ok && lua_isboolean(s.vm, -1) && !lua_toboolean(s.vm, -1);
+    lua_settop(s.vm, top);
+    return !ok ? CleanupResult::Failed : retry ? CleanupResult::Retry : CleanupResult::Done;
+}
 
 bool LuauFrame(void* context)
 {

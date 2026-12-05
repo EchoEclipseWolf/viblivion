@@ -16,15 +16,18 @@ namespace
 using Clock = std::chrono::steady_clock;
 using namespace NativeMods;
 unsigned chord, scans, inspections, navScans, meshes, drops;
-bool edgePresent = true;
+bool edgePresent = true, attached = true, oneWay = false;
+unsigned gridId = 1000;
 unsigned yellowVertices;
 void scanNavigation(NavigationSnapshot& snapshot)
 {
     ++navScans;
+    if (!attached) return;
     PathData sample;
     sample.points = {{0, 0, 10, 20, 30}, {1, VIB_PATH_PREFERRED, 100, 20, 30}};
     if (edgePresent) sample.edges = {{0, 42, 1, 100, 20, 30}, {1, 42, 0, 10, 20, 30}};
-    snapshot.update(42, 1000, sample);
+    if (oneWay && edgePresent) sample.edges.pop_back();
+    snapshot.update(42, gridId, sample);
 }
 struct Card {
     std::string title, caption, first;
@@ -87,6 +90,18 @@ void tick(unsigned key = 0)
     PollShortcuts();
     Frame(true);
 }
+void setEnabled(const char* id, bool enabled)
+{
+    unsigned refresh = 0;
+    require(SetLiveEnabled(id, enabled, refresh), "toolbar can change package activation");
+    for (const auto& row : MenuPackages())
+        if (row.id == id) {
+            require(row.live && row.enabled == enabled && row.status == (enabled ? "Active" : "Off"),
+                    "toolbar reports the effective state before F11 closes");
+            return;
+        }
+    require(false, "missing package");
+}
 void measureScopes(const char* state)
 {
     std::vector<double> times;
@@ -125,8 +140,15 @@ int runDiagnostics()
     Start([](const char* s) { std::puts(s); }, nullptr,
           [](uint32_t id, VibActorSnapshot* out) { out->cell_id = 42; return int(id == 0x14); },
           nullptr, scan, nullptr, &hooks);
+    auto pages = MenuPackages();
     tick();
     require(!navScans && !meshes, "hidden viewer is dormant");
+    constexpr auto probe = "tools.path-edge-probe";
+    auto probeRow = std::find_if(pages.begin(), pages.end(), [&](const MenuPackage& p) { return p.id == probe; });
+    require(probeRow != pages.end() && probeRow->live && !probeRow->enabled, "persisted disable at startup");
+    tick(0x42);
+    require(edgePresent && !navScans, "startup-disabled probe never handles F8");
+    setEnabled(probe, true);
     tick(0x41);
     require(meshes == 1 && yellowVertices == 2, "viewer uses only generic geometry");
     tick(0x40); // second package reads the same snapshot
@@ -134,9 +156,11 @@ int runDiagnostics()
     tick(0x42); // independent editing mod cuts the edge
     tick();
     require(!edgePresent && !yellowVertices && meshes == 2 && drops == 1, "live edit invalidates one cell");
+    setEnabled(probe, false);
+    require(edgePresent, "toolbar restores the cut before another frame or menu close");
     tick(0x42);
-    tick();
-    require(edgePresent && yellowVertices == 2 && meshes == 3, "independent mod restores edge");
+    require(edgePresent && yellowVertices == 2 && meshes == 3, "viewer sees restoration and disabled F8 is inert");
+    setEnabled(probe, true);
     tick(0x41);
     require(drops == 3, "hiding the viewer releases its geometry");
     tick(0x40);
@@ -145,6 +169,54 @@ int runDiagnostics()
     tick();
     tick(0x41);
     require(meshes == 5 && drops == 5, "world unload drops retained geometry before streaming resumes");
+    // Leave the original cell before disabling. Only cleanup can run while off.
+    tick(0x42);
+    attached = false;
+    setEnabled(probe, false);
+    require(RefreshPage(*probeRow) && probeRow->cleanupPending, "F11 identifies pending cleanup");
+    tick(0x42);
+    require(!edgePresent, "unattached endpoints are never edited");
+    attached = true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(520));
+    tick(0x42);
+    require(edgePresent, "cleanup restores the edge when its cell streams back");
+    require(RefreshPage(*probeRow) && !probeRow->cleanupPending, "F11 clears pending cleanup");
+    setEnabled(probe, true);
+    tick(0x42);
+    ++gridId;
+    setEnabled(probe, false);
+    require(!edgePresent, "replacement grid with identical coordinates is untouched");
+    edgePresent = true;
+    setEnabled(probe, true);
+    tick(0x42);
+    attached = false;
+    setEnabled(probe, false);
+    Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED});
+    attached = true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(520));
+    tick();
+    require(!edgePresent, "pending cleanup cannot cross saves");
+    edgePresent = true;
+    setEnabled(probe, true);
+    tick(0x42);
+    auto reloadProbe = MenuPackages();
+    for (auto& row : reloadProbe) row.reload = row.id == probe;
+    ApplyMenu(reloadProbe);
+    require(edgePresent, "reload restores the retiring instance's cut");
+    oneWay = true;
+    tick(0x42);
+    require(edgePresent, "probe preserves one-way edges that setEdge cannot restore exactly");
+    oneWay = false;
+    tick(0x41);
+    const auto beforeDisable = drops;
+    setEnabled("tools.path-grid-viewer", false);
+    require(drops == beforeDisable + 1, "disabling a visible viewer immediately releases its mesh");
+    tick(0x41);
+    require(drops == beforeDisable + 1, "disabled viewer hotkey is inert");
+    setEnabled("tools.path-grid-viewer", true);
+    tick();
+    require(meshes == drops + 1, "geometry resumes from retained Show preference");
+    tick(0x41);
     measureScopes("hidden");
     require(!recording && cards.empty() && !scans && !inspections, "hidden should be dormant");
     tick(VIB_F10);
@@ -210,6 +282,12 @@ int runDiagnostics()
     require(!recording, "old chord detached");
     tick(VIB_CTRL | 0x40);
     require(recording && cards.size() == 1 && !cards[0].count, "new chord starts fresh window");
+    setEnabled("tools.script-activity", false);
+    tick(VIB_CTRL | 0x40);
+    require(!recording && cards.empty(), "disabled native profiler stops requesting samples and panels");
+    setEnabled("tools.script-activity", true);
+    tick();
+    require(recording && cards.size() == 1, "native profiler resumes with its display state");
     auto reload = MenuPackages();
     for (auto& mod : reload)
         if (mod.id == "tools.script-activity") mod.reload = true;

@@ -34,6 +34,14 @@ int checkModPage(bool restored)
     if (!RefreshPage(page) || page.options[1].text.find(name) != 0 || page.options[2].fraction != 0.25) return 9;
     Frame(true);
     if (RefreshPage(page)) return 10;
+    unsigned refresh = 0;
+    if (!PressPageButton(page.id, "record") || !SetLiveEnabled(page.id, false, refresh) ||
+        PressPageButton(page.id, "record")) return 13;
+    Frame(true);
+    if (!SetLiveEnabled(page.id, true, refresh)) return 14;
+    Frame(true);
+    RefreshPage(page);
+    if (page.options[2].fraction != 0.25) return 15; // A press queued before Disable cannot replay.
     // A failed reload must restore the old layout, callbacks and pending presses.
     if (!PressPageButton(page.id, "record")) return 11;
     std::ofstream("native-mods/notebook/res/main.luau") << "error('reject candidate')";

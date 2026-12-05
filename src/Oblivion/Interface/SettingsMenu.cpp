@@ -23,6 +23,31 @@ bool preferModAssets;
 unsigned pendingRecordFields;
 bool pendingBarterRefresh;
 
+void RefreshGameplayMenus(unsigned changed)
+{
+    if (changed & (1u << VIB_PLAYER_STRENGTH_CAPACITY)) {
+        Tile* inventory = Tile::GetMenuByClass(Interface::eInventoryMenu);
+        Tile* container = Tile::GetMenuByClass(Interface::eContainerMenu);
+        if (pPlayer && (inventory || container)) {
+            // Refresh the displayed limit without discarding the current item or drag state.
+            float carried, capacity;
+            pPlayer->GetInventoryEncumbrance(carried, capacity);
+            if (inventory) inventory->Set(Tile::eUser7, (SInt32)capacity);
+            if (container) container->Set(Tile::eUser14, (SInt32)capacity);
+        }
+    }
+    if (changed & (1u << VIB_PLAYER_SPELL_COST)) SettingsMenu::QueueRecordRefresh(1u << VIB_RECORD_SPELL_COST);
+    if (changed & NativeMods::RefreshBarter) pendingBarterRefresh = true;
+}
+
+bool SetPackageEnabled(const std::string& id, bool enabled)
+{
+    unsigned changed = 0;
+    if (!NativeMods::SetLiveEnabled(id, enabled, changed)) return false;
+    RefreshGameplayMenus(changed);
+    return true;
+}
+
 // An empty modal gives the game its usual pause and input ownership. RmlUi draws every visible control.
 const char modal[] = "<menu name=\"QuickSettings\"><class>1031</class><stackingtype>&no_click_past;</stackingtype>"
                      "<explorefade>0.03</explorefade></menu>";
@@ -165,20 +190,7 @@ void SettingsMenu::Close()
     pMenu->Set(Tile::eVisible, 2.0f);
     pMenu->Set(0x1772, 2.0f); // The normal menu stack pops now and deletes the tiles after the fade.
     StartFadeOut();
-    const auto changed = NativeMods::ApplyMenu(modEdits, preferModAssets);
-    if (changed & (1u << VIB_PLAYER_STRENGTH_CAPACITY)) {
-        Tile* inventory = Tile::GetMenuByClass(Interface::eInventoryMenu);
-        Tile* container = Tile::GetMenuByClass(Interface::eContainerMenu);
-        if (pPlayer && (inventory || container)) {
-            // Refresh the displayed limit without discarding the current item or drag state.
-            float carried, capacity;
-            pPlayer->GetInventoryEncumbrance(carried, capacity);
-            if (inventory) inventory->Set(Tile::eUser7, (SInt32)capacity);
-            if (container) container->Set(Tile::eUser14, (SInt32)capacity);
-        }
-    }
-    if (changed & (1u << VIB_PLAYER_SPELL_COST)) QueueRecordRefresh(1u << VIB_RECORD_SPELL_COST);
-    if (changed & NativeMods::RefreshBarter) pendingBarterRefresh = true;
+    RefreshGameplayMenus(NativeMods::ApplyMenu(modEdits, preferModAssets));
 }
 
 void SettingsMenu::SetTab(Tab next)
@@ -186,7 +198,7 @@ void SettingsMenu::SetTab(Tab next)
     ReleaseSource();
     tab = next;
     if (tab == Mods) {
-        settingsui::PopulateMods(modEdits, {NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::PressPageButton}, preferModAssets);
+        settingsui::PopulateMods(modEdits, {NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::PressPageButton, SetPackageEnabled}, preferModAssets);
         return;
     }
     const int id = tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu;

@@ -34,7 +34,9 @@ int assetOverrides(bool restored)
     if (TakeChangedAssets() != original) return 5;
     auto edited = rows;
     edited.front().enabled = false;
-    if (!matches(name, AssetMatch::PackageFirst, "a")) return 6;
+    unsigned refresh = 0;
+    if (!SetLiveEnabled(edited.front().id, false, refresh) ||
+        !PreferModAssets() || !matches(name, AssetMatch::PackageFirst, "z")) return 6;
     ApplyMenu(edited, false);
     if (PreferModAssets() || !matches(name, AssetMatch::GameFirst, "z") || !HasChangedAssets()) return 7;
     if (TakeChangedAssets() != original) return 13;

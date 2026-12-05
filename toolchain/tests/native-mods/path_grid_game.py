@@ -101,7 +101,10 @@ def exercise(game, stage):
             steps += ["con:SetPathEdgeExists 0 1 0", "wait:0.4", "capture:cut",
                       "con:SetPathEdgeExists 0 1 1", "wait:0.4", "capture:restored",
                       "key:42", "wait:0.5", "capture:modCut",
-                      "key:42", "wait:0.5", "capture:modRestored",
+                      # Toggle the probe off and on within a single F11 visit. A staged
+                      # toggle would leave the cut in place when the menu closes.
+                      "key:57", "wait:0.5", "lb", "right", "right", "a", "wait:0.5",
+                      "capture:probeDisabled", "a", "b", "wait:0.5", "capture:modRestored",
                       "key:42", "con:tpg", "key:41", "wait:0.4", "capture:consoleCut",
                       "con:tpg", "key:42", "con:tpg", "wait:0.4", "capture:console", "con:tpg"]
         elif name == OVERRIDE:

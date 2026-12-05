@@ -66,7 +66,7 @@ Declare `requires_service = viblivion.actions@1.0`. A C++ package imports the se
 
 The context exposes runtime IDs for the action owner (`selfId`), source, target, item, spell and effect where available. An unknown ID is zero. A cast also supplies spell type, associated skill index and value, caster magicka and delivery flags. Aimed projectiles can have no known target at release. For damage and death the owner is the victim and the source is the attacker. For pickups the owner is the recipient, including the merchant on a sale. Pickup origin codes are defined in the ABI. After hooks observe committed results. A veto is sticky within its phase and prevents later phases. The host suppresses recursive dispatch of the same hook while allowing other hooks to run.
 
-Packages declaring `live = modifiers` can register callbacks and settings, take effect when F11 closes, and retain their VM or DLL while their callbacks are callable. Reload uses a replacement instance and restores the previous one if initialization fails. A modifier that only submits scale declarations still releases its code after registration.
+Packages declaring `live = modifiers` can register callbacks and settings. The package toggle changes active modifiers immediately. Ordinary numeric edits commit on close. These packages retain their VM or DLL while their callbacks are callable. Reload uses a replacement instance and restores the previous one if initialization fails. A modifier that only submits scale declarations still releases its code after registration.
 
 ### Editable calculations and transactions
 
@@ -106,7 +106,7 @@ type = assets
 
 The index accepts named reads under `textures`, `meshes`, `sound`, `music`, `menus`, `trees`, `fonts` and `distantlod`. It matches ASCII case and either slash direction. Place regular files directly in the package tree. Symlinks and junctions are skipped, and the game's narrow file API limits the physical path to 259 bytes.
 
-For art packs, choose **Reload** to rescan files after editing, or **Disable** to release the pack's overrides. Close F11 to apply.
+For art packs, choose **Reload** to rescan files after editing, or **Disable now** to remove its files from future lookups immediately. Reload and the refresh of already displayed assets run on close.
 
 The Windows x64 game updates these resources in the current session.
 
@@ -121,7 +121,7 @@ The Windows x64 game updates these resources in the current session.
 | Streamed soundtrack or buffered MP3 voice | Existing music tracks can be overridden under assets/music. A track resumes near the same relative byte position. A playing voice keeps its sound handle and maps its PCM cursor to the replacement duration. |
 | Active container or dialogue menu | Changed literal layout, color and font values can apply to the same named tiles. The game keeps the current interaction and selection. A changed tree structure is picked up on the next open. |
 
-Standing non-player actors can reacquire their skeleton and keyframes from its folder through the engine's reference queue. Player rigs, mounted actors, combatants, ragdolls and active interactions keep their current rig through their normal engine lifetime. Assets that are still held by another owner can remain cached. Assets bundled with code follow that package's activation lifetime. Event-driven packages apply enable or disable at the next launch.
+Standing non-player actors can reacquire their skeleton and keyframes from its folder through the engine's reference queue. Player rigs, mounted actors, combatants, ragdolls and active interactions keep their current rig through their normal engine lifetime. Assets that are still held by another owner can remain cached. Assets bundled with code follow that package's activation lifetime. Event-driven packages can opt into immediate suspension as described below.
 
 ## Giving a package its own options
 
@@ -130,6 +130,12 @@ The browser reads optional `name`, `author` and `description` fields from `mod.i
 Import `viblivion.settings@1.0` and register each switch or stepped number during initialization. A switch has range 0 to 1, step 1 and an empty suffix. Use a stable per-package key for persistence. Call `get` with your host context on the game thread to read the committed value. The native combat journal registers a switch for health-damage logging and reads it when a damage event arrives. The package chooses what its setting controls. [Settings service](include/viblivion_settings.h) and [native example](examples/journal/journal.cpp)
 
 Each card's toolbar provides Reload, Disable or Enable, and Logs. Built-in Luau packages can reload their source and configuration. A declaration-only C++ modifier may reload its binary because initialization copies its declarations and then releases the DLL. Such an initializer must finish all native work before returning and leave no background tasks, pointers or hooks into its code. Changes to a manifest or the dependency graph require a restart. A failed reload reports the error in the package log and keeps the previous working state. Ordinary native frameworks and native event handlers activate at launch. The in-game log retains the most recent 100 messages per package.
+
+### Immediate package toggles
+
+F11 shows **Disable now** for assets, modifiers, and native or built-in Luau packages declaring `suspend = callbacks`. **Enable now** resumes the package with its existing settings. Initialization runs once, including at startup when a suspendable package was saved as disabled. Keep initialization to registration and perform gameplay work through host callbacks. While suspended, the host omits the package from frame, event, shortcut and action dispatch, removes its record and asset layers, and releases its retained geometry. Overlay panels and activity requests expire on the next frame.
+
+Use this contract for a native package whose ongoing work is entirely driven by those callbacks. It can also declare `live = framework` for coordinated DLL reload. Packages exporting services and packages used as legacy package-qualified dependencies keep their startup activation lifetime. A Luau mod that makes temporary world edits can supply a cleanup callback. [Luau lifecycle](../luau/README.md#suspending-a-package)
 
 ## Package format
 

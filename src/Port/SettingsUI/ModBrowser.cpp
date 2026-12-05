@@ -38,9 +38,8 @@ std::string badge(const MenuPackage& p)
     std::string label, style;
     if (p.reload) { label = "Reload on close"; style = "pending"; }
     else if (p.live) {
-        const bool active = p.status == "Active";
-        label = active == p.enabled ? (active ? "Active" : "Disabled") : (p.enabled ? "On when closed" : "Off when closed");
-        style = active == p.enabled ? (active ? "active" : "") : "pending";
+        label = p.enabled ? "Active" : p.cleanupPending ? "Disabled &#183; cleanup pending" : "Disabled";
+        style = p.enabled ? "active" : "";
     } else if (p.status == "Active" || p.status == "Disabled at startup") {
         const bool active = p.status == "Active";
         label = active == p.enabled ? (active ? "Active" : "Disabled") : (p.enabled ? "On next launch" : "Off next launch");
@@ -86,7 +85,7 @@ void cards()
 std::string toolbar(const MenuPackage& p)
 {
     const char* hints[] = {p.reload ? "Cancel pending reload" : p.reloadable ? "Reload on close" : "Reload requires a restart",
-        p.live ? (p.enabled ? "Disable on close" : "Enable on close") : (p.enabled ? "Disable next launch" : "Enable next launch"), "Package logs"};
+        p.live ? (p.enabled ? "Disable now" : "Enable now") : (p.enabled ? "Disable next launch" : "Enable next launch"), "Package logs"};
     const char* glyphs[] = {"&#xe5d5;", p.enabled ? "&#xe034;" : "&#xe037;", "&#xe26c;"};
     std::string html = "<mod-toolbar>";
     for (int i = Reload; i <= Logs; ++i) {
@@ -295,7 +294,14 @@ void activate(int dir)
     } else if (focus == Reload) {
         if (p.reloadable && p.enabled) p.reload = !p.reload;
     } else if (focus == Toggle) {
-        if (!p.id.empty()) { p.enabled = !p.enabled; if (!p.enabled) p.reload = false; }
+        if (p.id.empty()) return;
+        if (p.live && (!browser.setEnabled || !browser.setEnabled(p.id, !p.enabled))) return;
+        p.enabled = !p.enabled;
+        if (p.live) {
+            p.status = p.enabled ? "Active" : "Off";
+            browser.refresh(p);
+        }
+        if (!p.enabled) p.reload = false;
     } else {
         auto& o = p.options.at(focus - FirstOption);
         if (o.kind == VIB_PAGE_BUTTON) {
@@ -489,7 +495,9 @@ void Update()
     if (!packages || prioritySelected()) return;
     if (!showingLogs) {
         auto& p = current();
-        if (!p.customPage || !browser.refresh(p)) return;
+        const bool wasPending = p.cleanupPending;
+        if (!browser.refresh(p)) return;
+        if (p.cleanupPending != wasPending) { cards(); inspector(false); return; }
         for (size_t i = 0; i < p.options.size(); ++i) {
             const auto& o = p.options[i];
             if (o.kind != VIB_PAGE_STATUS && o.kind != VIB_PAGE_PROGRESS) continue;

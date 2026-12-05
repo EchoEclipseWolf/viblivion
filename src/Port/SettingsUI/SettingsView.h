@@ -36,6 +36,7 @@ struct ModBrowserServices {
     LogReader logs;
     bool (*refresh)(NativeMods::MenuPackage&);
     bool (*press)(const std::string&, const std::string&);
+    bool (*setEnabled)(const std::string&, bool) = nullptr;
 };
 void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, ModBrowserServices services, bool& preferModAssets);
 bool BackFromModLogs();

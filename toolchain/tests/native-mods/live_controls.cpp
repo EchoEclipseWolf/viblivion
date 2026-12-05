@@ -139,8 +139,13 @@ int liveControls(const std::string& stage)
             check(discount.value == 50 && multiplier.value == 10, "default controls");
             discount.value = 75;
             multiplier.value = 12;
+            unsigned refresh = 0;
+            check(!NativeMods::SetLiveEnabled(framework.id, false, refresh), "framework stays restart-bound");
+            check(NativeMods::SetLiveEnabled(spell.id, false, refresh) && refresh == 1, "instant spell toggle");
+            factors(1, 10);
+            check(NativeMods::SetLiveEnabled(spell.id, true, refresh) && refresh == 1, "instant spell resume");
+            factors(0.5f, 10); // Neither toolbar action committed the draft numeric edits.
             spell.enabled = carry.enabled = false;
-            factors(0.5f, 10); // The overlay owns a draft until close.
             check(NativeMods::ApplyMenu(rows) == 3, "both targets should refresh");
             factors(1, 1);
             spell.enabled = carry.enabled = true;

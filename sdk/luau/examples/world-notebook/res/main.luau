@@ -11,9 +11,10 @@ assert(page.section("preferences", "Notebook"))
 assert(page.textField("name", "Journal name", "My travels"))
 assert(page.option("goal"))
 
-local entries, recorded = world.snapshot().entries, 0
+local recorded = 0
 local previousGoal, previousName
 local function render(goal, name)
+    local entries = world.snapshot().entries
     page.update("visits", string.format("%s | %d world %s, %d recorded %s",
         name, entries, if entries == 1 then "entry" else "entries",
         recorded, if recorded == 1 then "visit" else "visits"))
@@ -22,9 +23,9 @@ local function render(goal, name)
 end
 
 return {
+    onDisable = function() previousGoal = nil end,
     onEvent = function(event)
         if event.kind == "gameLoaded" or event.kind == "newGame" then
-            entries = world.snapshot().entries
             previousGoal = nil
         end
     end,

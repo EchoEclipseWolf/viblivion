@@ -4,7 +4,7 @@ Copy the [combat journal](examples/combat-journal) directory to `native-mods/com
 
 ## Strength carry capacity
 
-Copy the [Strength example](examples/strength-capacity) to `native-mods/strength-capacity` beside the executable. After startup, open **F11 → Mods → Strength Carry Capacity**. Set the multiplier from 1× to 20×, or use the Disable and Enable buttons. Edits take effect together when F11 closes. With 40 Strength and the game's usual 5 capacity per point, 10× gives 2,000 capacity and turning the package off restores 200. Feather, Burden and carried item weights keep their own values.
+Copy the [Strength example](examples/strength-capacity) to `native-mods/strength-capacity` beside the executable. After startup, open **F11 → Mods → Strength Carry Capacity**. Set the multiplier from 1× to 20×, or use the Disable and Enable buttons. Enable and Disable take effect immediately. Multiplier edits commit when F11 closes. With 40 Strength and the game's usual 5 capacity per point, 10× gives 2,000 capacity and turning the package off restores 200. Feather, Burden and carried item weights keep their own values.
 
 The manifest imports `viblivion.actions@1.1` and `viblivion.settings@1.0`. The script registers its own multiplier and applies it to the running `amount` in `OnCarryCapacityCalculation` when `selfIsPlayer` is true. The next package receives the modified capacity. [Example script](examples/strength-capacity/res/main.luau)
 
@@ -84,6 +84,12 @@ The [Path Grid Viewer](examples/path-grid-viewer/res/main.luau) imports the read
 A navigation page contains `points[slot]` with `position`, `preferred` and `disabled`, directed `edges` with `from`, `toCell`, `to` and destination `position`, and linked `references` with `point`, reference `id` and `position`. The page includes outgoing edges from its source slots even when the destination is in another attached cell. All readers share one native snapshot per requested frame. A cell keeps its revision until its graph changes.
 
 Call the drawing API from `onFrame`. A group disappears after a frame in which its package omits it. On world unload the host releases all groups. Geometry is depth-tested in the game scene. A key can be any exact nonnegative integer up to `2^53 - 1`. A group can contain up to 262,144 vertices. Each package can retain up to 2,048 groups and 1,048,576 vertices. The viewer builds at most six 256-slot pages per frame when entering a new area.
+
+## Suspending a package
+
+Add `suspend = callbacks` to the manifest when all gameplay work runs through host callbacks. F11 can stop and resume them immediately while retaining the VM and its settings. Disabling clears queued mod-page button presses and releases retained geometry. A disabled package initializes its registrations at startup and can be enabled in that session.
+
+A mod that changes the world can return an optional `onDisable(worldChanged)` function alongside `onFrame`. Undo temporary changes there. Return `false` if the original cell is unavailable. The mod is already off, and the host retries only cleanup at half-second intervals while a world is loaded. Verify the original grid and endpoints before editing. If a different save or new game loads while cleanup is pending, the host calls it once with `worldChanged = true` to discard the old edit. Enabling resumes the same instance and gives it responsibility for any outstanding edit. Reload also calls cleanup and keeps the existing instance if cleanup needs to wait. [Path Edge Probe](examples/path-edge-probe/res/main.luau)
 
 ## Package-owned controls
 

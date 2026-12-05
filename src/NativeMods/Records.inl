@@ -56,7 +56,7 @@ void publishRecords()
     recordsDirty = false;
     auto next = std::make_shared<RecordLayer>();
     for (auto* p : activationOrder) {
-        if (p->state != State::Active || (p->modifierOnly && !p->enabled)) continue;
+        if (!p->running()) continue;
         for (auto& item : p->records) next->insert_or_assign(item.first, item.second);
     }
     auto previous = std::atomic_load(&effectiveRecords);

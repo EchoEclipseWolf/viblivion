@@ -25,10 +25,12 @@ struct MenuPackage {
     bool reloadable = false, reload = false;
     bool customPage = false;
     uint64_t pageRevision = 0;
+    bool cleanupPending = false;
 };
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 std::vector<MenuPackage> MenuPackages();
 bool RefreshPage(MenuPackage& snapshot);
+bool SetLiveEnabled(const std::string& id, bool enabled, unsigned& refresh);
 bool PressPageButton(const std::string& id, const std::string& key);
 // Commits the selections and returns a bit mask of changed gameplay targets.
 unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets = PreferModAssets());
@@ -36,6 +38,7 @@ float GameplayScale(uint32_t target);
 std::vector<std::string> PackageLog(const std::string& key);
 #else
 inline bool RefreshPage(MenuPackage&) { return false; }
+inline bool SetLiveEnabled(const std::string&, bool, unsigned&) { return false; }
 inline bool PressPageButton(const std::string&, const std::string&) { return false; }
 inline std::vector<MenuPackage> MenuPackages() { return {}; }
 inline unsigned ApplyMenu(const std::vector<MenuPackage>&, bool = true) { return 0; }

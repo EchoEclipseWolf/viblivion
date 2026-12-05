@@ -64,4 +64,5 @@ return {onFrame = function()
     assert(overlay.panel(3, x, y, true, info.name, "Verified", {{"test", "", 0.5}}))
 end}
 """)
+    (stage / "native-mods/preferences.ini").write_text("[tools.path-edge-probe]\nenabled=0\n")
     subprocess.run([exe, "diagnostic-tools"], cwd=stage, check=True)

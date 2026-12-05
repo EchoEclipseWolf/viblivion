@@ -169,7 +169,9 @@ struct Package {
     std::map<std::string, MenuOption> settings;
     bool managed = false;
     std::unique_ptr<NativeLibrary> library;
-    bool modifierOnly = false, assetsOnly = false, enabled = true;
+    bool modifierOnly = false, assetsOnly = false, suspendCallbacks = false, enabled = true;
+    bool liveToggle() const { return assetsOnly || modifierOnly || suspendCallbacks; }
+    bool running() const { return state == State::Active && (enabled || !liveToggle()); }
     std::map<std::string, std::string> assets;
     std::map<uint32_t, ScaleOption> options;
     std::map<std::string, Dependency> packageDeps; // ABI 1 package-qualified imports
@@ -198,6 +200,11 @@ Preferences preferences;
 std::map<std::string, std::map<std::string, std::string>> textPreferences;
 std::map<std::string, Package> packages;
 std::vector<Package*> listeners, frameListeners, activationOrder;
+// Only disabled packages waiting to undo a world edit enter this list.
+std::set<const Package*> pendingCleanup;
+// A key polled before Enable may still be owed to another package this frame.
+std::map<const Package*, std::bitset<2048>> keysBeforeEnable;
+std::chrono::steady_clock::time_point nextCleanup;
 std::vector<Package*> actionListeners[VIB_ACTION_HOOK_COUNT];
 std::atomic<unsigned> actionMask{0};
 std::atomic<bool> hasListeners{false};
@@ -290,7 +297,7 @@ void publishAssets(const std::set<std::string>& reloaded)
     next->preferMods = preferMods;
     // packages is ordered by manifest ID. The first eligible package wins each path.
     for (const auto& [id, p] : packages) {
-        if (p.state != State::Active || ((p.assetsOnly || p.modifierOnly) && !p.enabled)) continue;
+        if (!p.running()) continue;
         for (const auto& [key, path] : p.assets) next->files.emplace(key, AssetSource{id, path});
     }
     const auto old = std::atomic_load(&assetIndex);
@@ -480,6 +487,10 @@ bool readManifest(Package& p, std::string& error)
                 p.assetsOnly = true;
                 continue;
             }
+            if (key == "suspend" && !p.suspendCallbacks && value == "callbacks") {
+                p.suspendCallbacks = true;
+                continue;
+            }
             if (key == "live" && !p.modifierOnly && !p.managed && value == "framework") {
                 p.managed = true;
                 continue;
@@ -520,6 +531,10 @@ bool readManifest(Package& p, std::string& error)
         return false;
     }
     if (file.bad() || p.id.empty() || !hasVersion) { error = "mod.ini needs a readable id and version"; return false; }
+    if (p.suspendCallbacks && (p.modifierOnly || p.assetsOnly || !p.exports.empty() ||
+        (!p.runtimeImport.first.empty() && p.runtimeImport.first != "viblivion.luau"))) {
+        error = "suspend=callbacks requires a native or Luau package without service exports"; return false;
+    }
     if (p.assetsOnly && (p.modifierOnly || !p.exports.empty() || !p.runtimeImport.first.empty())) {
         error = "asset packages cannot declare code or export services"; return false;
     }
@@ -604,7 +619,7 @@ int VIB_MOD_CALL setSaveData(void* context, uint32_t schema, const void* data, u
 int VIB_MOD_CALL publish(void* context, const char* name, uint32_t major, uint32_t minor, const void* table, uint32_t bytes)
 {
     auto& p = *static_cast<Package*>(context);
-    if (p.state != State::Loading || p.modifierOnly || !name || !validId(name) || !table || !bytes) return 0;
+    if (p.state != State::Loading || p.modifierOnly || p.suspendCallbacks || !name || !validId(name) || !table || !bytes) return 0;
     return p.services.emplace(ServiceKey{name, major}, Service{minor, table, bytes}).second;
 }
 
@@ -704,11 +719,12 @@ int VIB_MOD_CALL registerShortcut(void* context, const char* key, const char* la
 
 int VIB_MOD_CALL shortcutPressed(void* context, const char* key)
 {
-    if (!inFrame || !context || !key) return 0;
-    const auto& settings = static_cast<Package*>(context)->settings;
-    auto found = settings.find(key);
-    return found != settings.end() && found->second.binding && found->second.value &&
-        frameKeys.test(found->second.value);
+    if (!inFrame || drawingPackage != context || !context || !key) return 0;
+    const auto* p = static_cast<Package*>(context);
+    const auto found = p->settings.find(key);
+    if (found == p->settings.end() || !found->second.binding || !frameKeys.test(found->second.value)) return 0;
+    const auto ignored = keysBeforeEnable.find(p);
+    return ignored == keysBeforeEnable.end() || !ignored->second.test(found->second.value);
 }
 
 int VIB_MOD_CALL submitPanel(void* context, const VibPanel* panel)
@@ -871,7 +887,7 @@ void activate(Package& p)
         if (p.actions.empty()) { p.instance.reset(); p.library.reset(); }
     }
     else if ((p.callbacks.on_event || p.instance) && std::find(listeners.begin(), listeners.end(), &p) == listeners.end()) listeners.push_back(&p);
-    report(p.id, "active " + p.version.text());
+    report(p.id, (p.running() ? "active " : "initialized while disabled ") + p.version.text());
 }
 
 int VIB_MOD_CALL subscribeAction(void* owner, uint32_t hook, VibActionCallback call, void* user)
@@ -886,7 +902,7 @@ void updateFrameListeners()
     unsigned mask = 0;
     for (auto& chain : actionListeners) chain.clear();
     for (auto* p : activationOrder) {
-        if (p->state != State::Active || (p->modifierOnly && !p->enabled)) continue;
+        if (!p->running()) continue;
         for (const auto& entry : p->actions) {
             actionListeners[entry.first].push_back(p);
             mask |= 1u << entry.first;
@@ -897,14 +913,14 @@ void updateFrameListeners()
     chords.clear();
     for (const auto& pair : packages) {
         const auto& p = pair.second;
-        if (p.state != State::Active) continue;
+        if (!p.running()) continue;
         for (const auto& entry : p.settings)
             if (entry.second.binding && entry.second.value) chords.push_back(entry.second.value);
     }
     frameListeners.clear();
     for (auto& entry : packages) {
         auto& p = entry.second;
-        if (p.state == State::Active && (p.callbacks.on_frame ||
+        if (p.running() && (p.callbacks.on_frame ||
             (p.runtime == LuauRuntime() && p.instance && LuauHasFrame(p.instance.get()))))
             frameListeners.push_back(&p);
     }
@@ -1000,8 +1016,44 @@ bool reloadFramework(Package& root, std::set<std::string>& reloaded)
     return true;
 }
 
+CleanupResult cleanUpScript(const Package& p, bool worldChanged = false)
+{
+    if (p.runtime != LuauRuntime() || !p.instance || !LuauHasDisable(p.instance.get())) return CleanupResult::Done;
+    // F11 runs between frames. Give cleanup a fresh attached-world view with the
+    // same read/edit permissions as a frame, without drawing or delivering input.
+    const bool previousFrame = inFrame, previousEvent = inEvent;
+    inFrame = inEvent = !worldChanged;
+    auto result = LuauDisable(p.instance.get(), worldChanged);
+    inFrame = previousFrame;
+    inEvent = previousEvent;
+    return result;
+}
+
+void retryCleanup(bool worldChanged)
+{
+    if (pendingCleanup.empty()) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (!worldChanged && now < nextCleanup) return;
+    nextCleanup = now + std::chrono::milliseconds(500);
+    if (!worldChanged) navigation.nextFrame(); // All pending cleanups share one snapshot.
+    for (auto it = pendingCleanup.begin(); it != pendingCleanup.end();) {
+        auto& p = **it;
+        auto result = cleanUpScript(p, worldChanged);
+        if (!worldChanged && result == CleanupResult::Retry) { ++it; continue; }
+        if (result == CleanupResult::Failed) report(p.id, "disable cleanup failed");
+        else report(p.id, worldChanged ? "discarded cleanup from previous world" : "disable cleanup finished");
+        it = pendingCleanup.erase(it);
+    }
+}
+
 bool reload(Package& p)
 {
+    navigation.nextFrame();
+    const auto cleanup = cleanUpScript(p);
+    if (cleanup != CleanupResult::Done) {
+        report(p.id, cleanup == CleanupResult::Retry ? "reload skipped until previous edits can be restored" : "reload skipped because cleanup failed");
+        return false;
+    }
     // Keep the old VM and declarations until the new code initializes against the same host context.
     RecordLayer oldRecords;
     oldRecords.swap(p.records);
@@ -1324,11 +1376,20 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         const auto& prefs = preferences[p.id];
         const auto enabled = prefs.find("enabled");
         p.enabled = enabled == prefs.end() || enabled->second != 0;
-        if (!p.enabled && !p.modifierOnly && !p.assetsOnly) p.state = State::Disabled;
         const std::string id = p.id;
         auto inserted = packages.emplace(id, std::move(p));
         if (!inserted.second)
             reject(inserted.first->second, "duplicate id in " + inserted.first->second.directory.filename().u8string() + " and " + dir.filename().u8string());
+    }
+    // Legacy package-qualified imports may hold undeclared service pointers or rely
+    // on a provider's events. Preserve the startup contract for those providers.
+    for (const auto& entry : packages)
+        for (const auto& dep : entry.second.packageDeps)
+            if (auto provider = packages.find(dep.first); provider != packages.end())
+                provider->second.suspendCallbacks = false;
+    for (auto& entry : packages) {
+        auto& p = entry.second;
+        if (p.state == State::Waiting && !p.enabled && !p.liveToggle()) p.state = State::Disabled;
     }
     resolve();
     for (auto& entry : packages)
@@ -1400,7 +1461,7 @@ std::vector<MenuPackage> MenuPackages()
     std::vector<MenuPackage> rows;
     auto append = [&](const Package& p) {
         const auto& id = p.id;
-        const bool live = (p.modifierOnly || p.assetsOnly) && p.state == State::Active;
+        const bool live = p.liveToggle() && p.state == State::Active;
         const auto status = p.state == State::Rejected ? p.reason :
             p.state == State::Disabled ? "Disabled at startup" : live && !p.enabled ? "Off" : "Active";
         MenuPackage row{id, p.name.empty() ? id : p.name, p.version.text(),
@@ -1408,6 +1469,7 @@ std::vector<MenuPackage> MenuPackages()
         row.author = p.author;
         row.description = p.description;
         row.logKey = id;
+        row.cleanupPending = pendingCleanup.count(&p) != 0;
         std::error_code ec;
         const auto icon = p.directory / "icon.png";
         if (fs::is_regular_file(fs::symlink_status(icon, ec))) row.iconPath = icon.u8string();
@@ -1440,7 +1502,12 @@ std::vector<MenuPackage> MenuPackages()
 bool RefreshPage(MenuPackage& snapshot)
 {
     auto it = packages.find(snapshot.id);
-    if (it == packages.end() || it->second.page.revision == snapshot.pageRevision) return false;
+    if (it == packages.end()) return false;
+    const auto& p = it->second;
+    const bool pending = pendingCleanup.count(&p) != 0;
+    bool changed = pending != snapshot.cleanupPending;
+    snapshot.cleanupPending = pending;
+    if (p.page.revision == snapshot.pageRevision) return changed;
     auto& page = it->second.page;
     snapshot.pageRevision = page.revision;
     for (auto& row : snapshot.options) {
@@ -1453,7 +1520,7 @@ bool RefreshPage(MenuPackage& snapshot)
 bool PressPageButton(const std::string& id, const std::string& key)
 {
     auto it = packages.find(id);
-    if (it == packages.end() || it->second.state != State::Active) return false;
+    if (it == packages.end() || !it->second.running()) return false;
     auto& page = it->second.page;
     auto* row = page.find(key);
     if (!row || row->kind != VIB_PAGE_BUTTON) return false;
@@ -1492,8 +1559,25 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
         auto& prefs = preferences[p.id];
         const auto targets = menuTargets(p);
         if (p.enabled != row.enabled) {
-            if (p.assetsOnly || p.modifierOnly) assetsChanged = true;
-            if (p.modifierOnly) refresh |= targets;
+            if (p.liveToggle()) {
+                assetsChanged |= !p.assets.empty();
+                refresh |= targets;
+                if (!row.enabled) {
+                    releaseGeometry(&p);
+                    p.page.presses.clear();
+                    navigation.nextFrame();
+                    auto result = cleanUpScript(p);
+                    if (result == CleanupResult::Retry) {
+                        pendingCleanup.insert(&p);
+                        report(p.id, "disabled; waiting for world data to finish cleanup");
+                    } else if (result == CleanupResult::Failed) {
+                        report(p.id, "disable cleanup failed");
+                    }
+                } else {
+                    pendingCleanup.erase(&p);
+                    if (pendingKeys.any()) keysBeforeEnable[&p] = pendingKeys;
+                }
+            }
             p.enabled = row.enabled;
             prefs["enabled"] = p.enabled;
             report(p.id, p.enabled ? "enabled by user" : "disabled by user");
@@ -1558,6 +1642,18 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
     if (assetsChanged) publishAssets(reloadedPackages);
     if (dirty) savePreferences();
     return updateScales() | refresh;
+}
+
+bool SetLiveEnabled(const std::string& id, bool enabled, unsigned& refresh)
+{
+    auto it = packages.find(id);
+    if (it == packages.end() || it->second.state != State::Active || !it->second.liveToggle() ||
+        std::this_thread::get_id() != mainThread || inEvent || inFrame) return false;
+    MenuPackage row{};
+    row.id = id;
+    row.enabled = enabled;
+    refresh = ApplyMenu({row}, preferMods);
+    return true;
 }
 
 bool HasActions(unsigned first, unsigned last)
@@ -1632,13 +1728,13 @@ void Frame(bool worldReady)
     publishRecords();
     actorQueries.invalidate();
     if (display) display->clear();
-    if (!chords.empty()) {
-        frameKeys = pendingKeys;
-        pendingKeys.reset();
-    }
+    frameKeys = pendingKeys;
+    pendingKeys.reset();
+    if (worldReady) retryCleanup(false);
     navigationUsed = false;
     navigation.nextFrame();
     if (!worldReady || frameListeners.empty()) {
+        keysBeforeEnable.clear();
         sweepGeometry(true);
         navigation.clear();
         resetActivity();
@@ -1662,6 +1758,7 @@ void Frame(bool worldReady)
     }
     inEvent = outer;
     inFrame = false;
+    keysBeforeEnable.clear();
     sweepGeometry(false);
     if (!navigationUsed) navigation.clear();
     if (!requested) resetActivity();
@@ -1670,10 +1767,11 @@ void Frame(bool worldReady)
 void Dispatch(const VibEvent& event)
 {
     if (!hasListeners.load(std::memory_order_acquire) || std::this_thread::get_id() != mainThread) return;
+    if (event.kind == VIB_EVENT_GAME_LOADED || event.kind == VIB_EVENT_NEW_GAME) retryCleanup(true);
     const bool outer = inEvent;
     inEvent = true;
     for (Package* p : listeners) {
-        if (p->state != State::Active || (p->runtime == LuauRuntime() && p->instance && !LuauHandles(p->instance.get(),event))) continue;
+        if (!p->running() || (p->runtime == LuauRuntime() && p->instance && !LuauHandles(p->instance.get(),event))) continue;
         ActivityScope measure(p->instance ? VIB_ACTIVITY_LUAU : VIB_ACTIVITY_NATIVE,
                               p, 0, p->id.c_str());
         if (p->callbacks.on_event) p->callbacks.on_event(&event);
