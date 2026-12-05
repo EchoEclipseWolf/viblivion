@@ -5,6 +5,9 @@
 class AudioManager;
 class BSCriticalSection;
 #ifdef TES4_PTR64
+#if defined(TES4_FPS_UNLOCK) && !defined(__SWITCH__) && !defined(XENON)
+#include <string>
+#endif
 #include "Port/AudioTypes.h"
 #endif
 #ifdef XENON
@@ -335,6 +338,11 @@ public:
 public:
     IDirectSoundBuffer* pDSBuffer;  // 50. Name src: inferred
     IDirectSound3DBuffer* pDS3DBuffer; // 54. Name src: inferred
+#if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
+private:
+    std::string sourceWavPath;
+public:
+#endif
 #endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

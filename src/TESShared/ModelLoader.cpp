@@ -1,6 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/ModelLoader.cpp).
 #ifdef TES4_PTR64
 #include "NativeMods/AssetOverrides.h"
+#include "RHI/RHI.h"
+#include <algorithm>
 #endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
 #include "BSHavok/bhkUtilFunctions.h"
@@ -68,6 +70,10 @@ template <> NiPointer<NiObject>::~NiPointer();
 #include "TESShared/TESObjectWEAP.h"
 #include "TESShared/TESLevCreature.h"
 #include "TESShared/TES.h"
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "TESShared/TESWorldSpace.h"
+#include "BSShader/ShadowSceneNode.h"
+#endif
 #include "TESShared/Magic/MagicItem.h"
 #include "TESShared/SpeedTree/BSTreeManager.h"
 #include <stdio.h>
@@ -500,6 +506,60 @@ void ModelLoader::AddModel(const char* apModelFileName, Model* apModel)
     }
     pModelMap->SetAt(apModelFileName, apModel);
     pLock->Leave();
+}
+#endif
+
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+void ModelLoader::RefreshPlacedMeshes(const std::set<std::string>& changed)
+{
+    if (!pPlayer || !pPlayer->GetParentCell() || !pIOManager || !pDataHandler || pDataHandler->GetClearingData() ||
+        !pSaveLoadGame || pSaveLoadGame->GetLoading()) return;
+    // Drain work published against the old model map before collecting references. New reads
+    // already use the committed asset snapshot. No form IDs or scene pointers survive the frame.
+    pIOManager->LoadQueuedPriority(IO_TASK_PRIORITY_VERY_LOW);
+    std::set<TESObjectCELL*> cells;
+    if (auto* interior = tes->GetInterior()) cells.insert(interior);
+    else if (auto* grid = tes->GetGridCellA()) {
+        for (UInt32 x = 0; x < grid->GetDimension(); ++x)
+            for (UInt32 y = 0; y < grid->GetDimension(); ++y)
+                if (auto* slot = grid->Get(x, y)) cells.insert(slot->pCell);
+        if (tes->GetWorldSpace()) cells.insert(tes->GetWorldSpace()->GetPersistentCell());
+    }
+    std::set<TESObjectREFR*> refs;
+    for (auto* cell : cells) {
+        if (!cell) continue;
+        for (auto* node = cell->GetRefList(); node; node = node->m_pkNext) {
+            auto* ref = node->m_item;
+            if (!ref || !ref->Get3D() || !ref->Get3D()->GetParent() || ref->HasTemp3D() ||
+                ref->GetDisabled() || ref->GetDelete() || !ref->GetParentCell()) continue;
+            auto* base = ref->GetObjectReference();
+            if (!base || (base->GetFormType() != STAT_ID && base->GetFormType() != MISC_ID)) continue;
+            const char* path = TESModel::GetModel(base);
+            if (!path || !*path) continue;
+            auto key = NativeMods::AssetKey(path);
+            if (key.empty()) key = NativeMods::AssetKey((std::string("meshes/") + path).c_str());
+            if (changed.count(key)) refs.insert(ref);
+        }
+    }
+    // All clones of a shared base must release it before the first reference reacquires it.
+    for (auto* ref : refs) ref->Set3D(0);
+    for (const auto& key : changed) {
+        if (key.compare(0, 7, "meshes/") != 0) continue;
+        auto path = key.substr(7);
+        std::replace(path.begin(), path.end(), '/', '\\');
+        if (auto* cached = FindModel(path.c_str())) TryAndRemoveModel(cached, path.c_str());
+    }
+    for (auto* ref : refs) {
+        if (auto* object = ref->Load3D()) {
+            auto* scene = BSShaderManager::GetShadowSceneNode(0);
+            scene->AddObject((NiNode*)object);
+            ref->GetParentCell()->AttachReference3DToQuad(ref);
+            ref->UpdateReference3D();
+            scene->UpdateQueuedObjectLightingList((NiNode*)object, 0);
+            rhi::Log("Mods: refreshed placed mesh %08X %s (radius %.2f)", ref->GetFormID(),
+                TESModel::GetModel(ref->GetObjectReference()), object->GetWorldBound().m_fRadius);
+        }
+    }
 }
 #endif
 

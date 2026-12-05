@@ -2,7 +2,10 @@
 #ifndef OBLIVION_MISC_MAIN_H
 #define OBLIVION_MISC_MAIN_H
 
-#ifndef TES4_PTR64
+#ifdef TES4_PTR64
+#include <set>
+#include <string>
+#else
 #include <control.h>
 #include <dinput.h>
 #include <dsound.h>
@@ -142,7 +145,7 @@ public:
 #endif
 private:
     static void ApplyImageSpaceParams();
-    static void ReloadFileTextures(bool modChangesOnly = false);
+    static void ReloadFileTextures(const std::set<std::string>* changed = nullptr);
     static void ReloadDistantLOD(bool abResize, bool applyLand);
     static void ApplyGrassDensity();
 public:

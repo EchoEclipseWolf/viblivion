@@ -15,9 +15,10 @@ with tempfile.TemporaryDirectory() as tmp:
         texture.write_text(ident)
         (package / "mod.ini").write_text(f"id={ident}\nversion=1.0\ntype=assets\n")
         if ident == "z":
-            mesh = package / "assets/meshes/test.nif"
-            mesh.parent.mkdir()
-            mesh.write_text(ident)
+            for path in ("meshes/test.nif", "sound/fx/test.wav", "menus/prefabs/test.xml"):
+                other = package / "assets" / path
+                other.parent.mkdir(parents=True)
+                other.write_text(ident)
     for action in ("asset-edit", "asset-restored"):
         subprocess.run([exe, action], cwd=stage, check=True)
 

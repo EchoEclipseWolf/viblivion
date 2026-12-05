@@ -82,4 +82,4 @@ Activation has a two-second deadline. Each event callback has 100 ms and can log
 
 An activation error rejects that package. An unhandled callback error or an expired deadline logs the cause, releases that package's VM and stops its callbacks for the session. Other packages keep receiving events. See the [regression cases](../../toolchain/tests/native-mods/luau_packages.py) and [upstream Luau embedding notes](https://luau.org/sandbox/).
 
-Luau packages can also supply game assets under `assets/`. The package layout, priority rules and live texture behavior are shared with native packages. [Supplying game assets](../native/README.md#supplying-game-assets)
+Luau packages can also supply game assets under `assets/`. The package layout, priority rules and live asset behavior are shared with native packages. [Supplying game assets](../native/README.md#supplying-game-assets)

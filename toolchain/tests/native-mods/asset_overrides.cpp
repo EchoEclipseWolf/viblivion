@@ -30,28 +30,30 @@ int assetOverrides(bool restored)
     for (const char* invalid : {"textures/../textures/item.dds", "c:/textures/item.dds", "//textures/item.dds",
                                 "test.esp", "saves/world.ess", "OBSE/Plugins/example.dll"})
         if (!matches(invalid, AssetMatch::None)) return 4;
-    if (TakeChangedTextures() != std::set<std::string>{"textures/item.dds"}) return 5;
+    const std::set<std::string> original{"menus/prefabs/test.xml", "meshes/test.nif", "sound/fx/test.wav", "textures/item.dds"};
+    if (TakeChangedAssets() != original) return 5;
     auto edited = rows;
     edited.front().enabled = false;
     if (!matches(name, AssetMatch::PackageFirst, "a")) return 6;
     ApplyMenu(edited, false);
-    if (PreferModAssets() || !matches(name, AssetMatch::GameFirst, "z") || !HasChangedTextures()) return 7;
-    TakeChangedTextures();
+    if (PreferModAssets() || !matches(name, AssetMatch::GameFirst, "z") || !HasChangedAssets()) return 7;
+    if (TakeChangedAssets() != original) return 13;
     ApplyMenu(edited, false);
-    if (HasChangedTextures()) return 8;
+    if (HasChangedAssets()) return 8;
     edited.back().reload = true;
     fs::path added = fs::path("native-mods") / "first-folder" / "assets" / "textures" / "new.dds";
     std::ofstream(added) << "new";
     ApplyMenu(edited, false);
-    if (!matches("textures/new.dds", AssetMatch::GameFirst, "new") ||
-        TakeChangedTextures() != std::set<std::string>{"textures/item.dds", "textures/new.dds"}) return 9;
+    auto rescanned = original;
+    rescanned.insert("textures/new.dds");
+    if (!matches("textures/new.dds", AssetMatch::GameFirst, "new") || TakeChangedAssets() != rescanned) return 9;
     fs::remove(added);
     ApplyMenu(edited, false);
-    if (!matches("textures/new.dds", AssetMatch::None) || !HasChangedTextures()) return 10;
+    if (!matches("textures/new.dds", AssetMatch::None) || TakeChangedAssets() != rescanned) return 10;
     edited.back().reload = false;
     edited.back().enabled = false;
     ApplyMenu(edited, false);
-    if (!matches(name, AssetMatch::None)) return 11;
+    if (!matches(name, AssetMatch::None) || TakeChangedAssets() != original) return 11;
     edited.back().enabled = true;
     ApplyMenu(edited, false);
     return matches(name, AssetMatch::GameFirst, "z") ? 0 : 12;

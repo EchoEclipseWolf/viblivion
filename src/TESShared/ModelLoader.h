@@ -3,6 +3,10 @@
 #ifndef GAME_MODELLOADER_H
 #define GAME_MODELLOADER_H
 
+#ifdef TES4_PTR64
+#include <set>
+#include <string>
+#endif
 #include "OblivionVersion.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiSmartPointer.h"
@@ -149,6 +153,10 @@ private:
     bool TryAndRemoveModel(Model* apModel, const char* apPath);
 #endif
 public:
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+    void RefreshPlacedMeshes(const std::set<std::string>& changed);
+#endif
+
     // Returns the loaded model of a path.
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00434820 XB1.2.1 0x82155018 PC1.2 0x00434720 PC1.1 0x00433CA0 PC1.0 0x00433D70 XB1.0 ?.

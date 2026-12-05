@@ -2,6 +2,10 @@
 #ifndef OBLIVION_AUDIO_AUDIOMANAGER_H
 #define OBLIVION_AUDIO_AUDIOMANAGER_H
 
+#ifdef TES4_PTR64
+#include <set>
+#include <string>
+#endif
 #include "OblivionVersion.h"
 #ifdef TES4_PTR64
 #include "Port/AudioTypes.h"
@@ -321,6 +325,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x006A9E00 XB1.2.1 - PC1.2 0x006A9930 PC1.1 0x006921F0 PC1.0 0x00691FD0 XB1.0 -.
     UInt16 FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 auiFlags);
+#if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
+    void RefreshModSounds(const std::set<std::string>& changed);
+#endif
+
     // Loads a PCM wav file into a new DirectSound buffer; returns its duration.
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x006AABD0 XB1.2.1 - PC1.2 0x006AA590 PC1.1 0x00691CC0 PC1.0 0x00691A80 XB1.0 -.

@@ -1,4 +1,9 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menu.cpp).
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "Oblivion/Interface/Menus/HUDInfoMenu.h"
+#include "Oblivion/Interface/Menus/HUDMainMenu.h"
+#include "RHI/RHI.h"
+#endif
 #include "BSHavok/bhkBlendController.h"
 #include "OblivionVersion.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -368,6 +373,63 @@ void Menu::CancelFadeOut()
         InterfaceManager::ClearTimer(this);
     }
 }
+
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+bool Menu::RefreshModMenus(const std::set<std::string>& changed)
+{
+    auto* ui = InterfaceManager::Instance(false, true);
+    if (!ui) return false;
+    struct Reloadable { const char* file; int id; Tile* (*create)(); bool pending = false; };
+    static Reloadable menus[] = {
+        {"menus/main/hud_main_menu.xml", Interface::eHUDMainMenu, HUDMainMenu::Create},
+        {"menus/main/hud_info_menu.xml", Interface::eHUDInfoMenu, HUDInfoMenu::Create},
+        {"menus/main/inventory_menu.xml", Interface::eInventoryMenu, Interface::CreateInventoryMenu},
+        {"menus/main/magic_menu.xml", Interface::eMagicMenu, Interface::CreateMagicMenu},
+        {"menus/main/stats_menu.xml", Interface::eStatsMenu, Interface::CreateStatsMenu},
+    };
+    // A hidden menu factory can clear focus on another menu while building its list.
+    // Save the original owner and name before any factory runs and restore once at the end.
+    Tile* focused = ui->GetCurrentFocusTarget();
+    const int focusClass = focused && focused->GetMenu() ? focused->GetMenu()->GetClass() : 0;
+    const std::string focusName = focusClass && focused->GetName() ? focused->GetName() : "";
+    bool rebuilt = false;
+    bool retry = false;
+    for (auto& entry : menus) {
+        if (!entry.pending && !Tile::MenuSourceChanged(entry.file, changed)) continue;
+        entry.pending = false;
+        auto* old = Tile::GetMenuByClass(entry.id);
+        if (!old || !old->GetMenu()) continue;
+        if (old->GetMenu()->xFadeState == FADING_OUT || ui->pDragOverTileMenu == old->GetMenu()) {
+            entry.pending = true;
+            retry = true;
+            continue;
+        }
+        if (!Tile::CanRebuildMenu(entry.file, entry.id)) {
+            rhi::Log("Mods: kept current menu, replacement XML unavailable or invalid: %s", entry.file);
+            continue;
+        }
+        const float visible = old->GetFloat(Tile::eVisible), depth = old->GetFloat(Tile::eDepth);
+        auto* currentFocus = ui->GetCurrentFocusTarget();
+        if (currentFocus && currentFocus->GetMenu() == old->GetMenu())
+            ui->SetCurrentFocusTarget(0, 0xFDD, 0);
+        InterfaceManager::ClearTimer(old->GetMenu());
+        if (Tile* root = entry.create()) {
+            InterfaceManager::ClearTimer(root->GetMenu());
+            root->Set(Tile::eDepth, depth);
+            root->Set(Tile::eVisible, visible);
+            root->GetMenu()->xFadeState = visible == 1.f ? FADE_HIDDEN : FADE_SHOWN;
+            ui->RecursiveFade(root->GetModel(), visible == 1.f ? 0.f : 1.f, 0.f);
+            rebuilt = true;
+            rhi::Log("Mods: refreshed menu %s", entry.file);
+        }
+    }
+    if (rebuilt && !focusName.empty())
+        if (auto* root = Tile::GetMenuByClass(focusClass))
+            if (auto* target = Tile::SearchForTileByName(root, focusName.c_str()))
+                ui->SetCurrentFocusTarget(target, 0xFDD, 0);
+    return retry;
+}
+#endif
 
 // Cache of loaded menu XML keyed by file name.
 // INIT PC1.2.1 0x009FB9A0 XB1.2.1 ? PC1.2 0x009FB6C0 PC1.1 0x009C9580 PC1.0 0x009B9A90 XB1.0 ?.

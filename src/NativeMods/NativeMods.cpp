@@ -182,7 +182,7 @@ struct AssetIndex {
 std::shared_ptr<const AssetIndex> assetIndex;
 std::atomic<bool> hasAssets{false};
 bool preferMods = true;
-std::set<std::string> changedTextures;
+std::set<std::string> changedAssets;
 
 bool linkOrJunction(const fs::path& path, fs::file_status status)
 {
@@ -235,15 +235,14 @@ void publishAssets(const std::set<std::string>& reloaded)
     }
     const auto old = std::atomic_load(&assetIndex);
     for (const auto& [key, source] : next->files) {
-        if (key.compare(0, 9, "textures/") != 0) continue;
         if (old && old->preferMods == preferMods && !reloaded.count(source.owner)) {
             const auto prior = old->files.find(key);
             if (prior != old->files.end() && prior->second.path == source.path) continue;
         }
-        changedTextures.insert(key);
+        changedAssets.insert(key);
     }
     if (old) for (const auto& entry : old->files)
-        if (entry.first.compare(0, 9, "textures/") == 0 && !next->files.count(entry.first)) changedTextures.insert(entry.first);
+        if (!next->files.count(entry.first)) changedAssets.insert(entry.first);
     std::atomic_store(&assetIndex, std::shared_ptr<const AssetIndex>(next));
     hasAssets.store(!next->files.empty(), std::memory_order_release);
 }
@@ -956,12 +955,12 @@ AssetMatch FindAsset(const char* logicalPath, char (&physicalPath)[260])
 
 bool PreferModAssets() { return preferMods; }
 
-bool HasChangedTextures() { return !changedTextures.empty(); }
+bool HasChangedAssets() { return !changedAssets.empty(); }
 
-std::set<std::string> TakeChangedTextures()
+std::set<std::string> TakeChangedAssets()
 {
     std::set<std::string> paths;
-    paths.swap(changedTextures);
+    paths.swap(changedAssets);
     return paths;
 }
 

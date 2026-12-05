@@ -39,7 +39,18 @@ type = assets
 
 The index accepts named reads under `textures`, `meshes`, `sound`, `menus`, `trees`, `fonts` and `distantlod`. It matches ASCII case and either slash direction. Place regular files directly in the package tree. Symlinks and junctions are skipped, and the game's narrow file API limits the physical path to 259 bytes.
 
-For art packs, choose **Reload** to rescan files after editing, or **Disable** to release the pack's overrides. Close F11 to apply. Affected resident file-backed 2D textures refresh on the next frame. Other named resources use the new selection the next time the engine reads them. Assets bundled with code follow that package's activation lifetime. Event-driven packages apply enable or disable at the next launch.
+For art packs, choose **Reload** to rescan files after editing, or **Disable** to release the pack's overrides. Close F11 to apply.
+
+The Windows x64 game updates these resources in the current session.
+
+| Asset | What happens after closing F11 |
+| --- | --- |
+| File-backed 2D texture | Visible inventory icons and scene textures reread the selected file. |
+| Placed static or miscellaneous object NIF | Attached references in the current cells release their shared model and reacquire it. A reference keeps its form ID. A model still held by another kind of owner can stay cached. |
+| Buffered WAV effect | Active handles acquire the replacement PCM buffer. Playing effects resume at the same relative position with their current playback settings. If the replacement fails to load, the current effect can finish. Future plays use the new selection. |
+| Inventory, Magic, Stats, main HUD or info HUD XML | The game rebuilds the loaded tree when its root XML or a prefab it read changes. It retains visibility, depth and a named focus target when that target still exists. A missing include or mismatched root class leaves the old tree in place. |
+
+Other resources, including actor meshes, streamed music and dialogue, and menus tied to an active interaction, use the selected file on their next normal load. Assets bundled with code follow that package's activation lifetime. Event-driven packages apply enable or disable at the next launch.
 
 ## Giving a package its own options
 

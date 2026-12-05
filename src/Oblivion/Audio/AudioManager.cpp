@@ -632,6 +632,10 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
 
 #ifdef TES4_FPS_UNLOCK
 #include <list>
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "NativeMods/AssetOverrides.h"
+#include "RHI/RHI.h"
+#endif
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -645,6 +649,7 @@ namespace SoundCache
     static std::unordered_map<std::string, List::iterator> kIndex;
     static std::unordered_set<std::string> kMissing;
     static size_t uiBytes;
+    static unsigned generation;
     static CRITICAL_SECTION kLock;
     static struct Init { Init() { InitializeCriticalSection(&kLock); } } kInit;
 
@@ -689,7 +694,31 @@ namespace SoundCache
     }
 #endif
 
-    // Parses apFileName (or data\sound\apFileName) into akOut; false if missing or not PCM.
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+    static void Invalidate(const std::set<std::string>& changed)
+    {
+        const auto affected = [&](const std::string& path) {
+            auto key = NativeMods::AssetKey(path.c_str());
+            if (key.empty()) key = NativeMods::AssetKey(("sound/" + path).c_str());
+            return changed.count(key) != 0;
+        };
+        EnterCriticalSection(&kLock);
+        ++generation;
+        for (auto it = kLru.begin(); it != kLru.end();) {
+            if (!affected(it->first)) { ++it; continue; }
+            uiBytes -= it->second.kData.size();
+            kIndex.erase(it->first);
+            it = kLru.erase(it);
+        }
+        for (auto it = kMissing.begin(); it != kMissing.end();) {
+            if (affected(*it)) it = kMissing.erase(it);
+            else ++it;
+        }
+        LeaveCriticalSection(&kLock);
+    }
+#endif
+
+    // Read the PCM format and samples from the current file provider.
     static bool Load(const char* apFileName, Entry& akOut)
     {
 #ifdef TES4_SDL
@@ -755,6 +784,7 @@ namespace SoundCache
         std::string k = Key(apFileName);
         size_t uiCap = (size_t)iSoundCacheKB.uValue.i * 1024;
         EnterCriticalSection(&kLock);
+        const unsigned readGeneration = generation;
         if (kMissing.count(k))
         {
             LeaveCriticalSection(&kLock);
@@ -772,7 +802,7 @@ namespace SoundCache
         if (!Load(apFileName, akOut))
         {
             EnterCriticalSection(&kLock);
-            if (kMissing.size() < 4096)
+            if (generation == readGeneration && kMissing.size() < 4096)
                 kMissing.insert(k);
             LeaveCriticalSection(&kLock);
             return false;
@@ -780,7 +810,7 @@ namespace SoundCache
         if (akOut.kData.size() > uiCap / 4)
             return true;   // too big to keep
         EnterCriticalSection(&kLock);
-        if (!kIndex.count(k))
+        if (generation == readGeneration && !kIndex.count(k))
         {
             kLru.push_front(std::make_pair(k, akOut));
             kIndex[k] = kLru.begin();
@@ -842,6 +872,8 @@ UInt16 AudioManager::FillBufferFromWavFile(void** appBuffer, char* apFileName, U
         memcpy(&kWfx, &kWav.kFormat, sizeof(PCMWAVEFORMAT));
         kWfx.cbSize = 0;
         kDesc.lpwfxFormat = &kWfx;
+        if (!uiBytes || !kWfx.nBlockAlign || kWfx.wBitsPerSample < 8 || kWfx.nSamplesPerSec < 1000)
+            return 0;
         UInt16 usDuration = (UInt16)((uiBytes / (kWfx.wBitsPerSample >> 3)) / (kWfx.nSamplesPerSec / 1000));
         if (pDirectSound->CreateSoundBuffer(&kDesc, (IDirectSoundBuffer**)appBuffer, 0) < 0)
         {
@@ -1129,6 +1161,10 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
             }
         }
         (*apSnd)->dwBufferSize = desc.dwBufferBytes;
+#if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
+        // Keep the resolved WAV variant even when debug names are off. The handle owns this string.
+        (*apSnd)->sourceWavPath = dataPath;
+#endif
     }
     if (AudioManager::bUseSoundDebugInfo.uValue.b && !(*apSnd)->GetFileName())
     {
@@ -3558,6 +3594,69 @@ void AudioManager::MediaUpdate()
 void (SendProgramFlowMessage)(const char* fmt, ...);
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
 #else
+#endif
+
+#if defined(TES4_PTR64) && defined(TES4_FPS_UNLOCK) && !defined(__SWITCH__) && !defined(XENON)
+void AudioManager::RefreshModSounds(const std::set<std::string>& changed)
+{
+    SoundCache::Invalidate(changed);
+    if (!pDirectSound || !pSoundList) return;
+    for (auto pos = pSoundList->GetFirstPos(); pos;) {
+        SInt32 id;
+        TESGameSound* sound;
+        pSoundList->GetNext(pos, id, sound);
+        const char* path = sound->sourceWavPath.c_str();
+        if (!*path || !sound->pDSBuffer || !changed.count(NativeMods::AssetKey(path))) continue;
+
+        // Construct the replacement independently. The sound ID, moving-reference registration,
+        // timers and pause/fade flags belong to the existing game sound.
+        TESGameSound* replacement = 0;
+        if (CreateTESGameSound(&replacement, &sound->sourceWavPath[0], sound->uiSoundType, id) || !replacement || !replacement->pDSBuffer) {
+            delete replacement;
+            continue;
+        }
+        auto* old = sound->pDSBuffer;
+        auto* next = replacement->pDSBuffer;
+        DWORD cursor = 0, status = 0, frequency = 0;
+        LONG volume = 0, pan = 0;
+        old->GetCurrentPosition(&cursor, 0);
+        old->GetStatus(&status);
+        if (SUCCEEDED(old->GetVolume(&volume))) next->SetVolume(volume);
+        if (!sound->pDS3DBuffer && SUCCEEDED(old->GetPan(&pan))) next->SetPan(pan);
+        if (sound->iSamplesPerSecond && SUCCEEDED(old->GetFrequency(&frequency)))
+            next->SetFrequency(DWORD(double(frequency) * replacement->iSamplesPerSecond / sound->iSamplesPerSecond));
+        if (sound->pDS3DBuffer && replacement->pDS3DBuffer) {
+            DS3DBUFFER params = {};
+            params.dwSize = sizeof(params);
+            if (SUCCEEDED(sound->pDS3DBuffer->GetAllParameters(&params)))
+                replacement->pDS3DBuffer->SetAllParameters(&params, DS3D_IMMEDIATE);
+        }
+        // Keep relative progress across clips of different lengths, on a PCM sample boundary.
+        WAVEFORMATEX format = {};
+        DWORD resumeAt = 0;
+        if (sound->dwBufferSize && SUCCEEDED(next->GetFormat(&format, sizeof(format), 0)) && format.nBlockAlign) {
+            const DWORD offset = DWORD(uint64_t(cursor) * replacement->dwBufferSize / sound->dwBufferSize);
+            resumeAt = offset - offset % format.nBlockAlign;
+            if (FAILED(next->SetCurrentPosition(resumeAt))) {
+                delete replacement;
+                continue;
+            }
+        }
+        if ((status & DSBSTATUS_PLAYING) && FAILED(next->Play(0, 0, status & DSBSTATUS_LOOPING ? DSBPLAY_LOOPING : 0))) {
+            delete replacement;
+            continue;
+        }
+        old->Stop();
+        std::swap(sound->pDSBuffer, replacement->pDSBuffer);
+        std::swap(sound->pDS3DBuffer, replacement->pDS3DBuffer);
+        sound->dwBufferSize = replacement->dwBufferSize;
+        sound->iDurationInMS = replacement->iDurationInMS;
+        sound->iSamplesPerSecond = replacement->iSamplesPerSecond;
+        rhi::Log("Mods: refreshed WAV %s on sound %d (%u bytes), %s at byte %u", path, id,
+            sound->dwBufferSize, status & DSBSTATUS_PLAYING ? "playing" : "stopped", resumeAt);
+        delete replacement;
+    }
+}
 #endif
 
 // Updates the sound system each frame. A menu that pauses the game (or the caller) mutes the pSoundList and unmutes them

@@ -1,6 +1,6 @@
 # Native mod system progress
 
-**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. File-backed textures can change while their inventory row or scene remains visible. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
+**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. F11 has a two-pane installed-mod browser with package metadata, individual logs, reload and activation controls, and package-owned options for C++ and Luau. The Mods tab also controls asset priority for package files, loose files and BSAs. Closing F11 can refresh visible textures, attached static and miscellaneous meshes, buffered sound effects and five native menu trees in the current session. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
 
 ## Implemented
 
@@ -16,7 +16,7 @@
 | Optional frameworks | A compatible optional provider initializes before its consumer. Missing or rejected optional providers leave the consumer's fallback available. The loader resolves mixed cycles deterministically and preserves required edges. | [Dependency fixtures](../toolchain/tests/native-mods/packages.py) |
 | Package configuration | Each package can read its own sectioned `config.ini`. The journal uses it to turn health-damage logging on or off. | [Example configuration](../sdk/native/examples/journal/config.ini) |
 | Native save data | Each package can read, replace or clear its versioned record in the existing OBSE co-save. Valid records survive missing packages. The loader stages new records until the game confirms a successful load. | [Co-save integration](../src/OBSE/InternalSerialization.cpp) and [SDK lifetimes and format](../sdk/native/README.md#per-save-data) |
-| Asset overrides | A package can supply named assets under its own `assets/` directory. The host indexes enabled art packs and active code packages. F11 stages a global choice between package-first and game-first lookup. The game thread refreshes affected resident file textures after the menu closes. | [Author guide](../sdk/native/README.md#supplying-game-assets), [file lookup](../src/TESShared/FileIO/FileFinder.cpp) and [host regression](../toolchain/tests/native-mods/asset_overrides.cpp) |
+| Asset overrides | A package can supply named assets under its own `assets/` directory. The host indexes enabled art packs and active code packages. F11 stages a global choice between package-first and game-first lookup. The game thread refreshes affected file textures, placed static and miscellaneous meshes, buffered WAVs and supported menu trees after the overlay closes. | [Author guide](../sdk/native/README.md#supplying-game-assets), [file lookup](../src/TESShared/FileIO/FileFinder.cpp) and [host regression](../toolchain/tests/native-mods/asset_overrides.cpp) |
 
 ## Verified
 
@@ -76,10 +76,21 @@ A private ESP changed the equipped Rough Leather Shield's icon to the gold icon 
 
 The visual regression compares screenshot pixels, including the archived icon before and after disabling the package. The CTest fixture separately covers ID tie-breaking, staged edits, reload after adding or deleting files, restart-bound C++ and Luau package activation, failed-package exclusion, and persistence across launches. The game regression needs a portable Windows QA build, the existing apparel-page `F11 Smoke.ess` save, Python with Pillow, and a new output directory large enough for a copy of Data. Run `python -I toolchain/tests/native-mods/asset_game.py <qa-game-directory> <new-test-directory>`. [Visual regression](../toolchain/tests/native-mods/asset_game.py) and [host regression](../toolchain/tests/native-mods/asset_overrides.py)
 
+## Live asset changes on Windows x64
+
+| Owner | What changes while it is in use |
+| --- | --- |
+| Model loader | Drains queued model work, releases attached static and miscellaneous references sharing each affected NIF, drops unused cache entries, and reacquires the models. The test changes the mesh of the same placed lockpick between its stock NIF and the gold coin NIF. |
+| Audio manager | Invalidates matching decoded WAVs and missing-file entries. A successful replacement keeps the existing sound ID and registration, maps the playback cursor to the replacement duration and retains playback settings. A failed replacement leaves the current buffer available. |
+| Native interface | Tracks which prefabs each menu actually read. Inventory, Magic, Stats, main HUD and info HUD can rebuild through their native constructors. The code defers during a mouse press on the affected tree or a fade-out. It restores depth, visibility and a named focus target when available. Missing includes and a mismatched root menu class retain the displayed tree. Modal interactions finish on their existing tree. |
+
+The Windows game regression stages private copies of the player's data. It changes priority in both directions and disables the package with the inventory open. The test reads a marker from the live inventory tree and checks controller focus, the placed reference's ID and model bounds, and the WAV buffer size and advancing playback cursor on the same handle. A shared prefab exercises all five supported menu factories. The same lockpick measured 7.17, 1.94 and 7.17 units in radius as its source changed. The sound kept playing while its buffer changed from 880,000 to 1,144,000 bytes and back. An unavailable prefab left the shield selected in the working inventory. Run `python -I toolchain/tests/native-mods/resident_assets.py <qa-game-directory> <new-test-directory>` with the same QA game and save used for the texture regression. [In-game regression](../toolchain/tests/native-mods/resident_assets.py)
+
 ## Next work
 
-1. **Extend live reload beyond file textures.** Verify queued mesh, sound and menu loads in the game, then define how actively used models, playing sounds and open menu trees release and reacquire their resources. General C++ framework reload also needs explicit callback and service lifetimes.
-2. **Finish platform verification.** Run the desktop SDK and full game on Linux and macOS when available. Linux testing is deferred. For Switch, the bundled interpreter is a candidate because it compiles source to VM bytecode and runs without a JIT or dynamic library. The current Switch build stubs mod startup and dispatch. To enable scripts there, separate package discovery from desktop library loading, root discovery under the port's SD game directory, register built-in services, and test the compiler, memory budget and save lifecycle on hardware. [Switch startup guard](../src/NativeMods/NativeMods.h) and [SD game directory](../src/Port/Switch/Horizon.cpp)
+1. **Extend live asset coverage.** Actor skeletons, equipped or animated models, streamed voice or music, and interaction menus such as dialogue and containers each hold additional runtime state. Exercise those owners independently before advertising live replacement. Exercise spatial audio on a moving reference and menu-specific state such as active spell selection.
+2. **General C++ framework reload.** Define how consumers release service tables and how outstanding callbacks finish before unloading a provider DLL.
+3. **Finish platform verification.** Run the desktop SDK and full game on Linux and macOS when available. Linux testing is deferred. For Switch, the bundled interpreter is a candidate because it compiles source to VM bytecode and runs without a JIT or dynamic library. The current Switch build stubs mod startup and dispatch. To enable scripts there, separate package discovery from desktop library loading, root discovery under the port's SD game directory, register built-in services, and test the compiler, memory budget and save lifecycle on hardware. [Switch startup guard](../src/NativeMods/NativeMods.h) and [SD game directory](../src/Port/Switch/Horizon.cpp)
 
 ## Work log
 
@@ -95,3 +106,4 @@ The visual regression compares screenshot pixels, including the archived icon be
 
 - December 4, 2026 — matched the F11 Mods tab to the Dusklight package browser, added selected-package logs and reload, and exposed package-owned options to both SDKs.
 - December 4, 2026 — added package asset lookup, the F11 priority option and selective file-texture refresh. Verified the package, loose, BSA and missing-file cases against the same visible ESP-selected inventory row on Windows x64.
+- December 4, 2026 — extended live asset priority to placed static and miscellaneous models, buffered WAV effects, and five native menus with tracked prefab dependencies. Added Windows game regressions for replacement, fallback and retained controller focus.
