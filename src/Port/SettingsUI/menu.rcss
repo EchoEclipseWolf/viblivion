@@ -22,12 +22,12 @@ tab {
 }
 tab:selected { color: var(--color-text); border-bottom: 4dp var(--color-accent); }
 tab:hover { color: var(--color-text); background-color: #3c392b; }
-#close {
+.window-close {
     position: absolute; top: 8dp; right: 8dp; width: 48dp; height: 48dp;
-    text-align: center; line-height: 44dp; font-family: Fira Sans; font-size: 28dp;
+    text-align: center; line-height: 44dp; font-family: Fira Sans; font-size: 28dp; font-weight: bold;
     color: rgba(var(--color-text-rgb), 70%); cursor: pointer; border-radius: 6dp;
 }
-#close:hover { color: white; background-color: var(--button-background-hover); }
+.window-close:hover { color: white; background-color: var(--button-background-hover); }
 content { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
 pane {
     display: flex; flex-flow: column; flex: 1 1 0; min-width: 0; min-height: 0;

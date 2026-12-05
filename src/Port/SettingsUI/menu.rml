@@ -1,15 +1,16 @@
 <rml>
 <head><title>Settings</title></head>
 <body>
- <window open>
+ <window id="settings-window" open>
   <tab-bar>
    <tab id="video">Video</tab><tab id="audio">Audio</tab><tab id="mods">Mods</tab>
-   <button id="close" aria-label="Close settings">&#215;</button>
+   <button id="close" class="window-close" aria-label="Close settings">&#215;</button>
   </tab-bar>
   <content>
    <pane id="rows"></pane>
    <pane id="choices"></pane>
   </content>
  </window>
+ <window id="online" open></window>
 </body>
 </rml>

@@ -32,6 +32,7 @@ struct MenuPackage {
 };
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
 std::vector<MenuPackage> MenuPackages();
+unsigned PollCatalog(bool settingsClosed);
 bool RefreshPage(MenuPackage& snapshot);
 bool SetLiveEnabled(const std::string& id, bool enabled, unsigned& refresh);
 bool SetLiveOption(const std::string& id, const std::string& key, int value);
@@ -46,6 +47,7 @@ inline bool SetLiveEnabled(const std::string&, bool, unsigned&) { return false; 
 inline bool SetLiveOption(const std::string&, const std::string&, int) { return false; }
 inline bool PressPageButton(const std::string&, const std::string&) { return false; }
 inline std::vector<MenuPackage> MenuPackages() { return {}; }
+inline unsigned PollCatalog(bool) { return 0; }
 inline unsigned ApplyMenu(const std::vector<MenuPackage>&, bool = true) { return 0; }
 inline std::vector<std::string> PackageLog(const std::string&) { return {}; }
 inline float GameplayScale(uint32_t) { return 1.f; }

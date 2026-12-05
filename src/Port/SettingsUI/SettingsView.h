@@ -38,6 +38,8 @@ struct ModBrowserServices {
     bool (*setLive)(const std::string&, const std::string&, int);
     bool (*press)(const std::string&, const std::string&);
     bool (*setEnabled)(const std::string&, bool) = nullptr;
+    void (*openUrl)(const std::string&) = nullptr;
+    std::string (*clipboard)() = nullptr;
 };
 void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, ModBrowserServices services, bool& preferModAssets);
 bool BackFromModLogs();

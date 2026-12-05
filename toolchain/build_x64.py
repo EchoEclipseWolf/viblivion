@@ -410,6 +410,7 @@ def link_all(units, env, debug=False):
         syslibs += ['dinput8', 'dsound']
     libs.extend(build_cmake_archives(env, Path(ROOT, 'src/Port/SettingsUI'), 'settings-ui', 'SettingsView',
                                      ('SettingsView', 'rmlui', 'freetype')))
+    libs.extend(build_cmake_archives(env, Path(ROOT, 'src/NativeMods/Catalog'), 'mod-catalog', 'VibCatalog', ('VibCatalog',)))
     libs.extend(build_cmake_archives(env, Path(ROOT, 'src/NativeMods/Luau'), 'luau-runtime', 'VibLuau',
                                      ('VibLuau', 'Luau.VM', 'Luau.Compiler', 'Luau.Ast', 'Luau.Bytecode', 'Luau.Common')))
     rsp = os.path.join(OUT, 'link.rsp')

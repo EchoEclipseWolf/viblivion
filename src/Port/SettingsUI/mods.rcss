@@ -38,7 +38,7 @@ mod-log-line { display: block; font-size: 15dp; line-height: 1.35; white-space: 
 
 .browsing-mods tab-bar { flex-basis: 44dp; }
 .browsing-mods tab { line-height: 42dp; }
-.browsing-mods #close { top: 0; height: 40dp; line-height: 40dp; }
+.browsing-mods .window-close { top: 0; height: 40dp; line-height: 40dp; }
 
 .browsing-mods window { background-color: #171710; decorator: horizontal-gradient(#161610 #1d1b14); }
 select-button.mod-option { justify-content: flex-start; }

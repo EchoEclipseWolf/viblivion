@@ -1,6 +1,7 @@
 #pragma once
 #include "SettingsView.h"
 #include <RmlUi/Core.h>
+#include <filesystem>
 
 namespace settingsui { namespace modbrowser {
 void Open(Rml::Element* list, Rml::Element* detail, std::vector<NativeMods::MenuPackage>& packages, ModBrowserServices services, bool& preferModAssets);
@@ -13,5 +14,6 @@ void Click(Rml::Element* target);
 void Navigate(Key key);
 bool Back();
 void Update();
+Texture LoadPng(const std::filesystem::path& path, Rml::Vector2i& size, unsigned maxDimension);
 Texture LoadIcon(const Rml::String& source, Rml::Vector2i& size);
 } }

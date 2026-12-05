@@ -45,6 +45,7 @@ void scanWorldFixture(NativeMods::ActorBatch&);
 bool enemyFixture(uint32_t, uint32_t);
 
 int runDiagnostics();
+int liveCatalog();
 int checkModPage(bool restored);
 
 int editableSystems();
@@ -53,6 +54,7 @@ const NativeMods::RecordHooks& fixtureRecordHooks();
 int main(int argc, char** argv)
 {
     if (argc == 2 && std::strcmp(argv[1], "diagnostic-tools") == 0) return runDiagnostics();
+    if (argc == 2 && std::strcmp(argv[1], "live-catalog") == 0) return liveCatalog();
     if (argc == 2 && std::string(argv[1]) == "editable") return editableSystems();
     const bool queryTest = argc == 2 && std::string(argv[1]).find("query-") == 0;
     NativeMods::Start([](const char* line) { std::puts(line); }, lookup,

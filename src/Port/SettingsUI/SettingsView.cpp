@@ -2,6 +2,7 @@
 #include "../../../sdk/native/include/viblivion_overlay.h"
 #include <map>
 #include "ModBrowser.h"
+#include "OnlineBrowser.h"
 #include "settings_assets.h"
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/StringUtilities.h>
@@ -39,7 +40,7 @@ class Renderer final : public Rml::RenderInterface {
         Draw(mesh.vertices.data(), int(mesh.vertices.size()), mesh.indices.data(), int(mesh.indices.size()), texture);
     }
     void ReleaseGeometry(Rml::CompiledGeometryHandle h) override { delete reinterpret_cast<Mesh*>(h); }
-    Rml::TextureHandle LoadTexture(Rml::Vector2i& size, const Rml::String& source) override { return modbrowser::LoadIcon(source, size); }
+    Rml::TextureHandle LoadTexture(Rml::Vector2i& size, const Rml::String& source) override { return source.find("catalogimg-") != source.npos ? online::Image(source, size) : modbrowser::LoadIcon(source, size); }
     Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> data, Rml::Vector2i size) override {
         return Upload(data.data(), size.x, size.y);
     }
@@ -118,6 +119,7 @@ void Change(int dir)
     if (!item.enabled || item.enabled()) item.change(dir);
 }
 
+ModBrowserServices onlineServices{};
 class Listener final : public Rml::EventListener {
     void ProcessEvent(Rml::Event& e) override {
         if (e.GetId() != Rml::EventId::Click) {
@@ -126,6 +128,13 @@ class Listener final : public Rml::EventListener {
         }
         for (auto* target = e.GetTargetElement(); target; target = target->GetParentNode()) {
             const std::string& id = target->GetId();
+            if (target->HasAttribute("data-online")) {
+                auto command = target->GetAttribute<Rml::String>("data-online", "");
+                if (command == "open") online::Open(target->GetOwnerDocument(), onlineServices);
+                else online::Click(command);
+                return;
+            }
+            if (online::Active()) continue;
             if (id == "video") { action = Action::Video; return; }
             if (id == "audio") { action = Action::Audio; return; }
             if (id == "mods") { action = Action::Mods; return; }
@@ -180,7 +189,7 @@ bool Open()
     if (!initRml()) return false;
     context = Rml::CreateContext("F11", {1280, 720});
     std::string rml = menurml;
-    rml.insert(rml.find("</head>"), std::string("<style>") + themercss + menurcss + modsrcss + "</style>");
+    rml.insert(rml.find("</head>"), std::string("<style>") + themercss + menurcss + modsrcss + onlinercss + "</style>");
     document = context ? context->LoadDocumentFromMemory(rml) : nullptr;
     if (!document) { Close(); return false; }
     rows = document->GetElementById("rows");
@@ -211,7 +220,7 @@ void Close()
     if (!hud) shutdownRml();
 }
 
-bool ModTextKey(unsigned key) { return currentTab == Action::Mods && modbrowser::TextKey(key); }
+bool ModTextKey(unsigned key) { return currentTab == Action::Mods && (online::Active() ? online::Text(key) : modbrowser::TextKey(key)); }
 bool WaitingForKey() { return currentTab == Action::Mods && modbrowser::WaitingForKey(); }
 void BindKey(unsigned chord) { modbrowser::BindKey(chord); }
 bool IsOpen() { return context != nullptr; }
@@ -266,16 +275,18 @@ void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, ModBrowserServ
 #ifdef __SWITCH__
     rows->SetInnerRML("<mod-description>Mod packages are unavailable on this platform.</mod-description>");
 #else
+    onlineServices = services;
     modbrowser::Open(rows, choices, packages, services, preferModAssets);
 #endif
 }
 
-bool BackFromModLogs() { return currentTab == Action::Mods && modbrowser::Back(); }
+bool BackFromModLogs() { return currentTab == Action::Mods && (online::Active() ? online::Back() : modbrowser::Back()); }
 
 void Navigate(Key key)
 {
     if (WaitingForKey()) return;
     if (!document) return;
+    if (online::Active()) { online::Navigate(key); return; }
     if (key == Key::SwitchTab || key == Key::PreviousTab) {
         const Action tabs[] = {Action::Video, Action::Audio, Action::Mods};
         const int index = currentTab == Action::Video ? 0 : currentTab == Action::Audio ? 1 : 2;
@@ -322,7 +333,7 @@ void Resize(int width, int height)
 
 void RefreshValues()
 {
-    if (currentTab == Action::Mods) modbrowser::Update();
+    if (currentTab == Action::Mods) { online::Update(); if (!online::Active()) modbrowser::Update(); }
     for (size_t i = 0; i < items.size(); ++i) {
         auto value = items[i].read();
         if (value != previousValues[i]) {

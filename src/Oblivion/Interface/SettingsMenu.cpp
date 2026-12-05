@@ -2,6 +2,10 @@
 
 #if defined(TES4_PTR64) && !defined(XENON)
 #include <algorithm>
+#if defined(TES4_SDL) && !defined(__SWITCH__)
+#include <SDL_misc.h>
+#include <SDL_clipboard.h>
+#endif
 #include "NativeMods/ModSettings.h"
 #include "NativeMods/Records.h"
 #include "Oblivion/Interface/Menus/InventoryMenu.h"
@@ -74,6 +78,8 @@ void SettingsMenu::QueueRecordRefresh(unsigned fields)
 
 bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
 {
+    Tile* root = Tile::GetMenuByClass(CLASS);
+    RefreshGameplayMenus(NativeMods::PollCatalog(!root));
     // A confirmation or quantity dialog still holds pointers to the selected row.
     if ((pendingRecordFields || pendingBarterRefresh) && !Tile::GetMenuByClass(Interface::eMessageMenu) &&
         !Tile::GetMenuByClass(Interface::eQuantityMenu) && !Tile::GetMenuByClass(CLASS)) {
@@ -93,7 +99,6 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
     }
     Controls* controls = appMain->GetControls();
     bool toggle = controls->GetKeyboardButton(0x57, 1) != 0; // F11, pressed this frame.
-    Tile* root = Tile::GetMenuByClass(CLASS);
     if (root)
     {
         settingsui::SetForeground(ui.GetEnterStackTop() == CLASS);
@@ -200,7 +205,17 @@ void SettingsMenu::SetTab(Tab next)
     ReleaseSource();
     lastTab = tab = next;
     if (tab == Mods) {
-        settingsui::PopulateMods(modEdits, {NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::SetLiveOption, NativeMods::PressPageButton, SetPackageEnabled}, preferModAssets);
+        settingsui::ModBrowserServices browser{NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::SetLiveOption, NativeMods::PressPageButton, SetPackageEnabled};
+#if defined(TES4_SDL) && !defined(__SWITCH__)
+        browser.openUrl = [](const std::string& url) { SDL_OpenURL(url.c_str()); };
+        browser.clipboard = []() {
+            char* value = SDL_GetClipboardText();
+            std::string text = value ? value : "";
+            SDL_free(value);
+            return text;
+        };
+#endif
+        settingsui::PopulateMods(modEdits, browser, preferModAssets);
         return;
     }
     const int id = tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu;

@@ -1,4 +1,5 @@
 #include "ModBrowser.h"
+#include "OnlineBrowser.h"
 #include "../../NativeMods/Shortcuts.h"
 #include "../../NativeMods/ModSettings.h"
 #include <RmlUi/Core/StringUtilities.h>
@@ -21,6 +22,7 @@ int selected = 0, focus = Reload;
 bool editing = false, uppercase = false;
 int paletteKey = 0;
 std::string draft;
+bool onlineFocused = false;
 bool inDetail = false, showingLogs = false, capturing = false;
 std::vector<std::string> lines;
 Clock::time_point nextLogRead;
@@ -60,7 +62,7 @@ std::string meta(const MenuPackage& p, bool card)
 
 void cards()
 {
-    std::string html;
+    std::string html = "<mod-entry id='online-entry' data-online='open'><mod-icon>&#xe2c0;</mod-icon><mod-info><mod-name>Online mods</mod-name><mod-summary>Browse community mods and check for updates.</mod-summary></mod-info></mod-entry>";
     for (size_t i = 0; i < packages->size(); ++i) {
         const auto& p = (*packages)[i];
         const bool chosen = int(i) == selected;
@@ -395,6 +397,8 @@ void Close()
         focusedKind = row.kind;
         focusedTarget = row.target;
     }
+    onlineFocused = false;
+    online::Close();
     capturing = editing = false;
     list = detail = nullptr;
     packages = nullptr;
@@ -420,6 +424,7 @@ void Click(Rml::Element* target)
         finishText(false);
         return;
     }
+    onlineFocused = false;
     if (target->HasAttribute("data-mod")) { selectMod(target->GetAttribute<int>("data-mod", 0)); return; }
     inDetail = true;
     focus = target->GetAttribute<int>("data-control", Reload);
@@ -469,6 +474,18 @@ void Navigate(Key key)
         return;
     }
     if (!inDetail) {
+        if (onlineFocused || (key == Key::Up && selected == 0)) {
+            auto* entry = list->GetElementById("online-entry");
+            if (onlineFocused && (key == Key::Confirm || key == Key::Right)) {
+                online::Open(list->GetOwnerDocument(), browser);
+            } else {
+                onlineFocused = key != Key::Down;
+                entry->SetClass("focused", onlineFocused);
+                list->GetElementById("card-" + std::to_string(selected))->SetClass("focused", !onlineFocused);
+                if (onlineFocused) entry->ScrollIntoView({Rml::ScrollAlignment::Nearest});
+            }
+            return;
+        }
         if (key == Key::Up || key == Key::Down)
             selectMod(std::clamp(selected + (key == Key::Down ? 1 : -1), 0, int(packages->size())));
         else if (key == Key::Confirm || key == Key::Right) { inDetail = true; focus = Reload; updateFocus(); }
@@ -560,15 +577,20 @@ Texture LoadIcon(const Rml::String& source, Rml::Vector2i& size)
     if (index.empty() || index.size() > 7 || index.find_first_not_of("0123456789") != std::string::npos) return 0;
     const auto i = std::stoul(index);
     if (i >= packages->size()) return 0;
-    std::ifstream file(std::filesystem::u8path((*packages)[i].iconPath), std::ios::binary | std::ios::ate);
+    return LoadPng(std::filesystem::u8path((*packages)[i].iconPath), size, 512);
+}
+
+Texture LoadPng(const std::filesystem::path& path, Rml::Vector2i& size, unsigned maxDimension)
+{
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
     auto length = file.tellg();
-    if (length < 33 || length > 1024 * 1024) return 0;
+    if (length < 33 || length > (maxDimension == 512 ? 1 : 4) * 1024 * 1024) return 0;
     std::vector<unsigned char> bytes(static_cast<size_t>(length));
     file.seekg(0);
     if (!file.read(reinterpret_cast<char*>(bytes.data()), length)) return 0;
     unsigned w = 0, h = 0;
     lodepng::State state;
-    if (lodepng_inspect(&w, &h, &state, bytes.data(), bytes.size()) || !w || !h || w > 512 || h > 512) return 0;
+    if (lodepng_inspect(&w, &h, &state, bytes.data(), bytes.size()) || !w || !h || w > maxDimension || h > maxDimension) return 0;
     std::vector<unsigned char> rgba;
     if (lodepng::decode(rgba, w, h, bytes)) return 0;
     for (size_t p = 0; p < rgba.size(); p += 4)

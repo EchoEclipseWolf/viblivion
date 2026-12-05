@@ -6,7 +6,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl gnupg software-properties-common xz-utils file \
-    binutils gcc python3 python3-pip ninja-build nasm pkg-config make \
+    binutils gcc python3 python3-pip ninja-build nasm pkg-config make libcurl4-openssl-dev libssl-dev \
     libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev \
     libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxkbcommon-dev \
     libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libegl1-mesa-dev

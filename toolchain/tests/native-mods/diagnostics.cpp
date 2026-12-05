@@ -131,7 +131,7 @@ void measureScopes(const char* state)
 }
 } // namespace
 
-int runDiagnostics()
+void startDiagnosticHost()
 {
     static const DisplayHooks hooks{
         {inspect, anchor}, project, [] { cards.clear(); }, collect, [](uint32_t key) { return key == chord; },
@@ -153,6 +153,11 @@ int runDiagnostics()
     Start([](const char* s) { std::puts(s); }, nullptr,
           [](uint32_t id, VibActorSnapshot* out) { out->cell_id = 42; return int(id == 0x14); },
           nullptr, scan, nullptr, &hooks);
+}
+
+int runDiagnostics()
+{
+    startDiagnosticHost();
     auto pages = MenuPackages();
     auto reader = std::find_if(pages.begin(), pages.end(), [](const MenuPackage& p) { return p.id == "test.reader"; });
     require(reader != pages.end(), "independent settings provider");

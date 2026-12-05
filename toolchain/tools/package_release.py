@@ -173,6 +173,8 @@ def main():
             notices['sse2neon'] = 'sse2neon/sse2neon.h'
         for notice in ('Luau-LICENSE.txt', 'Lua-LICENSE.txt'):
             shutil.copy2(os.path.join(ROOT, 'src', 'NativeMods', 'Luau', notice), lic)
+        for notice in ('JSON-LICENSE.txt', 'miniz-LICENSE.txt'):
+            shutil.copy2(os.path.join(ROOT, 'src', 'NativeMods', 'Catalog', notice), lic)
         settings = os.path.join(ROOT, 'src', 'Port', 'SettingsUI')
         for notice in glob.glob(os.path.join(settings, '*-LICENSE.txt')):
             shutil.copy2(notice, lic)

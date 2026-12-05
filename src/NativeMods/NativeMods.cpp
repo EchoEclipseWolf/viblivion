@@ -1,5 +1,8 @@
 #include "NativeMods.h"
 #include "Actions.h"
+#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "Catalog/Catalog.h"
+#endif
 class BaseExtraList;
 
 #include <map>
@@ -114,6 +117,7 @@ struct Import {
     uint32_t minMinor;
     bool optional;
     const Package* provider = nullptr;
+    bool operator==(const Import& other) const { return minMinor == other.minMinor && optional == other.optional; }
 };
 
 struct Service {
@@ -1144,6 +1148,10 @@ Providers indexExports()
     for (const auto& ex : engine.exports) providers[ex.first].push_back(&engine);
     for (auto& entry : packages) {
         auto& p = entry.second;
+        if (p.state == State::Active) {
+            for (const auto& ex : p.exports) providers[ex.first].push_back(&p);
+            continue;
+        }
         if (p.state != State::Waiting) continue;
         for (const auto& ex : p.exports) {
             if (engine.exports.count(ex.first)) {
@@ -1159,7 +1167,8 @@ Providers indexExports()
         std::string ids;
         for (const Package* p : owners) ids += " " + p->id;
         for (Package* p : owners)
-            reject(*p, "duplicate providers for " + key.first + "@" + std::to_string(key.second) + ":" + ids);
+            if (p->state != State::Active)
+                reject(*p, "duplicate providers for " + key.first + "@" + std::to_string(key.second) + ":" + ids);
     }
     return providers;
 }
@@ -1201,7 +1210,7 @@ void bindDependencies(Package& p, const Providers& providers, std::set<std::stri
 bool validateRequired(Package& p)
 {
     if (p.state == State::Checking) reject(p, "required dependency cycle");
-    if (p.state != State::Waiting) return p.state == State::Ready;
+    if (p.state != State::Waiting) return p.state == State::Ready || p.state == State::Active;
     p.state = State::Checking;
     for (const auto& id : p.requiredProviders) {
         if (!validateRequired(packages.at(id))) {
@@ -1244,8 +1253,12 @@ void activateDependencies(Package& p)
     }
 }
 
-void resolve()
+void resolve(std::set<std::string>* retryDependencies = nullptr)
 {
+    std::vector<Package*> waiting;
+    if (retryDependencies)
+        for (auto& [id, p] : packages)
+            if (p.state == State::Waiting) waiting.push_back(&p);
     const Providers providers = indexExports();
     std::map<std::string, std::set<std::string>> optional;
     for (auto& entry : packages) bindDependencies(entry.second, providers, optional[entry.first]);
@@ -1256,14 +1269,150 @@ void resolve()
         if (p.state != State::Ready) continue;
         for (const auto& id : optional.at(p.id)) {
             const auto& provider = packages.at(id);
-            if (provider.state != State::Ready) continue;
+            if (provider.state != State::Ready && provider.state != State::Active) continue;
             std::set<std::string> visited;
             if (dependsOn(provider, p.id, visited)) report(p.id, "skipping optional cycle through " + id);
             else p.optionalProviders.insert(id);
         }
     }
+    if (retryDependencies)
+        for (auto* p : waiting)
+            if (p->state == State::Rejected) retryDependencies->insert(p->id);
     for (auto& entry : packages) activateDependencies(entry.second);
 }
+
+unsigned menuTargets(const Package& p)
+{
+    unsigned mask = 0;
+    if (p.actions.count(VIB_ON_SPELL_COST_CALCULATION)) mask |= 1u << VIB_PLAYER_SPELL_COST;
+    if (p.actions.count(VIB_ON_CARRY_CAPACITY)) mask |= 1u << VIB_PLAYER_STRENGTH_CAPACITY;
+    if (p.actions.count(VIB_ON_BARTER_PRICE)) mask |= RefreshBarter;
+    return mask;
+}
+
+enum class Replacement { Applied, Restart, Failed };
+
+Replacement replaceDownload(Package& current, const Package& next)
+{
+    // Keep the same host context and bound services. An ABI change or a running
+    // consumer of this package needs a fresh dependency graph at startup.
+    if (!canReload(current) || pendingCleanup.count(&current) || !current.exports.empty() ||
+        !next.exports.empty() || !current.packageDeps.empty() || !next.packageDeps.empty() ||
+        current.imports != next.imports || current.runtimeImport != next.runtimeImport ||
+        current.assetsOnly != next.assetsOnly || current.modifierOnly != next.modifierOnly ||
+        current.managed != next.managed || current.suspendCallbacks != next.suspendCallbacks)
+        return Replacement::Restart;
+    for (const auto* p : activationOrder)
+        if (p->requiredProviders.count(current.id) || p->optionalProviders.count(current.id)) return Replacement::Restart;
+    auto oldDir = current.directory;
+    auto oldVersion = current.version;
+    current.directory = next.directory;
+    current.version = next.version;
+    std::set<std::string> reloaded;
+    if (!(current.managed ? reloadFramework(current, reloaded) : reload(current))) {
+        current.directory = std::move(oldDir);
+        current.version = oldVersion;
+        return Replacement::Failed;
+    }
+    current.name = next.name;
+    current.author = next.author;
+    current.description = next.description;
+    return Replacement::Applied;
+}
+
+std::string applyDownloads(const std::map<std::string, fs::path>& downloads, unsigned& refresh,
+                           std::set<std::string>& failedReplacements)
+{
+    static std::set<std::string> retryDependencies;
+    auto candidates = downloads;
+    for (const auto& id : retryDependencies) candidates.emplace(id, packages.at(id).directory);
+    std::set<std::string> accepted, fresh;
+    std::string status;
+    auto note = [&](const std::string& id, const std::string& message) {
+        if (!status.empty()) status += "\n";
+        status += id + ": " + message;
+        report(id, message);
+    };
+    for (const auto& [id, directory] : candidates) {
+        Package p;
+        p.directory = directory;
+        std::string error;
+        if (!readManifest(p, error) || p.id != id) {
+            note(id, error.empty() ? "Installed package ID mismatch" : error);
+            if (downloads.count(id)) failedReplacements.insert(id);
+            continue;
+        }
+        auto it = packages.find(id);
+        if (it != packages.end() && !retryDependencies.count(id)) {
+            if (it->second.directory == directory && it->second.state == State::Active) {
+                note(id, "Already loaded");
+                continue;
+            }
+            auto before = menuTargets(it->second);
+            const auto result = replaceDownload(it->second, p);
+            if (result == Replacement::Failed) {
+                failedReplacements.insert(id);
+                note(id, "Update failed. Previous package kept. See the mod log for details.");
+                continue;
+            }
+            if (result == Replacement::Restart) {
+                note(id, "Installed. Restart to switch the loaded package.");
+                continue;
+            }
+            refresh |= before;
+            accepted.insert(id);
+            continue;
+        }
+        const auto& prefs = preferences[id];
+        p.enabled = !prefs.count("enabled") || prefs.at("enabled") != 0;
+        packages.insert_or_assign(id, std::move(p));
+        fresh.insert(id);
+    }
+    retryDependencies.clear();
+    for (const auto& id : fresh) {
+        auto& p = packages.at(id);
+        for (const auto& dep : p.packageDeps) {
+            auto provider = packages.find(dep.first);
+            if (provider == packages.end() || !provider->second.suspendCallbacks) continue;
+            if (provider->second.state == State::Active && !provider->second.enabled) {
+                reject(p, "Restart to bind the disabled provider " + dep.first);
+                break;
+            }
+            provider->second.suspendCallbacks = false;
+        }
+    }
+    for (const auto& id : fresh) {
+        auto& p = packages.at(id);
+        if (p.state == State::Waiting && !p.enabled && !p.liveToggle()) p.state = State::Disabled;
+    }
+    if (!fresh.empty()) resolve(&retryDependencies);
+    for (const auto& id : fresh) {
+        const auto& p = packages.at(id);
+        if (p.state == State::Active) accepted.insert(id);
+        else note(id, p.state == State::Disabled ? "Installed and disabled" : p.reason);
+    }
+    for (const auto& id : accepted) {
+        auto& p = packages.at(id);
+        scanAssets(p);
+        if (p.running()) refresh |= menuTargets(p);
+        note(id, p.running() ? "Active" : "Installed and disabled");
+    }
+    if (!accepted.empty()) {
+        recordsDirty = true;
+        updateFrameListeners();
+        hasListeners.store(!listeners.empty(), std::memory_order_release);
+        publishAssets(accepted);
+        refresh |= updateScales();
+    }
+    return status;
+}
+}
+
+unsigned PollCatalog(bool settingsClosed)
+{
+    if (std::this_thread::get_id() != mainThread || inEvent || inFrame) return 0;
+    ModCatalog::Poll();
+    return settingsClosed ? ModCatalog::ApplyPending(applyDownloads) : 0;
 }
 
 namespace {
@@ -1394,8 +1543,12 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     readPreferences();
     const auto pref = preferences["@host"].find("prefer-mod-assets");
     preferMods = pref == preferences["@host"].end() || pref->second != 0;
+    ModCatalog::Initialize(root.parent_path() / "mod-catalog");
+    const auto managed = ModCatalog::InstalledPaths();
     fs::directory_iterator it(root, ec), end;
-    if (ec == std::errc::no_such_file_or_directory) return;
+    if (ec == std::errc::no_such_file_or_directory) {
+        ec.clear();
+    }
     std::vector<fs::path> dirs;
     while (!ec && it != end) {
         std::error_code entryError;
@@ -1405,6 +1558,9 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     }
     if (ec) { report("discovery", ec.message()); return; }
     std::sort(dirs.begin(), dirs.end());
+    // Managed installations shadow an existing manual copy only after its replacement validates.
+    for (const auto& entry : managed) dirs.insert(dirs.begin(), entry.first);
+    std::set<std::string> managedIds;
     for (const auto& dir : dirs) {
         Package p;
         p.directory = dir;
@@ -1416,6 +1572,10 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
             invalidPackages.back().logKey = name;
             continue;
         }
+        if (auto managedDir = managed.find(dir); managedDir != managed.end()) {
+            if (p.id != managedDir->second) { report(p.id, "installed catalog ID mismatch"); continue; }
+            managedIds.insert(p.id);
+        } else if (managedIds.count(p.id)) continue;
         const auto& prefs = preferences[p.id];
         const auto enabled = prefs.find("enabled");
         p.enabled = enabled == prefs.end() || enabled->second != 0;
@@ -1617,13 +1777,6 @@ std::vector<std::string> PackageLog(const std::string& key)
 
 unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
 {
-    auto menuTargets = [](const Package& p) {
-        unsigned mask = 0;
-        if (p.actions.count(VIB_ON_SPELL_COST_CALCULATION)) mask |= 1u << VIB_PLAYER_SPELL_COST;
-        if (p.actions.count(VIB_ON_CARRY_CAPACITY)) mask |= 1u << VIB_PLAYER_STRENGTH_CAPACITY;
-        if (p.actions.count(VIB_ON_BARTER_PRICE)) mask |= RefreshBarter;
-        return mask;
-    };
     unsigned refresh = 0;
     bool assetsChanged = preferMods != preferModAssets;
     bool dirty = assetsChanged, reloaded = false;
