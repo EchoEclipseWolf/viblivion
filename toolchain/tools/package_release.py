@@ -171,6 +171,8 @@ def main():
         notices = {'volk': 'volk/volk.h', 'VulkanMemoryAllocator': 'vma/vk_mem_alloc.h'}
         if a.platform in ('linux-aarch64', 'macos-arm64'):
             notices['sse2neon'] = 'sse2neon/sse2neon.h'
+        for notice in ('Luau-LICENSE.txt', 'Lua-LICENSE.txt'):
+            shutil.copy2(os.path.join(ROOT, 'src', 'NativeMods', 'Luau', notice), lic)
         settings = os.path.join(ROOT, 'src', 'Port', 'SettingsUI')
         for notice in glob.glob(os.path.join(settings, '*-LICENSE.txt')):
             shutil.copy2(notice, lic)

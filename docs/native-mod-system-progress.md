@@ -1,12 +1,14 @@
 # Native mod system progress
 
-**Current state, December 4, 2026.** The Windows x64 host on `codex/mod-system` supports versioned framework services, live actor snapshots, per-package configuration and per-save data. The combat journal uses the actor service to identify who took damage and read their health. The next milestone is Luau integration. The F11 changes are on `main` at `0754099`.
+**Current state, December 4, 2026.** The Windows x64 game on `codex/mod-system` runs source-only Luau packages alongside C++ mods. Both use the same event, actor, configuration and co-save APIs. The next milestone is package status and enable/disable controls in F11. The F11 menu landed on `main` at `0754099`. Mod work continues in the linked worktree.
 
 ## Implemented
 
 | Area | What works | Evidence |
 | --- | --- | --- |
 | Packages | Discover local `native-mods/<folder>/mod.ini` packages beside the game executable. Read package identities and advertised service exports before initialization. Resolve required and optional service imports by exact major and minimum minor. Reject ambiguous exports and required cycles. | [Host implementation](../src/NativeMods/NativeMods.cpp) and [package tests](../toolchain/tests/native-mods/packages.py) |
+| Script runtimes | A package selects a versioned runtime service. The bundled Luau 0.749 interpreter creates one VM per subject. A native package can also supply a runtime. The subject retains its own package identity and selected service imports. | [Runtime ABI](../sdk/native/include/viblivion_runtime.h) and [implementation](../src/NativeMods/Luau/Runtime.cpp) |
+| Luau authoring | Package-local modules, event callbacks, logging, configuration, form lookup, actor snapshots and co-save records work from source files. Script execution and VM allocations are bounded per package. | [Author guide](../sdk/luau/README.md) and [example](../sdk/luau/examples/combat-journal/res/main.luau) |
 | Framework mods | A C ABI supplies logging, scoped service publication and lookup, form lookup, and event callbacks. A provider owns its table. Consumers declare the service and request a compatible version and table size. A replacement provider can use its own package ID and version. Failed initialization discards registrations. | [Public header](../sdk/native/include/viblivion_mod.h), [framework](../sdk/native/examples/framework/framework.cpp) and [journal add-on](../sdk/native/examples/journal/journal.cpp) |
 | Game integration | The first OBSE frame starts the host. The game dispatches successful save loads, new-game notifications and main-thread health-damage observations. An event handler can resolve an active ESM/ESP filename and local form ID to a copied runtime ID and type. | [Startup and world events](../src/OBSE/obse.cpp) and [health-damage observation](../src/OBSE/EventManager.cpp) |
 | Read-only actor access | Import `viblivion.actors@1.0` and read a live reference during an event. The host copies the name, base ID, parent cell ID and current health. Both required and optional imports use the existing service resolver. | [Actor ABI](../sdk/native/include/viblivion_actors.h), [SDK usage](../sdk/native/README.md#reading-live-actors) and [contract probe](../toolchain/tests/native-mods/actor_probe.cpp) |
@@ -17,6 +19,8 @@
 
 ## Verified
 
+- **Luau in the Windows game.** The source-only journal and the native journal received events together in an isolated profile. Luau reported health 78 for the player and 3 for a spawned rat, matching Oblivion's console. After saving and restarting, Luau recovered visit count 2 and the player's saved health of 78. Its own config suppressed script damage logging while the native journal kept logging. New Game reported visit count 1, health 80 and a zero parent cell at character creation.
+- **Runtime and package tests.** The standalone Windows suites exercise nested relative imports, module caching and cycles, separate VMs, private binary save records, version and runtime-type checks, and a separately compiled C++ runtime. They cover syntax errors, allocation and source limits, an infinite loop at startup, and callback failure or timeout while healthy packages keep receiving events. The MSVC build helper fetched the hash-pinned source from a clean cache and built the interpreter and compiler. The game verification relinked the changed units with existing Debug game objects. [Regression tests](../toolchain/tests/native-mods/luau_packages.py) and [dependency pin](../src/NativeMods/Luau/CMakeLists.txt)
 - **Windows x64 game.** Built the changed host and game translation units with the project's Debug settings and linked them with the existing Debug game objects. Built the framework and journal as separate Release DLLs. A disposable game profile loaded a copy of the F11 test save with its existing ESP list. The original test used package version 1.2 and a package requirement of 1.1. The current journal requires service `example.world@1.1`.
 - **A real framework call.** On save load, the journal read world-entry count 1 from the framework. The framework resolved `Oblivion.esm` local record `0x14`, and the journal logged player form `00000014`, type 50. The existing OBSE `ModAV2` command then triggered a health event with actor `00000014`, attacker `00000000` and amount `-2.00`.
 - **Existing scripts and saves.** The stock OBSE phase-one and phase-two fixtures ran with the new mods active. The game wrote a disposable `.ess` and matching `.obse` file. In the earlier package-qualified test, a fresh process with framework package 2.0 rejected the journal's package requirement of 1.1. The save still loaded, and the existing co-save check recovered the string `obse roundtrip`.
@@ -55,9 +59,9 @@ All eight medians rounded to 16.67 ms. With the DLLs active, the 95th percentile
 
 ## Next work
 
-1. **Integrate Luau.** Build a script runtime over the validated host services. Define module imports, resource limits, error handling and lifecycle tests. For Switch, evaluate a bundled runtime or statically linked providers.
-2. **Integrate mod management and assets.** Add F11 package status and enable/disable controls, define asset override precedence and test it against loose files and BSAs. Live reload will need defined callback, service and resource lifetimes before it can be enabled.
-3. **Finish desktop verification.** Run the SDK suite and full game on Linux and macOS when those environments are available. Linux testing is deferred.
+1. **Show and manage installed packages in F11.** Expose package ID, version, runtime, active or rejected status and the reason. Persist enable/disable choices for the next launch and test their interaction with dependencies.
+2. **Integrate asset overrides.** Define precedence against loose files and BSAs. Live reload will also need explicit callback, service and resource lifetimes.
+3. **Finish platform verification.** Run the desktop SDK and full game on Linux and macOS when available. Linux testing is deferred. For Switch, the bundled interpreter is a candidate because it compiles source to VM bytecode and runs without a JIT or dynamic library. The current Switch build stubs mod startup and dispatch. To enable scripts there, separate package discovery from desktop library loading, root discovery under the port's SD game directory, register built-in services, and test the compiler, memory budget and save lifecycle on hardware. [Switch startup guard](../src/NativeMods/NativeMods.h) and [SD game directory](../src/Port/Switch/Horizon.cpp)
 
 ## Work log
 
@@ -67,3 +71,4 @@ All eight medians rounded to 16.67 ms. With the DLLs active, the 95th percentile
 - December 4, 2026 — implemented the Windows author SDK milestone on the feature branch and exercised the new-game, ESP reorder and frame-time checks.
 - December 4, 2026 — switched native framework dependencies to service IDs and versions while retaining the package-qualified ABI. Re-ran the Windows SDK suite, real provider swap, incompatible-major case, co-save fixtures, New Game, OBSE scripts, ESP-order and frame-time checks.
 - December 4, 2026 — added and verified the first built-in game service. The combat journal reads actor snapshots through the same versioned import API used for community frameworks.
+- December 4, 2026 — bundled Luau, added runtime delegation and shipped a source-only combat journal example. Verified it beside the C++ journal through damage, save, reload and New Game on Windows.

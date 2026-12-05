@@ -48,8 +48,11 @@ void FinishLoad(bool success)
 }
 
 #if defined(TES4_PTR64) && !defined(__SWITCH__)
+#include "Luau/Runtime.h"
 #include <algorithm>
+#include <memory>
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -102,18 +105,22 @@ struct Package {
     std::map<std::string, Dependency> packageDeps; // ABI 1 package-qualified imports
     std::map<ServiceKey, Import> imports;
     std::map<ServiceKey, uint32_t> exports;
+    std::set<ServiceKey> runtimeExports;
+    ServiceKey runtimeImport;
+    const VibRuntimeService* runtime = nullptr;
     std::set<std::string> requiredProviders, optionalProviders;
     std::map<std::pair<std::string, std::string>, std::string> config;
     State state = State::Waiting;
     VibHost host{};
     VibCallbacks callbacks{};
     std::map<ServiceKey, Service> services;
+    std::unique_ptr<void, void (VIB_MOD_CALL *)(void*)> instance{nullptr, nullptr};
 };
 
 // Host services are already active when package dependency ordering begins.
 Package engine;
 std::map<std::string, Package> packages;
-std::vector<void (VIB_MOD_CALL *)(const VibEvent*)> listeners;
+std::vector<Package*> listeners;
 std::atomic<bool> hasListeners{false};
 std::thread::id mainThread;
 thread_local bool inEvent = false;
@@ -174,7 +181,15 @@ bool readManifest(Package& p, std::string& error)
             Version wanted;
             if (at != std::string::npos && validId(name) && version(value.substr(at + 1), wanted)) {
                 const ServiceKey service{name, wanted.major};
-                if (key == "provides" && p.exports.emplace(service, wanted.minor).second) continue;
+                if (key == "runtime" && p.runtimeImport.first.empty() &&
+                    p.imports.emplace(service, Import{wanted.minor, false}).second) {
+                    p.runtimeImport = service;
+                    continue;
+                }
+                if ((key == "provides" || key == "provides_runtime") && p.exports.emplace(service, wanted.minor).second) {
+                    if (key == "provides_runtime") p.runtimeExports.insert(service);
+                    continue;
+                }
                 if ((key == "requires_service" || key == "optional_service") &&
                     p.imports.emplace(service, Import{wanted.minor, key == "optional_service"}).second) continue;
                 if ((key == "requires" || key == "optional") &&
@@ -185,6 +200,14 @@ bool readManifest(Package& p, std::string& error)
         return false;
     }
     if (file.bad() || p.id.empty() || !hasVersion) { error = "mod.ini needs a readable id and version"; return false; }
+    if (!p.runtimeImport.first.empty()) {
+        if (!p.exports.empty()) { error = "script packages cannot export native tables"; return false; }
+        for (const char* binary : {"windows-x64.dll", "linux-x64.so", "linux-arm64.so", "macos-x64.dylib", "macos-arm64.dylib"}) {
+            std::error_code ec;
+            if (fs::exists(p.directory / binary, ec)) { error = "runtime package also contains a native binary"; return false; }
+            if (ec) { error = "cannot inspect runtime package: " + ec.message(); return false; }
+        }
+    }
     return true;
 }
 
@@ -369,12 +392,25 @@ void activate(Package& p)
 {
     std::string error;
     if (!readConfig(p, error)) { reject(p, error); return; }
-    auto init = entryPoint(p, error);
-    if (!init) { reject(p, error); return; }
     p.state = State::Loading;
     p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup, getConfig, getSaveData, setSaveData, importService};
-    p.callbacks.size = sizeof(VibCallbacks);
-    if (!init(&p.host, &p.callbacks)) { reject(p, "initialization failed"); return; }
+    if (!p.runtimeImport.first.empty()) {
+        const auto& key = p.runtimeImport;
+        const Package* provider = p.imports.at(key).provider;
+        if (!provider || !provider->runtimeExports.count(key)) { reject(p, "service is not a script runtime"); return; }
+        p.runtime = static_cast<const VibRuntimeService*>(importService(&p, key.first.c_str(), key.second, 0, sizeof(VibRuntimeService)));
+        if (!p.runtime || !p.runtime->create || !p.runtime->on_event || !p.runtime->destroy) {
+            reject(p, "incompatible runtime table"); return;
+        }
+        void* instance = p.runtime->create(&p.host, (p.directory / "res").u8string().c_str());
+        if (!instance) { reject(p, "script initialization failed"); return; }
+        p.instance = decltype(p.instance)(instance, p.runtime->destroy);
+    } else {
+        auto init = entryPoint(p, error);
+        if (!init) { reject(p, error); return; }
+        p.callbacks.size = sizeof(VibCallbacks);
+        if (!init(&p.host, &p.callbacks)) { reject(p, "initialization failed"); return; }
+    }
     for (const auto& [key, minor] : p.exports) {
         const auto actual = p.services.find(key);
         if (actual == p.services.end() || actual->second.minor != minor) {
@@ -383,7 +419,7 @@ void activate(Package& p)
         }
     }
     p.state = State::Active;
-    if (p.callbacks.on_event) listeners.push_back(p.callbacks.on_event);
+    if (p.callbacks.on_event || p.instance) listeners.push_back(&p);
     report(p.id, "active " + p.version.text());
 }
 
@@ -519,12 +555,16 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
     writeLog = log;
     lookupForm = formLookup;
     readGameActor = actorLookup;
+    const ServiceKey luau{"viblivion.luau", 1};
+    engine.runtimeExports.insert(luau);
+    engine.exports.emplace(luau, 0);
+    engine.services.emplace(luau, Service{0, LuauRuntime(), sizeof(VibRuntimeService)});
+    engine.state = State::Active;
     if (readGameActor) {
         static const VibActorService actors{readActor};
         const ServiceKey key{VIB_ACTORS_SERVICE_ID, 1};
         engine.exports.emplace(key, 0);
         engine.services.emplace(key, Service{0, &actors, sizeof(actors)});
-        engine.state = State::Active;
     }
     mainThread = std::this_thread::get_id();
     auto root = modsDirectory();
@@ -552,6 +592,11 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup)
             reject(inserted.first->second, "duplicate id in " + inserted.first->second.directory.filename().u8string() + " and " + dir.filename().u8string());
     }
     resolve();
+    // Release script instances while their subject and provider contexts are still alive.
+    std::atexit([] {
+        hasListeners.store(false, std::memory_order_release);
+        for (auto it = listeners.rbegin(); it != listeners.rend(); ++it) (*it)->instance.reset();
+    });
     hasListeners.store(!listeners.empty(), std::memory_order_release);
 }
 
@@ -560,7 +605,13 @@ void Dispatch(const VibEvent& event)
     if (!hasListeners.load(std::memory_order_acquire) || std::this_thread::get_id() != mainThread) return;
     const bool outer = inEvent;
     inEvent = true;
-    for (auto callback : listeners) callback(&event);
+    for (Package* p : listeners) {
+        if (p->callbacks.on_event) p->callbacks.on_event(&event);
+        else if (p->instance && !p->runtime->on_event(p->instance.get(), &event)) {
+            p->instance.reset();
+            reject(*p, "script callbacks disabled for this session");
+        }
+    }
     inEvent = outer;
 }
 }

@@ -235,6 +235,10 @@ else()
     add_executable(Oblivion ${Oblivion_SOURCES})
 endif()
 tes4_target(Oblivion)
+if(NOT NX)
+    add_subdirectory(src/NativeMods/Luau)
+    target_link_libraries(Oblivion PRIVATE VibLuau)
+endif()
 
 if(WIN32)
     target_link_libraries(Oblivion PRIVATE ${TES4_LIBS}

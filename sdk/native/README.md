@@ -41,6 +41,12 @@ The host reads these declarations before opening the modules so it can order the
 
 The host looks in that same directory for `windows-x64.dll`, `linux-x64.so`, `linux-arm64.so`, `macos-x64.dylib` or `macos-arm64.dylib` according to the running target. Windows x64 has been exercised in-game. The progress document records platform verification.
 
+## Script runtime providers
+
+A script package selects a service with `runtime = viblivion.luau@1.0`. This declaration creates a required, versioned dependency. A native provider for another runtime advertises `provides_runtime = <service-id>@<major>.<minor>` and publishes a `VibRuntimeService` table through the usual native initializer. The loader checks the runtime declaration and table size before calling it. Package either a script entry point or a platform native library per package.
+
+The host calls `create` once per subject with that subject's `VibHost` and a UTF-8 resource directory valid for the call. A successful provider returns an opaque instance. It receives events in dependency order and returns zero on failure. The host releases failed instances immediately and releases surviving ones in reverse activation order on orderly shutdown. Runtime providers should retain their function tables until process exit. [Runtime ABI](include/viblivion_runtime.h), [independent provider test](../../toolchain/tests/native-mods/test_runtime.cpp) and [Luau author guide](../luau/README.md)
+
 ## Host and service contracts
 
 - Build against [viblivion_mod.h](include/viblivion_mod.h) and export `viblivion_mod_init_v1` with C linkage. Check the ABI and structure sizes before using the host. Return nonzero when initialization succeeds. A zero return discards the package's publications and event callback and blocks its dependents.

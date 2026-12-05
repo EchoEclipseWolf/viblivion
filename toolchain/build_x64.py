@@ -212,7 +212,7 @@ def run(cmd, env, cwd=None):
 
 def clean_outputs():
     # Runtime dependencies and local test installations can also live under OUT.
-    dirs = [name for name, _, _ in projects()] + ['RHI', 'lib', 'settings-ui', 'shader_precompile', 'VkShaders']
+    dirs = [name for name, _, _ in projects()] + ['RHI', 'lib', 'settings-ui', 'luau-runtime', 'shader_precompile', 'VkShaders']
     for name in dirs:
         folder = Path(OUT, name)
         if folder.is_dir():
@@ -358,9 +358,8 @@ def precompile_shaders(env):
     open(stamp, 'w').write(key)
 
 
-def build_settings_ui(env):
-    source = Path(ROOT, 'src', 'Port', 'SettingsUI')
-    build = Path(OUT, 'settings-ui')
+def build_cmake_archives(env, source, build_name, target, libraries):
+    build = Path(OUT, build_name)
     archives = build / 'lib'
     vs_cmake = Path(env['VSINSTALLDIR'], 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake')
     path = env.get('Path') or env.get('PATH')
@@ -369,10 +368,11 @@ def build_settings_ui(env):
     if not (build / 'build.ninja').is_file():
         subprocess.run([cmake, '-S', source, '-B', build, '-G', 'Ninja',
                         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_TRY_COMPILE_CONFIGURATION=Release',
+                        '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
                         '-DCMAKE_MAKE_PROGRAM=' + ninja, '-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=' + str(archives)],
                        env=env, check=True)
-    subprocess.run([cmake, '--build', build, '--target', 'SettingsView'], env=env, check=True)
-    return [archives / name for name in ('SettingsView.lib', 'rmlui.lib', 'freetype.lib')]
+    subprocess.run([cmake, '--build', build, '--target', target], env=env, check=True)
+    return [archives / (name + '.lib') for name in libraries]
 
 
 def link_all(units, env, debug=False):
@@ -408,7 +408,10 @@ def link_all(units, env, debug=False):
         syslibs.append('delayimp')
     else:
         syslibs += ['dinput8', 'dsound']
-    libs.extend(build_settings_ui(env))
+    libs.extend(build_cmake_archives(env, Path(ROOT, 'src/Port/SettingsUI'), 'settings-ui', 'SettingsView',
+                                     ('SettingsView', 'rmlui', 'freetype')))
+    libs.extend(build_cmake_archives(env, Path(ROOT, 'src/NativeMods/Luau'), 'luau-runtime', 'VibLuau',
+                                     ('VibLuau', 'Luau.VM', 'Luau.Compiler', 'Luau.Ast', 'Luau.Bytecode', 'Luau.Common')))
     rsp = os.path.join(OUT, 'link.rsp')
     open(rsp, 'w').write('\n'.join([f'"{o}"' for o in byproj.get('Oblivion', [])] + [f'"{l}"' for l in libs] +
                                     [l + '.lib' for l in syslibs] +
