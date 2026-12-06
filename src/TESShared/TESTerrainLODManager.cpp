@@ -228,6 +228,7 @@
 #include "TESShared/TESSaveLoadGame.h"
 #include "TESShared/TESScript.h"
 #include "TESShared/TESTerrainLODQuad.h"
+#include "TESShared/PluginAssetID.h"
 #include "TESShared/TESTopic.h"
 #include "TESShared/TESTopicInfo.h"
 #include "TESShared/TESWater.h"
@@ -550,7 +551,7 @@ void TESTerrainLODManager::ScanForLOD()
     {
         for (SInt32 y = -iRange; y < iRange; y++)
         {
-            sfileName.SPrintF(".\\Data\\Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", pWorldSpace->GetFormID(), x << 5, y << 5, 32);
+            sfileName.SPrintF(".\\Data\\Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", PluginAssetID::ForTerrainTile(*pWorldSpace, x * 32, y * 32), x * 32, y * 32, 32);
             FileFinder::FILE_LOCATION location = FileFinder::pFinder ? FileFinder::pFinder->Exist(sfileName.m_data, 0, 0, 0xFFFFFFFF) : FileFinder::NOTFOUND;
             if (location == FileFinder::NOTFOUND)
                 continue;

@@ -1400,8 +1400,7 @@ void TESForm::FreeFormBuffer()
 // <Modified from original>
 bool TESForm::FormIDMatchesWithoutIndex(UInt32 aiID) const
 {
-    // Group labels still contain the file-relative ID read from disk.
-    return PluginFormID::Decode(iFormID).local == (aiID & PluginFormID::LocalMask);
+    return iFormID == aiID; // ReadFormHeader resolves form-valued group labels.
 }
 
 // Name & args src: OR PDB.

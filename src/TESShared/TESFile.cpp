@@ -26,6 +26,78 @@
 #include <windows.h>
 #include "BSShared/BSArchive.h"
 #include "Oblivion/Misc/Main.h"
+#ifndef XENON
+#include <atomic>
+
+namespace
+{
+    // TES records keep a logical cursor for later cell, dialogue and landscape reads.
+    // Each loading thread needs only one physical plugin file, even for nested reads.
+    struct PluginInput
+    {
+        FILE* file = nullptr;
+        uint64_t reader = 0;
+        UInt32 position = 0;
+        ~PluginInput() { Close(); }
+        void Close()
+        {
+            if (file) fclose(file);
+            file = nullptr;
+            reader = 0;
+        }
+    };
+    thread_local PluginInput pluginInput;
+    std::atomic<uint64_t> nextReader{0};
+
+    class PluginReadStream final : public BSFile
+    {
+        const uint64_t reader = ++nextReader;
+    public:
+        PluginReadStream(const char* path, UInt32 bufferSize) : BSFile(path, READ_ONLY, bufferSize, false) {}
+        ~PluginReadStream() override { Suspend(); }
+        void Suspend()
+        {
+            if (pluginInput.reader == reader) pluginInput.Close();
+        }
+        bool Open(bool, bool) override
+        {
+            if (pluginInput.reader == reader) return true;
+            pluginInput.Close();
+            FILE* file = fopen(pFileName, "rb");
+            if (!file) return m_bGood = false;
+            if (m_uiBufferAllocSize) setvbuf(file, nullptr, _IOFBF, m_uiBufferAllocSize);
+            const auto size = _fseeki64(file, 0, SEEK_END) ? -1 : _ftelli64(file);
+            if (size < 0 || size > UINT32_MAX)
+            {
+                fclose(file);
+                return m_bGood = false;
+            }
+            iFileSize = static_cast<UInt32>(size);
+            pluginInput.file = file;
+            pluginInput.reader = reader;
+            pluginInput.position = iFileSize;
+            return m_bGood = true;
+        }
+        UInt32 GetSize() override { return iFileSize; }
+        void Seek(SInt32 offset, SInt32 origin) override
+        {
+            if (origin == SEEK_SET) iTrueFilePos = offset;
+            else if (origin == SEEK_CUR) iTrueFilePos += offset;
+            else if (origin == SEEK_END) iTrueFilePos = iFileSize + offset;
+        }
+        UInt32 ReadF(void* buffer, UInt32 bytes) override
+        {
+            if (!Open(false, false)) return 0;
+            if (pluginInput.position != iTrueFilePos && _fseeki64(pluginInput.file, iTrueFilePos, SEEK_SET))
+                return 0;
+            UInt32 count = static_cast<UInt32>(fread(buffer, 1, bytes, pluginInput.file));
+            iTrueFilePos += count;
+            pluginInput.position = iTrueFilePos;
+            return count;
+        }
+    };
+}
+#endif
 
 #ifndef __clang__   // folded in LinkFixes.cpp; clang instantiates the primary
 template <>
@@ -191,6 +263,36 @@ TESFile* TESFile::GetIndexFile(UInt32 index)
         return m_pMasterPtrs[index - 1];
     }
     return 0;
+}
+
+// ESP IDs use an index into this file's MAST list. Its own records follow the masters.
+bool TESFile::GetFileFormID(UInt32 id, UInt32& result)
+{
+    if (!id || TESForm::IsDefaultForm(id) || cCompileIndex == PluginFormID::Created)
+    {
+        result = id;
+        return true;
+    }
+    auto key = PluginFormID::Decode(id);
+    if (key.slot == PluginFormID::Invalid || key.slot == PluginFormID::Created) return false;
+    UInt32 ordinal = iMasterCount;
+    if (key.slot != cCompileIndex)
+    {
+        for (ordinal = 0; ordinal < iMasterCount; ++ordinal)
+        {
+            TESFile* master = GetIndexFile(ordinal + 1);
+            if (master && master->GetCompileIndex() == key.slot) break;
+        }
+        if (ordinal == iMasterCount) return false;
+    }
+    if (ordinal > 0xff) return false;
+    result = (ordinal << 24) | key.local;
+    return true;
+}
+
+static bool HasFormIDLabel(UInt32 group)
+{
+    return group == 1 || (group >= 6 && group <= 10);
 }
 
 // Name & args & locals src: OR PDB.
@@ -631,6 +733,7 @@ TESFile::TESFile(const char* ppath, const char* pfilename, NiFile::OpenMode acce
 TESFile::~TESFile()
 {
     CloseTES();
+    ReleaseFileStream();
     for (BSSimpleList<char*>* pMList = &listMasters; pMList; pMList = pMList->m_pkNext)
     {
         if (pMList->m_item)
@@ -660,7 +763,12 @@ void TESFile::ReleaseFileStream()
 bool TESFile::CloseTES()
 {
     if (pDataHandler && !pDataHandler->GetClearingData())
+    {
+#ifndef XENON
+        if (auto* input = dynamic_cast<PluginReadStream*>(m_pFile)) input->Suspend();
+#endif
         return true;
+    }
     CloseAllOpenGroups();
     ReleaseFileStream();
     if (pDecompressedFormBuffer)
@@ -767,7 +875,7 @@ bool TESFile::ReadFormHeader()
         return false;
     FORM* header = &m_currentform;
     UInt32 read = ReadHeaderBytes(m_pFile, header, 0x14);
-    if (!read)
+    if (read != sizeof(FORM))
     {
         memset(header, 0, sizeof(FORM));
         return false;
@@ -775,6 +883,14 @@ bool TESFile::ReadFormHeader()
     UInt32 type = header->form;
     if (cCompileIndex == PluginFormID::Created) return true;
     if (type == formEnumString[TES4_ID].iFormString) return true;
+    if (type == formEnumString[GRUP_ID].iFormString && HasFormIDLabel(header->iFormID) &&
+        cCompileIndex != PluginFormID::Invalid)
+    {
+        UInt32 label = header->flags;
+        TESFile* master = m_pMasterPtrs ? GetIndexFile((label >> 24) + 1) : nullptr;
+        if (label > 0x7ff)
+            header->flags = PluginFormID::Encode(master ? master->GetCompileIndex() : cCompileIndex, label & PluginFormID::LocalMask);
+    }
     if (type == formEnumString[2].iFormString || type == formEnumString[68].iFormString)
         return true;
     TESFile* pMaster = 0;
@@ -1083,6 +1199,10 @@ bool TESFile::OpenTES(const char* ppath, const char* pfilename, NiFile::OpenMode
     lstrcpyA(this->m_Path, ppath);
     lstrcatA(szFilename, pfilename);
     lstrcpyA(this->m_Filename, pfilename);
+#ifndef XENON
+    if (accessmode != NiFile::READ_ONLY && dynamic_cast<PluginReadStream*>(m_pFile))
+        ReleaseFileStream();
+#endif
     if (!m_pFile)
     {
         WIN32_FIND_DATAA findData;
@@ -1120,7 +1240,12 @@ bool TESFile::OpenTES(const char* ppath, const char* pfilename, NiFile::OpenMode
             m_Flags |= 2;
             memcpy(&m_FileInfo, &findData, sizeof(findData));
         }
-        m_pFile = new BSFile(szFilename, (NiFile::OpenMode)accessmode, m_uiBufferAllocSize, false);
+#ifndef XENON
+        if (accessmode == NiFile::READ_ONLY)
+            m_pFile = new PluginReadStream(szFilename, m_uiBufferAllocSize);
+        else
+#endif
+            m_pFile = new BSFile(szFilename, accessmode, m_uiBufferAllocSize, false);
         if (!m_pFile)
             return false;
         m_pFile->Open(true, false);
@@ -1135,9 +1260,16 @@ bool TESFile::OpenTES(const char* ppath, const char* pfilename, NiFile::OpenMode
                 m_lastError = TES_ERROR_FILE_OPEN;
                 break;
             }
+            ReleaseFileStream();
             return false;
         }
     }
+#ifndef XENON
+    else if (auto* input = dynamic_cast<PluginReadStream*>(m_pFile))
+    {
+        if (!input->Open(true, false)) return false;
+    }
+#endif
     m_filesize = m_pFile->GetSize();
     TESRewind(accessmode == 0);
     return true;

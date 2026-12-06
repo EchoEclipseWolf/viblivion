@@ -265,6 +265,7 @@
 #include "TESShared/TESContainer.h"
 #include "TESShared/TESCreature.h"
 #include "TESShared/TESDataHandler.h"
+#include "TESShared/PluginAssetID.h"
 #include "TESShared/TESDescription.h"
 #include "TESShared/TESEffectShader.h"
 #include "TESShared/TESEnchantableForm.h"
@@ -6419,12 +6420,13 @@ bool TESObjectCELL::LoadDistant3DFromExternalFile(BSFile* apFile, NiTPointerMap<
 				{
 					UInt32 iformID = 0;
 					TESBoundObject* pbaseobject = 0;
-					if (apFile->NiBinaryStream::Read(&iformID, 4) != 4 || !iformID
-						|| !(pbaseobject = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(iformID))))
-						bfailed = true;
+					if (apFile->NiBinaryStream::Read(&iformID, 4) != 4) { bfailed = true; break; }
+					if (iformID)
+						pbaseobject = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(PluginAssetID::FromDistantLOD(iformID)));
 					UInt32 icount = 0;
-					if (apFile->NiBinaryStream::Read(&icount, 4) != 4)
-						bfailed = true;
+					if (apFile->NiBinaryStream::Read(&icount, 4) != 4 ||
+					    apFile->Tell() > apFile->GetFileSize() || icount > (apFile->GetFileSize() - apFile->Tell()) / 28)
+					{ bfailed = true; break; }
 					bool bWanted;
 					if ((pbaseobject ? pbaseobject->GetFormType() : NO_FORM) == TREE_ID)
 						bWanted = aiWhatToLoad == GridDistant::LOAD_BOTH || aiWhatToLoad == GridDistant::LOAD_TREES;

@@ -421,6 +421,10 @@
 				>
 			</File>
 			<File
+				RelativePath="TESShared\PluginAssetID.cpp"
+				>
+			</File>
+			<File
 				RelativePath="TESShared\PluginFormID.cpp"
 				>
 			</File>

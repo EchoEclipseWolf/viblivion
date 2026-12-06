@@ -24,6 +24,7 @@
 #include "TESShared/TES.h"
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESTerrainLODQuad.h"
+#include "TESShared/PluginAssetID.h"
 #include "TESShared/TESWorldSpace.h"
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
@@ -141,7 +142,7 @@ bool TESTerrainLODQuad::BuildMesh()
         eLoadStatus = TQLS_LOADING;
         if (!spLoadTask)
         {
-            spLoadTask = new TerrainLODQuadLoadTask(GetWorldSpace()->GetFormID(),
+            spLoadTask = new TerrainLODQuadLoadTask(PluginAssetID::ForTerrainTile(*GetWorldSpace(), pQuadRoot->GetXCoord() * 32, pQuadRoot->GetYCoord() * 32),
                 (SInt32)pQuadRoot->GetXCoord() << 5, (SInt32)pQuadRoot->GetYCoord() << 5);
             BackgroundTaskManager::Get()->AddTask(spLoadTask);
         }
@@ -158,7 +159,7 @@ bool TESTerrainLODQuad::BuildMesh()
     if (eLoadStatus == TQLS_FREE)
     {
         // the model loader flush builds the quad in place
-        SInt32 iWorldSpace = GetWorldSpace()->GetFormID();
+        SInt32 iWorldSpace = PluginAssetID::ForTerrainTile(*GetWorldSpace(), pQuadRoot->GetXCoord() * 32, pQuadRoot->GetYCoord() * 32);
         SInt32 iX = pQuadRoot->GetXCoord() << 5;
         SInt32 iY = pQuadRoot->GetYCoord() << 5;
         NiPointer<NiTexture> spDiffuse;
@@ -231,7 +232,7 @@ bool TESTerrainLODQuad::BuildMesh()
     {
         eLoadStatus = TQLS_LOADING;
         TerrainLODQuadLoadTask* pTask = new TerrainLODQuadLoadTask(this,
-            GetWorldSpace()->GetFormID(),
+            PluginAssetID::ForTerrainTile(*GetWorldSpace(), pQuadRoot->GetXCoord() * 32, pQuadRoot->GetYCoord() * 32),
             (SInt32)pQuadRoot->GetXCoord() << 5, (SInt32)pQuadRoot->GetYCoord() << 5);
         spLoadTask = pTask;
         spLoadTask->QueueMe();
@@ -544,7 +545,7 @@ SInt32 TESTerrainLODQuad::SelectMeshes(NiNode* apParentNode, float afDistance, N
     BSStringT<char> sMeshFileName;
     BSStringT<char> sDiffuseFileName;
     BSStringT<char> sNormalFileName;
-    SInt32 iWorldSpace = GetWorldSpace()->GetFormID();
+    SInt32 iWorldSpace = PluginAssetID::ForTerrainTile(*GetWorldSpace(), pQuadRoot->GetXCoord() * 32, pQuadRoot->GetYCoord() * 32);
     SInt32 iX = pQuadRoot->GetXCoord() << 5;
     SInt32 iY = pQuadRoot->GetYCoord() << 5;
     sMeshFileName.SPrintF("Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", iWorldSpace, iX, iY, 32);

@@ -182,6 +182,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0044FD60 XB1.2.1 ? PC1.2 0x0044FF40 PC1.1 0x0044A5E0 PC1.0 0x0044A750 XB1.0 ?.
     TESFile* GetIndexFile(UInt32 index);
+    bool GetFileFormID(UInt32 runtimeID, UInt32& fileID);
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004504B0 XB1.2.1 0x82172418 PC1.2 0x00450670 PC1.1 0x0044AD20 PC1.0 0x0044AE90 XB1.0 ?.
     bool IsFileVersionTooHigh();
