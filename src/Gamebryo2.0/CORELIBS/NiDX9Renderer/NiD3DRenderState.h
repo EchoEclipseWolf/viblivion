@@ -173,6 +173,18 @@ public:
     virtual UInt32 GetTextureStageState(UInt32 stage, UInt32 state);
     virtual void SetSamplerState(UInt32 sampler, UInt32 state, UInt32 value, bool save = false) = 0;
     virtual UInt32 GetSamplerState(UInt32 sampler, UInt32 state) = 0;
+#ifdef TES4_FPS_UNLOCK
+    // Stage groups (NiD3DTextureStageGroup.cpp): whether a stage state or sampler state (by its settings index) already
+    // holds a value, without the setter's virtual call. The setters change nothing in that case.
+    bool QTextureStageStateIs(UInt32 stage, UInt32 mapped, UInt32 value) const
+    {
+        return stage < 16 && mapped < 8 && m_akTextureStageStateSettings[stage][mapped].m_uiCurrValue == value;
+    }
+    bool QSamplerStateIs(UInt32 sampler, UInt32 mapped, UInt32 value) const
+    {
+        return sampler < 16 && mapped < 5 && m_akSamplerStateSettings[sampler][mapped].m_uiCurrValue == value;
+    }
+#endif
     // Name src: inferred
     virtual void RestoreSamplerState(UInt32 sampler, UInt32 state) = 0;
     // Name src: Gamebryo 1.2.2.6.

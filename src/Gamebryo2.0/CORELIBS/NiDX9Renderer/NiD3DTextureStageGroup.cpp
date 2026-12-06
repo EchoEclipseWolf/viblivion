@@ -238,6 +238,24 @@ UInt32 NiD3DTextureStageGroup::SetTextureStage(UInt32 uiStage)
 // FUNCTION PC1.2.1 0x007732B0 XB1.2.1 ? PC1.2 0x008B3B40 PC1.1 0x006D80A0 PC1.0 0x006D80F0 XB1.0 ?.
 UInt32 NiD3DTextureStageGroup::SetAllStageStates(UInt32 stage)
 {
+#ifdef TES4_FPS_UNLOCK
+    // Nearly every field already holds its value (98.6% at Bravil): compare against the render state here and make the
+    // virtual setter call only for a change. The setter would do the same compare and nothing else.
+    for (unsigned int i = 0; i < STAGEARRAYSIZE; i++)
+    {
+        UInt32 uiValue;
+        if (m_abStageValid[i])
+            uiValue = m_auiStageArray[i];
+        else if (m_abSavedStageValid[i])
+            uiValue = m_auiSavedStageArray[i];
+        else
+            continue;
+        const UInt32 uiState = g_auiMappedTextureStageStates[i];
+        if (!ms_pkD3DRenderState->QTextureStageStateIs(stage, g_auiTextureStageStateMap[uiState], uiValue))
+            ms_pkD3DRenderState->SetTextureStageState(stage, uiState, uiValue, false);
+    }
+    return NISHADERERR_OK;
+#else
     for (unsigned int i = 0; i < STAGEARRAYSIZE; i++)
     {
         if (m_abStageValid[i])
@@ -253,12 +271,30 @@ UInt32 NiD3DTextureStageGroup::SetAllStageStates(UInt32 stage)
     }
 
     return NISHADERERR_OK;
+#endif
 }
 
 // Name src: Gamebryo 1.2.2.6. Locals src: Gamebryo 2.3.0.1.
 // FUNCTION PC1.2.1 0x00773330 XB1.2.1 ? PC1.2 0x008B3BC0 PC1.1 0x006D8100 PC1.0 0x006D8150 XB1.0 ?.
 UInt32 NiD3DTextureStageGroup::SetAllStageSamplers(UInt32 stage)
 {
+#ifdef TES4_FPS_UNLOCK
+    // As SetAllStageStates.
+    for (unsigned int i = 0; i < SAMPLERARRAYSIZE; i++)
+    {
+        UInt32 uiValue;
+        if (m_abSamplerValid[i])
+            uiValue = m_auiSamplerArray[i];
+        else if (m_abSavedSamplerValid[i])
+            uiValue = m_auiSavedSamplerArray[i];
+        else
+            continue;
+        const UInt32 uiState = g_auiMappedSamplerStates[i];
+        if (!ms_pkD3DRenderState->QSamplerStateIs(stage, ms_ausSamplerStateToArrayIndex[uiState], uiValue))
+            ms_pkD3DRenderState->SetSamplerState(stage, uiState, uiValue, false);
+    }
+    return NISHADERERR_OK;
+#else
     for (unsigned int i = 0; i < SAMPLERARRAYSIZE; i++)
     {
         if (m_abSamplerValid[i])
@@ -274,6 +310,7 @@ UInt32 NiD3DTextureStageGroup::SetAllStageSamplers(UInt32 stage)
     }
 
     return NISHADERERR_OK;
+#endif
 }
 
 // FUNCTION PC1.2.1 0x007733D0 XB1.2.1 ? PC1.2 0x008B3C60 PC1.1 0x006D8180 PC1.0 0x006D81D0 XB1.0 ?.
