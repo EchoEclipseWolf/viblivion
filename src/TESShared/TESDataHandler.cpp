@@ -1168,7 +1168,6 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     MessageHandler::SetDisableWarningMessageBox(savedWarnings);
     if (pActiveFile && !registerFile((TESFile*)pActiveFile))
         return false;
-    PluginAssetID::LoadOrder(*this);
     GenerateDefaultObjects();
     for (UInt32 index = 0; index < iNumCompile; ++index)
         iTotalForms += loadedFiles[index]->fileHeaderInfo.iFormCount;
@@ -1190,6 +1189,7 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
             DataError(DAT_ERROR_UNKNOWN_FORM);
     }
     bLoadingFiles = false;
+    PluginAssetID::IndexAssets(*this);
     for (BSSimpleList<TESRace*>* node = &listRaces; node && node->m_item; node = node->m_pkNext)
         ((TESForm*)node->m_item)->InitItem();
     for (BSSimpleList<TESFaction*>* node = &listFactions; node && node->m_item; node = node->m_pkNext)
@@ -2026,6 +2026,7 @@ BOOL TESDataHandler::ClearData()
     for (UInt32 index = 0; index < iNumCompile; index++)
         pFileIndex[index] = 0;
     iNumCompile = 0;
+    PluginAssetID::Clear();
     PluginFormID::Clear();
     if (!bSaveLoadGame && pActiveFile)
     {

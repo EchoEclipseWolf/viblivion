@@ -160,6 +160,16 @@ bool TESConditionItem::IsTrue(TESObjectREFR* apActionRef, TESObjectREFR* apTarge
     return false;
 }
 
+#ifdef TES4_PTR64
+namespace
+{
+    typedef CONDITION_ITEM_DATA D;
+    static const DiskField conditionFields[] = { TES4_DISK_FIELD(D, iFlags, 0), TES4_DISK_FIELD(D, pGlobal, 4),
+        TES4_DISK_FIELD(D, FunctionData.iFunction, 8), TES4_DISK_FIELD(D, FunctionData.pad02, 10),
+        TES4_DISK_FIELD(D, FunctionData.pParam[0], 12), TES4_DISK_FIELD(D, FunctionData.pParam[1], 16) };
+}
+#endif
+
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0056AD60 XB1.2.1 0x822C46D8 PC1.2 0x0056ACE0 PC1.1 0x0055E240 PC1.0 0x0055E890 XB1.0 ?.
 void TESConditionItem::Save()
@@ -177,7 +187,13 @@ void TESConditionItem::Save()
     }
     if ((Data.iFlags & 4) && Data.pGlobal)
         saveData.pGlobal = (TESGlobal*)(uintptr_t)Data.pGlobal->GetFormIDForSave();
+#ifdef TES4_PTR64
+    UInt8 disk[0x18];
+    MemToDisk(disk, sizeof(disk), &saveData, conditionFields, TES4_DISK_COUNT(conditionFields));
+    TESForm::AddChunk(CIDA_ID, disk, sizeof(disk));
+#else
     TESForm::AddChunk(CIDA_ID, &saveData, sizeof(saveData));
+#endif
 }
 
 // Name & args & locals src: OR PDB.
@@ -190,15 +206,12 @@ void TESConditionItem::Load(TESFile* apFile)
         bool bOldVariableData = apFile->GetTESChunk() == 'TDTC';
 #ifdef TES4_PTR64  // file layout (24 bytes): flags, value or global ID, function, param 1, param 2, unused
         {
-            typedef CONDITION_ITEM_DATA D;
-            static const DiskField kFields[] = { TES4_DISK_FIELD(D, iFlags, 0), TES4_DISK_FIELD(D, pGlobal, 4),
-                TES4_DISK_FIELD(D, FunctionData.iFunction, 8), TES4_DISK_FIELD(D, FunctionData.pad02, 10),
-                TES4_DISK_FIELD(D, FunctionData.pParam[0], 12), TES4_DISK_FIELD(D, FunctionData.pParam[1], 16) };
+
             UInt8 aucDisk[0x18];
             memset(aucDisk, 0, sizeof(aucDisk));
             UInt32 uiSize = apFile->GetChunkSize();
             apFile->GetChunkData(aucDisk, sizeof(aucDisk));
-            DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields, TES4_DISK_COUNT(kFields));
+            DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), conditionFields, TES4_DISK_COUNT(conditionFields));
         }
 #else
         apFile->GetChunkData(&Data, 0x18);

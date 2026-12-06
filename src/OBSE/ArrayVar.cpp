@@ -1285,7 +1285,7 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 		UInt8 keyType, packed;
 		if (!read(&savedOwner, indexSize) || !read(&arrayID, 4) || !read(&keyType, 1) || !read(&packed, 1) ||
 			(keyType != kDataType_Numeric && keyType != kDataType_String)) continue;
-		UInt32 owner = Serialization::ResolveModIndex(savedOwner);
+		UInt32 owner = Serialization::ResolveOwnerIndex(savedOwner, indexSize);
 		std::vector<UInt32> refs;
 		UInt32 count = 0;
 		if (version && (!read(&count, 4) || count > length / indexSize)) continue;
@@ -1294,7 +1294,7 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 		{
 			UInt32 saved = 0;
 			if (!read(&saved, indexSize)) { valid = false; break; }
-			UInt32 current = Serialization::ResolveModIndex(saved);
+			UInt32 current = Serialization::ResolveOwnerIndex(saved, indexSize);
 			if (current == PluginFormID::Invalid) continue;
 			refs.push_back(current);
 			if (owner == PluginFormID::Invalid) owner = current;

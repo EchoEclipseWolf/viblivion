@@ -551,7 +551,9 @@ void TESTerrainLODManager::ScanForLOD()
     {
         for (SInt32 y = -iRange; y < iRange; y++)
         {
-            sfileName.SPrintF(".\\Data\\Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", PluginAssetID::ForTerrainTile(*pWorldSpace, x * 32, y * 32), x * 32, y * 32, 32);
+            const UInt32 meshID = PluginAssetID::ForTerrainTile(*pWorldSpace, x * 32, y * 32);
+            if (meshID == UINT32_MAX) continue;
+            sfileName.SPrintF(".\\Data\\Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", meshID, x * 32, y * 32, 32);
             FileFinder::FILE_LOCATION location = FileFinder::pFinder ? FileFinder::pFinder->Exist(sfileName.m_data, 0, 0, 0xFFFFFFFF) : FileFinder::NOTFOUND;
             if (location == FileFinder::NOTFOUND)
                 continue;

@@ -987,10 +987,15 @@ namespace
 
 UInt32 TESForm::GetFormIDForSave() const
 {
+    return GetNumericIDForSave(iFormID);
+}
+
+UInt32 TESForm::GetNumericIDForSave(UInt32 runtimeID)
+{
     auto* write = PluginRecordWrite::current;
-    if (!write) return iFormID; // Created-form buffers in ESS use runtime IDs.
+    if (!write || !runtimeID) return runtimeID; // ESS buffers use runtime IDs.
     UInt32 id = 0;
-    if (!write->file->GetFileFormID(iFormID, id)) write->valid = false;
+    if (!write->file->GetFileFormID(runtimeID, id)) write->valid = false;
     return id;
 }
 
@@ -1004,6 +1009,7 @@ bool TESForm::Save(TESFile* apFile)
         if (!write.valid)
         {
             FreeFormBuffer();
+            apFile->FailWrite();
             return false;
         }
     }

@@ -39,14 +39,15 @@ std::string StringVar::String() {
 	return std::string(string);
 }
 
-const std::tuple<const char*, const UInt16> StringVar::GetCString()
+std::tuple<const char*, UInt32> StringVar::GetCString()
 {
 	if (modified == true || multibyte_ptr.get() == nullptr) {
 		auto [string, size] = ConvertToMultibyteString(data.c_str());
 		multibyte_ptr = std::unique_ptr<const char[]>(string);
-		multibyte_len =  size;
+		multibyte_len = size;
+		modified = false;
 	}
-	return { multibyte_ptr.get(), (UInt16)multibyte_len };
+	return { multibyte_ptr.get(), multibyte_len };
 }
 
 void StringVar::Set(const char* newString)
@@ -310,13 +311,20 @@ void StringVarMap::Save(OBSESerializationInterface* intfc)
 		if (IsTemporary(iter->first))	// don't save temp strings
 			continue;
 
-		intfc->OpenRecord('STVR', 1);
+		auto [string, len] = iter->second->GetCString();
+		const bool wide = len > UINT16_MAX;
+		intfc->OpenRecord('STVR', wide ? 2 : 1);
 		UInt32 modIndex = iter->second->GetOwningModIndex();
 
 		intfc->WriteRecordData(&modIndex, sizeof(modIndex));
 		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
-		auto [string, len] = iter->second->GetCString();
-		intfc->WriteRecordData(&len, sizeof(len));
+		if (wide)
+			intfc->WriteRecordData(&len, sizeof(len));
+		else
+		{
+			const UInt16 shortLen = static_cast<UInt16>(len);
+			intfc->WriteRecordData(&shortLen, sizeof(shortLen));
+		}
 		intfc->WriteRecordData(string, len);
 	}
 
@@ -344,8 +352,6 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
 
 	while (bContinue && intfc->GetNextRecordInfo(&type, &version, &length))
 	{
-		UInt16 strLen = 0;
-
 		switch (type)
 		{
 		case 'STVE':			//end of block
@@ -360,14 +366,20 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
 
 			break;
 		case 'STVR':
-			if (version > 1) break;
+		{
+			if (version > 2) break;
+			const UInt32 ownerWidth = version ? 4 : 1;
+			const UInt32 lengthWidth = version == 2 ? 4 : 2;
+			const UInt32 headerBytes = ownerWidth + sizeof(stringID) + lengthWidth;
+			if (length < headerBytes) break;
 			modIndex = 0;
-			if (intfc->ReadRecordData(&modIndex, version ? 4 : 1) != (version ? 4 : 1)) break;
-			modIndex = Serialization::ResolveModIndex(modIndex);
+			if (intfc->ReadRecordData(&modIndex, ownerWidth) != ownerWidth) break;
+			modIndex = Serialization::ResolveOwnerIndex(modIndex, ownerWidth);
 			if (modIndex == PluginFormID::Invalid) continue;
+			UInt32 strLen = 0;
 			if (intfc->ReadRecordData(&stringID, sizeof(stringID)) != sizeof(stringID) ||
-			    intfc->ReadRecordData(&strLen, sizeof(strLen)) != sizeof(strLen) ||
-			    strLen > length) break;
+			    intfc->ReadRecordData(&strLen, lengthWidth) != lengthWidth ||
+			    strLen > length - headerBytes) break;
 			buffer.resize(static_cast<size_t>(strLen) + 1);
 			if (intfc->ReadRecordData(buffer.data(), strLen) != strLen) break;
 			buffer[strLen] = 0;
@@ -378,6 +390,7 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
 			}
 					
 			break;
+		}
 		default:
 			_MESSAGE("Error loading string map: unhandled chunk type %d", type);
 			break;

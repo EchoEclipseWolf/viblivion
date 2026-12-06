@@ -30,7 +30,16 @@
 #include <stdio.h>
 #include "TESShared/BSSimpleList.h"
 #include "TESShared/TESEnchantableForm.h"
-#include "TESShared/DiskLayout.h"
+#include <vector>
+namespace
+{
+    struct WeatherEntryFile
+    {
+        UInt32 weatherID;
+        UInt32 chance;
+    };
+    static_assert(sizeof(WeatherEntryFile) == 8, "WLST and RDWT use 8-byte entries");
+}
 
 // FUNCTION PC1.2.1 0x004EED50 XB1.2.1 ? PC1.2 0x004EED20 PC1.1 0x004E4980 PC1.0 0x004E4BD0 XB1.0 ?.
 TESWeatherList::TESWeatherList()
@@ -61,22 +70,15 @@ void TESWeatherList::FlushList()
 // FUNCTION PC1.2.1 0x004EEB30 XB1.2.1 0x822307A0 PC1.2 0x004EEB00 PC1.1 0x004E4740 PC1.0 0x004E4A40 XB1.0 ?.
 void TESWeatherList::Save(CHUNK_ID aeChunkID)
 {
-    UInt32 uiCount = ItemsInList();
-    if (uiCount > 0)
+    std::vector<WeatherEntryFile> entries;
+    entries.reserve(ItemsInList());
+    for (auto* node = static_cast<BSSimpleList<void*>*>(this); node && node->m_item; node = node->m_pkNext)
     {
-        WeatherEntry* tmpArray = new WeatherEntry[uiCount];
-        UInt32 i = 0;
-        BSSimpleList<void*>* pCurrentNode = this;
-        do
-        {
-            tmpArray[i].pWeather = (TESWeather*)(uintptr_t)((WeatherEntry*)pCurrentNode->m_item)->pWeather->GetFormIDForSave();
-            tmpArray[i].uiChance = ((WeatherEntry*)pCurrentNode->m_item)->uiChance;
-            pCurrentNode = pCurrentNode->m_pkNext;
-            i++;
-        } while (pCurrentNode);
-        TESForm::AddChunk(aeChunkID, tmpArray, i * sizeof(WeatherEntry));
-        delete[] tmpArray;
+        const auto* weather = static_cast<const WeatherEntry*>(node->m_item);
+        entries.push_back({weather->pWeather->GetFormIDForSave(), weather->uiChance});
     }
+    if (!entries.empty())
+        TESForm::AddChunk(aeChunkID, entries.data(), static_cast<UInt32>(entries.size() * sizeof(WeatherEntryFile)));
 }
 
 // Name & args & locals src: OR PDB.
@@ -171,49 +173,31 @@ void TESWeatherList::LoadWeatherListChunk(TESWeatherList* apWeatherList, TESFile
 {
     if (!apFile || !apWeatherList || !pForm)
         return;
-#ifdef TES4_PTR64  // file entries are 8 bytes: weather ID, chance
-    UInt32 uiCount = apFile->GetChunkSize() / 8;
-    if (uiCount <= 0)
-        return;
-    apWeatherList->FlushList();
-    WeatherEntry* tmpArray = new WeatherEntry[uiCount];
+    const UInt32 size = apFile->GetChunkSize();
+    if (!size || size % sizeof(WeatherEntryFile)) return;
+    std::vector<WeatherEntryFile> entries(size / sizeof(WeatherEntryFile));
+    if (!apFile->GetChunkData(entries.data(), size))
     {
-        static const DiskField kFields[] = { TES4_DISK_FIELD(WeatherEntry, pWeather, 0), TES4_DISK_FIELD(WeatherEntry, uiChance, 4) };
-        UInt8* pdisk = new UInt8[uiCount * 8];
-        if (!apFile->GetChunkData(pdisk, uiCount * 8))
-            Warning("Error getting TESWeatherList chunk for form ID: %d", pForm->GetFormID());
-        for (UInt32 j = 0; j < uiCount; j++)
-            DiskToMem(&tmpArray[j], pdisk + j * 8, 8, kFields, TES4_DISK_COUNT(kFields));
-        delete[] pdisk;
-    }
-#else
-    UInt32 uiCount = apFile->GetChunkSize() / sizeof(WeatherEntry);
-    if (uiCount <= 0)
-        return;
-    apWeatherList->FlushList();
-    WeatherEntry* tmpArray = new WeatherEntry[uiCount];
-    if (!apFile->GetChunkData(tmpArray, uiCount * sizeof(WeatherEntry)))
         Warning("Error getting TESWeatherList chunk for form ID: %d", pForm->GetFormID());
-#endif
-    for (UInt32 i = 0; i < uiCount; i++)
+        return;
+    }
+    apWeatherList->FlushList();
+    for (auto& entry : entries)
     {
-        WeatherEntry* pentry = &tmpArray[i];
-        TESForm::AddCompileIndex(*(UInt32*)&pentry->pWeather, apFile);
-        WeatherEntry* pnew = (WeatherEntry*)FormHeap_Allocate(sizeof(WeatherEntry));
-        pnew->pWeather = dynamic_cast<TESWeather*>(TESForm::GetFormByNumericID((UInt32)(uintptr_t)pentry->pWeather));
-        if (!pnew->pWeather)
+        TESForm::AddCompileIndex(entry.weatherID, apFile);
+        auto* weather = dynamic_cast<TESWeather*>(TESForm::GetFormByNumericID(entry.weatherID));
+        if (!weather)
         {
-            Warning("Error while loading weather list...cannot identify TESWeather from form ID: (%08X)", pentry->pWeather);
-            FormHeap_Free(pnew);
+            Warning("Error while loading weather list...cannot identify TESWeather from form ID: (%08X)", entry.weatherID);
+            continue;
         }
-        else
-        {
-            pnew->uiChance = pentry->uiChance;
-            apWeatherList->AddHead(pnew);
-        }
+        auto* saved = static_cast<WeatherEntry*>(FormHeap_Allocate(sizeof(WeatherEntry)));
+        saved->pWeather = weather;
+        saved->uiChance = entry.chance;
+        apWeatherList->AddHead(saved);
     }
     apWeatherList->Sort((int (*)(void*, void*))TESWeatherList::SortCompare);
-    delete tmpArray;
+
 }
 
 

@@ -2314,7 +2314,7 @@ void TESWorldSpace::LoadDistant3DForCell(SInt32 aiX, SInt32 aiY, NiTPointerMap<T
             #if OBLIVION_VERSION >= OBLIVION_1_2_0214
         {
             // The queued file already belongs to the selected LOD world. The reader consumes it.
-            TESObjectCELL::LoadDistant3DFromExternalFile(apFile, apDataMap, aiWhatToLoad);
+            TESObjectCELL::LoadDistant3DFromExternalFile(apFile, apDataMap, aiWhatToLoad, pWorld, aiX, aiY);
             return;
         }
 #else

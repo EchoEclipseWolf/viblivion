@@ -467,7 +467,7 @@ NiPointer<NiTexture> TESNPC::GetHeadPartModTexture(RACE_HEAD_PART aePart)
     if (GetActorValue(ActorValue::VAMPIRISM))
         return 0;
     TESFile* pmaster = GetFile(0);
-    if (!pmaster || !pmaster->GetMaster())
+    if (!pmaster)
         return 0;
     if (aePart > 2)
         return BSFaceGenManager::GetDefaultBaseModulationTexture();
@@ -477,10 +477,12 @@ NiPointer<NiTexture> TESNPC::GetHeadPartModTexture(RACE_HEAD_PART aePart)
     auto formatName = [&](UInt32 id) {
         snprintf(filename, sizeof(filename), "data\\Textures\\Faces\\%s\\%08X_%i.dds", pmaster->GetFilename(), id, aePart);
     };
-    UInt32 assetID = PluginAssetID::ForFilename(*this, [&](UInt32 id) {
+    UInt32 assetID = PluginAssetID::ForFace(*this, aePart, [&](UInt32 id) {
         formatName(id);
         return FileFinder::pFinder && FileFinder::pFinder->Exist(filename, nullptr, 0, UINT32_MAX);
     });
+    if (assetID == UINT32_MAX)
+        return pmaster->GetMaster() ? BSFaceGenManager::GetDefaultBaseModulationTexture() : NiPointer<NiTexture>();
     formatName(assetID);
     NiPointer<NiTexture> spTexture(tes->CreateTextureImage(filename, true, false));
     return spTexture;

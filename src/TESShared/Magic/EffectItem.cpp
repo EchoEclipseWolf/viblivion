@@ -143,12 +143,12 @@ void EffectItem::Save()
         BS_ASSERT_LINE(pScriptEffectData, "C:\\Projects\\tes4\\TES Shared\\Magic\\EffectItem.cpp", 382);
         if (!pScriptEffectData)
             return;
-        ScriptEffectSaveData* pSaveData = (ScriptEffectSaveData*)_alloca(sizeof(ScriptEffectSaveData));
-        pSaveData->iMagicSchool = pScriptEffectData->iMagicSchool;
-        pSaveData->iScriptID = pScriptEffectData->iScriptID;
-        pSaveData->iVisualsEffectID = pScriptEffectData->iVisualsEffectID;
-        pSaveData->bHostile = pScriptEffectData->bHostile;
-        TESForm::AddChunk(SCIT_ID, pSaveData, sizeof(ScriptEffectSaveData));
+        ScriptEffectSaveData saved{};
+        saved.iMagicSchool = pScriptEffectData->iMagicSchool;
+        saved.iScriptID = TESForm::GetNumericIDForSave(pScriptEffectData->iScriptID);
+        saved.iVisualsEffectID = pScriptEffectData->iVisualsEffectID;
+        saved.bHostile = pScriptEffectData->bHostile;
+        TESForm::AddChunk(SCIT_ID, &saved, sizeof(saved));
         const char* name = pScriptEffectData->cEffectName.m_data;
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214
         if (name)

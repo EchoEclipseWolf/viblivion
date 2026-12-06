@@ -6399,77 +6399,27 @@ void TESObjectCELL::WriteExteriorLocalMapTextureToFile(BSRenderedTexture* apText
 // returns true when every entry was read.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004D16D0 XB1.2.1 0x8220B450 PC1.2 0x004D1720 PC1.1 - PC1.0 - XB1.0 ?.
-bool TESObjectCELL::LoadDistant3DFromExternalFile(BSFile* apFile, NiTPointerMap<TESBoundObject*, DISTANT_3D_DATA*>* apDataMap, GridDistant::LoadType aiWhatToLoad)
+bool TESObjectCELL::LoadDistant3DFromExternalFile(BSFile* apFile, NiTPointerMap<TESBoundObject*, DISTANT_3D_DATA*>* apDataMap, GridDistant::LoadType aiWhatToLoad, TESWorldSpace* world, int x, int y)
 {
-	bool bretval = false;
-	if (apDataMap && apFile)
-	{
-		apFile->Open(false, false);
-		bool bGood = apFile->m_bGood;
-		if (bGood)
-		{
-			bool bfailed = false;
-			UInt32 itotalcount = 0;
-			if (apFile->NiBinaryStream::Read(&itotalcount, 4) != 4)
-				bfailed = true;
-			UInt32 iread = 0;
-			{
-				for (; !bfailed && iread < itotalcount; iread++)
-				{
-					UInt32 iformID = 0;
-					TESBoundObject* pbaseobject = 0;
-					if (apFile->NiBinaryStream::Read(&iformID, 4) != 4) { bfailed = true; break; }
-					if (iformID)
-						pbaseobject = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(PluginAssetID::FromDistantLOD(iformID)));
-					UInt32 icount = 0;
-					if (apFile->NiBinaryStream::Read(&icount, 4) != 4 ||
-					    apFile->Tell() > apFile->GetFileSize() || icount > (apFile->GetFileSize() - apFile->Tell()) / 28)
-					{ bfailed = true; break; }
-					bool bWanted;
-					if ((pbaseobject ? pbaseobject->GetFormType() : NO_FORM) == TREE_ID)
-						bWanted = aiWhatToLoad == GridDistant::LOAD_BOTH || aiWhatToLoad == GridDistant::LOAD_TREES;
-					else
-						bWanted = aiWhatToLoad == GridDistant::LOAD_BOTH || aiWhatToLoad == GridDistant::LOAD_OBJECTS;
-					if (bWanted && pbaseobject)
-					{
-						if (icount)
-						{
-							DISTANT_3D_DATA* pdistantdata = new DISTANT_3D_DATA;
-							pdistantdata->iCount = icount;
-							pdistantdata->Locations.SetSize(icount * 3);
-							pdistantdata->Rotations.SetSize(icount * 3);
-							pdistantdata->Colors.SetSize(icount);
-							apDataMap->SetAt(pbaseobject, pdistantdata);
-							UInt32 uiSize0 = icount * 3 * 4;
-							{
-								UInt32 uiComponent = 1;
-								if (apFile->BinaryRead(pdistantdata->Locations.m_pBase, uiSize0, &uiComponent, 1) != uiSize0)
-									bfailed = true;
-							}
-							UInt32 uiSize1 = icount * 3 * 4;
-							{
-								UInt32 uiComponent = 1;
-								if (apFile->BinaryRead(pdistantdata->Rotations.m_pBase, uiSize1, &uiComponent, 1) != uiSize1)
-									bfailed = true;
-							}
-							UInt32 uiSize2 = icount * 4;
-							{
-								UInt32 uiComponent = 1;
-								if (apFile->BinaryRead(pdistantdata->Colors.m_pBase, uiSize2, &uiComponent, 1) != uiSize2)
-									bfailed = true;
-							}
-						}
-					}
-					else if (icount)
-						apFile->Seek(icount * 28, NiFile::ms_iSeekCur);
-				}
-				if (!bfailed && itotalcount && iread == itotalcount)
-					bretval = true;
-			}
-		}
-		delete apFile;
-	}
-	return bretval;
+    DISTANT_LOD_DATA output;
+    output.pWorld = world;
+    output.iX = x;
+    output.iY = y;
+    output.iWhatToLoad = aiWhatToLoad;
+    const bool loaded = PluginAssetID::ReadDistantCell(apFile, output);
+    if (!apDataMap) return false;
+    auto pos = output.DataMap.GetFirstPos();
+    while (pos)
+    {
+        TESBoundObject* base;
+        DISTANT_3D_DATA* data;
+        output.DataMap.GetNext(pos, base, data);
+        DISTANT_3D_DATA* previous = nullptr;
+        if (apDataMap->GetAt(base, previous)) delete previous;
+        apDataMap->SetAt(base, data);
+    }
+    output.DataMap.RemoveAll();
+    return loaded;
 }
 
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
@@ -6480,16 +6430,14 @@ bool TESObjectCELL::LoadDistant3DFromExternalFile(TESWorldSpace* apWorld, SInt16
 {
 	if (!apWorld || !apDataMap)
 		return false;
-	if (apWorld->GetParent())
-		apWorld = apWorld->GetParent();
-	if (aiWhatToLoad == GridDistant::LOAD_OBJECTS && !apWorld->GetCellHasLODObjects(asCellX, asCellY))
+	TESWorldSpace* lodWorld = apWorld->GetParent() ? apWorld->GetParent() : apWorld;
+	if (aiWhatToLoad == GridDistant::LOAD_OBJECTS && !lodWorld->GetCellHasLODObjects(asCellX, asCellY) &&
+        !PluginAssetID::HasDistantReferences(*apWorld,asCellX,asCellY))
 		return false;
 	BSStringT<char> fileName;
-	fileName.SPrintF("DistantLOD\\%s_%i_%i.lod", apWorld->GetFormEditorID(), asCellX, asCellY);
+	fileName.SPrintF("DistantLOD\\%s_%i_%i.lod", lodWorld->GetFormEditorID(), asCellX, asCellY);
 	BSFile* pfile = FileFinder::GetBSFile(fileName.m_data, NiFile::READ_ONLY, 0x800, 1);
-	if (!pfile)
-		return false;
-	return LoadDistant3DFromExternalFile(pfile, apDataMap, aiWhatToLoad);
+	return LoadDistant3DFromExternalFile(pfile, apDataMap, aiWhatToLoad, apWorld, asCellX, asCellY);
 }
 #endif
 
