@@ -209,7 +209,7 @@ bool NiCollisionTraversals::FindIntersectionsTriShapeFastPath(const NiPoint3& kO
             kIntersect = kWorld.m_fScale * (kWorld.m_Rotate * kIntersect) + kWorld.m_Translate;
         }
         pkRecord->SetIntersection(kIntersect);
-        pkRecord->SetDistance(fLineParam * kWorld.m_fScale);
+        pkRecord->SetDistance(fLineParam);
         pkRecord->SetTriangleIndex(i);
         pkRecord->SetVertexIndices(i0, i1, i2);
         float fTriParam0 = 1.0f - (fTriParam1 + fTriParam2);
@@ -416,7 +416,7 @@ bool NiCollisionTraversals::FindIntersectionsTriBasedGeom(const NiPoint3& kOrigi
             kIntersect = kWorld.m_fScale * (kWorld.m_Rotate * kIntersect) + kWorld.m_Translate;
         }
         pkRecord->SetIntersection(kIntersect);
-        pkRecord->SetDistance(fLineParam * kWorld.m_fScale);
+        pkRecord->SetDistance(fLineParam);
         pkRecord->SetTriangleIndex(i);
         pkRecord->SetVertexIndices(i0, i1, i2);
         float fTriParam0 = 1.0f - (fTriParam1 + fTriParam2);
@@ -2064,7 +2064,7 @@ bool NiCollisionTraversals::FindIntersectionsOneStripFastPath(const NiPoint3& kO
             kIntersect = kWorld.m_fScale * (kWorld.m_Rotate * kIntersect) + kWorld.m_Translate;
         }
         pkRecord->SetIntersection(kIntersect);
-        pkRecord->SetDistance(fLineParam * kWorld.m_fScale);
+        pkRecord->SetDistance(fLineParam);
         pkRecord->SetTriangleIndex(i);
         pkRecord->SetVertexIndices(i0, i1, i2);
         float fTriParam0 = 1.0f - (fTriParam1 + fTriParam2);
