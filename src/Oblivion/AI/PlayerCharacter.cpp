@@ -5241,7 +5241,9 @@ void PlayerCharacter::Update(float afDelta)
             if (fPCMoveScale > 1.0f)
                 fPCMoveScale = 1.0f;
 #ifdef TES4_GAMEPAD_UI
-            if (absX * absX + absY * absY > 0x62 * 0x62)   // by tilt, so a full diagonal runs too
+            // Leave room for deadzone rescaling and pads that fall short of 100 at full tilt.
+            const float fStickRunThreshold = 80.0f;
+            if ((float)absX * absX + (float)absY * absY >= fStickRunThreshold * fStickRunThreshold)
 #else
             if (absX > 0x62 || absY > 0x62)
 #endif
