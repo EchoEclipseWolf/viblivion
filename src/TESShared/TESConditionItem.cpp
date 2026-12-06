@@ -172,11 +172,11 @@ void TESConditionItem::Save()
         {
             TESForm* pform = (TESForm*)saveData.FunctionData.pParam[i];
             if (pform)
-                saveData.FunctionData.pParam[i] = (void*)(uintptr_t)pform->GetFormID();
+                saveData.FunctionData.pParam[i] = (void*)(uintptr_t)pform->GetFormIDForSave();
         }
     }
     if ((Data.iFlags & 4) && Data.pGlobal)
-        saveData.pGlobal = (TESGlobal*)(uintptr_t)Data.pGlobal->GetFormID();
+        saveData.pGlobal = (TESGlobal*)(uintptr_t)Data.pGlobal->GetFormIDForSave();
     TESForm::AddChunk(CIDA_ID, &saveData, sizeof(saveData));
 }
 

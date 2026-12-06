@@ -434,23 +434,23 @@ void TESObjectDOOR::Save()
     TESScriptableForm::Save();
     if (pOpenSound)
     {
-        itempint = this->pOpenSound->GetFormID();
+        itempint = this->pOpenSound->GetFormIDForSave();
         AddChunk(SNAM_ID, &itempint, 4);
     }
     if (pCloseSound)
     {
-        itempint = this->pCloseSound->GetFormID();
+        itempint = this->pCloseSound->GetFormIDForSave();
         AddChunk(ANAM_ID, &itempint, 4);
     }
     if (pLoopSound)
     {
-        itempint = this->pLoopSound->GetFormID();
+        itempint = this->pLoopSound->GetFormIDForSave();
         AddChunk(BNAM_ID, &itempint, 4);
     }
     AddChunk(FNAM_ID, &cFlags, 1);
     for (BSSimpleList<TESForm*>* plist = &RandomTeleports; plist && (!plist->IsEmpty()); plist = plist->m_pkNext)
     {
-        itempint = plist->m_item->GetFormID();
+        itempint = plist->m_item->GetFormIDForSave();
         AddChunk(TNAM_ID, &itempint, 4);
     }
     CloseForm();

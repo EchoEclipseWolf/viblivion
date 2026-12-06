@@ -1067,7 +1067,7 @@ void TESObjectLAND::Save()
                 FILE_TEX_DATA texdata;
                 texdata.cBlock = (UInt8)iblock;
                 texdata.sIndex = -1;
-                texdata.iTextureID = pLoadedData->pDefQuadTexture[iblock]->GetFormID();
+                texdata.iTextureID = pLoadedData->pDefQuadTexture[iblock]->GetFormIDForSave();
                 AddChunk(BTXT_ID, &texdata, 8);
             }
             if (!pLoadedData->pQuadTextureArray[iblock])
@@ -1081,7 +1081,7 @@ void TESObjectLAND::Save()
                 FILE_TEX_VERT_DATA pvertarray[0x121];
                 texdata.cBlock = (UInt8)iblock;
                 texdata.sIndex = (SInt16)itex;
-                texdata.iTextureID = ptex != TESObjectLAND::pDefText ? ptex->GetFormID() : 0;
+                texdata.iTextureID = ptex != TESObjectLAND::pDefText ? ptex->GetFormIDForSave() : 0;
                 AddChunk(ATXT_ID, &texdata, 8);
                 SInt32 itexverts = 0;
                 for (SInt32 ivert = 0; ivert < 0x121; ivert++)

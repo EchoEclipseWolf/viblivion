@@ -69,7 +69,7 @@ void TESWeatherList::Save(CHUNK_ID aeChunkID)
         BSSimpleList<void*>* pCurrentNode = this;
         do
         {
-            tmpArray[i].pWeather = (TESWeather*)(uintptr_t)((WeatherEntry*)pCurrentNode->m_item)->pWeather->GetFormID();
+            tmpArray[i].pWeather = (TESWeather*)(uintptr_t)((WeatherEntry*)pCurrentNode->m_item)->pWeather->GetFormIDForSave();
             tmpArray[i].uiChance = ((WeatherEntry*)pCurrentNode->m_item)->uiChance;
             pCurrentNode = pCurrentNode->m_pkNext;
             i++;

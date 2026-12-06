@@ -421,8 +421,7 @@ bool TESTopic::SavesBefore(TESForm* apForm)
 // FUNCTION PC1.2.1 0x0052EDB0 XB1.2.1 0x82282560 PC1.2 0x0052EA20 PC1.1 0x00523900 PC1.0 0x00523D60 XB1.0 ?.
 bool TESTopic::Save(TESFile* apFile)
 {
-    Save();
-    apFile->AddFormA(this);
+    if (!TESForm::Save(apFile)) return false;
     BSSimpleList<QUEST_INFO*>* pList = &m_listQuestInfo;
     if (pList)
     {

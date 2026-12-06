@@ -121,7 +121,7 @@ void PackageTarget::Save()
     case 0:
     case 1:
         if (pRefOrObj)
-            ptfile.iFormID = pRefOrObj->GetFormID();
+            ptfile.iFormID = pRefOrObj->GetFormIDForSave();
         break;
     case 2:
         ptfile.iFormID = GetTargObjectType();

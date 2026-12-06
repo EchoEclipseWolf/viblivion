@@ -971,11 +971,42 @@ void TESForm::Save()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0046B340 XB1.2.1 0x821928A0 PC1.2 0x0046B240 PC1.1 0x00464690 PC1.0 0x004646E0 XB1.0 ?.
+namespace
+{
+    struct PluginRecordWrite
+    {
+        TESFile* file;
+        bool valid = true;
+        PluginRecordWrite* previous;
+        static thread_local PluginRecordWrite* current;
+        explicit PluginRecordWrite(TESFile* dest) : file(dest), previous(current) { current = this; }
+        ~PluginRecordWrite() { current = previous; }
+    };
+    thread_local PluginRecordWrite* PluginRecordWrite::current = nullptr;
+}
+
+UInt32 TESForm::GetFormIDForSave() const
+{
+    auto* write = PluginRecordWrite::current;
+    if (!write) return iFormID; // Created-form buffers in ESS use runtime IDs.
+    UInt32 id = 0;
+    if (!write->file->GetFileFormID(iFormID, id)) write->valid = false;
+    return id;
+}
+
 bool TESForm::Save(TESFile* apFile)
 {
     if (GetTemporary())
         return false;
-    Save();
+    {
+        PluginRecordWrite write(apFile);
+        Save();
+        if (!write.valid)
+        {
+            FreeFormBuffer();
+            return false;
+        }
+    }
     TES_RETURN_CODE eRetVal = apFile->AddFormA(this);
     return eRetVal ? false : true;
 }
@@ -1034,9 +1065,7 @@ bool TESForm::SaveEdit(TESFile* apFile)
         return false;
     if (GetDelete())
     {
-        apFile->StartForm(this);
-        apFile->CloseForm();
-        return true;
+        return apFile->StartForm(this) == TES_ERROR_NONE && apFile->CloseForm() == TES_ERROR_NONE;
     }
     return Save(apFile);
 }
@@ -1400,8 +1429,7 @@ void TESForm::FreeFormBuffer()
 // <Modified from original>
 bool TESForm::FormIDMatchesWithoutIndex(UInt32 aiID) const
 {
-    // Group labels still contain the file-relative ID read from disk.
-    return PluginFormID::Decode(iFormID).local == (aiID & PluginFormID::LocalMask);
+    return iFormID == aiID; // ReadFormHeader resolves form-valued group labels.
 }
 
 // Name & args src: OR PDB.

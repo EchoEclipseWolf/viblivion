@@ -283,7 +283,7 @@ void TESLeveledList::Save()
     {
         // CLASS Entry. Name src: Gamebryo 2.6.0.0
         LEVELED_OBJECT::ReadWriteData fileLevObj;
-        fileLevObj.pForm = pdata->pForm->GetFormID();
+        fileLevObj.pForm = pdata->pForm->GetFormIDForSave();
         fileLevObj.sLevel = pdata->sLevel;
         fileLevObj.sCount = pdata->sCount;
         TESForm::AddChunk(LVLO_ID, &fileLevObj, sizeof(fileLevObj));

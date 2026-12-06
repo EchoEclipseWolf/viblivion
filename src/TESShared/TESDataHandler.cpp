@@ -221,6 +221,7 @@
 #include "TESShared/TESContainer.h"
 #include "TESShared/TESCreature.h"
 #include "TESShared/TESDataHandler.h"
+#include "TESShared/PluginAssetID.h"
 #ifdef XENON
 #include "Oblivion/Misc/XGamerProfile.h"
 #endif
@@ -625,6 +626,19 @@ bool TESDataHandler::AddFormToDataHandler(TESForm* pNew)
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0044F0C0 XB1.2.1 0x82169E60 PC1.2 0x0044F2A0 PC1.1 0x00449C40 PC1.0 0x00449DB0 XB1.0 ?.
+static void ReportPluginReadFailure(TESFile* file)
+{
+    // The retail error handler can exit before flushing its normal diagnostics.
+    char message[512];
+    snprintf(message, sizeof(message), "Unable to read selected plugin '%s' during compilation.", file->GetFilename());
+    if (FILE* log = fopen(GetWarningFileName(), "a"))
+    {
+        fprintf(log, "%s\n", message);
+        fclose(log);
+    }
+    Error("%s", message);
+}
+
 SInt32 TESDataHandler::ConstructObjectList(TESFile* pFile, bool abNoExistingForms)
 {
     UInt32 _cA;
@@ -633,7 +647,10 @@ SInt32 TESDataHandler::ConstructObjectList(TESFile* pFile, bool abNoExistingForm
     UInt32 icount;
     SInt32 lastPercent;
     if (!file->OpenTES(NiFile::READ_ONLY, false))
-        Warning("DataHandler: internal error");
+    {
+        ReportPluginReadFailure(file);
+        return -1;
+    }
     icount = 1;
     lastPercent = 0;
     pLastLoadedCell = 0;
@@ -1065,9 +1082,17 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     tes->pInteriorCell = 0;
     tes->InitVars();
     BSSimpleList<TESFile*>* pList = GetFileList();
+    auto readHeader = [&](TESFile* file) {
+        TES_RETURN_CODE result = file->LoadTESInfo();
+        file->CloseTES();
+        if (result == TES_ERROR_NONE) return true;
+        SetSaveLoad(false);
+        ReportPluginReadFailure(file);
+        return false;
+    };
     if (bSaveLoadGame)
     {
-        ((TESFile*)pActiveFile)->LoadTESInfo();
+        if (!readHeader((TESFile*)pActiveFile)) return false;
         ((TESFile*)pActiveFile)->GenIndexTable(pList, true);
     }
     for (BSSimpleList<TESFile*>* node = pList; node; node = node->m_pkNext)
@@ -1077,7 +1102,7 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
             break;
         if (!pfile->GetChecked())
             continue;
-        pfile->LoadTESInfo();
+        if (!readHeader(pfile)) return false;
         pfile->GenIndexTable(GetFileList(), true);
         if (!pfile->IsFileVersionTooHigh())
         {
@@ -1143,14 +1168,10 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     MessageHandler::SetDisableWarningMessageBox(savedWarnings);
     if (pActiveFile && !registerFile((TESFile*)pActiveFile))
         return false;
+    PluginAssetID::LoadOrder(*this);
     GenerateDefaultObjects();
-    for (UInt32 index = 0; index >= 0 && index < iNumCompile; index++)
-    {
-        if (!loadedFiles[index]->OpenTES(NiFile::READ_ONLY, false))
-            DataError(DAT_ERROR_FILE_FAILURE);
-        else
-            iTotalForms += loadedFiles[index]->fileHeaderInfo.iFormCount;
-    }
+    for (UInt32 index = 0; index < iNumCompile; ++index)
+        iTotalForms += loadedFiles[index]->fileHeaderInfo.iFormCount;
     iFormsLoaded = 0;
     bLoadingFiles = true;
     for (UInt32 index = 0; index >= 0 && index < iNumCompile; index++)
@@ -1158,7 +1179,14 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
         bool first = false;
         if (!index && !abDownloadedContentOnly)
             first = true;
-        if (!ConstructObjectList(loadedFiles[index], first))
+        SInt32 result = ConstructObjectList(loadedFiles[index], first);
+        if (result < 0)
+        {
+            bLoadingFiles = false;
+            SetSaveLoad(false);
+            return false;
+        }
+        if (!result)
             DataError(DAT_ERROR_UNKNOWN_FORM);
     }
     bLoadingFiles = false;

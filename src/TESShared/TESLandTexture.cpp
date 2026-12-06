@@ -221,7 +221,7 @@ void TESLandTexture::Save()
     {
         if (plist->IsEmpty())
             break;
-        AddChunk(GNAM_ID, plist->m_item->GetFormID());
+        AddChunk(GNAM_ID, plist->m_item->GetFormIDForSave());
     }
     CloseForm();
 }

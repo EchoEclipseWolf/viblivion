@@ -28,7 +28,7 @@ void TESEnchantableForm::Save()
 {
     if (pFormEnchanting)
     {
-        UInt32 tempint = this->pFormEnchanting->GetFormID();
+        UInt32 tempint = this->pFormEnchanting->GetFormIDForSave();
 #ifdef XENON
         tempint = __loadwordbytereverse(0, &tempint);
 #endif

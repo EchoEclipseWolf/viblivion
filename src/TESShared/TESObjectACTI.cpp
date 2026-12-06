@@ -116,7 +116,7 @@ void TESObjectACTI::Save()
     TESModel::Save(MODL_ID, MODB_ID, MODT_ID);
     TESScriptableForm::Save();
     if (pSoundLoop)
-        TESForm::AddChunk(SNAM_ID, this->pSoundLoop->GetFormID());
+        TESForm::AddChunk(SNAM_ID, this->pSoundLoop->GetFormIDForSave());
     CloseForm();
 }
 

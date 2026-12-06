@@ -27,8 +27,8 @@ struct ScriptToken;
 // All array variable operations go through ArrayVarMap interface
 
 /* Serialization layout
-slot    ::= UInt8 in v0/v1, UInt32 in v2
-String	::= { UInt16 dataLen; char data[dataLen]; }
+slot    ::= UInt8 in v0/v1, UInt32 in v2/v3
+String	::= { UInt16 dataLen (UInt32 in v3); char data[dataLen]; }
 Element ::= { double num || string str || UInt32 arrayID || UInt32 formID }
 Key		::= { string || double }
 
@@ -124,6 +124,7 @@ public:
 	ArrayKey(const char* _key);
 
 	ArrayType	Key() const	{	return key;	}
+	const std::string& StringKey() const { return key.str; }
 	UInt8		KeyType() const { return keyType; }
 	void		SetNumericKey(double newVal)	{	keyType = kDataType_Numeric; key.num = newVal;	}
 	bool		IsValid() const { return keyType != kDataType_Invalid;	}
@@ -186,7 +187,7 @@ public:
 class ArrayVarMap : public VarMap<ArrayVar>
 {
 	// this gets incremented whenever serialization format changes
-	static constexpr UInt32 kVersion{ 2 };
+	static constexpr UInt32 kVersion{ 3 }; // v3 uses 32-bit string lengths for large arrays.
 
 	void Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt32* refs);
 public:

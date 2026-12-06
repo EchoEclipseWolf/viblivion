@@ -26,7 +26,7 @@ TESRaceForm::TESRaceForm()
 void TESRaceForm::Save()
 {
     if (pFormRace)
-        TESForm::AddChunk(RNAM_ID, this->pFormRace->GetFormID());
+        TESForm::AddChunk(RNAM_ID, this->pFormRace->GetFormIDForSave());
 }
 
 // Name & args & locals src: OR PDB.

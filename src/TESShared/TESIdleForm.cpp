@@ -285,7 +285,7 @@ void TESIdleForm::Save()
     UInt32 ids[2];
     memset(ids, 0, sizeof(ids));
     if (pParentIdle)
-        ids[0] = this->pParentIdle->GetFormID();
+        ids[0] = this->pParentIdle->GetFormIDForSave();
     if (!GetDelete())
     {
         // The previous sibling, skipping deleted ones.
@@ -293,7 +293,7 @@ void TESIdleForm::Save()
         {
             if (!pprev->GetDelete())
             {
-                ids[1] = pprev->GetFormID();
+                ids[1] = pprev->GetFormIDForSave();
                 break;
             }
         }

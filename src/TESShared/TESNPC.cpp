@@ -217,6 +217,7 @@
 #include "TESShared/TESLight.h"
 #include "TESShared/TESModel.h"
 #include "TESShared/TESNPC.h"
+#include "TESShared/PluginAssetID.h"
 #include "TESShared/TESObjectAPPA.h"
 #include "TESShared/TESObjectARMO.h"
 #include "TESShared/TESObjectCELL.h"
@@ -473,8 +474,15 @@ NiPointer<NiTexture> TESNPC::GetHeadPartModTexture(RACE_HEAD_PART aePart)
     if ((aePart == 2 && GetSex() != SEX_FEMALE) || (aePart == 1 && GetSex() != SEX_MALE))
         return BSFaceGenManager::GetDefaultBaseModulationTexture();
     char filename[0x104];
-    sprintf(filename, "data\\Textures\\Faces\\%s\\%08X_%i.dds", pmaster->GetFilename(), GetFormID(), aePart);
-    NiPointer<NiTexture> spTexture(tes->CreateTextureImage(filename, 1, 1));
+    auto formatName = [&](UInt32 id) {
+        snprintf(filename, sizeof(filename), "data\\Textures\\Faces\\%s\\%08X_%i.dds", pmaster->GetFilename(), id, aePart);
+    };
+    UInt32 assetID = PluginAssetID::ForFilename(*this, [&](UInt32 id) {
+        formatName(id);
+        return FileFinder::pFinder && FileFinder::pFinder->Exist(filename, nullptr, 0, UINT32_MAX);
+    });
+    formatName(assetID);
+    NiPointer<NiTexture> spTexture(tes->CreateTextureImage(filename, true, false));
     return spTexture;
 }
 
@@ -666,18 +674,18 @@ void TESNPC::Save()
     TESRaceForm::Save();
     TESSpellList::Save();
     if (pCl)
-        AddChunk(CNAM_ID, pCl->GetFormID());
+        AddChunk(CNAM_ID, pCl->GetFormIDForSave());
     SaveData(data.cSkill, sizeof(data.cSkill));
     if (pHair)
     {
-        AddChunk(HNAM_ID, this->pHair->GetFormID());
+        AddChunk(HNAM_ID, this->pHair->GetFormIDForSave());
         AddChunk(LNAM_ID, fHairLength);
     }
     if (pEyeColor)
-        AddChunk(ENAM_ID, this->pEyeColor->GetFormID());
+        AddChunk(ENAM_ID, this->pEyeColor->GetFormIDForSave());
     AddChunk(HCLR_ID, iHairColor);
     if (GetCombatStyle())
-        AddChunk(ZNAM_ID, GetCombatStyle()->GetFormID());
+        AddChunk(ZNAM_ID, GetCombatStyle()->GetFormIDForSave());
     {
         UInt32 imemsize = RaceFaceOffsetCoord[0][0].nrows;
         if (imemsize)

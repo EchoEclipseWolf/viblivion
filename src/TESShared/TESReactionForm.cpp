@@ -55,7 +55,7 @@ void TESReactionForm::Save()
         if (!fr->pForm->GetDelete())
         {
             GROUP_REACTION::ReadWriteData fileReact;
-            fileReact.pFormPtr = fr->pForm->GetFormID();
+            fileReact.pFormPtr = fr->pForm->GetFormIDForSave();
             fileReact.iReaction = fr->iReaction;
             TESForm::AddChunk(XNAM_ID, &fileReact, sizeof(GROUP_REACTION::ReadWriteData));
         }

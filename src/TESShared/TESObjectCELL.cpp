@@ -265,6 +265,7 @@
 #include "TESShared/TESContainer.h"
 #include "TESShared/TESCreature.h"
 #include "TESShared/TESDataHandler.h"
+#include "TESShared/PluginAssetID.h"
 #include "TESShared/TESDescription.h"
 #include "TESShared/TESEffectShader.h"
 #include "TESShared/TESEnchantableForm.h"
@@ -646,15 +647,14 @@ void TESObjectCELL::ClearData()
 // FUNCTION PC1.2.1 0x004D3570 XB1.2.1 0x82200D48 PC1.2 0x004D35E0 PC1.1 0x004CA600 PC1.0 0x004CA760 XB1.0 ?.
 bool TESObjectCELL::SaveEdit(TESFile* apFile)
 {
-    Save();
-    apFile->AddFormA(this);
+    if (!TESForm::Save(apFile)) return false;
     FORM groupform;
     groupform.form = formEnumString[GRUP_ID].iFormString;
     groupform.iFormID = 6;
     groupform.flags = GetFormID();
     groupform.length = 0;
     groupform.iVersionControl = 0;
-    apFile->StartGroup(&groupform);
+    if (!apFile->StartGroup(&groupform)) return false;
     SaveReferences(apFile);
     return true;
 }
@@ -1577,15 +1577,14 @@ bool TESObjectCELL::Save(TESFile* apFile)
     TESObjectCELL::CellRefObjectThreadLock.LockLeave(this);
     if (!savecell)
         return false;
-    Save();
-    apFile->AddFormA(this);
+    if (!TESForm::Save(apFile)) return false;
     FORM groupform;
     groupform.form = formEnumString[2].iFormString;
     groupform.iFormID = 6;
     groupform.flags = GetFormID();
     groupform.length = 0;
     groupform.iVersionControl = 0;
-    apFile->StartGroup(&groupform);
+    if (!apFile->StartGroup(&groupform)) return false;
     if (!apFile->GetMaster() || GetFile(0) == apFile)
         SaveReferences(apFile);
     return true;
@@ -6419,12 +6418,13 @@ bool TESObjectCELL::LoadDistant3DFromExternalFile(BSFile* apFile, NiTPointerMap<
 				{
 					UInt32 iformID = 0;
 					TESBoundObject* pbaseobject = 0;
-					if (apFile->NiBinaryStream::Read(&iformID, 4) != 4 || !iformID
-						|| !(pbaseobject = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(iformID))))
-						bfailed = true;
+					if (apFile->NiBinaryStream::Read(&iformID, 4) != 4) { bfailed = true; break; }
+					if (iformID)
+						pbaseobject = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(PluginAssetID::FromDistantLOD(iformID)));
 					UInt32 icount = 0;
-					if (apFile->NiBinaryStream::Read(&icount, 4) != 4)
-						bfailed = true;
+					if (apFile->NiBinaryStream::Read(&icount, 4) != 4 ||
+					    apFile->Tell() > apFile->GetFileSize() || icount > (apFile->GetFileSize() - apFile->Tell()) / 28)
+					{ bfailed = true; break; }
 					bool bWanted;
 					if ((pbaseobject ? pbaseobject->GetFormType() : NO_FORM) == TREE_ID)
 						bWanted = aiWhatToLoad == GridDistant::LOAD_BOTH || aiWhatToLoad == GridDistant::LOAD_TREES;

@@ -1692,7 +1692,7 @@ void ExtraDataList::Save()
             rwData.cFlags = pLock->cFlags;
             rwData.cBaseLevel = pLock->cBaseLevel;
             if (pLock->pKey)
-                rwData.pKey = pLock->pKey->GetFormID();
+                rwData.pKey = pLock->pKey->GetFormIDForSave();
             else
                 rwData.pKey = 0;
             TESForm::AddChunk(XLOC_ID, &rwData, 0xC);
@@ -1707,13 +1707,13 @@ void ExtraDataList::Save()
             break;
         case EXTRA_OWNERSHIP:
         {
-            UInt32 tempint = ((ExtraOwnership*)pItem)->pOwner->GetFormID();
+            UInt32 tempint = ((ExtraOwnership*)pItem)->pOwner->GetFormIDForSave();
             TESForm::AddChunk(XOWN_ID, &tempint, 4);
             break;
         }
         case EXTRA_GLOBAL:
         {
-            UInt32 tempint = ((ExtraGlobal*)pItem)->pGlobal->GetFormID();
+            UInt32 tempint = ((ExtraGlobal*)pItem)->pGlobal->GetFormIDForSave();
             TESForm::AddChunk(XGLB_ID, &tempint, 4);
             break;
         }
@@ -1758,7 +1758,7 @@ void ExtraDataList::Save()
             break;
         case EXTRA_POISON:
         {
-            UInt32 tempint = ((ExtraPoison*)pItem)->pPoison->GetFormID();
+            UInt32 tempint = ((ExtraPoison*)pItem)->pPoison->GetFormIDForSave();
             TESForm::AddChunk(XPSN_ID, &tempint, 4);
             break;
         }
@@ -1783,7 +1783,7 @@ void ExtraDataList::Save()
                 UInt32* parray = new UInt32[iCount];
                 UInt32* out = parray;
                 for (; list; list = list->m_pkNext)
-                    *out++ = list->m_item->GetFormID();
+                    *out++ = list->m_item->GetFormIDForSave();
                 TESForm::AddChunk(XCLR_ID, parray, iCount * 4);
                 delete parray;
             }
@@ -1797,13 +1797,13 @@ void ExtraDataList::Save()
         }
         case EXTRA_CLIMATE:
         {
-            UInt32 tempint = ((ExtraCellClimate*)pItem)->pClimate->GetFormID();
+            UInt32 tempint = ((ExtraCellClimate*)pItem)->pClimate->GetFormIDForSave();
             TESForm::AddChunk(XCCM_ID, &tempint, 4);
             break;
         }
         case EXTRA_WATERTYPE:
         {
-            UInt32 tempint = ((ExtraCellWaterType*)pItem)->pWater->GetFormID();
+            UInt32 tempint = ((ExtraCellWaterType*)pItem)->pWater->GetFormIDForSave();
             TESForm::AddChunk(XCWT_ID, &tempint, 4);
             break;
         }
@@ -1814,7 +1814,7 @@ void ExtraDataList::Save()
         {
             ExtraPackageStartLocation* start = (ExtraPackageStartLocation*)pItem;
             WORLD_LOCATION::ReadWriteData saveData;
-            saveData.pLocationForm = start->worldLoc.pLocationForm->GetFormID();
+            saveData.pLocationForm = start->worldLoc.pLocationForm->GetFormIDForSave();
             saveData.locPt = start->worldLoc.locPt;
             TESForm::AddChunk(XPSL_ID, &saveData, 0x14);
             break;
@@ -1834,7 +1834,7 @@ void ExtraDataList::Save()
             if (parent->pParent)
             {
                 ExtraEnableStateParent::EnableStateParentFileData filedata;
-                filedata.iParentID = parent->pParent->GetFormID();
+                filedata.iParentID = parent->pParent->GetFormIDForSave();
                 filedata.cFlags = parent->cFlags;
                 TESForm::AddChunk(XESP_ID, &filedata, 8);
             }
@@ -1845,7 +1845,7 @@ void ExtraDataList::Save()
             TESForm* form = ((ExtraRandomTeleportMarker*)pItem)->pMarker;
             if (form)
             {
-                UInt32 tempint = form->GetFormID();
+                UInt32 tempint = form->GetFormIDForSave();
                 TESForm::AddChunk(XRTM_ID, &tempint, 4);
             }
             break;
@@ -1855,7 +1855,7 @@ void ExtraDataList::Save()
             TESForm* form = ((ExtraMerchantContainer*)pItem)->pContainer;
             if (form)
             {
-                UInt32 tempint = form->GetFormID();
+                UInt32 tempint = form->GetFormIDForSave();
                 TESForm::AddChunk(XMRC_ID, &tempint, 4);
             }
             break;
@@ -1865,7 +1865,7 @@ void ExtraDataList::Save()
             TESForm* form = ((ExtraTravelHorse*)pItem)->pHorse;
             if (form)
             {
-                UInt32 tempint = form->GetFormID();
+                UInt32 tempint = form->GetFormIDForSave();
                 TESForm::AddChunk(XHRS_ID, &tempint, 4);
             }
             break;
@@ -1875,7 +1875,7 @@ void ExtraDataList::Save()
             TESForm* form = ((ExtraXTarget*)pItem)->pTarget;
             if (form)
             {
-                UInt32 tempint = form->GetFormID();
+                UInt32 tempint = form->GetFormIDForSave();
                 TESForm::AddChunk(XTRG_ID, &tempint, 4);
             }
             break;

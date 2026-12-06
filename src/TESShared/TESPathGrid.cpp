@@ -493,7 +493,7 @@ void TESPathGrid::Save()
             continue;
         UInt32 isize = (plist->ItemsInList() + 1) * 4;
         SInt32* data = (SInt32*)g_formHeap.AllocateMemory(isize, 1);
-        data[0] = pref->GetFormID();
+        data[0] = pref->GetFormIDForSave();
         SInt32* out = data + 1;
         for (; plist && (!plist->IsEmpty()); plist = plist->m_pkNext)
         {

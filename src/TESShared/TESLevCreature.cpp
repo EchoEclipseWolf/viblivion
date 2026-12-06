@@ -257,7 +257,7 @@ void TESLevCreature::Save()
     TESScriptableForm::Save();
     if (pTemplate)
     {
-        UInt32 itempint = this->pTemplate->GetFormID();
+        UInt32 itempint = this->pTemplate->GetFormIDForSave();
         TESForm::AddChunk(TNAM_ID, &itempint, 4);
     }
     CloseForm();

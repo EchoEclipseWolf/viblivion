@@ -26,6 +26,78 @@
 #include <windows.h>
 #include "BSShared/BSArchive.h"
 #include "Oblivion/Misc/Main.h"
+#ifndef XENON
+#include <atomic>
+
+namespace
+{
+    // TES records keep a logical cursor for later cell, dialogue and landscape reads.
+    // Each loading thread needs only one physical plugin file, even for nested reads.
+    struct PluginInput
+    {
+        FILE* file = nullptr;
+        uint64_t reader = 0;
+        UInt32 position = 0;
+        ~PluginInput() { Close(); }
+        void Close()
+        {
+            if (file) fclose(file);
+            file = nullptr;
+            reader = 0;
+        }
+    };
+    thread_local PluginInput pluginInput;
+    std::atomic<uint64_t> nextReader{0};
+
+    class PluginReadStream final : public BSFile
+    {
+        const uint64_t reader = ++nextReader;
+    public:
+        PluginReadStream(const char* path, UInt32 bufferSize) : BSFile(path, READ_ONLY, bufferSize, false) {}
+        ~PluginReadStream() override { Suspend(); }
+        void Suspend()
+        {
+            if (pluginInput.reader == reader) pluginInput.Close();
+        }
+        bool Open(bool, bool) override
+        {
+            if (pluginInput.reader == reader) return true;
+            pluginInput.Close();
+            FILE* file = fopen(pFileName, "rb");
+            if (!file) return m_bGood = false;
+            if (m_uiBufferAllocSize) setvbuf(file, nullptr, _IOFBF, m_uiBufferAllocSize);
+            const auto size = _fseeki64(file, 0, SEEK_END) ? -1 : _ftelli64(file);
+            if (size < 0 || size > UINT32_MAX)
+            {
+                fclose(file);
+                return m_bGood = false;
+            }
+            iFileSize = static_cast<UInt32>(size);
+            pluginInput.file = file;
+            pluginInput.reader = reader;
+            pluginInput.position = iFileSize;
+            return m_bGood = true;
+        }
+        UInt32 GetSize() override { return iFileSize; }
+        void Seek(SInt32 offset, SInt32 origin) override
+        {
+            if (origin == SEEK_SET) iTrueFilePos = offset;
+            else if (origin == SEEK_CUR) iTrueFilePos += offset;
+            else if (origin == SEEK_END) iTrueFilePos = iFileSize + offset;
+        }
+        UInt32 ReadF(void* buffer, UInt32 bytes) override
+        {
+            if (!Open(false, false)) return 0;
+            if (pluginInput.position != iTrueFilePos && _fseeki64(pluginInput.file, iTrueFilePos, SEEK_SET))
+                return 0;
+            UInt32 count = static_cast<UInt32>(fread(buffer, 1, bytes, pluginInput.file));
+            iTrueFilePos += count;
+            pluginInput.position = iTrueFilePos;
+            return count;
+        }
+    };
+}
+#endif
 
 #ifndef __clang__   // folded in LinkFixes.cpp; clang instantiates the primary
 template <>
@@ -193,6 +265,36 @@ TESFile* TESFile::GetIndexFile(UInt32 index)
     return 0;
 }
 
+// ESP IDs use an index into this file's MAST list. Its own records follow the masters.
+bool TESFile::GetFileFormID(UInt32 id, UInt32& result)
+{
+    if (!id || TESForm::IsDefaultForm(id) || cCompileIndex == PluginFormID::Created)
+    {
+        result = id;
+        return true;
+    }
+    auto key = PluginFormID::Decode(id);
+    if (key.slot == PluginFormID::Invalid || key.slot == PluginFormID::Created) return false;
+    UInt32 ordinal = iMasterCount;
+    if (key.slot != cCompileIndex)
+    {
+        for (ordinal = 0; ordinal < iMasterCount; ++ordinal)
+        {
+            TESFile* master = GetIndexFile(ordinal + 1);
+            if (master && master->GetCompileIndex() == key.slot) break;
+        }
+        if (ordinal == iMasterCount) return false;
+    }
+    if (ordinal > 0xff) return false;
+    result = (ordinal << 24) | key.local;
+    return true;
+}
+
+static bool HasFormIDLabel(UInt32 group)
+{
+    return group == 1 || (group >= 6 && group <= 10);
+}
+
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0044FD90 XB1.2.1 ? PC1.2 0x0044FF70 PC1.1 0x0044A940 PC1.0 0x0044AAB0 XB1.0 ?.
 char* TESFile::GetIndexName(UInt32 index)
@@ -341,8 +443,9 @@ void TESFile::EndGroup()
         if (position == 0xFFFFFFFF)
             position = m_pFile->QTrueFilePos();
         pgroup->GroupData.length = position - pgroup->iGroupOffset;
-        m_pFile->Seek(pgroup->iGroupOffset, NiFile::ms_iSeekSet);
-        EasyWrite(pgroup, sizeof(FORM));
+        // The on-disk label was translated by StartGroup. Only the length changed.
+        m_pFile->Seek(pgroup->iGroupOffset + sizeof(UInt32), SEEK_SET);
+        EasyWrite(&pgroup->GroupData.length, sizeof(UInt32));
     }
     CloseGroup();
 }
@@ -631,6 +734,7 @@ TESFile::TESFile(const char* ppath, const char* pfilename, NiFile::OpenMode acce
 TESFile::~TESFile()
 {
     CloseTES();
+    ReleaseFileStream();
     for (BSSimpleList<char*>* pMList = &listMasters; pMList; pMList = pMList->m_pkNext)
     {
         if (pMList->m_item)
@@ -659,9 +763,18 @@ void TESFile::ReleaseFileStream()
 // FUNCTION PC1.2.1 0x004507D0 XB1.2.1 0x82170AA0 PC1.2 0x00450990 PC1.1 0x0044B420 PC1.0 0x0044B530 XB1.0 ?.
 bool TESFile::CloseTES()
 {
-    if (pDataHandler && !pDataHandler->GetClearingData())
+    bool writing = m_pFile && m_pFile->m_eMode != NiFile::READ_ONLY;
+    if (!writing && pDataHandler && !pDataHandler->GetClearingData())
+    {
+#ifndef XENON
+        if (auto* input = dynamic_cast<PluginReadStream*>(m_pFile)) input->Suspend();
+#endif
         return true;
-    CloseAllOpenGroups();
+    }
+    if (writing)
+        while (m_grouplist.m_item) EndGroup();
+    else
+        CloseAllOpenGroups();
     ReleaseFileStream();
     if (pDecompressedFormBuffer)
     {
@@ -767,7 +880,7 @@ bool TESFile::ReadFormHeader()
         return false;
     FORM* header = &m_currentform;
     UInt32 read = ReadHeaderBytes(m_pFile, header, 0x14);
-    if (!read)
+    if (read != sizeof(FORM))
     {
         memset(header, 0, sizeof(FORM));
         return false;
@@ -775,6 +888,14 @@ bool TESFile::ReadFormHeader()
     UInt32 type = header->form;
     if (cCompileIndex == PluginFormID::Created) return true;
     if (type == formEnumString[TES4_ID].iFormString) return true;
+    if (type == formEnumString[GRUP_ID].iFormString && HasFormIDLabel(header->iFormID) &&
+        cCompileIndex != PluginFormID::Invalid)
+    {
+        UInt32 label = header->flags;
+        TESFile* master = m_pMasterPtrs ? GetIndexFile((label >> 24) + 1) : nullptr;
+        if (label > 0x7ff)
+            header->flags = PluginFormID::Encode(master ? master->GetCompileIndex() : cCompileIndex, label & PluginFormID::LocalMask);
+    }
     if (type == formEnumString[2].iFormString || type == formEnumString[68].iFormString)
         return true;
     TESFile* pMaster = 0;
@@ -969,10 +1090,10 @@ void TESFile::DeleteFileList(BSSimpleList<TESFile*>* apFileList)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004502C0 XB1.2.1 0x821722E0 PC1.2 0x00450480 PC1.1 0x0044B0F0 PC1.0 0x0044B2D0 XB1.0 ?.
-void TESFile::StartAndEndGroupsForForm(TESForm* apForm)
+bool TESFile::StartAndEndGroupsForForm(TESForm* apForm)
 {
     if (!apForm || apForm->GetFormType() == TES4_ID)
-        return;
+        return true;
     FORM_GROUP* pgroup = 0;
     FORM_GROUP* pstopgroup = 0;
     BSSimpleList<FORM_GROUP*>* pgrouplist = GetGroupList();
@@ -998,17 +1119,18 @@ void TESFile::StartAndEndGroupsForForm(TESForm* apForm)
     pgroup = m_grouplist.m_item;
     while (!pgroup || !apForm->BelongsInGroup(&pgroup->GroupData, false, true))
     {
-        FORM groupform;
+        FORM groupform{};
         apForm->CreateGroupData(&groupform, pgroup);
         if (groupform.form != formEnumString[2].iFormString)
         {
             Warning("Failed to CreateGroupData for %s form '%s' (%08X)",
                 TESForm::GetFormTypeString(apForm->GetFormType()), apForm->GetFormEditorID(), apForm->GetFormID());
-            return;
+            return false;
         }
-        StartGroup(&groupform);
+        if (!StartGroup(&groupform)) return false;
         pgroup = m_grouplist.m_item;
     }
+    return true;
 }
 
 
@@ -1083,6 +1205,10 @@ bool TESFile::OpenTES(const char* ppath, const char* pfilename, NiFile::OpenMode
     lstrcpyA(this->m_Path, ppath);
     lstrcatA(szFilename, pfilename);
     lstrcpyA(this->m_Filename, pfilename);
+#ifndef XENON
+    if (accessmode != NiFile::READ_ONLY && dynamic_cast<PluginReadStream*>(m_pFile))
+        ReleaseFileStream();
+#endif
     if (!m_pFile)
     {
         WIN32_FIND_DATAA findData;
@@ -1120,7 +1246,12 @@ bool TESFile::OpenTES(const char* ppath, const char* pfilename, NiFile::OpenMode
             m_Flags |= 2;
             memcpy(&m_FileInfo, &findData, sizeof(findData));
         }
-        m_pFile = new BSFile(szFilename, (NiFile::OpenMode)accessmode, m_uiBufferAllocSize, false);
+#ifndef XENON
+        if (accessmode == NiFile::READ_ONLY)
+            m_pFile = new PluginReadStream(szFilename, m_uiBufferAllocSize);
+        else
+#endif
+            m_pFile = new BSFile(szFilename, accessmode, m_uiBufferAllocSize, false);
         if (!m_pFile)
             return false;
         m_pFile->Open(true, false);
@@ -1135,9 +1266,16 @@ bool TESFile::OpenTES(const char* ppath, const char* pfilename, NiFile::OpenMode
                 m_lastError = TES_ERROR_FILE_OPEN;
                 break;
             }
+            ReleaseFileStream();
             return false;
         }
     }
+#ifndef XENON
+    else if (auto* input = dynamic_cast<PluginReadStream*>(m_pFile))
+    {
+        if (!input->Open(true, false)) return false;
+    }
+#endif
     m_filesize = m_pFile->GetSize();
     TESRewind(accessmode == 0);
     return true;
@@ -1374,11 +1512,12 @@ bool TESFile::NextChunk()
 // FUNCTION PC1.2.1 0x00450980 XB1.2.1 ? PC1.2 0x00450B40 PC1.1 0x0044B9B0 PC1.0 0x0044BAC0 XB1.0 ?.
 TES_RETURN_CODE TESFile::StartForm(TESForm* apForm)
 {
-    StartAndEndGroupsForForm(apForm);
+    if (!GetFileFormID(apForm->GetFormID(), m_saveform.iFormID) || !StartAndEndGroupsForForm(apForm))
+        return TES_ERROR_BAD_ID;
     m_saveform.flags = apForm->GetFormFlags() & 0x30EE0;
     m_saveform.form = formEnumString[apForm->GetFormType()].iFormString;
-    m_saveform.iFormID = apForm->GetFormID();
     m_saveform.length = 0;
+    m_saveform.iVersionControl = 0;
     m_pFile->Seek(0, NiFile::ms_iSeekEnd);
     m_saveformoffset = m_pFile->Tell();
     m_savechunkoffset = 0;
@@ -1402,10 +1541,16 @@ void TESFile::LoadForm(TESForm* apForm)
 // FUNCTION PC1.2.1 0x00450A10 XB1.2.1 0x82171DB8 PC1.2 0x00450BD0 PC1.1 0x0044BA40 PC1.0 0x0044BB50 XB1.0 ?.
 TES_RETURN_CODE TESFile::AddFormA(TESForm* apForm)
 {
-    StartAndEndGroupsForForm(apForm);
+    FORM* header = static_cast<FORM*>(TESForm::pFormBuffer);
+    if (!header || TESForm::iBufferSize < sizeof(FORM) ||
+        !GetFileFormID(apForm->GetFormID(), header->iFormID) || !StartAndEndGroupsForForm(apForm))
+    {
+        apForm->FreeFormBuffer();
+        return TES_ERROR_BAD_ID;
+    }
     m_pFile->Seek(0, NiFile::ms_iSeekEnd);
     UInt32 retVal = EasyWrite(TESForm::pFormBuffer, TESForm::iBufferSize);
-    if (TESForm::pFormBuffer && TESForm::iBufferSize)
+    if (retVal == TES_ERROR_NONE)
         fileHeaderInfo.iFormCount++;
     apForm->FreeFormBuffer();
     return (TES_RETURN_CODE)retVal;
@@ -1413,21 +1558,25 @@ TES_RETURN_CODE TESFile::AddFormA(TESForm* apForm)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004501F0 XB1.2.1 0x82171ED0 PC1.2 0x004503B0 PC1.1 0x0044B020 PC1.0 0x0044B1C0 XB1.0 ?.
-void TESFile::StartGroup(FORM* apNewGroupData)
+bool TESFile::StartGroup(FORM* apNewGroupData)
 {
-    if (apNewGroupData)
+    if (apNewGroupData && m_pFile)
     {
+        FORM disk = *apNewGroupData;
+        if (HasFormIDLabel(disk.iFormID) && !GetFileFormID(disk.flags, disk.flags)) return false;
         OpenGroup(apNewGroupData);
-        BS_ASSERT_LINE(m_pFile, "C:\\Projects\\tes4\\TES Shared\\TESFile.cpp", 2723);
-        if (m_pFile)
+        FORM_GROUP* pgroup = m_grouplist.m_item;
+        m_pFile->Seek(0, NiFile::ms_iSeekEnd);
+        pgroup->iGroupOffset = m_pFile->Tell();
+        if (EasyWrite(&disk, sizeof(disk)) != TES_ERROR_NONE)
         {
-            FORM_GROUP* pgroup = m_grouplist.m_item;
-            m_pFile->Seek(0, NiFile::ms_iSeekEnd);
-            pgroup->iGroupOffset = m_pFile->Tell();
-            EasyWrite(pgroup, 0x14);
-            fileHeaderInfo.iFormCount++;
+            CloseGroup();
+            return false;
         }
+        fileHeaderInfo.iFormCount++;
+        return true;
     }
+    return false;
 }
 
 // Name src: OR PDB.

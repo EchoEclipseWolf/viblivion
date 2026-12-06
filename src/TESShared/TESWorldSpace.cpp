@@ -653,19 +653,19 @@ void TESWorldSpace::Save()
     UInt32 tempint = 0;
     if (GetParentWorld())
     {
-        tempint = this->pParentWorld->GetFormID();
+        tempint = this->pParentWorld->GetFormIDForSave();
         AddChunk(WNAM_ID, &tempint, 4);
     }
     else
     {
         if (pClimate)
         {
-            tempint = pClimate->GetFormID();
+            tempint = pClimate->GetFormIDForSave();
             AddChunk(CNAM_ID, &tempint, 4);
         }
         if (GetWaterType())
         {
-            tempint = GetWaterType()->GetFormID();
+            tempint = GetWaterType()->GetFormIDForSave();
             AddChunk(NAM2_ID, &tempint, 4);
         }
         TESTexture::Save(ICON_ID);
@@ -2312,7 +2312,11 @@ void TESWorldSpace::LoadDistant3DForCell(SInt32 aiX, SInt32 aiY, NiTPointerMap<T
         bool bsuccess = false;
         if (bExternalLODDataFiles.uValue.b)
             #if OBLIVION_VERSION >= OBLIVION_1_2_0214
-            bsuccess = TESObjectCELL::LoadDistant3DFromExternalFile(apFile, apDataMap, aiWhatToLoad);
+        {
+            // The queued file already belongs to the selected LOD world. The reader consumes it.
+            TESObjectCELL::LoadDistant3DFromExternalFile(apFile, apDataMap, aiWhatToLoad);
+            return;
+        }
 #else
             bsuccess = TESObjectCELL::LoadDistant3DFromExternalFile(pWorld, (SInt16)aiX, (SInt16)aiY, apDataMap, aiWhatToLoad);
 #endif

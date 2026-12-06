@@ -2453,7 +2453,7 @@ void TESObjectREFR::Save()
     StartForm();
     if (!(GetDelete()))
     {
-        UInt32 iRefID = this->data.pObjectReference->GetFormID();
+        UInt32 iRefID = this->data.pObjectReference->GetFormIDForSave();
         AddChunk(NAME_ID, &iRefID, 4);
         m_Extra.Save();
         if (fRefScale != 1.0f)

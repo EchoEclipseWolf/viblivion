@@ -126,19 +126,19 @@ void EffectSetting::Save()
     TESModel::Save(MODL_ID, MODB_ID, MODT_ID);
     // The DATA subrecord holds form IDs in place of the pointers.
     TESSound* oldCastingSound = data.pCastSound;
-    data.pCastSound = (TESSound*)(uintptr_t)(data.pCastSound ? ((TESForm*)data.pCastSound)->GetFormID() : 0);
+    data.pCastSound = (TESSound*)(uintptr_t)(data.pCastSound ? ((TESForm*)data.pCastSound)->GetFormIDForSave() : 0);
     TESSound* oldBoltSound = data.pBoltSound;
-    data.pBoltSound = (TESSound*)(uintptr_t)(data.pBoltSound ? ((TESForm*)data.pBoltSound)->GetFormID() : 0);
+    data.pBoltSound = (TESSound*)(uintptr_t)(data.pBoltSound ? ((TESForm*)data.pBoltSound)->GetFormIDForSave() : 0);
     TESSound* oldHitSound = data.pHitSound;
-    data.pHitSound = (TESSound*)(uintptr_t)(data.pHitSound ? ((TESForm*)data.pHitSound)->GetFormID() : 0);
+    data.pHitSound = (TESSound*)(uintptr_t)(data.pHitSound ? ((TESForm*)data.pHitSound)->GetFormIDForSave() : 0);
     TESSound* oldAreaSound = data.pAreaSound;
-    data.pAreaSound = (TESSound*)(uintptr_t)(data.pAreaSound ? ((TESForm*)data.pAreaSound)->GetFormID() : 0);
+    data.pAreaSound = (TESSound*)(uintptr_t)(data.pAreaSound ? ((TESForm*)data.pAreaSound)->GetFormIDForSave() : 0);
     TESEffectShader* oldEffectShader = data.pEffectShader;
-    data.pEffectShader = (TESEffectShader*)(uintptr_t)(data.pEffectShader ? ((TESForm*)data.pEffectShader)->GetFormID() : 0);
+    data.pEffectShader = (TESEffectShader*)(uintptr_t)(data.pEffectShader ? ((TESForm*)data.pEffectShader)->GetFormIDForSave() : 0);
     TESEffectShader* oldEnchantShader = data.pEnchantEffect;
-    data.pEnchantEffect = (TESEffectShader*)(uintptr_t)(data.pEnchantEffect ? ((TESForm*)data.pEnchantEffect)->GetFormID() : 0);
+    data.pEnchantEffect = (TESEffectShader*)(uintptr_t)(data.pEnchantEffect ? ((TESForm*)data.pEnchantEffect)->GetFormIDForSave() : 0);
     TESObjectLIGH* psaveLight = data.pLight;
-    data.pLight = (TESObjectLIGH*)(uintptr_t)(data.pLight ? ((TESForm*)data.pLight)->GetFormID() : 0);
+    data.pLight = (TESObjectLIGH*)(uintptr_t)(data.pLight ? ((TESForm*)data.pLight)->GetFormIDForSave() : 0);
     AddChunk(DATA_ID, &data.iFlags, 0x40);
     data.pCastSound = oldCastingSound;
     data.pBoltSound = oldBoltSound;

@@ -126,6 +126,17 @@ Proton prefix of a Steam install. Elsewhere they go in the game folder. A folder
 (~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and TES4_USER_DIR overrides
 all of these.
 
+## Generated Oblivion LOD and face textures
+
+If a legacy asset set was generated with a different load order, put its generation order in
+`Data/DistantLOD/LoadOrder.txt`, one plugin filename per line, starting with the file that
+occupied index 0. Keep entries for missing plugins so later indices retain their positions.
+Blank lines and lines beginning with `#` are ignored. Legacy object LOD files store only an
+eight-bit index and a local record number. The list maps those indices to today's plugins,
+including plugins above slot 255. Without the list, object LOD uses the current plugin order.
+Face textures and terrain tiles also support filenames using the defining plugin's master-relative
+record number or its local record number.
+
 ## Settings
 
 Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:

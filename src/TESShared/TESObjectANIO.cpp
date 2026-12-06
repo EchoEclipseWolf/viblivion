@@ -97,7 +97,7 @@ void TESObjectANIO::Save()
     TESModel::Save(MODL_ID, MODB_ID, MODT_ID);
     if (pIdleAnim)
     {
-        UInt32 iid = this->pIdleAnim->GetFormID();
+        UInt32 iid = this->pIdleAnim->GetFormIDForSave();
         SaveData(&iid, 4);
     }
     CloseForm();
