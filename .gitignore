@@ -16,3 +16,6 @@ build/linux-deps/
 build/macos-deps/
 /.idea/
 /.codex/
+/build/
+/toolchain/tests/
+/.worktrees/
