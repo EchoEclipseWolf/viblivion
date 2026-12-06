@@ -884,16 +884,17 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
         TESFile* pfile = pNode->m_item;
         if (pfile)
         {
-            if (pfile->LoadTESInfo())
-            {
-                pNode->RemoveHead();
+            // A rescan can borrow an already-open reader or open one just for the header.
+            bool hadStream = pfile->m_pFile != 0;
+            TES_RETURN_CODE result = pfile->LoadTESInfo();
+            if (hadStream)
                 pfile->CloseTES();
-            }
             else
-            {
+                pfile->ReleaseFileStream();
+            if (result)
+                pNode->RemoveHead();
+            else
                 pNode = pNode->m_pkNext;
-                pfile->CloseTES();
-            }
         }
         else
             pNode = pNode->m_pkNext;
@@ -940,13 +941,13 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
             else if (pXFileCache->HasEntry(acFullPath))
                 bInFileCache = true;
             TESFile* pNew = new TESFile(pDir, kFind.cFileName, (NiFile::OpenMode)0);
-            pNew->CloseTES();
             pNew->bCached = bCached;
             pNew->bInFileCache = bInFileCache;
 #else
             TESFile* pNew = new TESFile(pdirectory, kFind.cFileName, (NiFile::OpenMode)0);
-            pNew->CloseTES();
 #endif
+            // The constructor cached the header. CompileFiles reopens selected plugins.
+            pNew->ReleaseFileStream();
             BSSimpleList<TESFile*>* pPrev = 0;
             BSSimpleList<TESFile*>* pNode = GetFileList();
             bool bInserted = false;

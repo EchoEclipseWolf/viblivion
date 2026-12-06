@@ -646,6 +646,12 @@ TESFile::~TESFile()
     ClearThreadSafeFiles();
 }
 
+void TESFile::ReleaseFileStream()
+{
+    delete m_pFile;
+    m_pFile = 0;
+}
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004507D0 XB1.2.1 0x82170AA0 PC1.2 0x00450990 PC1.1 0x0044B420 PC1.0 0x0044B530 XB1.0 ?.
 bool TESFile::CloseTES()
@@ -653,11 +659,7 @@ bool TESFile::CloseTES()
     if (pDataHandler && !pDataHandler->GetClearingData())
         return true;
     CloseAllOpenGroups();
-    if (m_pFile)
-    {
-        delete m_pFile;
-        m_pFile = 0;
-    }
+    ReleaseFileStream();
     if (pDecompressedFormBuffer)
     {
         g_formHeap.FreeIfNotNull(pDecompressedFormBuffer);
