@@ -110,14 +110,12 @@ all of these.
 
 ## Generated Oblivion LOD and face textures
 
-If a legacy asset set was generated with a different load order, put its generation order in
-`Data/DistantLOD/LoadOrder.txt`, one plugin filename per line, starting with the file that
-occupied index 0. Keep entries for missing plugins so later indices retain their positions.
-Blank lines and lines beginning with `#` are ignored. Legacy object LOD files store only an
-eight-bit index and a local record number. The list maps those indices to today's plugins,
-including plugins above slot 255. Without the list, object LOD uses the current plugin order.
-Face textures and terrain tiles also support filenames using the defining plugin's master-relative
-record number or its local record number.
+The engine resolves generated assets automatically when plugins move. For object LOD it
+matches a mod's placed references in the world and cell, and can rebuild eligible distant
+placements from the active plugins. Face textures are looked up in the defining plugin's
+directory. For mod terrain the engine checks the supplying archive or compares mesh heights
+with the active landscape. Ambiguous distant tiles are omitted. Near terrain still uses
+the active landscape records.
 
 ## Settings
 

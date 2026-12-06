@@ -1033,7 +1033,8 @@ public:
     static bool LoadDistant3DFromTESFile(TESFile* apFile, TESWorldSpace* apWorld, SInt16 asCellX, SInt16 asCellY, NiTPointerMap<TESBoundObject*, DISTANT_3D_DATA*>* apDataMap);
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004D16D0 XB1.2.1 0x8220B450 PC1.2 0x004D1720 PC1.1 - PC1.0 - XB1.0 ?.
-    static bool LoadDistant3DFromExternalFile(BSFile* apFile, NiTPointerMap<TESBoundObject*, DISTANT_3D_DATA*>* apDataMap, GridDistant::LoadType aiWhatToLoad);
+    static bool LoadDistant3DFromExternalFile(BSFile* apFile, NiTPointerMap<TESBoundObject*, DISTANT_3D_DATA*>* apDataMap,
+        GridDistant::LoadType aiWhatToLoad, TESWorldSpace* world = nullptr, int x = 0, int y = 0);
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     // 1.0/1.1 form: builds the DistantLOD file name from the world and cell and opens the file itself.
     // FUNCTION PC1.2.1 - XB1.2.1 - PC1.2 - PC1.1 0x004CC130 PC1.0 0x004CC2C0 XB1.0 ?.

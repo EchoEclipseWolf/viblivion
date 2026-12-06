@@ -315,6 +315,13 @@ UInt32 ResolveModIndex(UInt32 index)
 }
 
 // <Modified from original>
+UInt32 ResolveOwnerIndex(UInt32 index, UInt32 fieldWidth)
+{
+    // A legacy one-byte owner uses FF for dynamically created scripts even
+    // when the enclosing save's plugin list uses the experimental dense format.
+    return fieldWidth == 1 && index == 0xff ? PluginFormID::Created : ResolveModIndex(index);
+}
+
 bool ResolveRefID(UInt32 refID, UInt32* outRefID)
 {
     if (!outRefID) return false;

@@ -28,6 +28,10 @@
 #include "Oblivion/Misc/Main.h"
 #ifndef XENON
 #include <atomic>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace
 {
@@ -52,8 +56,16 @@ namespace
     class PluginReadStream final : public BSFile
     {
         const uint64_t reader = ++nextReader;
+        const WIN32_FIND_DATAA expected;
+#ifdef _WIN32
+        // Mod managers preserve timestamps to preserve load order. A new file
+        // with the same size and timestamp can still invalidate saved offsets.
+        BY_HANDLE_FILE_INFORMATION original{};
+        bool identified = false;
+#endif
     public:
-        PluginReadStream(const char* path, UInt32 bufferSize) : BSFile(path, READ_ONLY, bufferSize, false) {}
+        PluginReadStream(const char* path, UInt32 bufferSize, const WIN32_FIND_DATAA& metadata) :
+            BSFile(path, READ_ONLY, bufferSize, false), expected(metadata) {}
         ~PluginReadStream() override { Suspend(); }
         void Suspend()
         {
@@ -63,7 +75,28 @@ namespace
         {
             if (pluginInput.reader == reader) return true;
             pluginInput.Close();
+#ifdef _WIN32
+            HANDLE handle = CreateFileA(pFileName, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (handle == INVALID_HANDLE_VALUE) return m_bGood = false;
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!GetFileInformationByHandle(handle,&info) || info.nFileSizeHigh != expected.nFileSizeHigh ||
+                info.nFileSizeLow != expected.nFileSizeLow || CompareFileTime(&info.ftLastWriteTime,&expected.ftLastWriteTime) ||
+                (identified && (info.dwVolumeSerialNumber != original.dwVolumeSerialNumber ||
+                    info.nFileIndexHigh != original.nFileIndexHigh || info.nFileIndexLow != original.nFileIndexLow)))
+            {
+                CloseHandle(handle);
+                return m_bGood = false;
+            }
+            original = info;
+            identified = true;
+            int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY);
+            if (descriptor < 0) { CloseHandle(handle); return m_bGood = false; }
+            FILE* file = _fdopen(descriptor, "rb");
+            if (!file) _close(descriptor);
+#else
             FILE* file = fopen(pFileName, "rb");
+#endif
             if (!file) return m_bGood = false;
             if (m_uiBufferAllocSize) setvbuf(file, nullptr, _IOFBF, m_uiBufferAllocSize);
             const auto size = _fseeki64(file, 0, SEEK_END) ? -1 : _ftelli64(file);
@@ -1242,7 +1275,7 @@ bool TESFile::OpenTES(const char* ppath, const char* pfilename, NiFile::OpenMode
         }
 #ifndef XENON
         if (accessmode == NiFile::READ_ONLY)
-            m_pFile = new PluginReadStream(szFilename, m_uiBufferAllocSize);
+            m_pFile = new PluginReadStream(szFilename, m_uiBufferAllocSize, findData);
         else
 #endif
             m_pFile = new BSFile(szFilename, accessmode, m_uiBufferAllocSize, false);

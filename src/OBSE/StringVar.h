@@ -8,9 +8,9 @@
 //
 //	STVS - empty chunk indicating start of strings block
 //		STVR
-//			modIndex (UInt8 in v0, UInt32 in v1)
+//			modIndex (UInt8 in v0, UInt32 in v1 and v2)
 //			UInt32 stringID
-//			UInt16 length
+//			length in encoded bytes (UInt16 in v0/v1, UInt32 in v2)
 //			char data[length]
 //		[STVR]
 //		...
@@ -23,8 +23,8 @@ class StringVar
 	std::wstring data;
 	UInt32		owningModIndex;
 	std::unique_ptr<const char[]> multibyte_ptr;
-	size_t	multibyte_len;
-	bool modified;
+	UInt32	multibyte_len = 0;
+	bool modified = true;
 public:
 	StringVar(const char* in_data, UInt32 ownerSlot);
 
@@ -41,7 +41,7 @@ public:
 	static UInt32	GetCharType(char ch);
 
 	std::string String();
-	const std::tuple<const char*, const UInt16>	GetCString();
+	std::tuple<const char*, UInt32>	GetCString();
 	UInt32		GetLength();
 	UInt32		GetOwningModIndex();
 };

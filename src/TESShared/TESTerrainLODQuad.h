@@ -211,6 +211,7 @@ public:
     SInt32 iWorldSpaceNumber;       // 14. Name src: inferred
     SInt32 iLODX;                   // 18. Name src: inferred
     SInt32 iLODY;                   // 1C. Name src: inferred
+    SInt32 iDiffuseID, iNormalID;
     NiPointer<NiTriStrips> spMesh;  // 20. Name src: inferred
     NiPointer<NiTexture> spDiffuse; // 24. Name src: inferred
     NiPointer<NiTexture> spNormals; // 28. Name src: inferred
@@ -286,6 +287,8 @@ private:
     NiPointer<NiTriStrips> spMesh;  // 3C NiTriStrips. Name src: OR PDB
     NiPointer<NiTexture> spDiffuse; // 40. Name src: OR PDB
     NiPointer<NiTexture> spNormals; // 44. Name src: OR PDB
+public:
+    SInt32 iDiffuseID, iNormalID;
 };
 #endif
 
