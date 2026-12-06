@@ -1,4 +1,5 @@
 #include "OBSE/obse_prefix.h"
+#include "OBSE/Serialization.h"
 #include "OBSE/ScriptUtils.h"
 #include "OBSE/ArrayVar.h"
 #include "OBSE/GameForms.h"
@@ -121,7 +122,8 @@ bool ArrayElement::SetString(const std::string& str)
 	return true;
 }
 
-bool ArrayElement::SetArray(ArrayID arr, UInt8 modIndex)
+// <Modified from original>
+bool ArrayElement::SetArray(ArrayID arr, UInt32 modIndex)
 {
 	Unset();
 
@@ -476,7 +478,8 @@ void ArrayVar::Pack()
 // ArrayVarMap
 /////////////////////////
 
-UInt8 ArrayVarMap::GetOwningModIndex(ArrayID id)
+// <Modified from original>
+UInt32 ArrayVarMap::GetOwningModIndex(ArrayID id)
 {
 	if (const ArrayVar* arr = Get(id))
 		return arr->m_owningModIndex;
@@ -500,7 +503,8 @@ void ArrayVarMap::Erase(ArrayID toErase)
 	Delete(toErase);
 }
 
-void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt8* refs)
+// <Modified from original>
+void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt32* refs)
 {
 #if _DEBUG
 	if (Exists(varID))
@@ -520,7 +524,8 @@ void ArrayVarMap::Add(ArrayVar* var, UInt32 varID, UInt32 numRefs, UInt8* refs)
 	}
 }
 
-ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt8 modIndex)
+// <Modified from original>
+ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt32 modIndex)
 {
 	const auto newVar = new ArrayVar(keyType, bPacked, modIndex);
 	const ArrayID varID = GetUnusedID();
@@ -530,7 +535,8 @@ ArrayID	ArrayVarMap::Create(UInt32 keyType, bool bPacked, UInt8 modIndex)
 	return varID;
 }
 
-ArrayID ArrayVarMap::Copy(ArrayID from, UInt8 modIndex, bool bDeepCopy)
+// <Modified from original>
+ArrayID ArrayVarMap::Copy(ArrayID from, UInt32 modIndex, bool bDeepCopy)
 {
 	ArrayVar* src = Get(from);
 	if (!src)
@@ -563,7 +569,8 @@ ArrayID ArrayVarMap::Copy(ArrayID from, UInt8 modIndex, bool bDeepCopy)
 	return copyID;
 }
 
-void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt8 referringModIndex)
+// <Modified from original>
+void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt32 referringModIndex)
 {
 	if (*ref == toRef)
 		return;			// already refers to this array
@@ -579,7 +586,8 @@ void ArrayVarMap::AddReference(ArrayID* ref, ArrayID toRef, UInt8 referringModIn
 	}
 }
 		
-void ArrayVarMap::RemoveReference(ArrayID* ref, UInt8 referringModIndex)
+// <Modified from original>
+void ArrayVarMap::RemoveReference(ArrayID* ref, UInt32 referringModIndex)
 {
 	ArrayVar* var = Get(*ref);
 	if (var)
@@ -605,21 +613,24 @@ void ArrayVarMap::RemoveReference(ArrayID* ref, UInt8 referringModIndex)
 	*ref = 0;
 }
 
-void ArrayVarMap::AddReference(double* ref, ArrayID toRef, UInt8 referringModIndex)
+// <Modified from original>
+void ArrayVarMap::AddReference(double* ref, ArrayID toRef, UInt32 referringModIndex)
 {
 	ArrayID refID = *ref;
 	AddReference(&refID, toRef, referringModIndex);
 	*ref = refID;
 }
 
-void ArrayVarMap::RemoveReference(double* ref, UInt8 referringModIndex)
+// <Modified from original>
+void ArrayVarMap::RemoveReference(double* ref, UInt32 referringModIndex)
 {
 	ArrayID refID = *ref;
 	RemoveReference(&refID, referringModIndex);
 	*ref = refID;
 }
 
-ArrayID ArrayVarMap::MakeSlice(ArrayID src, const Slice* slice, UInt8 modIndex)
+// <Modified from original>
+ArrayID ArrayVarMap::MakeSlice(ArrayID src, const Slice* slice, UInt32 modIndex)
 {
 	// keys in slice match those in source unless array packed, in which case they must start at zero
 
@@ -688,7 +699,8 @@ UInt32 ArrayVarMap::SizeOf(ArrayID id)
 	return var ? var->Size() : -1;
 }
 
-ArrayID ArrayVarMap::GetKeys(ArrayID id, UInt8 modIndex)
+// <Modified from original>
+ArrayID ArrayVarMap::GetKeys(ArrayID id, UInt32 modIndex)
 {
 	// returns an array of all the keys
 	ArrayVar* src = Get(id);
@@ -856,7 +868,8 @@ public:
 	}
 };
 
-ArrayID ArrayVarMap::Sort(ArrayID src, SortOrder order, SortType type, UInt8 modIndex, Script* comparator)
+// <Modified from original>
+ArrayID ArrayVarMap::Sort(ArrayID src, SortOrder order, SortType type, UInt32 modIndex, Script* comparator)
 {
 	// result is a packed integer-based array of the elements in sorted order
 	// if array cannot be sorted we return empty array
@@ -1128,6 +1141,7 @@ void ArrayVarMap::DumpArray(ArrayID toDump)
 	}
 }
 
+// <Modified from original>
 void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 {
 	Clean();
@@ -1141,7 +1155,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 			continue;
 
 		intfc->OpenRecord('ARVR', kVersion);
-		intfc->WriteRecordData(&iter->second->m_owningModIndex, sizeof(UInt8));
+		intfc->WriteRecordData(&iter->second->m_owningModIndex, sizeof(UInt32));
 		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
 		intfc->WriteRecordData(&iter->second->m_keyType, sizeof(UInt8));
 		intfc->WriteRecordData(&iter->second->m_bPacked, sizeof(bool));
@@ -1152,7 +1166,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 			_MESSAGE("ArrayVarMap::Save(): saving array with no references");
 
 		for (UInt32 i = 0; i < numRefs; i++)
-			intfc->WriteRecordData(&iter->second->m_refs[i], sizeof(UInt8));
+			intfc->WriteRecordData(&iter->second->m_refs[i], sizeof(UInt32));
 
 		UInt32 numElements = iter->second->Size();
 		intfc->WriteRecordData(&numElements, sizeof(UInt32));
@@ -1208,6 +1222,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 	intfc->OpenRecord('ARVE', kVersion);
 }
 
+// <Modified from original>
 void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 {
 	_MESSAGE("Loading array variables");
@@ -1220,7 +1235,8 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 			numElements;
 
 	UInt16 strLength{};
-	UInt8 modIndex{}, keyType{};
+	UInt32 modIndex{};
+	UInt8 keyType{};
 	bool bPacked{ false };
 	std::array<char, kMaxMessageLength> buffer{};
 	bool bContinue{ true };
@@ -1239,9 +1255,12 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 			case 'ARVR':
 			{
 				bool isUnloaded{ false };
-				UInt32 tempRefIdVal{};
-				intfc->ReadRecordData(&modIndex, sizeof(modIndex));
-				if (!intfc->ResolveRefID(modIndex << 24, &tempRefIdVal))
+				if (version > kVersion) continue;
+				const UInt32 indexSize = version >= 2 ? 4 : 1;
+				UInt32 savedOwner = 0;
+				if (intfc->ReadRecordData(&savedOwner, indexSize) != indexSize) continue;
+				modIndex = Serialization::ResolveModIndex(savedOwner);
+				if (modIndex == PluginFormID::Invalid)
 				{
 					// owning mod was removed, but there may be references to it from other mods
 					// assign ownership to the first mod which refers to it and is still loaded
@@ -1251,8 +1270,6 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 					modIndex = 0;  //index 0 by itself don't indicate an unloaded mod mod. 
 					isUnloaded = true;  
 				}
-				else
-					modIndex = (tempRefIdVal >> 24);
 
 				intfc->ReadRecordData(&arrayID, sizeof(arrayID));
 				intfc->ReadRecordData(&keyType, sizeof(keyType));
@@ -1260,7 +1277,7 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 
 				// read refs, fix up mod indexes, discard refs from unloaded mods
 				UInt32 numRefs = 0;		// # of references to this array
-				std::vector<UInt8> refs;
+				std::vector<UInt32> refs;
 
 				// reference-counting implemented in v1
 				if (version >= 1)
@@ -1268,23 +1285,23 @@ void ArrayVarMap::Load(OBSESerializationInterface* intfc)
 					intfc->ReadRecordData(&numRefs, sizeof(numRefs));
 					if (numRefs)
 					{
+						if (numRefs > length / indexSize) continue;
 						refs.resize(numRefs);
-						UInt32 tempRefID = 0;
-						UInt8 curModIndex = 0;
 						UInt32 refIdx = 0;
-						for (UInt32 i = 0; i < numRefs; i++) 
+						for (UInt32 i = 0; i < numRefs; ++i)
 						{
-							intfc->ReadRecordData(&curModIndex, sizeof(curModIndex));
-
-							if (intfc->ResolveRefID(curModIndex << 24, &tempRefID)) 
+							UInt32 saved = 0;
+							if (intfc->ReadRecordData(&saved, indexSize) != indexSize) break;
+							UInt32 current = Serialization::ResolveModIndex(saved);
+							if (current != PluginFormID::Invalid)
 							{
 								if (isUnloaded) 
 								{
-									modIndex = tempRefID >> 24;
+									modIndex = current;
 									_MESSAGE("ArrayID %d was owned by an unloaded mod. Assigning ownership to mod #%d", arrayID, modIndex);
 									isUnloaded = false;
 								}
-								refs[refIdx++] = (tempRefID >> 24);
+								refs[refIdx++] = current;
 							}	
 						}
 

@@ -2002,6 +2002,7 @@ void TESObjectCELL::InitItem()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004CA5F0 XB1.2.1 0x82202810 PC1.2 0x004CA620 PC1.1 0x004C2420 PC1.0 0x004C2330 XB1.0 ?.
+// <Modified from original>
 UInt32 TESObjectCELL::GetGroupBlockKey()
 {
     unsigned int iblockkey;
@@ -2012,12 +2013,13 @@ UInt32 TESObjectCELL::GetGroupBlockKey()
         iblockkey = TESWorldSpace::GetKeyForCellCoord(x >> 5, y >> 5);
     }
     else
-    iblockkey = (GetFormID() & 0xFFFFFF) % 10;
+        iblockkey = PluginFormID::Decode(GetFormID()).local % 10;
     return iblockkey;
 }
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004CA640 XB1.2.1 0x82202890 PC1.2 0x004CA670 PC1.1 0x004C2470 PC1.0 0x004C2380 XB1.0 ?.
+// <Modified from original>
 UInt32 TESObjectCELL::GetGroupSubBlockKey()
 {
     if (!GetInterior())
@@ -2026,7 +2028,7 @@ UInt32 TESObjectCELL::GetGroupSubBlockKey()
         SInt32 x = GetDataX();
         return TESWorldSpace::GetKeyForCellCoord(x >> 3, y >> 3);
     }
-    return (GetFormID() & 0xFFFFFF) % 100 / 10;
+    return PluginFormID::Decode(GetFormID()).local % 100 / 10;
 }
 
 // Name & args src: OR PDB.
@@ -2485,6 +2487,11 @@ TESObjectLAND* TESObjectCELL::GetLand()
         pCellLand->SetCell(this);
     }
     return pCellLand;
+}
+
+bool TESObjectCELL::OwnsTerrainForm(const TESForm* form) const
+{
+    return form == pCellLand || form == pCellGrid;
 }
 
 // Name & args src: OR PDB.
@@ -3357,6 +3364,7 @@ void TESObjectCELL::AddFurnitureToList(BSSimpleList<TESObjectREFR*>* apFurnList)
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004CC850 XB1.2.1 0x8220BE78 PC1.2 0x004CC870 PC1.1 0x004C15D0 PC1.0 0x004C14D0 XB1.0 ?.
+// <Modified from original>
 bool TESObjectCELL::FindReferenceInFile(TESFile* apFile, UInt32 aiRefID)
 {
     if (!apFile)
@@ -3376,14 +3384,13 @@ bool TESObjectCELL::FindReferenceInFile(TESFile* apFile, UInt32 aiRefID)
     if (!apFile->NextForm(true))
         return false;
     pFORM = apFile->GetFormData();
-    aiRefID &= 0xFFFFFF;
     bool bfound = false;
     UInt32 icheckedsize = 0;
     while (!bfound && icheckedsize < imaxsize)
     {
         if (pFORM->form != formEnumString[2].iFormString)
         {
-            if ((apFile->GetFormData()->iFormID & 0xFFFFFF) == aiRefID)
+            if (apFile->GetFormData()->iFormID == aiRefID)
                 bfound = true;
             else
             {
@@ -3405,6 +3412,7 @@ bool TESObjectCELL::FindReferenceInFile(TESFile* apFile, UInt32 aiRefID)
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x004D6450 XB1.2.1 0x8220CAC0 PC1.2 0x004D64C0 PC1.1 0x004CCA60 PC1.0 0x004CCBF0 XB1.0 ?.
+// <Modified from original>
 void TESObjectCELL::Detach()
 {
     SInt32 cState = (SInt8)cCellState;
@@ -3425,9 +3433,10 @@ void TESObjectCELL::Detach()
     proot->DetachAllEffects();
     tes->GetRoot()->DetachChild(proot);
     SetState(CS_LOADED);
-    CellRefLockEnter();
-    g_processManager.ChangeProcessLevel(&listReferences, true);
-    CellRefLockLeave();
+    // During teardown the persistent cell still owns its actors. As in UnloadCell,
+    // let cell cleanup destroy them instead of deleting them during an AI transition.
+    if (!pDataHandler->GetClearingData())
+        ChangeProcessLevel(true);
     SetDetachTime();
     AttachSounds(false);
     tes->SetUpdateGridString();

@@ -167,7 +167,7 @@ public:
     void GetLastWriteTime(_FILETIME*);
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0044FB20 XB1.2.1 ? PC1.2 0x0044FD00 PC1.1 0x0044A6C0 PC1.0 0x0044A840 XB1.0 ?.
-    void SetCompileIndex(UInt8 acIndex);
+    void SetCompileIndex(UInt32 aiIndex);
 protected:
     // Frees the buffer at 414.
     // Name src: OR PDB.
@@ -202,7 +202,7 @@ public:
     // Load order index of the file.
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x0044FB50 XB1.2.1 ? PC1.2 0x0044FD30 PC1.1 0x0044A6F0 PC1.0 0x0044A870 XB1.0 ?.
-    UInt8 GetCompileIndex();
+    UInt32 GetCompileIndex() const;
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00451A40 XB1.2.1 ? PC1.2 0x00451C00 PC1.1 0x0044C4F0 PC1.0 0x0044C630 XB1.0 ?.
     bool OpenTES(NiFile::OpenMode accessmode, bool lock);
@@ -385,7 +385,7 @@ private:
     UInt32 iMasterCount;                                // 3F0. Name src: OR PDB
     TESFile** m_pMasterPtrs;                            // 3F4. Name src: OR PDB
     _FILETIME DeletedFormTime;                          // 3F8. Name src: OR PDB
-    UInt8 cCompileIndex;                                // 400. Name src: OR PDB
+    UInt32 cCompileIndex;                               // 400. Name src: OR PDB
     BSStringT<char> cCreatedBy;                         // 404. Name src: OR PDB
     BSStringT<char> cSummary;                           // 40C. Name src: OR PDB
     char* pDecompressedFormBuffer;                      // 414. Name src: OR PDB

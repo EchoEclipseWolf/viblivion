@@ -57,11 +57,12 @@ void OBSEHooks::Init()
 	_MESSAGE("OBSE: %d script commands", g_scriptCommands.GetMaxID() - 0x1000);
 }
 
+// <Modified from original>
 static int VIB_MOD_CALL LookupNativeModForm(const char* filename, uint32_t localID, VibForm* out)
 {
-    const UInt8 index = GetModIndexByName(filename);
-    if (index == 0xff) return 0;
-    TESForm* form = LookupFormByID((UInt32(index) << 24) | localID);
+    const UInt32 index = GetModIndexByName(filename);
+    if (index == PluginFormID::Invalid) return 0;
+    TESForm* form = LookupFormByID(PluginFormID::Find(index, localID));
     if (!form) return 0;
     *out = {form->GetFormID(), static_cast<uint32_t>(form->GetFormType())};
     return 1;

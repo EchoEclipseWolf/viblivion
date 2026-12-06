@@ -20,6 +20,7 @@
 #include "TESShared/TESSaveLoadGame.h"
 #include "TESShared/TESDataHandler.h"
 #include "TESShared/TESFile.h"
+#include "TESShared/PluginFormID.h"
 #include "TESShared/TESForm.h"
 #include "TESShared/Magic/MagicSystem.h"
 #include <windows.h>
@@ -280,7 +281,8 @@ bool TESFile::GetActive()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0044FB50 XB1.2.1 ? PC1.2 0x0044FD30 PC1.1 0x0044A6F0 PC1.0 0x0044A870 XB1.0 ?.
-UInt8 TESFile::GetCompileIndex()
+// <Modified from original>
+UInt32 TESFile::GetCompileIndex() const
 {
     return cCompileIndex;
 }
@@ -304,10 +306,10 @@ void TESFile::SetActive(bool active)
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0044FB20 XB1.2.1 ? PC1.2 0x0044FD00 PC1.1 0x0044A6C0 PC1.0 0x0044A840 XB1.0 ?.
-void TESFile::SetCompileIndex(UInt8 acIndex)
+// <Modified from original>
+void TESFile::SetCompileIndex(UInt32 aiIndex)
 {
-    fileHeaderInfo.iNextFormID = (fileHeaderInfo.iNextFormID & 0xFFFFFF) | (acIndex << 24);
-    cCompileIndex = acIndex;
+    cCompileIndex = aiIndex;
 }
 
 // Name src: OR PDB.
@@ -583,6 +585,7 @@ static inline UInt32 ReadHeaderBytes(NiBinaryStream* stream, void* buffer, UInt3
 
 // Args src: OR PDB.
 // FUNCTION PC1.2.1 0x00451DA0 XB1.2.1 0x821703D0 PC1.2 0x00451F60 PC1.1 0x0044C810 PC1.0 0x0044C950 XB1.0 ?.
+// <Modified from original>
 TESFile::TESFile(const char* ppath, const char* pfilename, NiFile::OpenMode accessmode)
 {
     pDecompressedFormBuffer = 0;
@@ -602,7 +605,7 @@ TESFile::TESFile(const char* ppath, const char* pfilename, NiFile::OpenMode acce
     m_pLockedFile = 0;
     m_pFile = 0;
     iMasterCount = 0;
-    cCompileIndex = 0xFF;
+    cCompileIndex = PluginFormID::Invalid;
     m_currRefOffset = 0;
     m_saveformoffset = 0;
     m_savechunkoffset = 0;
@@ -757,6 +760,7 @@ bool TESFile::GetNextForm()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00450080 XB1.2.1 0x82171A38 PC1.2 0x00450260 PC1.1 0x0044AB30 PC1.0 0x0044ACC0 XB1.0 ?.
+// <Modified from original>
 bool TESFile::ReadFormHeader()
 {
     if (!m_pFile)
@@ -769,6 +773,8 @@ bool TESFile::ReadFormHeader()
         return false;
     }
     UInt32 type = header->form;
+    if (cCompileIndex == PluginFormID::Created) return true;
+    if (type == formEnumString[TES4_ID].iFormString) return true;
     if (type == formEnumString[2].iFormString || type == formEnumString[68].iFormString)
         return true;
     TESFile* pMaster = 0;
@@ -783,16 +789,16 @@ bool TESFile::ReadFormHeader()
 #if OBLIVION_VERSION < OBLIVION_1_1_425
     // 1.0: the three id rewrites share one return.
     if (pMaster)
-        m_currentform.iFormID = (CHUNK_ID)((pMaster->cCompileIndex << 24) | (m_currentform.iFormID & 0xFFFFFF));
+        m_currentform.iFormID = (CHUNK_ID)PluginFormID::Encode(pMaster->cCompileIndex, m_currentform.iFormID & PluginFormID::LocalMask);
     else if (TESForm::IsDefaultForm(m_currentform.iFormID & 0xFFFFFF))
         ((UInt8*)&m_currentform.iFormID)[3] = 0;
     else
-        m_currentform.iFormID = (CHUNK_ID)((cCompileIndex << 24) | (m_currentform.iFormID & 0xFFFFFF));
+        m_currentform.iFormID = (CHUNK_ID)PluginFormID::Encode(cCompileIndex, m_currentform.iFormID & PluginFormID::LocalMask);
     return true;
 #else
     if (pMaster)
     {
-        m_currentform.iFormID = (CHUNK_ID)((pMaster->cCompileIndex << 24) | (m_currentform.iFormID & 0xFFFFFF));
+        m_currentform.iFormID = (CHUNK_ID)PluginFormID::Encode(pMaster->cCompileIndex, m_currentform.iFormID & PluginFormID::LocalMask);
         return true;
     }
 #if OBLIVION_VERSION >= OBLIVION_1_2_0416
@@ -804,7 +810,7 @@ bool TESFile::ReadFormHeader()
         ((UInt8*)&m_currentform.iFormID)[3] = 0;
         return true;
     }
-    m_currentform.iFormID = (CHUNK_ID)((cCompileIndex << 24) | (m_currentform.iFormID & 0xFFFFFF));
+    m_currentform.iFormID = (CHUNK_ID)PluginFormID::Encode(cCompileIndex, m_currentform.iFormID & PluginFormID::LocalMask);
     return true;
 #endif
 }
@@ -1154,6 +1160,7 @@ inline void TESFile::SetFileLanguage(LANGUAGE aeLanguage)
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00451A60 XB1.2.1 0x82170C60 PC1.2 0x00451C20 PC1.1 0x0044C510 PC1.0 0x0044C650 XB1.0 ?.
+// <Modified from original>
 TES_RETURN_CODE TESFile::LoadTESInfo()
 {
     ClearMasterLists();
@@ -1198,7 +1205,7 @@ TES_RETURN_CODE TESFile::LoadTESInfo()
             GetChunkData(&fileHeaderInfo, sizeof(fileHeaderInfo));
             if (fileHeaderInfo.iNextFormID <= 0x7FF)
                 this->fileHeaderInfo.iNextFormID = 0x800;
-            this->fileHeaderInfo.iNextFormID = ((UInt32)cCompileIndex << 24) | (fileHeaderInfo.iNextFormID & 0xFFFFFF);
+            fileHeaderInfo.iNextFormID &= PluginFormID::LocalMask;
             break;
         case 'TSAM':
         {
