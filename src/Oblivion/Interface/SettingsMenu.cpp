@@ -20,6 +20,10 @@
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/Misc/Main.h"
 
+#ifdef TES4_GAMEPAD_UI
+extern SettingT<INISettingCollection> bLowerStickRunThreshold;
+#endif
+
 namespace {
 // F11 is a singleton. Keep edits through tab switches until the overlay closes.
 std::vector<NativeMods::MenuPackage> modEdits;
@@ -136,6 +140,7 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
             case settingsui::Action::Mods: if (menu->tab != Mods) menu->SetTab(Mods); break;
             case settingsui::Action::Video: if (menu->tab != Video) menu->SetTab(Video); break;
             case settingsui::Action::Audio: if (menu->tab != Audio) menu->SetTab(Audio); break;
+            case settingsui::Action::Controls: if (menu->tab != ControlsTab) menu->SetTab(ControlsTab); break;
             default: break;
             }
             settingsui::RefreshValues();
@@ -207,6 +212,20 @@ void SettingsMenu::SetTab(Tab next)
 {
     ReleaseSource();
     lastTab = tab = next;
+    if (tab == ControlsTab) {
+#ifdef TES4_GAMEPAD_UI
+        items.push_back({"Run at 80% stick tilt", false,
+            [] { return bLowerStickRunThreshold.uValue.b ? "On" : "Off"; },
+            [](int) {
+                bLowerStickRunThreshold.uValue.b = !bLowerStickRunThreshold.uValue.b;
+                VideoMenu::QueueSettingsSave();
+            }, {}, "Controller movement"});
+#else
+        items.push_back({"Run at 80% stick tilt", false, [] { return "Unavailable"; }, {}, [] { return false; }, "Controller movement"});
+#endif
+        settingsui::Populate(settingsui::Action::Controls, items);
+        return;
+    }
     if (tab == Mods) {
         settingsui::ModBrowserServices browser{NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::SetLiveOption, NativeMods::PressPageButton, SetPackageEnabled};
 #if defined(TES4_SDL) && !defined(__SWITCH__)

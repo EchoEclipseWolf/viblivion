@@ -16,7 +16,7 @@ struct Item {
     std::function<bool()> enabled;
     std::string section;
 };
-enum class Action { None, Video, Audio, Mods, Close };
+enum class Action { None, Video, Audio, Controls, Mods, Close };
 enum class Key { Up, Down, Left, Right, Confirm, SwitchTab, PreviousTab };
 
 void ClearPanels();

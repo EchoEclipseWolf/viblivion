@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 namespace settingsui {
 namespace {
@@ -78,12 +79,17 @@ bool foreground = false, mouseDown = false, mouseVisible = false;
 int selected = -1, mouseX = 0, mouseY = 0;
 Action action = Action::None, currentTab = Action::Video;
 
+struct Tab { const char* id; Action action; };
+constexpr Tab tabs[] = {
+    {"video", Action::Video}, {"audio", Action::Audio}, {"controls", Action::Controls}, {"mods", Action::Mods}
+};
+
 struct TabPosition {
     std::string section, label;
     float rowsScroll = 0, choicesScroll = 0;
 };
-TabPosition positions[3]; // Video, Audio, Mods
-TabPosition& position() { return positions[currentTab == Action::Video ? 0 : currentTab == Action::Audio ? 1 : 2]; }
+std::map<Action, TabPosition> positions;
+TabPosition& position() { return positions[currentTab]; }
 bool populated = false, restoreScroll = false;
 
 void rememberPosition()
@@ -135,9 +141,8 @@ class Listener final : public Rml::EventListener {
                 return;
             }
             if (online::Active()) continue;
-            if (id == "video") { action = Action::Video; return; }
-            if (id == "audio") { action = Action::Audio; return; }
-            if (id == "mods") { action = Action::Mods; return; }
+            for (const auto& tab : tabs)
+                if (id == tab.id) { action = tab.action; return; }
             if (id == "close") { action = Action::Close; return; }
             if (currentTab == Action::Mods) {
                 if (target->HasAttribute("data-mod") || target->HasAttribute("data-control") || target->HasAttribute("data-letter")) {
@@ -237,9 +242,8 @@ void Populate(Action tab, const std::vector<Item>& newItems)
     currentTab = tab;
     items = newItems;
     selected = -1;
-    document->GetElementById("video")->SetPseudoClass("selected", tab == Action::Video);
-    document->GetElementById("audio")->SetPseudoClass("selected", tab == Action::Audio);
-    document->GetElementById("mods")->SetPseudoClass("selected", tab == Action::Mods);
+    for (const auto& entry : tabs)
+        document->GetElementById(entry.id)->SetPseudoClass("selected", tab == entry.action);
     std::string markup, lastSection;
     for (int i = 0; i < int(items.size()); ++i) {
         const auto& section = items[i].section;
@@ -288,9 +292,14 @@ void Navigate(Key key)
     if (!document) return;
     if (online::Active()) { online::Navigate(key); return; }
     if (key == Key::SwitchTab || key == Key::PreviousTab) {
-        const Action tabs[] = {Action::Video, Action::Audio, Action::Mods};
-        const int index = currentTab == Action::Video ? 0 : currentTab == Action::Audio ? 1 : 2;
-        action = tabs[(index + (key == Key::SwitchTab ? 1 : 2)) % 3];
+        constexpr int count = std::size(tabs);
+        const int step = key == Key::SwitchTab ? 1 : -1;
+        for (int i = 0; i < count; ++i) {
+            if (tabs[i].action == currentTab) {
+                action = tabs[(i + step + count) % count].action;
+                break;
+            }
+        }
         return;
     }
     if (currentTab == Action::Mods) { modbrowser::Navigate(key); return; }

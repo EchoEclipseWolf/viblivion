@@ -3,7 +3,7 @@
 <body>
  <window id="settings-window" open>
   <tab-bar>
-   <tab id="video">Video</tab><tab id="audio">Audio</tab><tab id="mods">Mods</tab>
+   <tab id="video">Video</tab><tab id="audio">Audio</tab><tab id="controls">Controls</tab><tab id="mods">Mods</tab>
    <button id="close" class="window-close" aria-label="Close settings">&#215;</button>
   </tab-bar>
   <content>

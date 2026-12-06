@@ -420,6 +420,7 @@ SettingT<INISettingCollection> fJoystickLookLRMult("fJoystickLookLRMult:Controls
 #ifdef TES4_GAMEPAD_UI
 // Stick look's own sensitivity (Controls menu), in place of fMouseSensitivity; the default is that one's.
 SettingT<INISettingCollection> fJoystickLookSensitivity("fJoystickLookSensitivity:Controls", 0.002f);
+SettingT<INISettingCollection> bLowerStickRunThreshold("bLowerStickRunThreshold:Controls", true);
 #endif
 // INIT PC1.2.1 0x009FE120 XB1.2.1 ? PC1.2 0x009FDE40 PC1.1 0x009D1440 PC1.0 0x009C1270 XB1.0 ?.
 // DEST PC1.2.1 0x00A25B90 XB1.2.1 ? PC1.2 0x00A258B0 PC1.1 0x009F9F90 PC1.0 0x009E8910 XB1.0 ?.
@@ -5241,9 +5242,9 @@ void PlayerCharacter::Update(float afDelta)
             if (fPCMoveScale > 1.0f)
                 fPCMoveScale = 1.0f;
 #ifdef TES4_GAMEPAD_UI
-            // Leave room for deadzone rescaling and pads that fall short of 100 at full tilt.
-            const float fStickRunThreshold = 80.0f;
-            if ((float)absX * absX + (float)absY * absY >= fStickRunThreshold * fStickRunThreshold)
+            const float tiltSquared = (float)absX * absX + (float)absY * absY;
+            // The lower threshold leaves room for pads that fall short of full tilt.
+            if (bLowerStickRunThreshold.uValue.b ? tiltSquared >= 80.0f * 80.0f : tiltSquared > 98.0f * 98.0f)
 #else
             if (absX > 0x62 || absY > 0x62)
 #endif
