@@ -157,7 +157,7 @@ private:
     void Bribe();
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005BFB90 XB1.2.1 0x823396C8 PC1.2 0x005BFAD0 PC1.1 0x005B0E20 PC1.0 0x005B1140 XB1.0 ?.
-    void TrySelect();
+    void TrySelect(SInt32 quadrant = -1);
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005BEB70 XB1.2.1 0x82339C90 PC1.2 0x005BEAB0 PC1.1 0x005AFD50 PC1.0 0x005B0070 XB1.0 ?.
     bool CanPersuade();
