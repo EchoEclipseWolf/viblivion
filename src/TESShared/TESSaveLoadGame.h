@@ -2,6 +2,8 @@
 #ifndef GAME_TESSAVELOADGAME_H
 #define GAME_TESSAVELOADGAME_H
 
+class PluginSaveMap;
+
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTLargeArray.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerMap.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTStringMap.h"
@@ -1698,16 +1700,10 @@ public:
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     bool GetRevertAfter() { return m_iRevertState == 0x60000000 || m_iRevertState == REVERT_FULL; }
 private:
-    UInt8 m_iSavedPluginCount;        // 48. Name src: OR PDB
-public:
-    UInt8 pad49[3];                 // 49. Name src: inferred
-private:
-    UInt8* m_pFileIndexArray;         // 4C save file index -> loaded file index. Name src: OR PDB
+    PluginSaveMap* m_savedPlugins;
 #ifdef TES4_OBSE
 public:
-    // OBSE's ResolveRefID: plugin count of the loaded save and its save index -> loaded index table.
-    UInt8 GetSavedPluginCount() const { return m_iSavedPluginCount; }
-    const UInt8* GetFileIndexArray() const { return m_pFileIndexArray; }
+    UInt32 ResolveSavedPluginIndex(UInt32 slot) const;
 private:
 #endif
     UInt32 m_iQueuedRemoveChanges;  // 50 change flags to clear from the next form loaded. Name src: OR PDB

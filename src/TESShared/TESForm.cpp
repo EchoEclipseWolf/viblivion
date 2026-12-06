@@ -1397,11 +1397,11 @@ void TESForm::FreeFormBuffer()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0046AF50 XB1.2.1 ? PC1.2 0x0046AE10 PC1.1 0x00465150 PC1.0 0x00465210 XB1.0 ?.
+// <Modified from original>
 bool TESForm::FormIDMatchesWithoutIndex(UInt32 aiID) const
 {
-    if ((iFormID ^ aiID) & 0xFFFFFF)
-        return false;
-    return true;
+    // Group labels still contain the file-relative ID read from disk.
+    return PluginFormID::Decode(iFormID).local == (aiID & PluginFormID::LocalMask);
 }
 
 // Name & args src: OR PDB.
@@ -1424,6 +1424,7 @@ void TESForm::SetFormID(UInt32 aiID, bool abUpdateFile)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0046BB20 XB1.2.1 0x82193B58 PC1.2 0x0046BA20 PC1.1 0x00465170 PC1.0 0x00465230 XB1.0 ?.
+// <Modified from original>
 void TESForm::AddCompileIndex(UInt32& aiID, TESFile* apFile)
 {
     if (pSaveLoadGame->GetLoadingCreatedBaseObjects())
@@ -1431,13 +1432,11 @@ void TESForm::AddCompileIndex(UInt32& aiID, TESFile* apFile)
         aiID = pSaveLoadGame->ConvertNumericID(aiID);
         return;
     }
-    if ((aiID == 0 || aiID > 0x7FF) && apFile)
+    if (aiID > 0x7FF && apFile)
     {
         TESFile* pMaster = apFile->GetIndexFile((aiID >> 24) + 1);
-        if (pMaster)
-            aiID = (pMaster->GetCompileIndex() << 24) | (aiID & 0xFFFFFF);
-        else
-            aiID = (apFile->GetCompileIndex() << 24) | (aiID & 0xFFFFFF);
+        TESFile* owner = pMaster ? pMaster : apFile;
+        aiID = PluginFormID::Encode(owner->GetCompileIndex(), aiID & PluginFormID::LocalMask);
     }
 }
 

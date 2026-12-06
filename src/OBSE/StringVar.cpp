@@ -1,4 +1,5 @@
 #include "OBSE/obse_prefix.h"
+#include "OBSE/Serialization.h"
 #include <string>
 #include "OBSE/StringVar.h"
 #include "OBSE/GameForms.h"
@@ -24,12 +25,13 @@ std::tuple<char*, UInt32> ConvertToMultibyteString(const wchar_t* widestring) {
 	return { string, sizeMultibyteBuffer };
 }
 
-StringVar::StringVar(const char* in_data, UInt32 in_refID)
+// <Modified from original>
+StringVar::StringVar(const char* in_data, UInt32 ownerSlot)
 {
 	wchar_t* widestring = ConvertToWideString(in_data);
 	data = std::wstring(widestring);
 	delete[] widestring;
-	owningModIndex = in_refID >> 24;
+	owningModIndex = ownerSlot;
 }
 
 std::string StringVar::String() {
@@ -263,7 +265,8 @@ std::string StringVar::SubString(UInt32 startPos, UInt32 numChars)
 		return "";
 }
 
-UInt8 StringVar::GetOwningModIndex()
+// <Modified from original>
+UInt32 StringVar::GetOwningModIndex()
 {
 	return owningModIndex;
 }
@@ -293,6 +296,7 @@ char StringVar::At(UInt32 charPos)
 		return -1;
 }
 
+// <Modified from original>
 void StringVarMap::Save(OBSESerializationInterface* intfc)
 {
 	Clean();
@@ -306,10 +310,10 @@ void StringVarMap::Save(OBSESerializationInterface* intfc)
 		if (IsTemporary(iter->first))	// don't save temp strings
 			continue;
 
-		intfc->OpenRecord('STVR', 0);
-		UInt8 modIndex = iter->second->GetOwningModIndex();
+		intfc->OpenRecord('STVR', 1);
+		UInt32 modIndex = iter->second->GetOwningModIndex();
 
-		intfc->WriteRecordData(&modIndex, sizeof(UInt8));
+		intfc->WriteRecordData(&modIndex, sizeof(modIndex));
 		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
 		auto [string, len] = iter->second->GetCString();
 		intfc->WriteRecordData(&len, sizeof(len));
@@ -319,21 +323,22 @@ void StringVarMap::Save(OBSESerializationInterface* intfc)
 	intfc->OpenRecord('STVE', 0);
 }
 
+// <Modified from original>
 void StringVarMap::Load(OBSESerializationInterface* intfc)
 {
 	_MESSAGE("Loading strings");
-	UInt32 type, length, version, stringID, tempRefID;
-	UInt8 modIndex;
-	char buffer[kMaxMessageLength] = { 0 };
+	UInt32 type, length, version, stringID;
+	UInt32 modIndex;
+	std::vector<char> buffer;
 
 	Clean();
 
 	// do some basic checking to weed out potential bloat caused by scripts creating large
 	// numbers of string variables
-	UInt32 modVarCounts[0x100] = {0};				// for each mod, # of string vars loaded
+	std::map<UInt32, UInt32> modVarCounts;				// for each mod, # of string vars loaded
 	static const UInt32 varCountThreshold = 100;	// what we'll consider a "large number" of vars; 
 													// obviously a few mods may require more than this without it being a problem
-	std::set<UInt8> exceededMods;
+	std::set<UInt32> exceededMods;
 
 	bool bContinue = true;
 
@@ -348,34 +353,25 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
 
 			if (exceededMods.size()) {
 				_MESSAGE("  WARNING: substantial numbers of string variables exist for the following files (may indicate savegame bloat):");
-				for (std::set<UInt8>::iterator iter = exceededMods.begin(); iter != exceededMods.end(); ++iter) {
+				for (std::set<UInt32>::iterator iter = exceededMods.begin(); iter != exceededMods.end(); ++iter) {
 					_MESSAGE("    %s (%d strings)", GetNthModName(*iter), modVarCounts[*iter]);
 				}
 			}
 
 			break;
 		case 'STVR':
-			intfc->ReadRecordData(&modIndex, sizeof(modIndex));
-			if (!intfc->ResolveRefID(modIndex << 24, &tempRefID))
-			{
-				// owning mod is no longer loaded so discard
-				continue;
-			}
-			else
-				modIndex = tempRefID >> 24;
-			intfc->ReadRecordData(&stringID, sizeof(stringID));
-
-			if (version == 0) {
-				intfc->ReadRecordData(&strLen, sizeof(strLen));
-			}
-			else {
-				_MESSAGE("Unrecognized version for STVR record. Version %u, expected max version 1", version);
-				break;
-			}
-			intfc->ReadRecordData(buffer, strLen);
+			if (version > 1) break;
+			modIndex = 0;
+			if (intfc->ReadRecordData(&modIndex, version ? 4 : 1) != (version ? 4 : 1)) break;
+			modIndex = Serialization::ResolveModIndex(modIndex);
+			if (modIndex == PluginFormID::Invalid) continue;
+			if (intfc->ReadRecordData(&stringID, sizeof(stringID)) != sizeof(stringID) ||
+			    intfc->ReadRecordData(&strLen, sizeof(strLen)) != sizeof(strLen) ||
+			    strLen > length) break;
+			buffer.resize(static_cast<size_t>(strLen) + 1);
+			if (intfc->ReadRecordData(buffer.data(), strLen) != strLen) break;
 			buffer[strLen] = 0;
-
-			Insert(stringID, new StringVar(buffer, tempRefID));
+			Insert(stringID, new StringVar(buffer.data(), modIndex));
 			modVarCounts[modIndex] += 1;
 			if (modVarCounts[modIndex] == varCountThreshold) {
 				exceededMods.insert(modIndex);
@@ -389,10 +385,11 @@ void StringVarMap::Load(OBSESerializationInterface* intfc)
 	}
 }
 
-UInt32	StringVarMap::Add(UInt8 varModIndex, const char* data, bool bTemp)
+// <Modified from original>
+UInt32	StringVarMap::Add(UInt32 varModIndex, const char* data, bool bTemp)
 {
 	UInt32 varID = GetUnusedID();
-	Insert(varID, new StringVar(data, varModIndex << 24));
+	Insert(varID, new StringVar(data, varModIndex));
 	if (bTemp)
 		MarkTemporary(varID, true);
 
@@ -401,10 +398,11 @@ UInt32	StringVarMap::Add(UInt8 varModIndex, const char* data, bool bTemp)
 
 StringVarMap g_StringMap;
 
+// <Modified from original>
 bool AssignToStringVar(COMMAND_ARGS, const char* newValue)
 {
 	double strID = 0;
-	UInt8 modIndex = 0;
+	UInt32 modIndex = 0;
 	bool bTemp = ExpressionEvaluator::Active();
 	StringVar* strVar = NULL;
 

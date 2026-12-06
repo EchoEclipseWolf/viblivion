@@ -725,6 +725,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x004CE3C0 XB1.2.1 0x822033C8 PC1.2 0x004CE410 PC1.1 0x004C2540 PC1.0 0x004C2450 XB1.0 ?.
     TESObjectLAND* GetLand();
+    bool OwnsTerrainForm(const TESForm* form) const;
 protected:
     // Out-of-line exterior / interior data getters. Name src: OR PDB
     // Name src: OR PDB.
