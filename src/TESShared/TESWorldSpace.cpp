@@ -653,19 +653,19 @@ void TESWorldSpace::Save()
     UInt32 tempint = 0;
     if (GetParentWorld())
     {
-        tempint = this->pParentWorld->GetFormID();
+        tempint = this->pParentWorld->GetFormIDForSave();
         AddChunk(WNAM_ID, &tempint, 4);
     }
     else
     {
         if (pClimate)
         {
-            tempint = pClimate->GetFormID();
+            tempint = pClimate->GetFormIDForSave();
             AddChunk(CNAM_ID, &tempint, 4);
         }
         if (GetWaterType())
         {
-            tempint = GetWaterType()->GetFormID();
+            tempint = GetWaterType()->GetFormIDForSave();
             AddChunk(NAM2_ID, &tempint, 4);
         }
         TESTexture::Save(ICON_ID);

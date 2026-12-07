@@ -70,22 +70,15 @@ void TESWeatherList::FlushList()
 // FUNCTION PC1.2.1 0x004EEB30 XB1.2.1 0x822307A0 PC1.2 0x004EEB00 PC1.1 0x004E4740 PC1.0 0x004E4A40 XB1.0 ?.
 void TESWeatherList::Save(CHUNK_ID aeChunkID)
 {
-    UInt32 uiCount = ItemsInList();
-    if (uiCount > 0)
+    std::vector<WeatherEntryFile> entries;
+    entries.reserve(ItemsInList());
+    for (auto* node = static_cast<BSSimpleList<void*>*>(this); node && node->m_item; node = node->m_pkNext)
     {
-        WeatherEntry* tmpArray = new WeatherEntry[uiCount];
-        UInt32 i = 0;
-        BSSimpleList<void*>* pCurrentNode = this;
-        do
-        {
-            tmpArray[i].pWeather = (TESWeather*)(uintptr_t)((WeatherEntry*)pCurrentNode->m_item)->pWeather->GetFormID();
-            tmpArray[i].uiChance = ((WeatherEntry*)pCurrentNode->m_item)->uiChance;
-            pCurrentNode = pCurrentNode->m_pkNext;
-            i++;
-        } while (pCurrentNode);
-        TESForm::AddChunk(aeChunkID, tmpArray, i * sizeof(WeatherEntry));
-        delete[] tmpArray;
+        const auto* weather = static_cast<const WeatherEntry*>(node->m_item);
+        entries.push_back({weather->pWeather->GetFormIDForSave(), weather->uiChance});
     }
+    if (!entries.empty())
+        TESForm::AddChunk(aeChunkID, entries.data(), static_cast<UInt32>(entries.size() * sizeof(WeatherEntryFile)));
 }
 
 // Name & args & locals src: OR PDB.

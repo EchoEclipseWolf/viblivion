@@ -476,19 +476,19 @@ void TESWaterForm::Save()
     AddChunk(FNAM_ID, &cFlags, 1);
     AddChunk(MNAM_ID, (const void*)GetMaterialName(), cMaterialID.Length() + 1);
     if (pWaterSound)
-        AddChunk(SNAM_ID, ((TESForm*)this->pWaterSound)->GetFormID());
+        AddChunk(SNAM_ID, ((TESForm*)this->pWaterSound)->GetFormIDForSave());
     SaveData(&Data, sizeof(Data));
     UInt32 tmpid[3];
     if (pWaterWeatherControl[0])
-        tmpid[0] = pWaterWeatherControl[0]->GetFormID();
+        tmpid[0] = pWaterWeatherControl[0]->GetFormIDForSave();
     else
         tmpid[0] = 0;
     if (pWaterWeatherControl[1])
-        tmpid[1] = pWaterWeatherControl[1]->GetFormID();
+        tmpid[1] = pWaterWeatherControl[1]->GetFormIDForSave();
     else
         tmpid[1] = 0;
     if (pWaterWeatherControl[2])
-        tmpid[2] = pWaterWeatherControl[2]->GetFormID();
+        tmpid[2] = pWaterWeatherControl[2]->GetFormIDForSave();
     else
         tmpid[2] = 0;
     AddChunk(GNAM_ID, tmpid, sizeof(tmpid));

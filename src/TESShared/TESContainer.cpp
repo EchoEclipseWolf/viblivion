@@ -117,7 +117,7 @@ void TESContainer::Save()
         {
             CONTAINER_OBJECT_FILE entry;
             entry.iCount = obj->i_count;
-            entry.iObjectID = obj->pObj->GetFormID();
+            entry.iObjectID = obj->pObj->GetFormIDForSave();
             TESForm::AddChunk(CNTO_ID, &entry, 8);
         }
         pkList = pkList->m_pkNext;

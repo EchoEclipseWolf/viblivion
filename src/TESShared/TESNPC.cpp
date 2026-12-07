@@ -676,18 +676,18 @@ void TESNPC::Save()
     TESRaceForm::Save();
     TESSpellList::Save();
     if (pCl)
-        AddChunk(CNAM_ID, pCl->GetFormID());
+        AddChunk(CNAM_ID, pCl->GetFormIDForSave());
     SaveData(data.cSkill, sizeof(data.cSkill));
     if (pHair)
     {
-        AddChunk(HNAM_ID, this->pHair->GetFormID());
+        AddChunk(HNAM_ID, this->pHair->GetFormIDForSave());
         AddChunk(LNAM_ID, fHairLength);
     }
     if (pEyeColor)
-        AddChunk(ENAM_ID, this->pEyeColor->GetFormID());
+        AddChunk(ENAM_ID, this->pEyeColor->GetFormIDForSave());
     AddChunk(HCLR_ID, iHairColor);
     if (GetCombatStyle())
-        AddChunk(ZNAM_ID, GetCombatStyle()->GetFormID());
+        AddChunk(ZNAM_ID, GetCombatStyle()->GetFormIDForSave());
     {
         UInt32 imemsize = RaceFaceOffsetCoord[0][0].nrows;
         if (imemsize)

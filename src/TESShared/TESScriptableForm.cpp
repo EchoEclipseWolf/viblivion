@@ -25,7 +25,7 @@ void TESScriptableForm::Save()
 {
     if (pFormScript)
     {
-        UInt32 tempint = this->pFormScript->GetFormID();
+        UInt32 tempint = this->pFormScript->GetFormIDForSave();
         TESForm::AddChunk(SCRI_ID, &tempint, 4);
     }
 }

@@ -217,10 +217,11 @@ public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00450A10 XB1.2.1 0x82171DB8 PC1.2 0x00450BD0 PC1.1 0x0044BA40 PC1.0 0x0044BB50 XB1.0 ?.
     TES_RETURN_CODE AddFormA(TESForm* apForm);
+    void FailWrite();
     // Starts a group record.
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x004501F0 XB1.2.1 0x82171ED0 PC1.2 0x004503B0 PC1.1 0x0044B020 PC1.0 0x0044B1C0 XB1.0 ?.
-    void StartGroup(FORM* apNewGroupData);
+    bool StartGroup(FORM* apNewGroupData);
     // An open group while reading.
     // Pushes a copy of a group header.
     // Name src: OR PDB.
@@ -239,7 +240,7 @@ public:
     // Closes the groups that do not hold a form and opens the ones it needs.
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x004502C0 XB1.2.1 0x821722E0 PC1.2 0x00450480 PC1.1 0x0044B0F0 PC1.0 0x0044B2D0 XB1.0 ?.
-    void StartAndEndGroupsForForm(TESForm* apForm);
+    bool StartAndEndGroupsForForm(TESForm* apForm);
     // Rewinds to the start of the file and optionally reads the first record.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004512A0 XB1.2.1 0x82171210 PC1.2 0x00451460 PC1.1 0x0044BE30 PC1.0 0x0044BF40 XB1.0 ?.

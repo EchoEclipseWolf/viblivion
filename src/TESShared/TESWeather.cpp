@@ -63,7 +63,12 @@ void TESWeather::Save()
     AddChunk(HNAM_ID, fHDRData, sizeof(fHDRData));
     AddChunk(DATA_ID, ucWeatherData, sizeof(ucWeatherData));
     for (BSSimpleList<void*>* psl = &soundList; psl && psl->GetItem(); psl = psl->m_pkNext)
-        AddChunk(SNAM_ID, psl->m_item, 8);
+    {
+        WeatherSound sound = *static_cast<const WeatherSound*>(psl->m_item);
+        sound.uiSoundFormID = GetNumericIDForSave(sound.uiSoundFormID);
+        static_assert(sizeof(sound) == 8, "SNAM stores the sound FormID and sound type");
+        AddChunk(SNAM_ID, &sound, sizeof(sound));
+    }
     CloseForm();
 }
 

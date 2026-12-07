@@ -49,13 +49,13 @@ void TESSpellList::Save()
     {
         SpellItem* pSpell = pList->m_item;
         if (!pSpell->GetDelete())
-            TESForm::AddChunk(SPLO_ID, pSpell->GetFormID());
+            TESForm::AddChunk(SPLO_ID, pSpell->GetFormIDForSave());
     }
     for (BSSimpleList<TESLevSpell*>* pList = &leveledSpellList; pList && pList->m_item; pList = pList->m_pkNext)
     {
         TESLevSpell* pSpell = pList->m_item;
         if (!pSpell->GetDelete())
-            TESForm::AddChunk(SPLO_ID, pSpell->GetFormID());
+            TESForm::AddChunk(SPLO_ID, pSpell->GetFormIDForSave());
     }
 }
 

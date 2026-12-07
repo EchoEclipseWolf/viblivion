@@ -415,7 +415,7 @@ void TESCreature::Save()
     SaveData(&Data.eType, 6);
     AddChunk(RNAM_ID, &cHandReach, 1);
     if (GetCombatStyle())
-        AddChunk(ZNAM_ID, GetCombatStyle()->GetFormID());
+        AddChunk(ZNAM_ID, GetCombatStyle()->GetFormIDForSave());
     AddChunk(TNAM_ID, fTurnSpeed);
     AddChunk(BNAM_ID, fBaseScale);
     AddChunk(WNAM_ID, fFootWeight);
@@ -429,7 +429,7 @@ void TESCreature::Save()
             (this->pCreatureSounds)->Save();
     }
     else if (pSoundCreature)
-        AddChunk(CSCR_ID, pSoundCreature->GetFormID());
+        AddChunk(CSCR_ID, pSoundCreature->GetFormIDForSave());
     CloseForm();
 }
 

@@ -31,6 +31,8 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#include <string>
+#include <vector>
 #else
 #include "Port/Posix/HandlePosix.h"
 #endif
@@ -144,6 +146,77 @@ namespace
             return count;
         }
     };
+
+#ifdef _WIN32
+    // Stage changes beside the destination so a failed record can roll back the
+    // entire export. The original stays readable until the final atomic rename.
+    class PluginWriteStream final : public BSFile
+    {
+        std::string destination;
+        HANDLE writerLock;
+    public:
+        bool failed = false;
+        PluginWriteStream(const char* stage, const char* dest, HANDLE lock, UInt32 bufferSize) :
+            BSFile(stage, WRITE_ONLY, bufferSize, false), destination(dest), writerLock(lock) {}
+        ~PluginWriteStream() override
+        {
+            Close();
+            DeleteFileA(pFileName);
+            if (writerLock != INVALID_HANDLE_VALUE) CloseHandle(writerLock);
+        }
+        static PluginWriteStream* Create(const char* dir, const char* dest, UInt32 size)
+        {
+            // Lock a byte range on the source against simultaneous cooperating exporters.
+            HANDLE lock = CreateFileA(dest,GENERIC_READ,FILE_SHARE_READ | FILE_SHARE_DELETE,nullptr,
+                OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (lock == INVALID_HANDLE_VALUE) return nullptr;
+            OVERLAPPED range{};
+            range.OffsetHigh = 1; // outside the TES file (32-bit offsets)
+            char stage[MAX_PATH]{};
+            if (!LockFileEx(lock,LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,0,1,0,&range) ||
+                !GetTempFileNameA(*dir ? dir : ".", "tes", 0, stage) || !CopyFileA(dest,stage,false))
+            {
+                if (*stage) DeleteFileA(stage);
+                CloseHandle(lock);
+                return nullptr;
+            }
+            return new PluginWriteStream(stage,dest,lock,size);
+        }
+        bool Commit()
+        {
+            if (failed || !Flush() || !m_pFile || fflush(m_pFile) || ferror(m_pFile)) return false;
+            Close();
+            // Windows' legacy rename refuses to replace an open destination,
+            // even when every reader shares delete. Existing readers may finish
+            // on the old file while new opens see the completed export.
+            wchar_t fullPath[MAX_PATH], dest[MAX_PATH];
+            if (!MultiByteToWideChar(CP_ACP,0,destination.c_str(),-1,dest,MAX_PATH)) return false;
+            DWORD length = GetFullPathNameW(dest,MAX_PATH,fullPath,nullptr);
+            if (!length || length >= MAX_PATH) return false;
+            std::vector<unsigned char> storage(sizeof(FILE_RENAME_INFO) + length*sizeof(wchar_t));
+            auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
+            rename->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+            rename->FileNameLength = length*sizeof(wchar_t);
+            memcpy(rename->FileName,fullPath,rename->FileNameLength);
+            HANDLE stage = CreateFileA(pFileName,DELETE,FILE_SHARE_READ | FILE_SHARE_DELETE,nullptr,
+                OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (stage == INVALID_HANDLE_VALUE) return false;
+            // FileRenameInfoEx is hidden by SDK headers targeting Windows 7.
+            constexpr auto renameInfoEx = static_cast<FILE_INFO_BY_HANDLE_CLASS>(22);
+            bool ok = SetFileInformationByHandle(stage,renameInfoEx,rename,static_cast<DWORD>(storage.size()));
+            CloseHandle(stage);
+            if (!ok)
+            {
+                // Older filesystems do not implement the extended rename. Keep
+                // the original on any sharing failure in the legacy operation.
+                CloseHandle(writerLock);
+                writerLock = INVALID_HANDLE_VALUE;
+                ok = MoveFileExA(pFileName,destination.c_str(),MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+            }
+            return ok;
+        }
+    };
+#endif
 }
 #endif
 
@@ -491,8 +564,9 @@ void TESFile::EndGroup()
         if (position == 0xFFFFFFFF)
             position = m_pFile->QTrueFilePos();
         pgroup->GroupData.length = position - pgroup->iGroupOffset;
-        m_pFile->Seek(pgroup->iGroupOffset, NiFile::ms_iSeekSet);
-        EasyWrite(pgroup, sizeof(FORM));
+        // The on-disk label was translated by StartGroup. Only the length changed.
+        m_pFile->Seek(pgroup->iGroupOffset + sizeof(UInt32), SEEK_SET);
+        EasyWrite(&pgroup->GroupData.length, sizeof(UInt32));
     }
     CloseGroup();
 }
@@ -525,12 +599,20 @@ TES_RETURN_CODE TESFile::EasyWrite(void* ptr, UInt32 count)
         {
             errno;
             m_lastError = TES_ERROR_WRITE_FAILURE;
+            FailWrite();
             Warning("Write Error in TES file");
             return m_lastError;
         }
     }
     m_lastError = TES_ERROR_NONE;
     return TES_ERROR_NONE;
+}
+
+void TESFile::FailWrite()
+{
+#if defined(_WIN32) && !defined(XENON)
+    if (auto* writer = dynamic_cast<PluginWriteStream*>(m_pFile)) writer->failed = true;
+#endif
 }
 
 
@@ -810,14 +892,22 @@ void TESFile::ReleaseFileStream()
 // FUNCTION PC1.2.1 0x004507D0 XB1.2.1 0x82170AA0 PC1.2 0x00450990 PC1.1 0x0044B420 PC1.0 0x0044B530 XB1.0 ?.
 bool TESFile::CloseTES()
 {
-    if (pDataHandler && !pDataHandler->GetClearingData())
+    bool writing = m_pFile && m_pFile->m_eMode != NiFile::READ_ONLY;
+    if (!writing && pDataHandler && !pDataHandler->GetClearingData())
     {
 #ifndef XENON
         if (auto* input = dynamic_cast<PluginReadStream*>(m_pFile)) input->Suspend();
 #endif
         return true;
     }
-    CloseAllOpenGroups();
+    if (writing)
+        while (m_grouplist.m_item) EndGroup();
+    else
+        CloseAllOpenGroups();
+    bool committed = true;
+#if defined(_WIN32) && !defined(XENON)
+    if (auto* writer = dynamic_cast<PluginWriteStream*>(m_pFile)) committed = writer->Commit();
+#endif
     ReleaseFileStream();
     if (pDecompressedFormBuffer)
     {
@@ -825,6 +915,7 @@ bool TESFile::CloseTES()
         pDecompressedFormBuffer = 0;
         iDecompressedFormBufferSize = 0;
     }
+    if (!committed) return false;
     if (m_pLockedFile)
     {
         char szFilename[0x104];
@@ -1133,10 +1224,10 @@ void TESFile::DeleteFileList(BSSimpleList<TESFile*>* apFileList)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004502C0 XB1.2.1 0x821722E0 PC1.2 0x00450480 PC1.1 0x0044B0F0 PC1.0 0x0044B2D0 XB1.0 ?.
-void TESFile::StartAndEndGroupsForForm(TESForm* apForm)
+bool TESFile::StartAndEndGroupsForForm(TESForm* apForm)
 {
     if (!apForm || apForm->GetFormType() == TES4_ID)
-        return;
+        return true;
     FORM_GROUP* pgroup = 0;
     FORM_GROUP* pstopgroup = 0;
     BSSimpleList<FORM_GROUP*>* pgrouplist = GetGroupList();
@@ -1162,17 +1253,18 @@ void TESFile::StartAndEndGroupsForForm(TESForm* apForm)
     pgroup = m_grouplist.m_item;
     while (!pgroup || !apForm->BelongsInGroup(&pgroup->GroupData, false, true))
     {
-        FORM groupform;
+        FORM groupform{};
         apForm->CreateGroupData(&groupform, pgroup);
         if (groupform.form != formEnumString[2].iFormString)
         {
             Warning("Failed to CreateGroupData for %s form '%s' (%08X)",
                 TESForm::GetFormTypeString(apForm->GetFormType()), apForm->GetFormEditorID(), apForm->GetFormID());
-            return;
+            return false;
         }
-        StartGroup(&groupform);
+        if (!StartGroup(&groupform)) return false;
         pgroup = m_grouplist.m_item;
     }
+    return true;
 }
 
 
@@ -1286,6 +1378,10 @@ bool TESFile::OpenTES(const char* ppath, const char* pfilename, NiFile::OpenMode
 #ifndef XENON
         if (accessmode == NiFile::READ_ONLY)
             m_pFile = new PluginReadStream(szFilename, m_uiBufferAllocSize);
+#ifdef _WIN32
+        else if (accessmode == NiFile::WRITE_ONLY)
+            m_pFile = PluginWriteStream::Create(m_Path,szFilename,m_uiBufferAllocSize);
+#endif
         else
 #endif
             m_pFile = new BSFile(szFilename, accessmode, m_uiBufferAllocSize, false);
@@ -1558,11 +1654,12 @@ bool TESFile::NextChunk()
 // FUNCTION PC1.2.1 0x00450980 XB1.2.1 ? PC1.2 0x00450B40 PC1.1 0x0044B9B0 PC1.0 0x0044BAC0 XB1.0 ?.
 TES_RETURN_CODE TESFile::StartForm(TESForm* apForm)
 {
-    StartAndEndGroupsForForm(apForm);
+    if (!GetFileFormID(apForm->GetFormID(), m_saveform.iFormID) || !StartAndEndGroupsForForm(apForm))
+        { FailWrite(); return TES_ERROR_BAD_ID; }
     m_saveform.flags = apForm->GetFormFlags() & 0x30EE0;
     m_saveform.form = formEnumString[apForm->GetFormType()].iFormString;
-    m_saveform.iFormID = apForm->GetFormID();
     m_saveform.length = 0;
+    m_saveform.iVersionControl = 0;
     m_pFile->Seek(0, NiFile::ms_iSeekEnd);
     m_saveformoffset = m_pFile->Tell();
     m_savechunkoffset = 0;
@@ -1586,10 +1683,17 @@ void TESFile::LoadForm(TESForm* apForm)
 // FUNCTION PC1.2.1 0x00450A10 XB1.2.1 0x82171DB8 PC1.2 0x00450BD0 PC1.1 0x0044BA40 PC1.0 0x0044BB50 XB1.0 ?.
 TES_RETURN_CODE TESFile::AddFormA(TESForm* apForm)
 {
-    StartAndEndGroupsForForm(apForm);
+    FORM* header = static_cast<FORM*>(TESForm::pFormBuffer);
+    if (!header || TESForm::iBufferSize < sizeof(FORM) ||
+        !GetFileFormID(apForm->GetFormID(), header->iFormID) || !StartAndEndGroupsForForm(apForm))
+    {
+        apForm->FreeFormBuffer();
+        FailWrite();
+        return TES_ERROR_BAD_ID;
+    }
     m_pFile->Seek(0, NiFile::ms_iSeekEnd);
     UInt32 retVal = EasyWrite(TESForm::pFormBuffer, TESForm::iBufferSize);
-    if (TESForm::pFormBuffer && TESForm::iBufferSize)
+    if (retVal == TES_ERROR_NONE)
         fileHeaderInfo.iFormCount++;
     apForm->FreeFormBuffer();
     return (TES_RETURN_CODE)retVal;
@@ -1597,21 +1701,25 @@ TES_RETURN_CODE TESFile::AddFormA(TESForm* apForm)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x004501F0 XB1.2.1 0x82171ED0 PC1.2 0x004503B0 PC1.1 0x0044B020 PC1.0 0x0044B1C0 XB1.0 ?.
-void TESFile::StartGroup(FORM* apNewGroupData)
+bool TESFile::StartGroup(FORM* apNewGroupData)
 {
-    if (apNewGroupData)
+    if (apNewGroupData && m_pFile)
     {
+        FORM disk = *apNewGroupData;
+        if (HasFormIDLabel(disk.iFormID) && !GetFileFormID(disk.flags, disk.flags)) { FailWrite(); return false; }
         OpenGroup(apNewGroupData);
-        BS_ASSERT_LINE(m_pFile, "C:\\Projects\\tes4\\TES Shared\\TESFile.cpp", 2723);
-        if (m_pFile)
+        FORM_GROUP* pgroup = m_grouplist.m_item;
+        m_pFile->Seek(0, NiFile::ms_iSeekEnd);
+        pgroup->iGroupOffset = m_pFile->Tell();
+        if (EasyWrite(&disk, sizeof(disk)) != TES_ERROR_NONE)
         {
-            FORM_GROUP* pgroup = m_grouplist.m_item;
-            m_pFile->Seek(0, NiFile::ms_iSeekEnd);
-            pgroup->iGroupOffset = m_pFile->Tell();
-            EasyWrite(pgroup, 0x14);
-            fileHeaderInfo.iFormCount++;
+            CloseGroup();
+            return false;
         }
+        fileHeaderInfo.iFormCount++;
+        return true;
     }
+    return false;
 }
 
 // Name src: OR PDB.

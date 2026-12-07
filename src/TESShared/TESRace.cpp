@@ -890,11 +890,11 @@ void TESRace::Save()
     {
         UInt32 ptempint[2];
         if (pVoiceRace[0])
-            ptempint[0] = pVoiceRace[0]->GetFormID();
+            ptempint[0] = pVoiceRace[0]->GetFormIDForSave();
         else
             ptempint[0] = 0;
         if (pVoiceRace[1])
-            ptempint[1] = pVoiceRace[1]->GetFormID();
+            ptempint[1] = pVoiceRace[1]->GetFormIDForSave();
         else
             ptempint[1] = 0;
         AddChunk(VNAM_ID, ptempint, sizeof(ptempint));
@@ -903,11 +903,11 @@ void TESRace::Save()
     {
         UInt32 ptempint[2];
         if (pDefaultHair[0])
-            ptempint[0] = pDefaultHair[0]->GetFormID();
+            ptempint[0] = pDefaultHair[0]->GetFormIDForSave();
         else
             ptempint[0] = 0;
         if (pDefaultHair[1])
-            ptempint[1] = pDefaultHair[1]->GetFormID();
+            ptempint[1] = pDefaultHair[1]->GetFormIDForSave();
         else
             ptempint[1] = 0;
         AddChunk(DNAM_ID, ptempint, sizeof(ptempint));
@@ -945,7 +945,7 @@ void TESRace::Save()
         UInt32 imemsize = plist->ItemsInList();
         UInt32* pfloats = new UInt32[imemsize];
         for (UInt32 i = 0; plist && plist->GetItem(); plist = plist->m_pkNext)
-            pfloats[i++] = plist->m_item->GetFormID();
+            pfloats[i++] = plist->m_item->GetFormIDForSave();
         AddChunk(HNAM_ID, pfloats, imemsize * sizeof(UInt32));
         delete[] pfloats;
     }
@@ -954,7 +954,7 @@ void TESRace::Save()
         UInt32 imemsize = plist->ItemsInList();
         UInt32* pfloats = new UInt32[imemsize];
         for (UInt32 i = 0; plist && plist->GetItem(); plist = plist->m_pkNext)
-            pfloats[i++] = plist->m_item->GetFormID();
+            pfloats[i++] = plist->m_item->GetFormIDForSave();
         AddChunk(ENAM_ID, pfloats, imemsize * sizeof(UInt32));
         delete[] pfloats;
     }

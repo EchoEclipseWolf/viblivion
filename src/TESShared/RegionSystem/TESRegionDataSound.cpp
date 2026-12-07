@@ -306,14 +306,14 @@ void TESRegionDataSound::Save()
 {
     TESRegionData::Save();
     TESForm::AddChunk(RDMD_ID, static_cast<UInt32>(GetMusicType()));
-    UInt32 count = sounds.soundList.ItemsInList();
-    BSSimpleList<TESRegionSound*>* tmpList = &sounds.soundList;
-    TESRegionSound* tmpSound = new TESRegionSound[count];
-    SInt32 i = 0;
-    for (; tmpList && tmpList->GetItem() && i < count; tmpList = tmpList->m_pkNext, i++)
-        tmpSound[i] = *tmpList->m_item;
-    TESForm::AddChunk(RDSD_ID, tmpSound, count * sizeof(TESRegionSound));
-    delete[] tmpSound;
+    std::vector<RegionSoundFile> entries;
+    entries.reserve(sounds.soundList.ItemsInList());
+    for (auto* node = &sounds.soundList; node && node->m_item; node = node->m_pkNext)
+    {
+        const auto& sound = *node->m_item;
+        entries.push_back({sound.pSound ? sound.pSound->GetFormIDForSave() : 0, sound.uiFlags, sound.uiChance});
+    }
+    TESForm::AddChunk(RDSD_ID, entries.data(), static_cast<UInt32>(entries.size() * sizeof(RegionSoundFile)));
 }
 
 // FUNCTION PC1.2.1 0x004A5060 XB1.2.1 ? PC1.2 0x004A4E70 PC1.1 0x0049DBE0 PC1.0 0x0049DCF0 XB1.0 ?.

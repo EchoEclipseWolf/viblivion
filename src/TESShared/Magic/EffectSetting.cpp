@@ -33,6 +33,7 @@
 #include "TESShared/TESTexture.h"
 #include <time.h>
 #include "TESShared/DiskLayout.h"
+#include <type_traits>
 
 extern SettingT<GameSettingCollection> fMagicDefaultCEEnchantFactor;
 extern SettingT<GameSettingCollection> fMagicDefaultCEBarterFactor;
@@ -115,38 +116,59 @@ EffectSetting::~EffectSetting()
 // FUNCTION PC1.2.1 0x00415FE0 XB1.2.1 0x821288E8 PC1.2 0x00415FB0 PC1.1 0x00415B20 PC1.0 0x00415D70 XB1.0 ?.
 // FUNCTION PC1.2.1 0x00416560 XB1.2.1 0x82127A60 PC1.2 0x00416530 PC1.1 0x00415CB0 PC1.0 0x00415F00 XB1.0 ?.
 
+#ifdef TES4_PTR64
+namespace
+{
+    typedef EffectSetting::EffectSettingData D;
+    static const DiskField effectFields[] = {
+        TES4_DISK_FIELD(D, iFlags, 0x00), TES4_DISK_FIELD(D, fBaseCost, 0x04),
+        TES4_DISK_FIELD(D, iAssociatedItem, 0x08), TES4_DISK_FIELD(D, iMagicSchool, 0x0C),
+        TES4_DISK_FIELD(D, iResistVariable, 0x10), TES4_DISK_FIELD(D, iNumCounterEffects, 0x14),
+        TES4_DISK_FIELD(D, pad16, 0x16), TES4_DISK_FIELD(D, pLight, 0x18),
+        TES4_DISK_FIELD(D, fSpeed, 0x1C), TES4_DISK_FIELD(D, pEffectShader, 0x20),
+        TES4_DISK_FIELD(D, pEnchantEffect, 0x24), TES4_DISK_FIELD(D, pCastSound, 0x28),
+        TES4_DISK_FIELD(D, pBoltSound, 0x2C), TES4_DISK_FIELD(D, pHitSound, 0x30),
+        TES4_DISK_FIELD(D, pAreaSound, 0x34), TES4_DISK_FIELD(D, fCEEnchantFactor, 0x38),
+        TES4_DISK_FIELD(D, fCEBarterFactor, 0x3C) };
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00415800 XB1.2.1 0x82127B40 PC1.2 0x004157D0 PC1.1 0x00414E50 PC1.0 0x00415090 XB1.0 ?.
 void EffectSetting::Save()
 {
     StartForm();
+    // The loader selects a built-in effect by the four characters in its first chunk.
+    char effectCode[5] = {};
+    for (unsigned i = 0; i < 4; ++i)
+        effectCode[i] = static_cast<char>(static_cast<UInt32>(iEffectID) >> (i * 8));
+    AddChunk(EDID_ID, effectCode, sizeof(effectCode));
     TESFullName::Save();
     TESDescription::Save();
     TESTexture::Save(ICON_ID);
     TESModel::Save(MODL_ID, MODB_ID, MODT_ID);
-    // The DATA subrecord holds form IDs in place of the pointers.
-    TESSound* oldCastingSound = data.pCastSound;
-    data.pCastSound = (TESSound*)(uintptr_t)(data.pCastSound ? ((TESForm*)data.pCastSound)->GetFormID() : 0);
-    TESSound* oldBoltSound = data.pBoltSound;
-    data.pBoltSound = (TESSound*)(uintptr_t)(data.pBoltSound ? ((TESForm*)data.pBoltSound)->GetFormID() : 0);
-    TESSound* oldHitSound = data.pHitSound;
-    data.pHitSound = (TESSound*)(uintptr_t)(data.pHitSound ? ((TESForm*)data.pHitSound)->GetFormID() : 0);
-    TESSound* oldAreaSound = data.pAreaSound;
-    data.pAreaSound = (TESSound*)(uintptr_t)(data.pAreaSound ? ((TESForm*)data.pAreaSound)->GetFormID() : 0);
-    TESEffectShader* oldEffectShader = data.pEffectShader;
-    data.pEffectShader = (TESEffectShader*)(uintptr_t)(data.pEffectShader ? ((TESForm*)data.pEffectShader)->GetFormID() : 0);
-    TESEffectShader* oldEnchantShader = data.pEnchantEffect;
-    data.pEnchantEffect = (TESEffectShader*)(uintptr_t)(data.pEnchantEffect ? ((TESForm*)data.pEnchantEffect)->GetFormID() : 0);
-    TESObjectLIGH* psaveLight = data.pLight;
-    data.pLight = (TESObjectLIGH*)(uintptr_t)(data.pLight ? ((TESForm*)data.pLight)->GetFormID() : 0);
-    AddChunk(DATA_ID, &data.iFlags, 0x40);
-    data.pCastSound = oldCastingSound;
-    data.pBoltSound = oldBoltSound;
-    data.pHitSound = oldHitSound;
-    data.pAreaSound = oldAreaSound;
-    data.pEffectShader = oldEffectShader;
-    data.pEnchantEffect = oldEnchantShader;
-    data.pLight = psaveLight;
+    EffectSettingData saved = data;
+    if (IsAssociatedItemUsed() && !IsFlagSetAny(0x180000))
+        saved.iAssociatedItem = GetNumericIDForSave(data.iAssociatedItem);
+    auto storeFormID = [](auto*& slot)
+    {
+        using Pointer = std::remove_reference_t<decltype(slot)>;
+        if (slot) slot = reinterpret_cast<Pointer>(static_cast<uintptr_t>(slot->GetFormIDForSave()));
+    };
+    storeFormID(saved.pLight);
+    storeFormID(saved.pEffectShader);
+    storeFormID(saved.pEnchantEffect);
+    storeFormID(saved.pCastSound);
+    storeFormID(saved.pBoltSound);
+    storeFormID(saved.pHitSound);
+    storeFormID(saved.pAreaSound);
+#ifdef TES4_PTR64
+    UInt8 disk[0x40];
+    MemToDisk(disk, sizeof(disk), &saved, effectFields, TES4_DISK_COUNT(effectFields));
+    AddChunk(DATA_ID, disk, sizeof(disk));
+#else
+    AddChunk(DATA_ID, &saved, sizeof(saved));
+#endif
     if (data.iNumCounterEffects && pCounterEffects)
         AddChunk(ESCE_ID, pCounterEffects, (SInt16)data.iNumCounterEffects * 4);
     CloseForm();
@@ -255,22 +277,11 @@ bool EffectSetting::Load(TESFile* apFile)
                 data.fSpeed = 1.0f;
 #ifdef TES4_PTR64  // the record keeps the 32-bit layout (form IDs in the pointer slots)
                 {
-                    typedef EffectSettingData D;
-                    static const DiskField kFields[] = {
-                        TES4_DISK_FIELD(D, iFlags, 0x00), TES4_DISK_FIELD(D, fBaseCost, 0x04),
-                        TES4_DISK_FIELD(D, iAssociatedItem, 0x08), TES4_DISK_FIELD(D, iMagicSchool, 0x0C),
-                        TES4_DISK_FIELD(D, iResistVariable, 0x10), TES4_DISK_FIELD(D, iNumCounterEffects, 0x14),
-                        TES4_DISK_FIELD(D, pad16, 0x16), TES4_DISK_FIELD(D, pLight, 0x18),
-                        TES4_DISK_FIELD(D, fSpeed, 0x1C), TES4_DISK_FIELD(D, pEffectShader, 0x20),
-                        TES4_DISK_FIELD(D, pEnchantEffect, 0x24), TES4_DISK_FIELD(D, pCastSound, 0x28),
-                        TES4_DISK_FIELD(D, pBoltSound, 0x2C), TES4_DISK_FIELD(D, pHitSound, 0x30),
-                        TES4_DISK_FIELD(D, pAreaSound, 0x34), TES4_DISK_FIELD(D, fCEEnchantFactor, 0x38),
-                        TES4_DISK_FIELD(D, fCEBarterFactor, 0x3C) };
                     UInt8 aucDisk[0x40];
                     memset(aucDisk, 0, sizeof(aucDisk));
                     UInt32 uiSize = apFile->GetChunkSize();
                     apFile->GetChunkData(aucDisk, sizeof(aucDisk));
-                    DiskToMem(&data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), kFields, TES4_DISK_COUNT(kFields));
+                    DiskToMem(&data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), effectFields, TES4_DISK_COUNT(effectFields));
                 }
 #else
                 apFile->GetChunkData(&data, sizeof(data));

@@ -25,7 +25,7 @@ void TESProduceForm::Save()
 {
     if (pFormIngredient)
     {
-        UInt32 itempint = this->pFormIngredient->GetFormID();
+        UInt32 itempint = this->pFormIngredient->GetFormIDForSave();
         TESForm::AddChunk(PFIG_ID, &itempint, 4);
     }
     TESForm::AddChunk(PFPC_ID, iProduceChance, 4);

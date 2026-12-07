@@ -51,7 +51,7 @@ void TESRegion::Save()
 {
     StartForm();
     if (pWorldSpace)
-        AddChunk(WNAM_ID, this->pWorldSpace->GetFormID());
+        AddChunk(WNAM_ID, this->pWorldSpace->GetFormIDForSave());
     for (BSSimpleList<TESRegionPointList*>* pPList = GetRegionPointLists(); pPList; pPList = pPList->m_pkNext)
     {
         if (pPList->IsEmpty())

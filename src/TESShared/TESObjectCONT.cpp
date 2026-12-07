@@ -150,9 +150,9 @@ void TESObjectCONT::Save()
     TESContainer::Save();
     SaveData(&cContFlags, 1);
     if (pOpenSound)
-        AddChunk(SNAM_ID, this->pOpenSound->GetFormID());
+        AddChunk(SNAM_ID, this->pOpenSound->GetFormIDForSave());
     if (pCloseSound)
-        AddChunk(CLNM_ID, this->pCloseSound->GetFormID());
+        AddChunk(CLNM_ID, this->pCloseSound->GetFormIDForSave());
     CloseForm();
 }
 

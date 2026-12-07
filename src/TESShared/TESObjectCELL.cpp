@@ -647,15 +647,14 @@ void TESObjectCELL::ClearData()
 // FUNCTION PC1.2.1 0x004D3570 XB1.2.1 0x82200D48 PC1.2 0x004D35E0 PC1.1 0x004CA600 PC1.0 0x004CA760 XB1.0 ?.
 bool TESObjectCELL::SaveEdit(TESFile* apFile)
 {
-    Save();
-    apFile->AddFormA(this);
+    if (!TESForm::Save(apFile)) return false;
     FORM groupform;
     groupform.form = formEnumString[GRUP_ID].iFormString;
     groupform.iFormID = 6;
     groupform.flags = GetFormID();
     groupform.length = 0;
     groupform.iVersionControl = 0;
-    apFile->StartGroup(&groupform);
+    if (!apFile->StartGroup(&groupform)) return false;
     SaveReferences(apFile);
     return true;
 }
@@ -1578,15 +1577,14 @@ bool TESObjectCELL::Save(TESFile* apFile)
     TESObjectCELL::CellRefObjectThreadLock.LockLeave(this);
     if (!savecell)
         return false;
-    Save();
-    apFile->AddFormA(this);
+    if (!TESForm::Save(apFile)) return false;
     FORM groupform;
     groupform.form = formEnumString[2].iFormString;
     groupform.iFormID = 6;
     groupform.flags = GetFormID();
     groupform.length = 0;
     groupform.iVersionControl = 0;
-    apFile->StartGroup(&groupform);
+    if (!apFile->StartGroup(&groupform)) return false;
     if (!apFile->GetMaster() || GetFile(0) == apFile)
         SaveReferences(apFile);
     return true;

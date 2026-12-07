@@ -46,7 +46,7 @@ void CreatureSounds::Save()
                 CREATURE_SOUND* pdata = plist->m_item;
                 UInt32 tempint = 0;
                 if (pdata->pSound)
-                    tempint = pdata->pSound->GetFormID();
+                    tempint = pdata->pSound->GetFormIDForSave();
                 TESForm::AddChunk(CSDI_ID, tempint);
                 TESForm::AddChunk(CSDC_ID, &pdata->iChance, 1);
                 plist = plist->m_pkNext;

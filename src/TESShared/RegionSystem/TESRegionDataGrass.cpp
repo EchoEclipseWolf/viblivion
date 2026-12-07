@@ -50,8 +50,8 @@ void TESRegionDataGrass::Save()
                 TESRegionGrassObject* pitem = pList->m_item;
                 if (pitem)
                 {
-                    entry->iFormID = pitem->GetObject()->GetFormID();
-                    entry->iParentFormID = pitem->GetParentTexture() ? ((TESForm*)pitem->GetParentTexture())->GetFormID() : 0;
+                    entry->iFormID = pitem->GetObject()->GetFormIDForSave();
+                    entry->iParentFormID = pitem->GetParentTexture() ? ((TESForm*)pitem->GetParentTexture())->GetFormIDForSave() : 0;
                     entry++;
                 }
                 pList = pList->m_pkNext;

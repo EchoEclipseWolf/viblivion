@@ -87,7 +87,7 @@ void TESActorBaseData::Save()
     TESForm::AddChunk(ACBS_ID, &actorData.iActorBaseFlags, 0x10);
     TESForm* form = (TESForm*)pDeathItem;
     if (form)
-        TESForm::AddChunk(INAM_ID, form->GetFormID());
+        TESForm::AddChunk(INAM_ID, form->GetFormIDForSave());
 }
 
 // Strongest faction reaction towards another NPC, with the rank it comes from.

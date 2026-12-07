@@ -117,7 +117,7 @@ void DoorTeleportData::Save()
     {
         FILE_TELEPORT_DATA data;
         memset(&data, 0, sizeof(data));
-        data.iLinkedDoorID = this->pLinkedDoor->GetFormID();
+        data.iLinkedDoorID = this->pLinkedDoor->GetFormIDForSave();
         data.position = position;
         data.rotation = rotation;
         TESForm::AddChunk(XTEL_ID, &data, sizeof(data));

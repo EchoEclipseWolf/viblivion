@@ -254,7 +254,7 @@ void PackageLocation::Save()
     if (this->eLocType == PLT_TYPE)
         data.object = (UInt32)(uintptr_t)pObject;
     else if (this->pObject)
-        data.object = reinterpret_cast<TESForm*>(pObject)->GetFormID();
+        data.object = reinterpret_cast<TESForm*>(pObject)->GetFormIDForSave();
     UInt32 range;
     if (eLocType == PLT_NONE || eLocType == PLT_CELL)
         range = 0;

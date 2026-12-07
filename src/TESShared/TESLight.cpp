@@ -394,7 +394,7 @@ void TESObjectLIGH::Save()
     AddChunk(FNAM_ID, &fFade, 4);
     if (m_pSound)
     {
-        tempint = m_pSound->GetFormID();
+        tempint = m_pSound->GetFormIDForSave();
         AddChunk(SNAM_ID, &tempint, 4);
     }
     CloseForm();
