@@ -223,6 +223,7 @@
 #include "TESShared/TESCreature.h"
 #include "TESShared/TESDataHandler.h"
 #include "TESShared/PluginAssetID.h"
+#include "TESShared/FormSourceFileIndex.h"
 #ifdef XENON
 #include "Oblivion/Misc/XGamerProfile.h"
 #endif
@@ -937,8 +938,14 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
         do
         {
             port::PumpLoadWindowEvents();
+            if (kFind.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                continue;
+#if !defined(_WIN32) || defined(XENON)
+            // POSIX enumeration already stats the target. In particular, avoid
+            // opening a zero-size special file such as a FIFO during discovery.
             if (!kFind.nFileSizeHigh && !kFind.nFileSizeLow)
                 continue;
+#endif
             if (GetListFile(kFind.cFileName))
                 continue;
 #ifdef XENON
@@ -967,6 +974,14 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
 #else
             TESFile* pNew = new TESFile(pdirectory, kFind.cFileName, (NiFile::OpenMode)0);
 #endif
+            // A nonempty plugin can have a zero-length link entry. Use the
+            // opened file's metadata for both the empty-file check and ordering.
+            const WIN32_FIND_DATAA* fileData = pNew->GetFileData();
+            if (!fileData->nFileSizeHigh && !fileData->nFileSizeLow)
+            {
+                delete pNew;
+                continue;
+            }
             // The constructor cached the header. CompileFiles reopens selected plugins.
             pNew->ReleaseFileStream();
             BSSimpleList<TESFile*>* pPrev = 0;
@@ -980,7 +995,7 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
                 if ((pfile->GetMaster() && pNew->GetMaster()) ||
                     (!pfile->GetMaster() && !pNew->GetMaster()))
                 {
-                    if (CompareFileTime(&pfile->GetFileData()->ftLastWriteTime, &kFind.ftLastWriteTime) >= 0)
+                    if (CompareFileTime(&pfile->GetFileData()->ftLastWriteTime, &fileData->ftLastWriteTime) >= 0)
                     {
                         bInserted = true;
                         pNode->AddHead(pNew);
@@ -1076,6 +1091,7 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly)
 SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdatePluginOnly)
 {
 #endif
+    const bool initialLoad = !iNumCompile && !abDownloadedContentOnly && !abUpdatePluginOnly && !bSaveLoadGame;
     SetSaveLoad(true);
     if (abDownloadedContentOnly || abUpdatePluginOnly)
         iNumCompile = 0;
@@ -1177,20 +1193,21 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
         iTotalForms += loadedFiles[index]->fileHeaderInfo.iFormCount;
     iFormsLoaded = 0;
     bLoadingFiles = true;
-    for (UInt32 index = 0; index >= 0 && index < iNumCompile; index++)
     {
-        bool first = false;
-        if (!index && !abDownloadedContentOnly)
-            first = true;
-        SInt32 result = ConstructObjectList(loadedFiles[index], first);
-        if (result < 0)
+        FormSourceFileIndex sourceFileIndex(initialLoad);
+        for (UInt32 index = 0; index < iNumCompile; ++index)
         {
-            bLoadingFiles = false;
-            SetSaveLoad(false);
-            return false;
+            const bool first = index == 0 && !abDownloadedContentOnly;
+            SInt32 result = ConstructObjectList(loadedFiles[index], first);
+            if (result < 0)
+            {
+                bLoadingFiles = false;
+                SetSaveLoad(false);
+                return false;
+            }
+            if (!result)
+                DataError(DAT_ERROR_UNKNOWN_FORM);
         }
-        if (!result)
-            DataError(DAT_ERROR_UNKNOWN_FORM);
     }
     bLoadingFiles = false;
     PluginAssetID::IndexAssets(*this);

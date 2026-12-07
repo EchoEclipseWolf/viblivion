@@ -33,6 +33,7 @@
 #include "TESShared/TESDescription.h"
 #include "TESShared/TESEnchantableForm.h"
 #include "TESShared/TESFile.h"
+#include "TESShared/FormSourceFileIndex.h"
 #include "TESShared/TESForm.h"
 #include "TESShared/TESFullName.h"
 #include "TESShared/TESHealthForm.h"
@@ -1273,6 +1274,11 @@ void TESForm::LoadNumericID(UInt32* apNumericID, SInt32 aiSize)
 // FUNCTION PC1.2.1 0x0046B680 XB1.2.1 0x82193208 PC1.2 0x0046B580 PC1.1 0x00465980 PC1.0 0x00465A90 XB1.0 ?.
 TESFile* TESForm::GetFile(SInt32 aiIndex)
 {
+    if (aiIndex == -1 && FormSourceFileIndex::current && pSourceFiles.m_pkNext)
+    {
+        if (TESFile* last = FormSourceFileIndex::current->LastFile(this))
+            return last;
+    }
     BSSimpleList<TESFile*>* pList = &pSourceFiles;
     SInt32 index = 0;
     TESFile* pFile = 0;
@@ -1711,6 +1717,80 @@ inline void NiTMapClearValue(ZeroedValue& value) { value = ZeroedValue(); }
 // FUNCTION PC1.2.1 0x00573D00 XB1.2.1 0x821D7450 PC1.2 0x004CD230 PC1.1 - PC1.0 - XB1.0 ?.
 template class NiTMap<unsigned int,ZeroedValue>;
 
+thread_local FormSourceFileIndex* FormSourceFileIndex::current = nullptr;
+
+FormSourceFileIndex::FormSourceFileIndex(bool initialLoad) : previous(current)
+{
+    if (previous)
+        previous->histories.clear();
+    current = initialLoad ? this : nullptr;
+}
+
+FormSourceFileIndex::~FormSourceFileIndex()
+{
+    current = previous;
+}
+
+void FormSourceFileIndex::Forget(TESForm* form)
+{
+    if (current)
+        current->histories.erase(form);
+}
+
+TESFile* FormSourceFileIndex::LastFile(TESForm* form) const
+{
+    const auto found = histories.find(form);
+    return found == histories.end() ? nullptr : found->second.tail->m_item;
+}
+
+bool FormSourceFileIndex::TryAppend(TESForm* form, BSSimpleList<TESFile*>& head, TESFile* file)
+{
+    // Keep short histories on the allocation-free path.
+    if (!head.m_pkNext || !head.m_pkNext->m_pkNext)
+        return false;
+
+    switch (form->GetFormType())
+    {
+    case NPC__ID: case APPA_ID: case ARMO_ID: case BOOK_ID:
+    case CLOT_ID: case WEAP_ID: case AMMO_ID: case SLGM_ID:
+        break;
+    default:
+        return false;
+    }
+
+    auto found = histories.find(form);
+    if (found == histories.end())
+    {
+        History history = {};
+        for (auto* node = &head; node; node = node->m_pkNext)
+        {
+            if (!node->m_item)
+                return false;
+            history.tail = node;
+            const UInt32 slot = node->m_item->GetCompileIndex();
+            if (slot > history.highestSlot)
+                history.highestSlot = slot;
+        }
+        found = histories.emplace(form, history).first;
+    }
+
+    History& history = found->second;
+    const UInt32 slot = file->GetCompileIndex();
+    if (history.tail->m_item == file || (slot <= history.highestSlot && head.IsInList(file)))
+        return true;
+    history.tail->AddTail(file);
+    history.tail = history.tail->m_pkNext;
+    if (slot > history.highestSlot)
+        history.highestSlot = slot;
+    return true;
+}
+
+void TESForm::ClearFiles()
+{
+    FormSourceFileIndex::Forget(this);
+    pSourceFiles.RemoveAll();
+}
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0046B6C0 XB1.2.1 0x82193250 PC1.2 0x0046B5C0 PC1.1 0x004659B0 PC1.0 0x00465AC0 XB1.0 ?.
 void TESForm::SetFile(TESFile* apFile)
@@ -1723,6 +1803,7 @@ void TESForm::SetFile(TESFile* apFile)
     }
     if (!apFile)
     {
+        FormSourceFileIndex::Forget(this);
         BSSimpleList<TESFile*>* pLastList = 0;
         for (BSSimpleList<TESFile*>* pList = &pSourceFiles; pList; pList = pList->m_pkNext)
         {
@@ -1737,10 +1818,12 @@ void TESForm::SetFile(TESFile* apFile)
     }
     if (apFile->GetMaster())
     {
-        pSourceFiles.RemoveAll();
+        ClearFiles();
         pSourceFiles.AddHead(apFile);
         return;
     }
+    if (FormSourceFileIndex::current && FormSourceFileIndex::current->TryAppend(this, pSourceFiles, apFile))
+        return;
     BSSimpleList<TESFile*>* pList = &pSourceFiles;
     BSSimpleList<TESFile*>* pLastList = 0;
     for (BSSimpleList<TESFile*>* pNode = &pSourceFiles; pNode; pNode = pNode->m_pkNext)
