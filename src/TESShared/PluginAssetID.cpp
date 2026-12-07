@@ -1,4 +1,5 @@
 #include "TESShared/PluginAssetID.h"
+#include "Port/Platform.h"
 #include "TESShared/TerrainLODFallback.h"
 #include "TESShared/PluginFormID.h"
 #include "TESShared/TESDataHandler.h"
@@ -75,6 +76,7 @@ namespace
         bool more = true;
         while (more)
         {
+            port::PumpLoadWindowEvents();
             const auto type = reader.GetTESForm();
             const FORM header = *reader.GetFormData();
             if (type == GRUP_ID)

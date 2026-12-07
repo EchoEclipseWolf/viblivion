@@ -652,7 +652,14 @@ void MoviePlayer::WaitForSequenceToEnd()
     if (MoviePlayer::hSequenceThreadHandle)
     {
         MoviePlayer::bWaitingForSequenceToEnd = true;
+#if defined(_WIN32) && defined(TES4_SDL)
+        // The movie thread consumes skip input while the window thread waits here.
+        while (WaitForSingleObject(MoviePlayer::hSequenceThreadHandle, 16) == WAIT_TIMEOUT)
+            port::PumpLoadWindowEvents();
+        CloseHandle(MoviePlayer::hSequenceThreadHandle);
+#else
         WaitForSingleObject(MoviePlayer::hSequenceThreadHandle, INFINITE);
+#endif
         MoviePlayer::hSequenceThreadHandle = NULL;
         MoviePlayer::bWaitingForSequenceToEnd = false;
     }
@@ -1553,8 +1560,10 @@ UInt32 __stdcall MoviePlayer::PlaySequenceThread(void* apString)
 {
     MoviePlayer::PlaySequence((char*)apString);
     DWORD dwResult = 0;
+#if !defined(_WIN32) || !defined(TES4_SDL)
     if (MoviePlayer::bWaitingForSequenceToEnd == (UInt8)dwResult)
         MoviePlayer::hSequenceThreadHandle = (HANDLE)(uintptr_t)dwResult;
+#endif
     return dwResult;
 }
 

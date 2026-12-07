@@ -49,6 +49,22 @@ namespace port
     static WindowCallbacks s_kCallbacks;
     static Uint64 s_uiPumpTicks, s_uiPumpMax;
     static UInt32 s_uiPumpCalls;
+#ifdef _WIN32
+    static DWORD s_uiWindowThread;
+
+    void PumpLoadWindowEvents()
+    {
+        if (GetCurrentThreadId() != s_uiWindowThread)
+            return;
+        static DWORD lastPumpTime;
+        DWORD now = GetTickCount();
+        if (now - lastPumpTime >= 16)
+        {
+            lastPumpTime = now;
+            SDL_PumpEvents();
+        }
+    }
+#endif
 
     // Outer frame offset of the client area (0 before the window is decorated).
     static void FrameBorders(int& aiLeft, int& aiTop)
@@ -156,6 +172,7 @@ namespace port
         if (!SDL_GetWindowWMInfo(s_pWindow, &kInfo))
             return 0;
 #ifdef _WIN32
+        s_uiWindowThread = GetCurrentThreadId();
         return kInfo.info.win.window;
 #else
         return s_pWindow;
@@ -357,7 +374,9 @@ namespace port
         FlushIniWrites();   // the frame's ini writes, in one save
 #endif
         // One pump, then drain: SDL_PollEvent would pump again for every event.
-#ifdef __APPLE__
+#if defined(_WIN32)
+        if (GetCurrentThreadId() == s_uiWindowThread)   // the intro thread only drains the queued events
+#elif defined(__APPLE__)
         if (pthread_main_np())   // Cocoa pumps on the main thread only; its waits pump for other threads
 #endif
             SDL_PumpEvents();

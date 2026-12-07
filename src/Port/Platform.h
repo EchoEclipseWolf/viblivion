@@ -3,6 +3,17 @@
 #ifndef PORT_PLATFORM_H
 #define PORT_PLATFORM_H
 
+namespace port
+{
+    // Let the window thread queue input for the intro movie while it loads game data.
+    // This is rate limited and does not run game event callbacks inside the loader.
+#if defined(_WIN32) && defined(TES4_SDL)
+    void PumpLoadWindowEvents();
+#else
+    inline void PumpLoadWindowEvents() {}
+#endif
+}
+
 #ifdef TES4_SDL
 
 #include "Types.h"

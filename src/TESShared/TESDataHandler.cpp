@@ -1,4 +1,5 @@
 #include "NativeMods/GameActions.h"
+#include "Port/Platform.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESDataHandler.cpp).
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkBlendController.h"
@@ -659,6 +660,7 @@ SInt32 TESDataHandler::ConstructObjectList(TESFile* pFile, bool abNoExistingForm
     bool bcontinue;
     do
     {
+        port::PumpLoadWindowEvents();
         bool badvanceform = true;
         bcontinue = true;
         if (file->GetTESForm() == GRUP_ID)
@@ -934,6 +936,7 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
             continue;
         do
         {
+            port::PumpLoadWindowEvents();
             if (!kFind.nFileSizeHigh && !kFind.nFileSizeLow)
                 continue;
             if (GetListFile(kFind.cFileName))
@@ -1083,6 +1086,7 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     tes->InitVars();
     BSSimpleList<TESFile*>* pList = GetFileList();
     auto readHeader = [&](TESFile* file) {
+        port::PumpLoadWindowEvents();
         TES_RETURN_CODE result = file->LoadTESInfo();
         file->CloseTES();
         if (result == TES_ERROR_NONE) return true;
@@ -1221,7 +1225,10 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     if (!single)
         TESTopic::SortQuestsOnAllTopics(0);
     for (TESObject* obj = pObjectList->GetFirst(); obj; obj = obj->GetNext())
+    {
+        port::PumpLoadWindowEvents();
         obj->InitItem();
+    }
     SetSaveLoad(false);
     for (TESRegionList* preglist = pRegionList; preglist && (!preglist->IsEmpty()); preglist = (TESRegionList*)preglist->m_pkNext)
         ((TESForm*)preglist->m_item)->InitItem();
