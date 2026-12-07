@@ -1,4 +1,5 @@
 #include "NativeMods/GameActions.h"
+#include "Port/Platform.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/PlayerCharacter.cpp).
 #include "BSHavok/bhkBlendController.h"
 #ifdef TES4_OBSE
@@ -421,8 +422,8 @@ SettingT<INISettingCollection> fJoystickLookLRMult("fJoystickLookLRMult:Controls
 // Stick look's own sensitivity (Controls menu), in place of fMouseSensitivity; the default is that one's.
 SettingT<INISettingCollection> fJoystickLookSensitivity("fJoystickLookSensitivity:Controls", 0.002f);
 SettingT<INISettingCollection> bLowerStickRunThreshold("bLowerStickRunThreshold:Controls", true);
-// Move along the stick's angle rather than the nearest of 8 directions (HighProcess::Move).
-SettingT<INISettingCollection> bAnalogMovement("bAnalogMovement:Controls", true);
+// The Controls tab enables continuous on-foot stick movement.
+SettingT<INISettingCollection> bAnalogMovement("bAnalogMovement:Controls", false);
 // Stick look starts at fJoystickLookAccelStart of full speed and reaches it after fJoystickLookAccelTime seconds held.
 SettingT<INISettingCollection> fJoystickLookAccelStart("fJoystickLookAccelStart:Controls", 0.5f);
 SettingT<INISettingCollection> fJoystickLookAccelTime("fJoystickLookAccelTime:Controls", 0.4f);
@@ -4883,6 +4884,56 @@ extern SettingT<GameSettingCollection> sMiscPlayerDeadLoadOption;
 // GLOBAL PC1.2.1 0x00B38C18 XB1.2.1 ? PC1.2 0x00B38C18 PC1.1 0x00AF8448 PC1.0 0x00ADF4F8 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> sMiscPlayerDeadMenuOption;
 
+static bool ApplyDirectionalStick(Controls* pControls, UInt32& icnt)
+{
+    SInt32 ijoyX = (SInt32)(pControls->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u) * fJoystickMoveLRMult.uValue.f);
+    SInt32 ijoyY = (SInt32)(pControls->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u) * fJoystickMoveFBMult.uValue.f);
+    if (ijoyX)
+    {
+        if (ijoyX > 0)
+            pControls->ForceUserAction(UACTN_SLDRIGHT);
+        else if (ijoyX < 0)
+            pControls->ForceUserAction(UACTN_SLDLEFT);
+        fPCTurnScale = (float)(abs(ijoyX) * 0.02f);
+        if (fPCTurnScale > 1.5f)
+            fPCTurnScale = 1.5f;
+    }
+    SInt32 absY = abs(ijoyY);
+    SInt32 absX = abs(ijoyX);
+    if (absY < absX)
+    {
+        fPCMoveScale = (float)(absX * 0.02f);
+        if (ijoyX < 0)
+            icnt |= 4;
+        else
+            icnt |= 8;
+    }
+    else if (ijoyY)
+    {
+        if (ijoyY < 0)
+            pControls->ForceUserAction(UACTN_FORWARD);
+        else if (ijoyY > 0)
+            pControls->ForceUserAction(UACTN_BACK);
+        fPCMoveScale = (float)(absY * 0.02f);
+    }
+#ifdef TES4_GAMEPAD_UI
+    else
+        fPCMoveScale = 1.0f;   // stick at rest: keys move at full speed, not the stick's last tilt
+#endif
+    if (fPCMoveScale > 1.0f)
+        fPCMoveScale = 1.0f;
+#ifdef TES4_GAMEPAD_UI
+    const SInt32 rawX = pControls->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u);
+    const SInt32 rawY = pControls->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u);
+    const SInt32 tiltSquared = rawX * rawX + rawY * rawY;
+    if (bLowerStickRunThreshold.uValue.b ? tiltSquared >= 80 * 80 : tiltSquared > 98 * 98)
+#else
+    if (absX > 0x62 || absY > 0x62)
+#endif
+        pControls->ForceUserAction(UACTN_RUN);
+    return absX || absY;
+}
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00671620 XB1.2.1 0x8240E290 PC1.2 0x006710E0 PC1.1 0x0065BC50 PC1.0 0x0065BEA0 XB1.0 ?.
 void PlayerCharacter::Update(float afDelta)
@@ -5182,6 +5233,28 @@ void PlayerCharacter::Update(float afDelta)
             bAlwaysRun = !bAlwaysRun;
         if (pControls->GetUserAction(UACTN_AUTOMOVE, TF_PRESSED))
             bAutoMove = !bAutoMove;
+#ifdef TES4_GAMEPAD_UI
+        const bool analogEnabled = bAnalogMovement.uValue.b && !pHorse && !bUFOMode;
+        NiPoint2 stickDirection = NiPoint2::ZERO;
+        float stickTilt = 0.0f;
+        float stickScale = 0.0f;
+        if (analogEnabled)
+        {
+            stickTilt = port::InputMovementStick(0, iJoystickMoveLeftRight.uValue.u, iJoystickMoveFrontBack.uValue.u,
+                stickDirection.x, stickDirection.y);
+            stickDirection.x *= fJoystickMoveLRMult.uValue.f;
+            stickDirection.y *= -fJoystickMoveFBMult.uValue.f; // Forward is +Y in actor space.
+            stickScale = stickDirection.Unitize();
+            if (stickScale > 0.0f)
+            {
+                bAutoMove = false;
+                // A bound movement key or button takes over at its normal speed.
+                if (pControls->GetUserAction(UACTN_FORWARD, TF_NORMAL) || pControls->GetUserAction(UACTN_BACK, TF_NORMAL)
+                    || pControls->GetUserAction(UACTN_SLDLEFT, TF_NORMAL) || pControls->GetUserAction(UACTN_SLDRIGHT, TF_NORMAL))
+                    stickScale = 0.0f;
+            }
+        }
+#endif
         if (this->bAutoMove)
         {
             if (pControls->GetUserAction((USERACTIONS)UACTN_FORWARD, (TOGGLE_FLAGS)TF_NORMAL) || pControls->GetUserAction(UACTN_BACK, TF_NORMAL)
@@ -5226,60 +5299,26 @@ void PlayerCharacter::Update(float afDelta)
             if (eGrabType == PlayerCharacter::GRAB_INVENTORY_DROP)
                 swimStep = UpdateDropSpring(afDelta);
             HavokActivateDroppedReference();
-            SInt32 ijoyX = (SInt32)(pControls->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u) * fJoystickMoveLRMult.uValue.f);
-            SInt32 ijoyY = (SInt32)(pControls->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u) * fJoystickMoveFBMult.uValue.f);
-            if (ijoyX)
-            {
-                if (ijoyX > 0)
-                    pControls->ForceUserAction(UACTN_SLDRIGHT);
-                else if (ijoyX < 0)
-                    pControls->ForceUserAction(UACTN_SLDLEFT);
-                fPCTurnScale = (float)(abs(ijoyX) * 0.02f);
-                if (fPCTurnScale > 1.5f)
-                    fPCTurnScale = 1.5f;
-            }
-            SInt32 absY = abs(ijoyY);
-            SInt32 absX = abs(ijoyX);
-            if (absY < absX)
-            {
-                fPCMoveScale = (float)(absX * 0.02f);
-                if (ijoyX < 0)
-                    icnt |= 4;
-                else
-                    icnt |= 8;
-            }
-            else if (ijoyY)
-            {
-                if (ijoyY < 0)
-                    pControls->ForceUserAction(UACTN_FORWARD);
-                else if (ijoyY > 0)
-                    pControls->ForceUserAction(UACTN_BACK);
-                fPCMoveScale = (float)(absY * 0.02f);
-            }
 #ifdef TES4_GAMEPAD_UI
+            bool stickMoving;
+            if (analogEnabled)
+            {
+                stickMoving = stickScale > 0.0f;
+                fPCMoveScale = stickMoving ? fminf(stickScale, 1.0f) : 1.0f;
+                if (stickMoving && (bLowerStickRunThreshold.uValue.b ? stickTilt >= 0.8f : stickTilt > 0.98f))
+                    icnt |= 0x200;
+            }
             else
-                fPCMoveScale = 1.0f;   // stick at rest: keys move at full speed, not the stick's last tilt
-#endif
-            if (fPCMoveScale > 1.0f)
-                fPCMoveScale = 1.0f;
-#ifdef TES4_GAMEPAD_UI
-            // By raw tilt, before the move multipliers (capped under 0.98), so a full push on a round gate runs.
-            SInt32 iRawX = pControls->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u);
-            SInt32 iRawY = pControls->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u);
-            const SInt32 tiltSquared = iRawX * iRawX + iRawY * iRawY;
-            if (bLowerStickRunThreshold.uValue.b ? tiltSquared >= 80 * 80 : tiltSquared > 98 * 98)
-#else
-            if (absX > 0x62 || absY > 0x62)
-#endif
-                pControls->ForceUserAction(UACTN_RUN);
-#ifdef TES4_GAMEPAD_UI
+                stickMoving = ApplyDirectionalStick(pControls, icnt);
             // Stick movement runs by tilt alone: Always Run would read a full tilt as Run held and walk.
-            if (absX || absY)
+            if (stickMoving)
             {
                 if (pControls->GetUserAction((USERACTIONS)UACTN_RUN, (TOGGLE_FLAGS)TF_PRESSED) || pControls->GetUserAction(UACTN_RUN, TF_NORMAL))
                     icnt |= 0x200;
             }
             else
+#else
+            ApplyDirectionalStick(pControls, icnt);
 #endif
             if (this->bAlwaysRun)
             {
@@ -5298,6 +5337,20 @@ void PlayerCharacter::Update(float afDelta)
             forwardVec.x = fspeed * forwardVec.x;
             forwardVec.y = fspeed * forwardVec.y;
             forwardVec.z = fspeed * forwardVec.z;
+#ifdef TES4_GAMEPAD_UI
+            if (stickScale > 0.0f)
+            {
+                currentPos += stickDirection.x * sideVec + stickDirection.y * forwardVec;
+                // The dominant axis selects the gait animation and directional actions.
+                if (fabsf(stickDirection.x) > fabsf(stickDirection.y))
+                    icnt |= stickDirection.x < 0.0f ? 4 : 8;
+                else
+                    icnt |= stickDirection.y > 0.0f ? 1 : 2;
+                if (!(icnt & 0x200))
+                    icnt |= 0x100;
+            }
+            else
+#endif
             if (!this->bUFOMode)
             {
                 if (pControls->GetUserAction((USERACTIONS)UACTN_FORWARD, (TOGGLE_FLAGS)TF_PRESSED) || pControls->GetUserAction(UACTN_FORWARD, TF_NORMAL))
@@ -5572,7 +5625,12 @@ void PlayerCharacter::Update(float afDelta)
                 SetPosition(next);
             }
             DoNothing();
-            pCurrentProcess->Move(this, sideVec);
+#ifdef TES4_GAMEPAD_UI
+            if (stickScale > 0.0f)
+                static_cast<HighProcess*>(pCurrentProcess)->MoveWithDirection(this, sideVec, &stickDirection);
+            else
+#endif
+                pCurrentProcess->Move(this, sideVec);
             CheckBorderRegion();
             if (imouseX || imouseY || (icnt & 0xF))
                 handled = true;

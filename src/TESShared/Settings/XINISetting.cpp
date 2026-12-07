@@ -190,6 +190,10 @@ bool INISettingCollection::ReadSetting(Setting& arSetting)
             case 0:
             {
                 UInt32 defaultValue = arSetting.UChar() != 0;
+#ifdef TES4_GAMEPAD_UI
+                if (!_stricmp(arSetting.Key(), "bAnalogMovement:Controls"))
+                    defaultValue = GetPrivateProfileInt(pmainKey, "bAnalogStickMovement", defaultValue, pSettingFile);
+#endif
                 arSetting.uValue.b = GetPrivateProfileInt(pmainKey, psubKey, defaultValue, pSettingFile) != 0;
                 break;
             }

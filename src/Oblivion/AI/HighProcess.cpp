@@ -4782,29 +4782,10 @@ void HighProcess::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags, MobileObject* 
 }
 
 #ifdef TES4_GAMEPAD_UI
-extern SettingT<INISettingCollection> iJoystickMoveFrontBack;
-extern SettingT<INISettingCollection> iJoystickMoveLeftRight;
-extern SettingT<INISettingCollection> fJoystickMoveFBMult;
-extern SettingT<INISettingCollection> fJoystickMoveLRMult;
-extern SettingT<INISettingCollection> bAnalogMovement;
-
 // Points the player's animation velocity (x right, y forward) along the move stick, keeping its speed, and turns
 // the body so the playing walk or run cycle faces that way.
-static void SteerPlayerByStick(Animation* apAnim, NiPoint3& arVelocity)
+static void SteerPlayerByStick(Animation* apAnim, NiPoint3& arVelocity, const NiPoint2& direction)
 {
-    if (!bAnalogMovement.uValue.b || pPlayer->GetHorse() || pPlayer->IsDying())
-        return;
-    Controls* pcontrols = appMain->GetControls();
-    float x = pcontrols->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u) * fJoystickMoveLRMult.uValue.f;
-    float y = -pcontrols->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u) * fJoystickMoveFBMult.uValue.f;
-    float stick = sqrtf(x * x + y * y);
-    float speed = sqrtf(arVelocity.x * arVelocity.x + arVelocity.y * arVelocity.y);
-    if (stick == 0.0f || speed == 0.0f)
-        return;
-    arVelocity.x = speed * x / stick;
-    arVelocity.y = speed * y / stick;
-    if (!apAnim || !pPlayer->Is3rdPerson())
-        return;
     float cycle;   // heading of the cycle's own direction, clockwise from forward
     switch (TESAnimGroup::GetType(apAnim->GetGroup(AGS_LOWER_BODY)))
     {
@@ -4814,7 +4795,14 @@ static void SteerPlayerByStick(Animation* apAnim, NiPoint3& arVelocity)
     case ANIM_GROUP_MOVE_LEFT: case ANIM_GROUP_FAST_LEFT: cycle = -NI_HALF_PI; break;
     default: return;
     }
-    float turn = atan2f(x, y) - cycle;
+    const float speed = sqrtf(arVelocity.x * arVelocity.x + arVelocity.y * arVelocity.y);
+    if (speed == 0.0f)
+        return;
+    arVelocity.x = speed * direction.x;
+    arVelocity.y = speed * direction.y;
+    if (!pPlayer->Is3rdPerson())
+        return;
+    float turn = atan2f(direction.x, direction.y) - cycle;
     if (turn > NI_PI)
         turn -= NI_TWO_PI;
     else if (turn < -NI_PI)
@@ -4835,6 +4823,13 @@ static void SteerPlayerByStick(Animation* apAnim, NiPoint3& arVelocity)
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0063C730 XB1.2.1 0x823D9E50 PC1.2 0x0063C5F0 PC1.1 0x00625D60 PC1.0 0x00625F90 XB1.0 ?.
 void HighProcess::Move(MobileObject* apRef, NiPoint3 aSideVec)
+#ifdef TES4_GAMEPAD_UI
+{
+    MoveWithDirection(apRef, aSideVec, nullptr);
+}
+
+void HighProcess::MoveWithDirection(MobileObject* apRef, NiPoint3 aSideVec, const NiPoint2* direction)
+#endif
 {
     if (pSaveLoadGame->GetLoading())
         return;
@@ -4883,6 +4878,11 @@ void HighProcess::Move(MobileObject* apRef, NiPoint3 aSideVec)
                 velocity = NiPoint3::ZERO;
         }
         UInt16 flags = sMoveMode;
+#ifdef TES4_GAMEPAD_UI
+        if (direction && anim && (flags & 0xF) && !apRef->IsKnockedOut() && !apRef->IsDying())
+            SteerPlayerByStick(anim, velocity, *direction);
+        else
+#endif
         if ((flags & 3) && (flags & 0xC) && !apRef->IsDying())
         {
             SInt32 action = GetAnimAction();
@@ -4912,10 +4912,6 @@ void HighProcess::Move(MobileObject* apRef, NiPoint3 aSideVec)
         apRef->SetPosition(newPos);
         return;
     }
-#ifdef TES4_GAMEPAD_UI
-    if (apRef == pPlayer && !apRef->IsKnockedOut() && !apRef->IsDead(false) && !bCurrentlyReanimating)
-        SteerPlayerByStick(anim, velocity);
-#endif
     apRef->Move(frameTime, velocity, GetMoveMode());
     TESObjectCELL* cell = apRef->GetParentCell();
     if (!cell)

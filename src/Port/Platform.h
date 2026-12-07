@@ -90,6 +90,8 @@ namespace port
     UInt32 InputOpenPads(PadCaps* apCaps, UInt32 auiMax);
     void InputClosePads();
     bool InputPollPad(UInt32 auiPad, PadState& akState);
+    // Latest movement axes (1..6) with a radial deadzone. Returns physical tilt, zero at rest.
+    float InputMovementStick(UInt32 pad, UInt32 axisX, UInt32 axisY, float& x, float& y);
     // A controller was attached or removed since the last call (reopen the pads to pick it up).
     bool InputPadsChanged();
     // The opened pad is an SDL game controller (the Xbox layout above), not a raw joystick.

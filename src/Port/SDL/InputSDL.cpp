@@ -64,7 +64,12 @@ namespace port
     static UInt32 s_uiButtonLatch;
     static SInt32 s_iWheel;
 
-    struct Pad { SDL_GameController* pController; SDL_Joystick* pJoystick; float fDeadzone; };
+    struct Pad {
+        SDL_GameController* pController;
+        SDL_Joystick* pJoystick;
+        float fDeadzone;
+        float rawAxes[6];   // Before DirectInput's per-axis deadzone and rounding.
+    };
     static Pad s_akPads[8];
     static UInt32 s_uiPadCount;
     static bool s_bPadsChanged;
@@ -521,6 +526,24 @@ namespace port
         return asValue < -32767 ? -1.0f : asValue / 32767.0f;
     }
 
+    float InputMovementStick(UInt32 pad, UInt32 axisX, UInt32 axisY, float& x, float& y)
+    {
+        x = y = 0.0f;
+        if (pad >= s_uiPadCount)
+            return 0.0f;
+        const Pad& state = s_akPads[pad];
+        float rawX = axisX >= 1 && axisX <= 6 ? state.rawAxes[axisX - 1] : 0.0f;
+        float rawY = axisY >= 1 && axisY <= 6 ? state.rawAxes[axisY - 1] : 0.0f;
+        float radius = sqrtf(rawX * rawX + rawY * rawY);
+        if (radius <= state.fDeadzone || state.fDeadzone >= 1.0f)
+            return 0.0f;
+        float tilt = fminf(radius, 1.0f);
+        float scale = (tilt - state.fDeadzone) / ((1.0f - state.fDeadzone) * radius);
+        x = rawX * scale;
+        y = rawY * scale;
+        return tilt;
+    }
+
     // DirectInput POV: hundredths of a degree clockwise from up, 0xFFFFFFFF centred.
     static UInt32 Hat(bool abUp, bool abRight, bool abDown, bool abLeft)
     {
@@ -534,18 +557,25 @@ namespace port
         memset(&akState, 0, sizeof(akState));
         for (int i = 0; i < 4; ++i)
             akState.auiPOV[i] = 0xFFFFFFFF;
-        if (auiPad >= s_uiPadCount || (!IsWindowActive() && !s_bPadsInBackground))
+        if (auiPad >= s_uiPadCount)
             return false;
-        const Pad& kPad = s_akPads[auiPad];
+        Pad& kPad = s_akPads[auiPad];
+        memset(kPad.rawAxes, 0, sizeof(kPad.rawAxes));
+        if (!IsWindowActive() && !s_bPadsInBackground)
+            return false;
         const float fDz = kPad.fDeadzone;
         if (SDL_GameController* pPad = kPad.pController)
         {
             if (!SDL_GameControllerGetAttached(pPad))
                 return false;
-            akState.lX = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTX)), fDz);
-            akState.lY = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTY)), fDz);
-            akState.lRx = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTX)), fDz);
-            akState.lRy = Axis(Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTY)), fDz);
+            kPad.rawAxes[0] = Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTX));
+            kPad.rawAxes[1] = Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_LEFTY));
+            kPad.rawAxes[2] = kPad.rawAxes[3] = Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTX));
+            kPad.rawAxes[5] = kPad.rawAxes[4] = Unit(SDL_GameControllerGetAxis(pPad, SDL_CONTROLLER_AXIS_RIGHTY));
+            akState.lX = Axis(kPad.rawAxes[0], fDz);
+            akState.lY = Axis(kPad.rawAxes[1], fDz);
+            akState.lRx = Axis(kPad.rawAxes[3], fDz);
+            akState.lRy = Axis(kPad.rawAxes[4], fDz);
             akState.lZ = akState.lRx;
             akState.lRz = akState.lRy;
             // triggers past XInput's threshold (30 of 255)
@@ -575,7 +605,10 @@ namespace port
         int iAxes = SDL_JoystickNumAxes(pStick), iButtons = SDL_JoystickNumButtons(pStick);
         int iHats = SDL_JoystickNumHats(pStick);
         for (int i = 0; i < iAxes && i < 6; ++i)
-            *apiAxes[i] = Axis(Unit(SDL_JoystickGetAxis(pStick, i)), fDz);
+        {
+            kPad.rawAxes[i] = Unit(SDL_JoystickGetAxis(pStick, i));
+            *apiAxes[i] = Axis(kPad.rawAxes[i], fDz);
+        }
         for (int i = 0; i < iButtons && i < 32; ++i)
         {
             if (SDL_JoystickGetButton(pStick, i))

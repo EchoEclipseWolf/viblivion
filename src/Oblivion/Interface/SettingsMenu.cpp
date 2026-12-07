@@ -23,6 +23,7 @@
 
 #ifdef TES4_GAMEPAD_UI
 extern SettingT<INISettingCollection> bLowerStickRunThreshold;
+extern SettingT<INISettingCollection> bAnalogMovement;
 #endif
 
 namespace {
@@ -222,6 +223,12 @@ void SettingsMenu::SetTab(Tab next)
     lastTab = tab = next;
     if (tab == ControlsTab) {
 #ifdef TES4_GAMEPAD_UI
+        items.push_back({"360-degree stick movement", false,
+            [] { return bAnalogMovement.uValue.b ? "On" : "Off"; },
+            [](int) {
+                bAnalogMovement.uValue.b = !bAnalogMovement.uValue.b;
+                VideoMenu::QueueSettingsSave();
+            }, {}, "Controller movement"});
         items.push_back({"Run at 80% stick tilt", false,
             [] { return bLowerStickRunThreshold.uValue.b ? "On" : "Off"; },
             [](int) {
@@ -229,6 +236,7 @@ void SettingsMenu::SetTab(Tab next)
                 VideoMenu::QueueSettingsSave();
             }, {}, "Controller movement"});
 #else
+        items.push_back({"360-degree stick movement", false, [] { return "Unavailable"; }, {}, [] { return false; }, "Controller movement"});
         items.push_back({"Run at 80% stick tilt", false, [] { return "Unavailable"; }, {}, [] { return false; }, "Controller movement"});
 #endif
         settingsui::Populate(settingsui::Action::Controls, items);
