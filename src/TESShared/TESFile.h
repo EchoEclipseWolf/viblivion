@@ -343,6 +343,7 @@ protected:
     TESFile* pThreadSafeParent;                         // 004. Name src: OR PDB
     NiTPointerMap<UInt32, TESFile*>* pThreadSafeFileMap; // 008. Name src: OR PDB
 private:
+    void ReleaseFileStream();
     BSFile* m_pLockedFile;                              // 00C file being written under a temporary name. Name src: OR PDB
     BSFile* m_pFile;                                    // 010 open file. Name src: OR PDB
 public:
