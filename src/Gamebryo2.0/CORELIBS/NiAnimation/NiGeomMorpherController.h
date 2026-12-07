@@ -177,6 +177,9 @@ protected:
     bool m_bIgnoreBaseTarget;           // 59. Name src: Gamebryo 1.2.2.6
     bool m_bAlwaysUpdate;               // 5A. Name src: Gamebryo 1.2.2.6
     bool m_bBoundCalculated;            // 5B. Name src: Gamebryo 1.2.2.6
+#ifdef TES4_FPS_UNLOCK
+    bool m_bMorphCurrent;               // the target's vertices hold the morph of the current weights
+#endif
 
 public:
     // Name src: Gamebryo 1.2.2.6.

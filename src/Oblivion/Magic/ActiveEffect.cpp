@@ -331,6 +331,11 @@ ActiveEffect::ActiveEffect(MagicCaster* apCaster, MagicItem* apSpell, EffectItem
     eSpellType = apSpell->GetSpellType();
     this->pEffect = apEffect;
     fElapsedSeconds = 0.0f;
+#ifdef TES4_FPS_UNLOCK
+    dElapsedSeconds = 0.0;
+    fLastElapsedSeconds = 0.0f;
+    bHasElapsedSeconds = true;
+#endif
     bStarted = 0;
     bFinished = 0;
     bDone = 0;
@@ -391,6 +396,11 @@ void ActiveEffect::CopyData(ActiveEffect* apDestination)
 {
     ActiveEffect* other = apDestination;
     other->fElapsedSeconds = fElapsedSeconds;
+#ifdef TES4_FPS_UNLOCK
+    other->dElapsedSeconds = dElapsedSeconds;
+    other->fLastElapsedSeconds = fLastElapsedSeconds;
+    other->bHasElapsedSeconds = bHasElapsedSeconds;
+#endif
     other->pSpell = pSpell;
     other->pEffect = pEffect;
     other->bStarted = bStarted;
@@ -501,6 +511,11 @@ void ActiveEffect::SaveGame(Actor* apActor)
 void ActiveEffect::LoadGame(Actor* apActor)
 {
     pSaveLoadGame->LoadGameData(&fElapsedSeconds, 4);
+#ifdef TES4_FPS_UNLOCK
+    dElapsedSeconds = (double)fElapsedSeconds;
+    fLastElapsedSeconds = fElapsedSeconds;
+    bHasElapsedSeconds = true;
+#endif
     pSaveLoadGame->LoadGameData(&bStarted, 1);
     pSaveLoadGame->LoadGameData(&bFinished, 1);
     pSaveLoadGame->LoadGameData(&bWornEnchantment, 1);
@@ -934,12 +949,36 @@ void ActiveEffect::UpdateEffect(float afSecondsElapsed)
                 }
                 this->bStarted = 1;
                 fElapsedSeconds = 0.0f;
+#ifdef TES4_FPS_UNLOCK
+                dElapsedSeconds = 0.0;
+                fLastElapsedSeconds = 0.0f;
+                bHasElapsedSeconds = true;
+#endif
             }
         }
     running:
         if (!bFinished && !bDone)
         {
             float fupdateTime = afSecondsElapsed;
+#ifdef TES4_FPS_UNLOCK
+            // Accumulate elapsed seconds in double so long-lived effects advance accurately at high frame rates.
+            if (!bHasElapsedSeconds || fElapsedSeconds != fLastElapsedSeconds)
+                dElapsedSeconds = (double)fElapsedSeconds;
+            if (eSpellType != 4 && eSpellType != 1 && !FromWornEnchantment() &&
+                (double)fupdateTime + dElapsedSeconds > (double)fDuration)
+            {
+                fupdateTime = (float)((double)fDuration - dElapsedSeconds);
+                dElapsedSeconds = (double)fDuration;
+                fElapsedSeconds = fDuration;
+            }
+            else
+            {
+                dElapsedSeconds = (double)fupdateTime + dElapsedSeconds;
+                fElapsedSeconds = (float)dElapsedSeconds;
+            }
+            fLastElapsedSeconds = fElapsedSeconds;
+            bHasElapsedSeconds = true;
+#else
             if (eSpellType != 4 && eSpellType != 1 && !FromWornEnchantment() && fupdateTime + this->fElapsedSeconds > fDuration)
             {
                 fupdateTime = this->fDuration - fElapsedSeconds;
@@ -949,6 +988,7 @@ void ActiveEffect::UpdateEffect(float afSecondsElapsed)
             {
                 fElapsedSeconds = fupdateTime + fElapsedSeconds;
             }
+#endif
             if (pTarget->GetTargetStatsObject() == (TESObjectREFR*)pPlayer && !Interface::GetMenuMode())
             {
                 if (IsFlagSet(DEFERRED_HITEFFECT))

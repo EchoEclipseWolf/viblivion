@@ -4781,6 +4781,54 @@ void HighProcess::LoadGame(UInt32 aiFlags, UInt32 aiCurrentFlags, MobileObject* 
     }
 }
 
+#ifdef TES4_GAMEPAD_UI
+extern SettingT<INISettingCollection> iJoystickMoveFrontBack;
+extern SettingT<INISettingCollection> iJoystickMoveLeftRight;
+extern SettingT<INISettingCollection> fJoystickMoveFBMult;
+extern SettingT<INISettingCollection> fJoystickMoveLRMult;
+extern SettingT<INISettingCollection> bAnalogMovement;
+
+// Points the player's animation velocity (x right, y forward) along the move stick, keeping its speed, and turns
+// the body so the playing walk or run cycle faces that way.
+static void SteerPlayerByStick(Animation* apAnim, NiPoint3& arVelocity)
+{
+    if (!bAnalogMovement.uValue.b || pPlayer->GetHorse() || pPlayer->IsDying())
+        return;
+    Controls* pcontrols = appMain->GetControls();
+    float x = pcontrols->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u) * fJoystickMoveLRMult.uValue.f;
+    float y = -pcontrols->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u) * fJoystickMoveFBMult.uValue.f;
+    float stick = sqrtf(x * x + y * y);
+    float speed = sqrtf(arVelocity.x * arVelocity.x + arVelocity.y * arVelocity.y);
+    if (stick == 0.0f || speed == 0.0f)
+        return;
+    arVelocity.x = speed * x / stick;
+    arVelocity.y = speed * y / stick;
+    if (!apAnim || !pPlayer->Is3rdPerson())
+        return;
+    float cycle;   // heading of the cycle's own direction, clockwise from forward
+    switch (TESAnimGroup::GetType(apAnim->GetGroup(AGS_LOWER_BODY)))
+    {
+    case ANIM_GROUP_MOVE_FORWARD: case ANIM_GROUP_FAST_FORWARD: cycle = 0.0f; break;
+    case ANIM_GROUP_MOVE_RIGHT: case ANIM_GROUP_FAST_RIGHT: cycle = NI_HALF_PI; break;
+    case ANIM_GROUP_MOVE_BACK: case ANIM_GROUP_FAST_BACK: cycle = NI_PI; break;
+    case ANIM_GROUP_MOVE_LEFT: case ANIM_GROUP_FAST_LEFT: cycle = -NI_HALF_PI; break;
+    default: return;
+    }
+    float turn = atan2f(x, y) - cycle;
+    if (turn > NI_PI)
+        turn -= NI_TWO_PI;
+    else if (turn < -NI_PI)
+        turn += NI_TWO_PI;
+    NiAVObject* proot = pPlayer->Get3D() ? pPlayer->GetActorBone(pPlayer->Get3D(), "Bip01") : 0;
+    if (proot)
+    {
+        NiMatrix3 kRotate;
+        kRotate.MakeZRotation(turn);
+        proot->SetRotate(kRotate);
+    }
+}
+#endif
+
 // Ragdoll body found under a skeleton root. Names unknown.
 
 // Moves the actor by its animation velocity.
@@ -4864,6 +4912,10 @@ void HighProcess::Move(MobileObject* apRef, NiPoint3 aSideVec)
         apRef->SetPosition(newPos);
         return;
     }
+#ifdef TES4_GAMEPAD_UI
+    if (apRef == pPlayer && !apRef->IsKnockedOut() && !apRef->IsDead(false) && !bCurrentlyReanimating)
+        SteerPlayerByStick(anim, velocity);
+#endif
     apRef->Move(frameTime, velocity, GetMoveMode());
     TESObjectCELL* cell = apRef->GetParentCell();
     if (!cell)

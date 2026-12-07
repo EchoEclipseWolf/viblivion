@@ -32,7 +32,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 
 set(SRC ${CMAKE_SOURCE_DIR}/src)
 set(DEPS ${CMAKE_SOURCE_DIR}/toolchain/deps)
-set(TES4_DEFINES TES4_FPS_UNLOCK TES4_OBSE TES4_X64 TES4_PTR64 TES4_SDL TES4_GAMEPAD_UI)
+set(TES4_DEFINES TES4_FPS_UNLOCK TES4_MOD_LIMITS TES4_OBSE TES4_X64 TES4_PTR64 TES4_SDL TES4_GAMEPAD_UI)
 set(TES4_INCLUDES ${SRC} ${DEPS}/minimp3-48e3a08)
 
 if(WIN32)
@@ -172,16 +172,25 @@ else()
         set(TES4_FFMPEG_TARGET linux-${CMAKE_SYSTEM_PROCESSOR})
         set(TES4_SO .so)
     endif()
-    set(FFMPEG_DIR ${CMAKE_SOURCE_DIR}/toolchain/ffmpeg-${TES4_FFMPEG_TARGET} CACHE PATH "build_ffmpeg.sh prefix")
-    if(NOT EXISTS ${FFMPEG_DIR}/include/libavcodec/avcodec.h)
-        message(FATAL_ERROR "no FFmpeg in ${FFMPEG_DIR}: run toolchain/tools/build_ffmpeg.sh ${TES4_FFMPEG_TARGET} ${FFMPEG_DIR}")
+    if(TES4_STATIC_DEPS OR APPLE)
+        set(FFMPEG_DIR ${CMAKE_SOURCE_DIR}/toolchain/ffmpeg-${TES4_FFMPEG_TARGET} CACHE PATH "build_ffmpeg.sh prefix")
+        if(NOT EXISTS ${FFMPEG_DIR}/include/libavcodec/avcodec.h)
+            message(FATAL_ERROR "no FFmpeg in ${FFMPEG_DIR}: run toolchain/tools/build_ffmpeg.sh ${TES4_FFMPEG_TARGET} ${FFMPEG_DIR}")
+        endif()
+        set(FFMPEG_LIBRARIES ${FFMPEG_DIR}/lib/libavformat${TES4_SO} ${FFMPEG_DIR}/lib/libavcodec${TES4_SO}
+            ${FFMPEG_DIR}/lib/libavutil${TES4_SO} ${FFMPEG_DIR}/lib/libswscale${TES4_SO})
+        set(FFMPEG_INCLUDE_DIRS ${FFMPEG_DIR}/include)
+    else()
+        # Linux dev builds: the system FFmpeg (pkg_check_modules sets FFMPEG_INCLUDE_DIRS too).
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
+        set(FFMPEG_LIBRARIES PkgConfig::FFMPEG)
     endif()
-    set(FFMPEG_INCLUDE_DIRS ${FFMPEG_DIR}/include)
-    set(FFMPEG_LIBRARIES ${FFMPEG_DIR}/lib/libavformat${TES4_SO} ${FFMPEG_DIR}/lib/libavcodec${TES4_SO}
-        ${FFMPEG_DIR}/lib/libavutil${TES4_SO} ${FFMPEG_DIR}/lib/libswscale${TES4_SO})
 endif()
 set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY COMPILE_DEFINITIONS TES4_FFMPEG)
-set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY INCLUDE_DIRECTORIES ${FFMPEG_INCLUDE_DIRS})
+if(APPLE OR WIN32 OR NX OR TES4_STATIC_DEPS)
+  set_property(SOURCE ${TES4_FFMPEG_FILES} APPEND PROPERTY INCLUDE_DIRECTORIES ${FFMPEG_INCLUDE_DIRS})
+endif()
 
 # src/RHI and its Vulkan backend are not in the vcprojs: C++17 with the vendored Vulkan headers, volk and VMA, as in
 # build_x64.py. Vulkan entry points come through volk (SDL's loader in TES4_SDL builds); nothing links libvulkan.
@@ -300,6 +309,7 @@ elseif(NX)
     add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/Oblivion.nacp
         COMMAND ${NX_TOOLS}/nacptool --create "Oblivion" "Bethesda / new-coke" "${NX_VERSION}" ${CMAKE_BINARY_DIR}/Oblivion.nacp
         VERBATIM)
+    file(GLOB_RECURSE NX_GLYPHS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/toolchain/glyphs/*.dds)
     add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/Oblivion.nro
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${NX_ROMFS}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${NX_ROMFS}
@@ -308,6 +318,7 @@ elseif(NX)
         COMMAND ${NX_TOOLS}/elf2nro $<TARGET_FILE:Oblivion> ${CMAKE_BINARY_DIR}/Oblivion.nro --icon=${NX_ICON}
                 --nacp=${CMAKE_BINARY_DIR}/Oblivion.nacp --romfsdir=${NX_ROMFS}
         DEPENDS Oblivion ${CMAKE_BINARY_DIR}/Oblivion.nacp ${NX_ICON} ${CMAKE_SOURCE_DIR}/toolchain/switch/preset.txt
+                ${NX_GLYPHS}
         VERBATIM)
     add_custom_target(nro ALL DEPENDS ${CMAKE_BINARY_DIR}/Oblivion.nro)
 else()
@@ -330,8 +341,10 @@ else()
 endif()
 if(NOT NX)
     # Controller prompt glyphs (GamepadUI::GlyphTexture) beside the binary; the Switch carries them in romfs.
-    add_custom_command(TARGET Oblivion POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/toolchain/glyphs $<TARGET_FILE_DIR:Oblivion>/Glyphs)
+    # Its own target, so new glyphs are copied without the binary relinking.
+    add_custom_target(glyphs ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/toolchain/glyphs $<TARGET_FILE_DIR:Oblivion>/Glyphs
+        DEPENDS Oblivion)
 endif()
 
 # Build-time SPIR-V of the game's shader packages into VkShaders next to the binary, as build_x64.py does, so a first

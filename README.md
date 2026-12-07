@@ -19,7 +19,7 @@ included.
 - No frame cap, stable physics at any frame rate.
 - Video settings apply live, with resolution scale, adaptive resolution and UI scale.
 - HDR and anti-aliasing together.
-- Controller support in every menu, with an on-screen keyboard and Xbox, Switch or Steam Deck button prompts.
+- Controller support in every menu, with an on-screen keyboard and Xbox, PlayStation, Switch or Steam Deck button prompts.
 - OBSE script mods work without OBSE. OBSE plugins (.dll) won't load because they patch the original 32-bit exe.
   I'll look to port over the most popular plugins' features.
 - 45 to 60 fps handheld on Switch.
@@ -61,17 +61,18 @@ the last full build supplies `Oblivion64.exe` there, and F5 launches it with tha
 
 ### Linux
 
-clang, lld, CMake, Ninja, and the SDL2 and OpenAL Soft (1.23 or later) development packages.
+clang, lld, CMake, Ninja, pkg-config, and the SDL2, OpenAL Soft (1.23 or later) and FFmpeg (libavformat, libavcodec,
+libavutil, libswscale) development packages.
 
 ```
-toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)"
 python3 -I toolchain/tools/get_deps.py
 cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-ninja -C build/linux Oblivion
+cmake --build build/linux --target Oblivion
 ```
 
 Release builds link SDL2, OpenAL Soft and glslang statically and need only glibc 2.35: in an ubuntu:22.04 container,
-run toolchain/linux/install-deps.sh and toolchain/tools/build_deps.sh linux, then add
+run toolchain/linux/install-deps.sh, toolchain/tools/build_deps.sh linux and
+toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)", then add
 -DTES4_STATIC_DEPS=$PWD/build/linux-deps to the cmake line.
 
 ### macOS (Apple silicon)
@@ -150,6 +151,9 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Display] iUIScale=100: interface size in percent, 75 to 150
 - [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
+- [Controls] bAnalogMovement=1: move at the stick's angle, 0 for the original 8 directions
+- [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches
+  full speed after 0.4 seconds; a time of 0 turns it off
 - [Controls] iConsoleKey=41: the console's key as a DirectInput code (41 is the key left of 1)
 - [HAVOK] bPhysicsInterpolation=1: fixed-step physics drawn with interpolation, when iUpdateType=0
 

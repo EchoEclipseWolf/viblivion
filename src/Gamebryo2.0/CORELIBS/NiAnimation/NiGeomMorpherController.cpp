@@ -37,6 +37,9 @@ NiGeomMorpherController::NiGeomMorpherController(NiMorphData* data)
     m_bIgnoreBaseTarget = false;
     m_bAlwaysUpdate = false;
     m_bBoundCalculated = false;
+#ifdef TES4_FPS_UNLOCK
+    m_bMorphCurrent = false;
+#endif
     if (data)
         AllocateInterpArray(static_cast<UInt16>(data->GetNumTargets()));
 }
@@ -207,7 +210,28 @@ void NiGeomMorpherController::Update(float fTime)
     if (m_pTarget && m_bNeedPreDisplay)
     {
         GenMorphInterp(m_fScaledTime);
+#ifdef TES4_FPS_UNLOCK
+        // A controller manager updates its morphs every frame, so a still morph (Bravil's Night Mother statue and its
+        // three children) is rebuilt and, as VOLATILE data, repacked into the dynamic buffer every frame. When the
+        // weights haven't changed, keep last frame's vertices; and before the renderer first places the data, make it
+        // MUTABLE so it gets its own buffer and is repacked only when the morph marks it changed.
+        NiGeometry* pkMorphGeom = static_cast<NiGeometry*>(m_pTarget);
+        NiGeometryData* pkMorphData = pkMorphGeom->GetModelData();
+        if (!m_bIgnoreBaseTarget && pkMorphData && pkMorphData->GetRefCount() == 1)
+        {
+            if (pkMorphData->GetConsistency() == NiGeometryData::VOLATILE && !pkMorphData->GetRendererData() &&
+                !pkMorphGeom->GetSkinInstance())
+                pkMorphData->SetConsistency(NiGeometryData::MUTABLE);
+            if (m_bMorphCurrent)
+                m_bNeedPreDisplay = false;
+        }
+        else
+            m_bMorphCurrent = false;
+        if (m_bNeedPreDisplay &&
+            NiGeomMorpherController::ms_bParallelUpdateEnabled &&
+#else
         if (NiGeomMorpherController::ms_bParallelUpdateEnabled &&
+#endif
             static_cast<UInt8>(IsParallelUpdateActive()) &&
             static_cast<NiGeometry*>(m_pTarget)->GetModelData()->GetRefCount()
                 == 1)
@@ -273,6 +297,10 @@ void NiGeomMorpherController::GenMorphInterp(float fTime)
         else if (!pkInterp ||
             !pkInterp->Update(m_fScaledTime, m_pTarget, fFrac))
             continue;
+#ifdef TES4_FPS_UNLOCK
+        if (GetWeight(i) != fFrac)
+            m_bMorphCurrent = false;
+#endif
         SetWeight(i, fFrac);
     }
 #endif
@@ -340,6 +368,9 @@ void NiGeomMorpherController::OnPreDisplay()
             pkData->CalculateNormals();
             
     m_bNeedPreDisplay = false;
+#ifdef TES4_FPS_UNLOCK
+    m_bMorphCurrent = !m_bIgnoreBaseTarget;   // Update: until the weights change
+#endif
 }
 
 // Name & args & locals src: Gamebryo 1.2.2.6. Body src: Gamebryo 1.2.2.6 (verbatim).

@@ -8316,7 +8316,8 @@ bool Actor::IsFleeing(bool abFleePack)
     {
         if (pPlayer == this)
         {
-            delete pPlayer->pCurrentProcess->pCurrentPackage;
+            if (pPlayer->pCurrentProcess->pCurrentPackage && pPlayer->pCurrentProcess->pCurrentPackage->GetIsCreated())
+                delete pPlayer->pCurrentProcess->pCurrentPackage;
             pPlayer->pCurrentProcess->pCurrentPackage = 0;
             return false;
         }
