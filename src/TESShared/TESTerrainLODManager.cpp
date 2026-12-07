@@ -460,12 +460,12 @@ SInt32 TESTerrainLODManager::InitLODLand()
         TESTerrainLODQuadRoot* pLOD = 0;
         LODmap.GetNext(it, key, pLOD);
         TESTerrainLODQuadRoot* pHolder = pLOD;
-        if (pHolder && pHolder->pLODRoot && pHolder->pLODRoot->lFileMeshOffset)
+        if (pHolder && pHolder->pLODRoot)
         {
             TESTerrainLODQuad* pQuad = pHolder->pLODRoot;
             NiPoint3 location;
-            location.x = (float)(pHolder->GetXCoord() << 17);
-            location.y = (float)(pHolder->GetYCoord() << 17);
+            location.x = (float)(pHolder->GetXCoord() * 131072);
+            location.y = (float)(pHolder->GetYCoord() * 131072);
             pQuad->fXoffset = location.x;
             pQuad->fYoffset = location.y;
             pQuad->fWidth = 131072.0f;
@@ -552,10 +552,13 @@ void TESTerrainLODManager::ScanForLOD()
         for (SInt32 y = -iRange; y < iRange; y++)
         {
             const UInt32 meshID = PluginAssetID::ForTerrainTile(*pWorldSpace, x * 32, y * 32);
-            if (meshID == UINT32_MAX) continue;
-            sfileName.SPrintF(".\\Data\\Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", meshID, x * 32, y * 32, 32);
-            FileFinder::FILE_LOCATION location = FileFinder::pFinder ? FileFinder::pFinder->Exist(sfileName.m_data, 0, 0, 0xFFFFFFFF) : FileFinder::NOTFOUND;
-            if (location == FileFinder::NOTFOUND)
+            if (meshID != UINT32_MAX)
+            {
+                sfileName.SPrintF(".\\Data\\Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", meshID, x * 32, y * 32, 32);
+                if (!FileFinder::pFinder || FileFinder::pFinder->Exist(sfileName.m_data, nullptr, 0, 0xFFFFFFFF) == FileFinder::NOTFOUND)
+                    continue;
+            }
+            else if (!PluginAssetID::HasTerrainLand(pWorldSpace->GetFormID(), x * 32, y * 32))
                 continue;
             TESTerrainLODQuadRoot* pnewQuadRoot = new TESTerrainLODQuadRoot(this);
             pnewQuadRoot->SetXCoord((SInt16)x);

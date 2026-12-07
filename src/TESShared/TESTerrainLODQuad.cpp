@@ -25,6 +25,7 @@
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESTerrainLODQuad.h"
 #include "TESShared/PluginAssetID.h"
+#include "TESShared/TerrainLODFallback.h"
 #include "TESShared/TESWorldSpace.h"
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
@@ -41,6 +42,7 @@ TerrainLODQuadLoadTask::TerrainLODQuadLoadTask(TESTerrainLODQuad* apQuad, SInt32
     : QueuedFileEntry(IO_TASK_PRIORITY_MID), bFinishedQueuing(false), iWorldSpaceNumber(aiWorldSpace), iLODX(aiX), iLODY(aiY), iDiffuseID(aiWorldSpace), iNormalID(aiWorldSpace),
       pLODQuad(apQuad)
 {
+    if (aiWorldSpace == -1) return; // In-memory terrain has no archive entry.
     char acFileName[260];
     sprintf(acFileName, "Meshes\\Landscape\\LOD\\%i.%02i.%02i.%i.NIF", iWorldSpaceNumber, iLODX, iLODY, 32);
     SetFileName(acFileName);
@@ -138,7 +140,7 @@ bool TESTerrainLODQuad::BuildMesh()
     }
     const int x = pQuadRoot->GetXCoord() * 32, y = pQuadRoot->GetYCoord() * 32;
     const UInt32 meshID = PluginAssetID::ForTerrainTile(*GetWorldSpace(), x, y);
-    if (meshID == UINT32_MAX) return false;
+    if (meshID == UINT32_MAX && !PluginAssetID::HasTerrainLand(GetWorldSpace()->GetFormID(), x, y)) return false;
     if (!g_bLoadTerrainLODSync)
     {
         // 1.0/1.1 load the quad on the background task thread and poll it from here
@@ -148,6 +150,8 @@ bool TESTerrainLODQuad::BuildMesh()
             spLoadTask = new TerrainLODQuadLoadTask(meshID, x, y);
             spLoadTask->iDiffuseID = PluginAssetID::ForTerrainTile(*GetWorldSpace(),x,y,PluginAssetID::Diffuse);
             spLoadTask->iNormalID = PluginAssetID::ForTerrainTile(*GetWorldSpace(),x,y,PluginAssetID::Normal);
+            if (meshID == UINT32_MAX || spLoadTask->iDiffuseID == -1 || spLoadTask->iNormalID == -1)
+                spLoadTask->fallback = PluginAssetID::GetTerrainFallback(GetWorldSpace()->GetFormID(), x, y);
             BackgroundTaskManager::Get()->AddTask(spLoadTask);
         }
         else if (!spLoadTask->PollFinished())
@@ -178,8 +182,11 @@ bool TESTerrainLODQuad::BuildMesh()
         spDiffuse = tes->CreateTextureImage(sDiffuseFileName.String(), false, false);
         spNormals = tes->CreateTextureImage(sNormalFileName.String(), false, false);
         StreamHandle kStream;
-        if (kStream.Load(sMeshFileName.String(), 0))
+        if (meshID != UINT32_MAX && kStream.Load(sMeshFileName.String(), 0))
             spMesh = (NiTriStrips*)kStream.pStream->GetObjectAt(0);
+        if (!spMesh || !spDiffuse || !spNormals)
+            if (auto tile = PluginAssetID::GetTerrainFallback(GetWorldSpace()->GetFormID(), x, y))
+                tile->Fill(spMesh, spDiffuse, spNormals);
         if (!spMesh) return false;
         BSShaderPPLightingProperty* pProperty = 0;
         NiPointer<NiTexture> spDiffuseTexture;
@@ -235,13 +242,15 @@ bool TESTerrainLODQuad::BuildMesh()
     }
     const int x = pQuadRoot->GetXCoord() * 32, y = pQuadRoot->GetYCoord() * 32;
     const UInt32 meshID = PluginAssetID::ForTerrainTile(*GetWorldSpace(), x, y);
-    if (meshID == UINT32_MAX) return false;
+    if (meshID == UINT32_MAX && !PluginAssetID::HasTerrainLand(GetWorldSpace()->GetFormID(), x, y)) return false;
     if (!spLoadTask)
     {
         eLoadStatus = TQLS_LOADING;
         TerrainLODQuadLoadTask* pTask = new TerrainLODQuadLoadTask(this, meshID, x, y);
         pTask->iDiffuseID = PluginAssetID::ForTerrainTile(*GetWorldSpace(),x,y,PluginAssetID::Diffuse);
         pTask->iNormalID = PluginAssetID::ForTerrainTile(*GetWorldSpace(),x,y,PluginAssetID::Normal);
+        if (meshID == UINT32_MAX || pTask->iDiffuseID == -1 || pTask->iNormalID == -1)
+            pTask->fallback = PluginAssetID::GetTerrainFallback(GetWorldSpace()->GetFormID(), x, y);
         spLoadTask = pTask;
         spLoadTask->QueueMe();
     }
@@ -402,6 +411,7 @@ void TerrainLODQuadLoadTask::CheckFinished()
 // FUNCTION PC1.2.1 0x004ED0D0 XB1.2.1 0x8222EB68 PC1.2 0x004ED0A0 PC1.1 0x004E3310 PC1.0 0x004E3540 XB1.0 ?.
 void TerrainLODQuadLoadTask::Run()
 {
+    if (iWorldSpaceNumber == -1) return;
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
     BSStringT<char> sMeshFileName;
     BSStringT<char> sDiffuseFileName;
@@ -429,6 +439,7 @@ void TerrainLODQuadLoadTask::Run()
 // FUNCTION PC1.2.1 0x004ED1B0 XB1.2.1 0x8222EC20 PC1.2 0x004ED180 PC1.1 0x004E2B00 PC1.0 0x004E2D30 XB1.0 ?.
 void TerrainLODQuadLoadTask::Finish()
 {
+    if (fallback) fallback->Fill(spMesh, spDiffuse, spNormals);
     if (spMesh)
     {
         BSShaderPPLightingProperty* pProperty = 0;
@@ -537,10 +548,10 @@ SInt32 TESTerrainLODQuad::SelectMeshes(NiNode* apParentNode, float afDistance, N
             Warning("TESTerrainLODQuad::BuildMesh() failed for %i,%i.", (SInt32)pQuadRoot->GetXCoord(), (SInt32)pQuadRoot->GetYCoord());
         if (!pQuadMesh)
             return 0;
-        ((NiAVObject*)(NiRefObject*)pQuadMesh)->SetTranslate(this->fXoffset, this->fYoffset, 0.0f);
     }
     if (eLoadStatus == TQLS_LOADED || eLoadStatus == TQLS_TOBEFREED)
     {
+        pQuadMesh->SetTranslate(fXoffset, fYoffset, 0.0f);
         apParentNode->AttachChild((NiAVObject*)(NiRefObject*)pQuadMesh, true);
         eLoadStatus = TQLS_INUSE;
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214

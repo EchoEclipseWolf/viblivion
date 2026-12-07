@@ -7,6 +7,9 @@
 #include "TESShared/ModelLoader.h"
 #include "TESShared/BackgroundLoader.h"
 #include "Types.h"
+#include <memory>
+
+class TerrainLODFallback;
 
 class NiTriStrips;
 class NiTexture;
@@ -212,6 +215,7 @@ public:
     SInt32 iLODX;                   // 18. Name src: inferred
     SInt32 iLODY;                   // 1C. Name src: inferred
     SInt32 iDiffuseID, iNormalID;
+    std::shared_ptr<const TerrainLODFallback> fallback;
     NiPointer<NiTriStrips> spMesh;  // 20. Name src: inferred
     NiPointer<NiTexture> spDiffuse; // 24. Name src: inferred
     NiPointer<NiTexture> spNormals; // 28. Name src: inferred
@@ -289,6 +293,7 @@ private:
     NiPointer<NiTexture> spNormals; // 44. Name src: OR PDB
 public:
     SInt32 iDiffuseID, iNormalID;
+    std::shared_ptr<const TerrainLODFallback> fallback;
 };
 #endif
 

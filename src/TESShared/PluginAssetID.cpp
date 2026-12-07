@@ -1,4 +1,5 @@
 #include "TESShared/PluginAssetID.h"
+#include "TESShared/TerrainLODFallback.h"
 #include "TESShared/PluginFormID.h"
 #include "TESShared/TESDataHandler.h"
 #include "TESShared/TESFile.h"
@@ -43,7 +44,10 @@ namespace
         std::map<Cell, std::vector<Placement>> cells;
         std::array<std::map<TerrainKey, std::set<uint32_t>>, 3> tiles;
         std::map<uint32_t, std::vector<uint32_t>> worldsPerLocal;
-        std::map<Cell, std::array<float, 9>> heights;
+        std::map<Cell, TerrainLODCell> land;
+        std::set<TerrainKey> populatedTiles;
+        mutable std::map<TerrainKey, std::shared_ptr<const TerrainLODFallback>> fallback;
+        mutable std::map<uint32_t, TerrainLODCell::RGB> materialColors;
         mutable std::mutex cacheMutex;
         mutable std::array<std::map<TerrainKey, uint32_t>, 3> resolvedTiles;
         mutable std::map<std::pair<uint32_t, int>, uint32_t> faces;
@@ -112,32 +116,10 @@ namespace
             else if (type == LAND_ID && world && exteriorCell && !(header.flags & 0x1000))
             {
                 const Cell cell{world, cellX, cellY};
-                index.heights.erase(cell);
-                if (!(header.flags & 0x20))
-                    do
-                    {
-                        HGT_STRUCT h{};
-                        if (reader.GetTESChunk() != VHGT_ID || reader.GetChunkSize() < 4 + 1089 ||
-                            reader.GetChunkSize() > sizeof(h) || !reader.GetChunkData(&h, sizeof(h)))
-                            continue;
-                        auto& samples = index.heights[cell];
-                        float first = h.fOrigin;
-                        for (int y = 0; y <= 32; ++y)
-                        {
-                            first += static_cast<int8_t>(h.pVdelta[y * 33]);
-                            if (y % 16)
-                                continue;
-                            float z = first;
-                            for (int x = 0; x <= 32; ++x)
-                            {
-                                if (x)
-                                    z += static_cast<int8_t>(h.pVdelta[y * 33 + x]);
-                                if (!(x % 16))
-                                    samples[(y / 16) * 3 + x / 16] = z * 8.f;
-                            }
-                        }
-                        break;
-                    } while (reader.NextChunk());
+                index.land.erase(cell);
+                TerrainLODCell land;
+                if (!(header.flags & 0x20) && land.Read(reader))
+                    index.land.emplace(cell, std::move(land));
             }
             else if (type == REFR_ID && !(header.flags & 0x1000))
             {
@@ -233,10 +215,11 @@ namespace
 
     // Compare vertices on the half-cell lattice against the active LAND records.
     // Adjacent cells share their boundary samples, including at negative coordinates.
-    bool matchesLandscape(const Assets& index, uint32_t world, int x, int y, NiTriStrips& mesh)
+    enum class TerrainFit { Match, Conflict, Unknown };
+
+    TerrainFit matchesLandscape(const Assets& index, uint32_t world, int x, int y, NiTriStrips& mesh)
     {
         std::set<std::pair<int, int>> matched;
-        float lowest = FLT_MAX, highest = -FLT_MAX;
         for (unsigned i = 0; i < mesh.GetVertexCount(); ++i)
         {
             NiPoint3 v = mesh.GetRotate() * mesh.GetVertices()[i] * mesh.GetScale();
@@ -248,18 +231,24 @@ namespace
             for (int dx = 0; dx <= 1 - (ix % 2); ++dx)
                 for (int dy = 0; dy <= 1 - (iy % 2); ++dy)
                 {
-                    auto cell = index.heights.find({world, x + ix / 2 - dx, y + iy / 2 - dy});
-                    if (cell == index.heights.end())
+                    auto cell = index.land.find({world, x + ix / 2 - dx, y + iy / 2 - dy});
+                    if (cell == index.land.end())
                         continue;
-                    float height = cell->second[(iy % 2 + 2 * dy) * 3 + ix % 2 + 2 * dx];
+                    float height = cell->second.heights[(iy % 2 + 2 * dy) * 3 + ix % 2 + 2 * dx];
                     if (std::abs(height - v.z) > 16)
-                        return false;
+                        return TerrainFit::Conflict;
                     matched.emplace(ix, iy);
-                    lowest = (std::min)(lowest, height);
-                    highest = (std::max)(highest, height);
                 }
         }
-        return matched.size() >= 3 && highest - lowest >= 16;
+        if (matched.size() >= 3)
+        {
+            auto it = matched.begin();
+            auto a = *it++, b = *it++;
+            for (; it != matched.end(); ++it)
+                if ((b.first-a.first)*(it->second-a.second) != (b.second-a.second)*(it->first-a.first))
+                    return TerrainFit::Match;
+        }
+        return TerrainFit::Unknown;
     }
 
     bool wanted(TESBoundObject& object, GridDistant::LoadType type)
@@ -381,15 +370,22 @@ namespace
             for (uint32_t j = 0; j < count; ++j)
             {
                 auto* r = matchPlacement(refs, id & PluginFormID::LocalMask, positions[j], rotations[j]);
+                float scaleColor = scales[j];
                 if (!fromPrimary)
                 {
                     if (!r || !seen.insert(r).second)
                         continue;
                     base = dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(r->base));
+                    // A replacement can match the old local ID and transform. Its winning
+                    // REFR supplies the size; the baked fractional part is the LOD color.
+                    const float percent = std::floor(r->scale);
+                    const float color = scaleColor - std::floor(scaleColor);
+                    const float packed = percent + color;
+                    scaleColor = std::floor(packed) == percent ? packed : r->scale;
                 }
                 else if (r && base && r->base == base->GetFormID())
                     seen.insert(r);
-                append(out, base, positions[j], rotations[j], scales[j]);
+                append(out, base, positions[j], rotations[j], scaleColor);
             }
         }
         return true;
@@ -410,6 +406,13 @@ void PluginAssetID::IndexAssets(TESDataHandler& data)
         TESFile* f = data.GetCompiledFile(i);
         if (f->GetCompileIndex() != next->primary)
             indexReferences(*f, data, *next, winners);
+    }
+    for (const auto& entry : next->land)
+    {
+        uint32_t world;
+        int x, y;
+        std::tie(world, x, y) = entry.first;
+        next->populatedTiles.emplace(world, int(std::floor(x/32.0))*32, int(std::floor(y/32.0))*32);
     }
     for (const auto& item : winners)
     {
@@ -498,11 +501,8 @@ uint32_t PluginAssetID::ForTerrainTile(TESForm& world, int x, int y, TerrainFile
                                                : "Data\\Textures\\LandscapeLOD\\Generated\\%d.%02d.%02d.32_FN.dds";
         char path[MAX_PATH];
         snprintf(path, sizeof(path), format, static_cast<int32_t>(id), x, y);
-        uint32_t named = archiveWorld(path, owners->second, kind == Mesh ? ARCHIVE_TYPE_MESHES : ARCHIVE_TYPE_TEXTURES);
-        if (named != PluginFormID::Invalid && named != worldID)
-            continue;
-        bool matched = named == worldID;
-        if (!matched && kind == Mesh)
+        bool matched = false;
+        if (kind == Mesh)
         {
             BSStream stream;
             if (!stream.Load(path, nullptr) || !stream.GetObjectCount())
@@ -510,17 +510,22 @@ uint32_t PluginAssetID::ForTerrainTile(TESForm& world, int x, int y, TerrainFile
             auto* mesh = dynamic_cast<NiTriStrips*>(stream.GetObjectAt(0));
             if (!mesh || !mesh->GetModelData() || !mesh->GetVertices())
                 continue;
-            matched = matchesLandscape(*a, worldID, x, y, *mesh);
+            matched = matchesLandscape(*a, worldID, x, y, *mesh) == TerrainFit::Match;
             if (matched)
                 for (auto other : owners->second)
-                    if (other != worldID && matchesLandscape(*a, other, x, y, *mesh))
+                    if (other != worldID && (PluginFormID::Decode(other).slot == a->primary ||
+                        (a->populatedTiles.count({other, x, y}) &&
+                         matchesLandscape(*a, other, x, y, *mesh) != TerrainFit::Conflict)))
                     {
                         matched = false;
                         break;
                     }
         }
-        else if (!matched && id == meshID)
-            matched = true;
+        else if (meshID != PluginFormID::Invalid)
+        {
+            uint32_t named = archiveWorld(path, owners->second, ARCHIVE_TYPE_TEXTURES);
+            matched = named == PluginFormID::Invalid ? id == meshID : named == worldID;
+        }
         if (!matched)
             continue;
         if (result != PluginFormID::Invalid)
@@ -532,6 +537,32 @@ uint32_t PluginAssetID::ForTerrainTile(TESForm& world, int x, int y, TerrainFile
     }
     std::lock_guard<std::mutex> lock(a->cacheMutex);
     return a->resolvedTiles[kind].emplace(tile, result).first->second;
+}
+
+bool PluginAssetID::HasTerrainLand(uint32_t world, int x, int y)
+{
+    return std::atomic_load(&assets)->populatedTiles.count({world, x, y}) != 0;
+}
+
+std::shared_ptr<const TerrainLODFallback> PluginAssetID::GetTerrainFallback(uint32_t world, int x, int y)
+{
+    auto a = std::atomic_load(&assets);
+    const TerrainKey key{world, x, y};
+    if (!a->populatedTiles.count(key)) return {};
+    std::lock_guard<std::mutex> lock(a->cacheMutex);
+    auto it = a->fallback.find(key);
+    if (it != a->fallback.end()) return it->second;
+    auto tile = std::make_shared<TerrainLODFallback>();
+    for (int i = 0; i < 32; ++i)
+        for (auto cell = a->land.lower_bound({world, x+i, y}); cell != a->land.end(); ++cell)
+        {
+            uint32_t w;
+            int cx, cy;
+            std::tie(w, cx, cy) = cell->first;
+            if (w != world || cx != x+i || cy >= y+32) break;
+            tile->AddCell(i, cy-y, cell->second, a->materialColors);
+        }
+    return a->fallback.emplace(key, tile).first->second;
 }
 
 bool PluginAssetID::HasDistantReferences(TESWorldSpace& world, int x, int y)
