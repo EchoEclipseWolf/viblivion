@@ -482,7 +482,7 @@ NiPointer<NiTexture> TESNPC::GetHeadPartModTexture(RACE_HEAD_PART aePart)
         return FileFinder::pFinder && FileFinder::pFinder->Exist(filename, nullptr, 0, UINT32_MAX);
     });
     if (assetID == UINT32_MAX)
-        return pmaster->GetMaster() ? BSFaceGenManager::GetDefaultBaseModulationTexture() : NiPointer<NiTexture>();
+        return pmaster->GetMaster() ? BSFaceGenManager::GetDefaultBaseModulationTexture() : nullptr;
     formatName(assetID);
     NiPointer<NiTexture> spTexture(tes->CreateTextureImage(filename, true, false));
     return spTexture;
