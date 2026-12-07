@@ -1511,8 +1511,16 @@ void InterfaceManager::GetDefaultFocus()
     if (ptarget)
     {
         SetCurrentFocusTarget(ptarget, 0xFDD, 0);
+#ifdef TES4_GAMEPAD_UI
+        if (!PAD_UI() || !MapMenu::IsMapCursorActive() || !Interface::IsTopMenuID((Interface::enumMenus)1))   // the stick cursor stays up
+        {
+            pCursor->GetModel()->SetAppCulled(true);
+            pCursor->Set(Tile::eVisible, 1.0f);
+        }
+#else
         pCursor->GetModel()->SetAppCulled(true);
         pCursor->Set(Tile::eVisible, 1.0f);
+#endif
         bMouseInMotion = false;
     }
     else
@@ -3106,7 +3114,11 @@ void InterfaceManager::Idle()
             {
                 pmenu = pover_target->GetMenu();
 #ifndef XENON
+#ifdef TES4_GAMEPAD_UI
+                if (this->pMouseOverTarget && !PAD_UI())   // as on the 360 the map's stick cursor keeps its hover, else it drops every other frame
+#else
                 if (this->pMouseOverTarget)
+#endif
                 {
                     this->pMouseOverTarget->Set(Tile::eMouseOver, 0.0f);
                     this->pMouseOverTarget->GetMenu()->DoLeave((SInt32)this->pMouseOverTarget->GetFloat(Tile::eID), rOverTile);
