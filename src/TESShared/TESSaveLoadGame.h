@@ -812,6 +812,7 @@ class Animation;
 // Type location src: OR PDB.
 class TESSaveLoadGame
 {
+    struct SavedGlobals;
     friend class XNotifyListener;
     friend int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd);
     friend class ActiveEffect;
@@ -1456,7 +1457,7 @@ private:
     void SavePluginList(BSFile* apFile);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00462280 XB1.2.1 0x821790D8 PC1.2 0x004622C0 PC1.1 0x0045C3B0 PC1.0 0x0045C350 XB1.0 ?.
-    void SaveGlobalData(BSFile* apFile);
+    void SaveGlobalData(BSFile* apFile, SavedGlobals& globals);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0045FB50 XB1.2.1 0x8217ACE8 PC1.2 0x0045FB90 PC1.1 0x004577B0 PC1.0 0x00457870 XB1.0 ?.
     void SaveFinalData(BSFile* file);
@@ -1519,7 +1520,7 @@ public:
 private:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0045C9C0 XB1.2.1 0x8217EA30 PC1.2 0x0045C9D0 PC1.1 0x004549B0 PC1.0 0x00454A90 XB1.0 ?.
-    bool LoadPluginList(BSFile* apFile);
+    bool LoadPluginList(BSFile* apFile, PluginSaveMap& next);
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00462080 XB1.2.1 0x8218B8C8 PC1.2 0x004620C0 PC1.1 0x0045BDF0 PC1.0 0x0045BD90 XB1.0 ?.
@@ -1608,7 +1609,7 @@ private:
     // Saves the global variables: form id and value of each.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0045F820 XB1.2.1 0x8217A918 PC1.2 0x0045F860 PC1.1 0x0045A0D0 PC1.0 0x0045A0A0 XB1.0 ?.
-    void SaveGlobals(BSFile* apFile);
+    void SaveGlobals(BSFile* apFile, SavedGlobals& globals);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0045F970 XB1.2.1 0x8217AA58 PC1.2 0x0045F9B0 PC1.1 0x0045A220 PC1.0 0x0045A1F0 XB1.0 ?.
     void LoadGlobals(BSFile* apFile);
