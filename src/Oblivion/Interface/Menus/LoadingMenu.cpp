@@ -3,6 +3,7 @@
 #include "TESShared/FileIO/FileFinder.h"
 #include "BSShared/BSAssert.h"
 #include "OblivionVersion.h"
+#include "Port/Platform.h"
 #include "Port/Switch/SwitchPort.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -584,7 +585,20 @@ void LoadingMenu::ChaseBarUpdate(bool abForceScreenUpdate)
     pmenu->iScreenTimerUpdate = icurrenttime;
     UInt32 uiMainThread = appMain->GetThread();
     if (GetCurrentThreadId() == uiMainThread)
+    {
+#if defined(_WIN32) && defined(TES4_SDL)
+        // Synchronous loads can call this once per save record while the main event loop is suspended.
+        static DWORD lastPumpTime = 0;
+        DWORD now = GetTickCount();
+        if (now - lastPumpTime >= 50)
+        {
+            lastPumpTime = now;
+            port::PumpEvents();
+        }
+#else
         appMain->DoNothing();
+#endif
+    }
 }
 
 // Runs the loading menu up to full progress.
