@@ -113,9 +113,9 @@ all of these.
 The engine resolves generated assets automatically when plugins move. For object LOD it
 matches a mod's placed references in the world and cell, and can rebuild eligible distant
 placements from the active plugins. Face textures are looked up in the defining plugin's
-directory. For mod terrain the engine checks the supplying archive or compares mesh heights
-with the active landscape. Ambiguous distant tiles are omitted. Near terrain still uses
-the active landscape records.
+directory. Mod terrain meshes are checked against the active landscape, including flat tiles.
+For missing or ambiguous distant terrain, the engine caches a coarse tile built from that
+world's landscape elevations, vertex colors, and ground materials for the current session.
 
 ## Settings
 
