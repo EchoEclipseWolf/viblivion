@@ -16,6 +16,7 @@
 #include "Oblivion/Interface/Menus/SpellPurchaseMenu.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/PauseMenu.h"
 #include "Oblivion/Interface/Menus/AudioMenu.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/Misc/Main.h"
@@ -159,7 +160,11 @@ SettingsMenu::Tab SettingsMenu::lastTab = SettingsMenu::Unopened;
 
 void SettingsMenu::Open(InterfaceManager& ui)
 {
-    const Tab initial = lastTab != Unopened ? lastTab : (ui.GetEnterStackTop() == Interface::eAudioMenu ? Audio : Video);
+    if (Tile::GetMenuByClass(CLASS)) return;
+    const bool fromPause = ui.GetEnterStackTop() == Interface::ePauseMenu;
+    Tab initial = lastTab;
+    if (initial == Unopened)
+        initial = fromPause ? Mods : (ui.GetEnterStackTop() == Interface::eAudioMenu ? Audio : Video);
     float depth = Tile::GetMaximumDepth();
     settingsui::SetScale(ui.QUIScale());
     if (!settingsui::Open()) return;
@@ -178,6 +183,7 @@ void SettingsMenu::Open(InterfaceManager& ui)
     modEdits = NativeMods::MenuPackages();
     preferModAssets = NativeMods::PreferModAssets();
     menu->SetTab(initial);
+    if (fromPause) PauseMenu::Hide();
     menu->PrepForVisibility(false);
 }
 
@@ -205,6 +211,8 @@ void SettingsMenu::Close()
     pMenu->Set(Tile::eVisible, 2.0f);
     pMenu->Set(0x1772, 2.0f); // The normal menu stack pops now and deletes the tiles after the fade.
     StartFadeOut();
+    if (InterfaceManager::Instance(false, true)->GetEnterStackTop() == Interface::ePauseMenu)
+        PauseMenu::Show();
     RefreshGameplayMenus(NativeMods::ApplyMenu(modEdits, preferModAssets));
 }
 

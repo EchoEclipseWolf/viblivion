@@ -26,6 +26,9 @@ public:
         eLoadButton = 5,
         eOptionsButton = 7,
         eQuitButton = 8,
+#if defined(TES4_PTR64) && !defined(XENON)
+        eModMenuButton = 9,
+#endif
     };
     // FUNCTION PC1.2.1 0x005BDA60 XB1.2.1 0x82336058 PC1.2 0x005BD930 PC1.1 0x005AF0C0 PC1.0 0x005AF3E0 XB1.0 ?.
     PauseMenu();
@@ -59,6 +62,9 @@ public:
     static void ClickButtonCancel();
 
 private:
+#if defined(TES4_PTR64) && !defined(XENON)
+    void AddModMenuButton();
+#endif
     Tile* pReturnButton;          // 28. Name src: OR PDB
     Tile* pSaveButton;          // 2C. Name src: OR PDB
     Tile* pLoadButton;          // 30. Name src: OR PDB

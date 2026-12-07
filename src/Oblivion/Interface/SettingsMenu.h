@@ -13,6 +13,7 @@ public:
     ~SettingsMenu() override;
     static void QueueRecordRefresh(unsigned fields);
     static bool HandleShortcuts(InterfaceManager& ui);
+    static void Open(InterfaceManager& ui);
     SInt32 GetClass() override { return CLASS; }
     bool DoKey(SInt32 key) override;
     bool DoGamepad(Interface::enumGamepadButtons button, float) override;
@@ -20,7 +21,6 @@ public:
 private:
     enum Tab { Video, Audio, ControlsTab, Mods, Unopened };
     static Tab lastTab;
-    static void Open(InterfaceManager& ui);
     void Close();
     void SetTab(Tab next);
     void ReleaseSource();

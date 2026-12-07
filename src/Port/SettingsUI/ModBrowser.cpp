@@ -177,7 +177,7 @@ void inspector(bool resetScroll)
 {
     if (prioritySelected()) {
         detail->SetInnerRML("<mod-title>Asset priority</mod-title><mod-description>When a mod supplies a file the game also has, "
-            "choose which copy to load. Changes apply when you close F11.</mod-description>"
+            "choose which copy to load. Changes apply when you close the Mod Menu.</mod-description>"
             "<select-button id='control-0' data-control='0' class='mod-option" + std::string(inDetail ? " focused" : "")
             + "'><key>Asset priority</key><value>" + priorityLabel() + "</value></select-button>");
         if (resetScroll) detail->SetScrollTop(0);
