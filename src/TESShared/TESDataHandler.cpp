@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESDataHandler.cpp).
+#include "Port/Platform.h"
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -630,6 +631,7 @@ SInt32 TESDataHandler::ConstructObjectList(TESFile* pFile, bool abNoExistingForm
     bool bcontinue;
     do
     {
+        port::PumpLoadWindowEvents();
         bool badvanceform = true;
         bcontinue = true;
         if (file->GetTESForm() == GRUP_ID)
@@ -916,6 +918,7 @@ SInt32 TESDataHandler::BuildFileList(char* pdirectory)
             continue;
         do
         {
+            port::PumpLoadWindowEvents();
             if (!kFind.nFileSizeHigh && !kFind.nFileSizeLow)
                 continue;
             if (GetListFile(kFind.cFileName))
@@ -1064,6 +1067,7 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     BSSimpleList<TESFile*>* pList = GetFileList();
     if (bSaveLoadGame)
     {
+        port::PumpLoadWindowEvents();
         ((TESFile*)pActiveFile)->LoadTESInfo();
         ((TESFile*)pActiveFile)->GenIndexTable(pList, true);
     }
@@ -1074,6 +1078,7 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
             break;
         if (!pfile->GetChecked())
             continue;
+        port::PumpLoadWindowEvents();
         pfile->LoadTESInfo();
         pfile->GenIndexTable(GetFileList(), true);
         if (!pfile->IsFileVersionTooHigh())
@@ -1184,7 +1189,10 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
     if (!single)
         TESTopic::SortQuestsOnAllTopics(0);
     for (TESObject* obj = pObjectList->GetFirst(); obj; obj = obj->GetNext())
+    {
+        port::PumpLoadWindowEvents();
         obj->InitItem();
+    }
     SetSaveLoad(false);
     for (TESRegionList* preglist = pRegionList; preglist && (!preglist->IsEmpty()); preglist = (TESRegionList*)preglist->m_pkNext)
         ((TESForm*)preglist->m_item)->InitItem();
