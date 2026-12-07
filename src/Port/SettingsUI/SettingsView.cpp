@@ -284,7 +284,7 @@ void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, ModBrowserServ
 #endif
 }
 
-bool BackFromModLogs() { return currentTab == Action::Mods && (online::Active() ? online::Back() : modbrowser::Back()); }
+bool HandleBack() { return currentTab == Action::Mods && (online::Active() ? online::Back() : modbrowser::Back()); }
 
 void Navigate(Key key)
 {

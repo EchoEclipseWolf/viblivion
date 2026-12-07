@@ -121,7 +121,7 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
             }
             return true;
         }
-        if (toggle || (controls->GetKeyboardButton(0x01, 1) && !settingsui::BackFromModLogs()))
+        if (toggle || (controls->GetKeyboardButton(0x01, 1) && !settingsui::HandleBack()))
             menu->Close();
         else
         {
@@ -412,7 +412,7 @@ bool SettingsMenu::DoGamepad(Interface::enumGamepadButtons button, float)
     case Interface::eButtonDPadLeft: settingsui::Navigate(Key::Left); break;
     case Interface::eButtonDPadRight: settingsui::Navigate(Key::Right); break;
     case Interface::eButtonA: settingsui::Navigate(Key::Confirm); break;
-    case Interface::eButtonB: if (!settingsui::BackFromModLogs()) Close(); break;
+    case Interface::eButtonB: if (!settingsui::HandleBack()) Close(); break;
     case Interface::eButtonLB: settingsui::Navigate(Key::PreviousTab); break;
     case Interface::eButtonRB: settingsui::Navigate(Key::SwitchTab); break;
     default: break;

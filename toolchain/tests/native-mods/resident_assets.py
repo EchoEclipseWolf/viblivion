@@ -96,9 +96,9 @@ def play(stage, ini, mode):
     steps = [
         "wait:1", "con:player.placeatme 0000000a 1 100 0", "wait:1", "key:3c",
         "wait:1", "con:playsound UIQuestUpdate", *check,
-        "key:57", "wait:0.6", "lb", "wait:0.7", "down", "right", "a", "b", *check,
-        "key:57", "lb", "right", "a", "b", *check,
-        "key:57", "lb", "up", "right", "right", "a", "b", *check, "quit",
+        "key:57", "wait:0.6", "lb", "wait:0.7", "down", "right", "a", "b", "b", *check,
+        "key:57", "right", "a", "b", "b", *check,
+        "key:57", "up", "right", "right", "a", "b", "b", *check, "quit",
     ]
     (stage / "resident-pad.txt").write_text(";".join(steps))
     (stage / "native-mods/preferences.ini").unlink(missing_ok=True)

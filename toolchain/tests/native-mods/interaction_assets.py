@@ -91,8 +91,8 @@ def play(stage, ini, dialog=False, rig=False):
     (stage / "native-mods/preferences.ini").unlink(missing_ok=True)
     pad = ["wait:1", "con:player.equipitem 00047ac8", "wait:2",
            *(["wait:22"] if dialog else ["con:playsound 00185dd3", "wait:2"]), "log",
-           "key:57", "wait:0.6", "lb", "wait:0.7", "down", "right", "a", "b", "wait:2", "log",
-           "key:57", "lb", "right", "a", "b", "wait:2", "log", "quit"]
+           "key:57", "wait:0.6", "lb", "wait:0.7", "down", "right", "a", "b", "b", "wait:2", "log",
+           "key:57", "right", "a", "b", "b", "wait:2", "log", "quit"]
     (stage / "interaction-pad.txt").write_text(";".join(pad))
     for key, value in {"sHarnessPadScript":"@interaction-pad.txt", "sHarnessLoadSave":"F11 Smoke",
                        "bUseMyGamesDirectory":"0", "sLocalSavePath":"Saves\\", "sHarnessShots":"",

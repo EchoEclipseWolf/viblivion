@@ -104,7 +104,7 @@ def exercise(game, stage):
                       # Toggle the probe off and on within a single F11 visit. A staged
                       # toggle would leave the cut in place when the menu closes.
                       "key:57", "wait:0.5", "lb", "right", "right", "a", "wait:0.5",
-                      "capture:probeDisabled", "a", "b", "wait:0.5", "capture:modRestored",
+                      "capture:probeDisabled", "a", "b", "b", "wait:0.5", "capture:modRestored",
                       "key:42", "con:tpg", "key:41", "wait:0.4", "capture:consoleCut",
                       "con:tpg", "key:42", "con:tpg", "wait:0.4", "capture:console", "con:tpg"]
         elif name == OVERRIDE:

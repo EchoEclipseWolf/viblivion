@@ -98,10 +98,10 @@ def play(stage, pack, ini, mode):
     (stage / "native-mods/preferences.ini").unlink(missing_ok=True)
     steps = [
         "wait:1", "key:3c", "wait:1", f"shot:{mode}-mod",
-        "key:57", "wait:0.5", "lb", "wait:0.5", "down", "right", "a", "b", "wait:1", f"shot:{mode}-game",
-        "key:57", "lb", "right", "a", "b", "wait:1", f"shot:{mode}-restored",
-        "key:57", "lb", "up", "right", "right", "a", "b", "wait:1", f"shot:{mode}-disabled",
-        "key:57", "lb", "right", "right", "a", "b", "wait:1", f"shot:{mode}-enabled", "quit",
+        "key:57", "wait:0.5", "lb", "wait:0.5", "down", "right", "a", "b", "b", "wait:1", f"shot:{mode}-game",
+        "key:57", "right", "a", "b", "b", "wait:1", f"shot:{mode}-restored",
+        "key:57", "up", "right", "right", "a", "b", "b", "wait:1", f"shot:{mode}-disabled",
+        "key:57", "right", "right", "a", "b", "b", "wait:1", f"shot:{mode}-enabled", "quit",
     ]
     (stage / "asset-pad.txt").write_text(";".join(steps))
     for key, value in {"sHarnessPadScript": "@asset-pad.txt", "sHarnessLoadSave": "F11 Smoke",

@@ -228,7 +228,9 @@ void selectMod(int index)
 
 void updateFocus()
 {
-    list->GetElementById("card-" + std::to_string(selected))->SetClass("focused", !inDetail);
+    auto* card = list->GetElementById("card-" + std::to_string(selected));
+    card->SetClass("focused", !inDetail);
+    if (!inDetail) card->ScrollIntoView({Rml::ScrollAlignment::Nearest});
     const int count = prioritySelected() ? 1 : FirstOption + int(current().options.size());
     for (int i = 0; i < count; ++i) {
         auto* control = detail->GetElementById("control-" + std::to_string(i));
@@ -563,11 +565,17 @@ void Navigate(Key key)
 
 bool Back()
 {
+    if (!packages) return false;
     if (editing) { finishText(false); return true; }
     if (capturing) { BindKey(1); return true; }
-    if (!showingLogs) return false;
-    showingLogs = false;
-    inspector(true);
+    if (showingLogs) {
+        showingLogs = false;
+        inspector(true);
+        return true;
+    }
+    if (!inDetail) return false;
+    inDetail = false;
+    updateFocus();
     return true;
 }
 

@@ -45,7 +45,7 @@ void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, ModBrowserServ
 namespace modbrowser {
 void ReplacePackages(std::vector<NativeMods::MenuPackage>& edits, std::vector<NativeMods::MenuPackage> fresh);
 }
-bool BackFromModLogs();
+bool HandleBack();
 void Navigate(Key key);
 void Pointer(float x, float y, bool down, float wheel, bool visible);
 Action TakeAction();

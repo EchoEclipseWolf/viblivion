@@ -49,11 +49,12 @@ def exercise(game, stage):
         "down", "a", "a", "b",  # open, type 'a', cancel
         "a", "right", "a", "wait:0.4", "capture:keyboard",  # type 'b'
         "down", "down", "down", "down", "right", "right", "right", "right", "a",  # Done
-        "down", "right", "right", "b", "wait:0.5",  # commit on close
-        "key:57", "lb", "wait:0.4", "capture:committed", "right", "down", "down", "a",
-        "key:2e", "key:0e", "key:20", "key:1c", "b",
-        "key:57", "lb", "down", "right", "capture:notesTop", "down", "down", "down", "down", "down",
-        "capture:notesEnd", "up", "up", "up", "capture:notesReturn", "b", "quit",
+        "down", "right", "right", "b",  # adjust Visit goal, then return to the mod list
+        "down", "right", "capture:notesTop", "down", "down", "down", "down", "down",
+        "capture:notesEnd", "up", "up", "up", "capture:notesReturn",
+        "b", "up", "b", "wait:0.5",  # select World Notebook again and commit on close
+        "key:57", "wait:0.4", "capture:committed", "right", "down", "down", "a",
+        "key:2e", "key:0e", "key:20", "key:1c", "b", "b", "quit",
     ])
     prefs = (stage / "native-mods/preferences.ini").read_text()
     assert "text.name=" + b"My travelsbd".hex() in prefs and "option.goal=7" in prefs, prefs
