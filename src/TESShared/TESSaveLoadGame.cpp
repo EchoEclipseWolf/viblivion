@@ -2405,9 +2405,7 @@ void TESSaveLoadGame::LoadCreatedBaseObjects(BSFile* apFile)
             TESForm* pform = TESForm::GetFormByNumericID(formData.iFormID);
             if (pform)
             {
-                BSSimpleList<TESFile*>* pMods = pform->GetFileList();
-                if (pMods)
-                    pMods->RemoveAll();
+                pform->ClearFiles();
                 pform->InitItem();
                 AddCreatedBaseObject(pform);
                 if (m_pSaveLoadStats)

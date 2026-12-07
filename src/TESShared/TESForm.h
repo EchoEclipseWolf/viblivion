@@ -186,7 +186,7 @@ public:
     }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-    void ClearFiles() { pSourceFiles.RemoveAll(); }
+    void ClearFiles();
     TESForm();
     virtual ~TESForm();                                           // 04
     virtual void CopyComponent(BaseFormComponent* apCopyFC);      // 02
