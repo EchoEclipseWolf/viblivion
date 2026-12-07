@@ -5,7 +5,7 @@
 
 namespace port
 {
-    // Let the window thread queue input for the intro movie while it loads game data.
+    // Let the window thread queue events while the main loop is suspended during loading or intro movies.
     // This is rate limited and does not run game event callbacks inside the loader.
 #if defined(_WIN32) && defined(TES4_SDL)
     void PumpLoadWindowEvents();

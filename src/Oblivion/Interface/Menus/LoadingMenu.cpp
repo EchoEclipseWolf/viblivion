@@ -587,14 +587,7 @@ void LoadingMenu::ChaseBarUpdate(bool abForceScreenUpdate)
     if (GetCurrentThreadId() == uiMainThread)
     {
 #if defined(_WIN32) && defined(TES4_SDL)
-        // Synchronous loads can call this once per save record while the main event loop is suspended.
-        static DWORD lastPumpTime = 0;
-        DWORD now = GetTickCount();
-        if (now - lastPumpTime >= 50)
-        {
-            lastPumpTime = now;
-            port::PumpEvents();
-        }
+        port::PumpLoadWindowEvents();
 #else
         appMain->DoNothing();
 #endif
