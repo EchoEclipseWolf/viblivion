@@ -184,6 +184,18 @@ public:
     {
         return sampler < 16 && mapped < 5 && m_akSamplerStateSettings[sampler][mapped].m_uiCurrValue == value;
     }
+    // The setters' equality tests, inline: true when the call would change nothing.
+    bool QStageStateIs(UInt32 stage, UInt32 state, UInt32 value) const;
+    bool QTextureIs(UInt32 stage, const void* texture) const { return stage < 16 && m_apkTextureStageTextures[stage] == texture; }
+    // Change stamps from one counter: per stage (its stage and sampler states) and for all render states.
+    static UInt32 ms_uiStateStamp;
+    static UInt32 ms_auiStageStamp[16];
+    static UInt32 ms_uiRenderStateStamp;
+    static void TouchStage(UInt32 stage)
+    {
+        if (stage < 16)
+            ms_auiStageStamp[stage] = ++ms_uiStateStamp;
+    }
 #endif
     // Name src: inferred
     virtual void RestoreSamplerState(UInt32 sampler, UInt32 state) = 0;
@@ -464,6 +476,12 @@ inline bool NiD3DRenderState::SetPixelShaderConstantI(unsigned int uiStartRegist
 }
 
 extern UInt16 g_auiTextureStageStateMap[];
+#ifdef TES4_FPS_UNLOCK
+inline bool NiD3DRenderState::QStageStateIs(UInt32 stage, UInt32 state, UInt32 value) const
+{
+    return QTextureStageStateIs(stage, g_auiTextureStageStateMap[state], value);
+}
+#endif
 
 extern UInt16 g_auiMappedTextureStageStates[];
 

@@ -163,6 +163,24 @@ void NiD3DTextureStage::ModifyClampMode(bool bNonPow2)
 // FUNCTION PC1.2.1 0x00771790 XB1.2.1 ? PC1.2 0x008AA570 PC1.1 0x006D6430 PC1.0 0x006D64E0 XB1.0 ?.
 void NiD3DTextureStage::DisableStage(UInt32 uiStage)
 {
+#ifdef TES4_FPS_UNLOCK
+    // Later stages are nearly always disabled already: call the setters only on a change.
+    NiD3DRenderState* rs = ms_pkD3DRenderState;
+    for (; uiStage < NiD3DPass::ms_uiMaxTextureBlendStages; uiStage++)
+    {
+        if (!rs->QTextureIs(uiStage, 0))
+            rs->SetTexture(uiStage, 0);
+        if (!rs->QStageStateIs(uiStage, D3DTSS_COLOROP, D3DTOP_DISABLE))
+            rs->SetTextureStageState(uiStage, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        if (!rs->QStageStateIs(uiStage, D3DTSS_ALPHAOP, D3DTOP_DISABLE))
+            rs->SetTextureStageState(uiStage, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+        if (!rs->QStageStateIs(uiStage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE))
+            rs->SetTextureStageState(uiStage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+    }
+    for (; uiStage < NiD3DPass::ms_uiMaxSamplers; uiStage++)
+        if (!rs->QTextureIs(uiStage, 0))
+            rs->SetTexture(uiStage, 0);
+#else
     while (uiStage < NiD3DPass::ms_uiMaxTextureBlendStages)
     {
         ms_pkD3DRenderState->SetTexture(uiStage, 0);
@@ -180,6 +198,7 @@ void NiD3DTextureStage::DisableStage(UInt32 uiStage)
         ms_pkD3DRenderState->SetTexture(uiStage, 0);
         uiStage++;
     }
+#endif
 }
 
 // Name & locals src: Gamebryo 2.3.0.1. Body src: Gamebryo 2.3.0.1 (restructured).
@@ -190,6 +209,10 @@ void NiD3DTextureStage::ApplyTextureTransform()
     // transforms are enabled
     if (!m_bTextureTransform)
     {
+#ifdef TES4_FPS_UNLOCK
+        if (ms_pkD3DRenderState->QStageStateIs(m_uiStage, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE))
+            return;
+#endif
         ms_pkD3DRenderState->SetTextureStageState(m_uiStage,
             D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
         return;
@@ -289,8 +312,14 @@ inline unsigned int NiD3DTextureStage::GetTexCoordIndex() const
 // FUNCTION PC1.2.1 0x007721E0 XB1.2.1 ? PC1.2 0x008AAFC0 PC1.1 0x006D6F60 PC1.0 0x006D7010 XB1.0 ?.
 void NiD3DTextureStage::ApplyTexture()
 {
+#ifdef TES4_FPS_UNLOCK
+    const UInt32 uiTexCoord = GetTexCoordIndex();
+    if (!ms_pkD3DRenderState->QStageStateIs(m_uiStage, D3DTSS_TEXCOORDINDEX, uiTexCoord))
+        ms_pkD3DRenderState->SetTextureStageState(m_uiStage, D3DTSS_TEXCOORDINDEX, uiTexCoord, false);
+#else
     ms_pkD3DRenderState->SetTextureStageState(m_uiStage, D3DTSS_TEXCOORDINDEX,
         GetTexCoordIndex(), false);
+#endif
     D3DBaseTexturePtr pkD3DTexture = 0;
     bool mipmap;
     bool bNonPow2;
@@ -302,7 +331,12 @@ void NiD3DTextureStage::ApplyTexture()
             m_pkTexture, &bChanged, &mipmap, &bNonPow2);
     }
 
+#ifdef TES4_FPS_UNLOCK
+    if (!ms_pkD3DRenderState->QTextureIs(m_uiStage, pkD3DTexture))
+        ms_pkD3DRenderState->SetTexture(m_uiStage, pkD3DTexture);
+#else
     ms_pkD3DRenderState->SetTexture(m_uiStage, pkD3DTexture);
+#endif
     if (pkD3DTexture)
     {
         if (!mipmap)

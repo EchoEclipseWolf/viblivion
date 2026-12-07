@@ -570,6 +570,9 @@ void NiD3DRenderState::PurgeMaterial(const NiMaterialProperty* property)
 // FUNCTION PC1.2.1 0x0077FE50 XB1.2.1 ? PC1.2 0x008C11C0 PC1.1 0x006E4D30 PC1.0 0x006E4EC0 XB1.0 ?.
 void NiD3DRenderState::InitRenderState()
 {
+#ifdef TES4_FPS_UNLOCK
+    ms_uiRenderStateStamp = ++ms_uiStateStamp;
+#endif
     NiD3DRenderState::RenderStateInitialValue* pkInit =
         &ms_akInitialRenderStateSettings[0];
     unsigned int uiIndex = 0;
@@ -623,6 +626,9 @@ void NiD3DRenderState::SetRenderState(UInt32 state, UInt32 value, bool save)
     if (entry.m_uiCurrValue != value)
     {
         m_pkD3DDevice->SetRenderState((D3DRENDERSTATETYPE)state, value);
+#ifdef TES4_FPS_UNLOCK
+        ms_uiRenderStateStamp = ++ms_uiStateStamp;
+#endif
     }
     if (save)
         entry.m_uiPrevValue = entry.m_uiCurrValue;
@@ -695,6 +701,9 @@ void NiD3DRenderState::SetTextureStageState(UInt32 stage, UInt32 state, UInt32 v
         if (entry->m_uiCurrValue != value)
         {
             m_pkD3DDevice->SetTextureStageState(stage, (D3DTEXTURESTAGESTATETYPE)state, value);
+#ifdef TES4_FPS_UNLOCK
+            TouchStage(stage);
+#endif
         }
         if (save)
             entry->m_uiPrevValue = entry->m_uiCurrValue;
@@ -764,6 +773,10 @@ void NiD3DRenderState::SaveTextureStageState()
 // FUNCTION PC1.2.1 0x0077FF40 XB1.2.1 ? PC1.2 0x008C12B0 PC1.1 0x006E4E20 PC1.0 0x006E4FB0 XB1.0 ?.
 void NiD3DRenderState::InitTextureStageState()
 {
+#ifdef TES4_FPS_UNLOCK
+    for (UInt32 i = 0; i < 16; i++)
+        TouchStage(i);
+#endif
     for (unsigned int i = 0; i < NiD3DPass::ms_uiMaxTextureBlendStages; i++)
     {
         unsigned int uiIndex = 0;
@@ -1022,3 +1035,9 @@ unsigned char NiD3DRenderState::GetSoftwareVertexProcessing(void)
 {
     return 0;
 }
+
+#ifdef TES4_FPS_UNLOCK
+UInt32 NiD3DRenderState::ms_uiStateStamp;
+UInt32 NiD3DRenderState::ms_auiStageStamp[16];
+UInt32 NiD3DRenderState::ms_uiRenderStateStamp;
+#endif
