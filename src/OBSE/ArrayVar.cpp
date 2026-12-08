@@ -1504,7 +1504,7 @@ namespace PluginAPI
 		switch (elem.type)
 		{
 		case elem.kType_Array:
-			return g_ArrayMap.SetElementArray(id, key, (ArrayID)elem.arr);
+			return g_ArrayMap.SetElementArray(id, key, (ArrayID)(uintptr_t)elem.arr);
 		case elem.kType_Numeric:
 			return g_ArrayMap.SetElementNumber(id, key, elem.num);
 		case elem.kType_String:
@@ -1528,7 +1528,7 @@ namespace PluginAPI
 			}
 		}
 
-		return (OBSEArrayVarInterface::Array*)id;
+		return (OBSEArrayVarInterface::Array*)(uintptr_t)id;
 	}
 
 	OBSEArrayVarInterface::Array* ArrayAPI::CreateStringMap(const char** keys, const OBSEArrayVarInterface::Element* values, UInt32 size, Script* callingScript)
@@ -1542,7 +1542,7 @@ namespace PluginAPI
 			}
 		}
 
-		return (OBSEArrayVarInterface::Array*)id;
+		return (OBSEArrayVarInterface::Array*)(uintptr_t)id;
 	}
 
 	OBSEArrayVarInterface::Array* ArrayAPI::CreateMap(const double* keys, const OBSEArrayVarInterface::Element* values, UInt32 size, Script* callingScript)
@@ -1556,24 +1556,24 @@ namespace PluginAPI
 			}
 		}
 
-		return (OBSEArrayVarInterface::Array*)id;
+		return (OBSEArrayVarInterface::Array*)(uintptr_t)id;
 	}
 
 	bool ArrayAPI::AssignArrayCommandResult(OBSEArrayVarInterface::Array* arr, double* dest)
 	{
-		if (!g_ArrayMap.Get((ArrayID)arr))
+		if (!g_ArrayMap.Get((ArrayID)(uintptr_t)arr))
 		{
 			_MESSAGE("Error: A plugin is attempting to return a non-existent array.");
 			return false;
 		}
 
-		*dest = (UInt32)arr;
+		*dest = (UInt32)(uintptr_t)arr;
 		return true;
 	}
 
 	void ArrayAPI::SetElement(OBSEArrayVarInterface::Array* arr, const OBSEArrayVarInterface::Element& key, const OBSEArrayVarInterface::Element& value)
 	{
-		auto arrID = (ArrayID)arr;
+		auto arrID = (ArrayID)(uintptr_t)arr;
 
 		switch (key.type)
 		{
@@ -1590,7 +1590,7 @@ namespace PluginAPI
 
 	void ArrayAPI::AppendElement(OBSEArrayVarInterface::Array* arr, const OBSEArrayVarInterface::Element& value)
 	{
-		auto arrID = (ArrayID)arr;
+		auto arrID = (ArrayID)(uintptr_t)arr;
 		ArrayVar* theArray = g_ArrayMap.Get(arrID);
 
 		// verify array is the packed, numeric kind
@@ -1601,20 +1601,20 @@ namespace PluginAPI
 
 	UInt32 ArrayAPI::GetArraySize(OBSEArrayVarInterface::Array* arr)
 	{
-		return g_ArrayMap.SizeOf((ArrayID)arr);
+		return g_ArrayMap.SizeOf((ArrayID)(uintptr_t)arr);
 	}
 
 	OBSEArrayVarInterface::Array* ArrayAPI::LookupArrayByID(UInt32 id)
 	 {
 		 if (g_ArrayMap.Exists(id))
-			 return (OBSEArrayVarInterface::Array*)id;
+			 return (OBSEArrayVarInterface::Array*)(uintptr_t)id;
 		 else
 			 return nullptr;
 	 }
 
 	bool ArrayAPI::GetElement(OBSEArrayVarInterface::Array* arr, const OBSEArrayVarInterface::Element& key, OBSEArrayVarInterface::Element& out)
 	 {
-		 ArrayVar* var = g_ArrayMap.Get((ArrayID)arr);
+		 ArrayVar* var = g_ArrayMap.Get((ArrayID)(uintptr_t)arr);
 		 ArrayElement* data = nullptr;
 		 if (var) {
 			 switch (key.type) {
@@ -1644,7 +1644,7 @@ namespace PluginAPI
 		if (!elements)
 			return false;
 
-		ArrayVar* var = g_ArrayMap.Get((ArrayID)arr);
+		ArrayVar* var = g_ArrayMap.Get((ArrayID)(uintptr_t)arr);
 		if (var) {
 			UInt32 size = var->Size();
 			UInt8 keyType = var->KeyType();
@@ -1701,7 +1701,7 @@ namespace PluginAPI
 			{
 				ArrayID arrID;
 				src.GetAsArray(&arrID);
-				out = (OBSEArrayVarInterface::Array*)arrID;
+				out = (OBSEArrayVarInterface::Array*)(uintptr_t)arrID;
 				break;
 			}
 			case kDataType_String:

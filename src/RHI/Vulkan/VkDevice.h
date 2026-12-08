@@ -235,6 +235,7 @@ public:
         uint64_t apiFrame;  // reusable once the GPU has finished this API frame
     };
     std::vector<Retired> m_kRetired;
+    std::atomic<uint32_t> m_aRetiredCount{0};
     uint64_t m_uiApiUseFrame = 0;  // last API frame that drew from it
     bool m_bLocked = false;
     // Non-dynamic buffers behave like D3D9's managed pool: locks return a cached CPU copy (the engine reads locked
@@ -310,6 +311,8 @@ struct ShaderModule
     enum { kReady, kQueued, kBuilding };
     std::atomic<int> state{kReady};
     const std::vector<DWORD>* code = nullptr;
+    Unknown* owner = nullptr;  // owning VkVertexShaderObj/VkPixelShaderObj (pinned by PrewarmMain)
+    bool (*ownerTryAddRef)(Unknown*) = nullptr;
     bool pixel = false;
     uint8_t ff = 0;          // fixed function: ffKey is its FFVSKey/FFPSKey (pipeline manifest)
     uint8_t ffKey[128];
@@ -418,6 +421,17 @@ struct PipelineRecord
     PipelineKey key;  // vs and ps zeroed
 };
 
+inline bool HasStencilFormat(VkFormat e)
+{
+    return e == VK_FORMAT_D24_UNORM_S8_UINT || e == VK_FORMAT_D32_SFLOAT_S8_UINT ||
+           e == VK_FORMAT_D16_UNORM_S8_UINT;
+}
+
+inline float DepthBiasScale(VkFormat e)
+{
+    return (e == VK_FORMAT_D16_UNORM || e == VK_FORMAT_D16_UNORM_S8_UINT) ? 65535.0f : 16777215.0f;
+}
+
 // The calling thread, cheaply (every API call compares it): a register read on the Switch, pthread_self elsewhere.
 inline uintptr_t ThreadKey()
 {
@@ -493,7 +507,7 @@ public:
     HRESULT Present(const RECT* pSourceRect, const RECT* pDestRect, HWND hDestWindowOverride,
                     const RGNDATA* pDirtyRegion) override;
     HRESULT GetBackBuffer(UINT iSwapChain, UINT iBackBuffer, D3DBACKBUFFER_TYPE Type, Surface** ppBackBuffer) override;
-    void SetGammaRamp(UINT, DWORD, const D3DGAMMARAMP*) override {}
+    void SetGammaRamp(UINT iSwapChain, DWORD Flags, const D3DGAMMARAMP* pRamp) override;
 
     HRESULT CreateTexture(UINT Width, UINT Height, UINT Levels, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool,
                           Texture** ppTexture, HANDLE* pSharedHandle) override;
@@ -790,8 +804,17 @@ public:
     // textures after the device at shutdown).
     std::vector<TexStorage*> m_kLiveTex;
     std::vector<VkBufferObj*> m_kLiveBuffers;
+    std::vector<VkVertexShaderObj*> m_kLiveVShaders;
+    std::vector<VkPixelShaderObj*> m_kLivePShaders;
+    std::vector<VkQueryObj*> m_kLiveQueries;
     void Untrack(TexStorage* p);
     void Untrack(VkBufferObj* p);
+    void Track(VkVertexShaderObj* p);
+    void Track(VkPixelShaderObj* p);
+    void Track(VkQueryObj* p);
+    void Untrack(VkVertexShaderObj* p);
+    void Untrack(VkPixelShaderObj* p);
+    void Untrack(VkQueryObj* p);
     void DropDeviceRef(TexStorage& s)
     {
         if (s.holdsDeviceRef)
@@ -853,11 +876,24 @@ public:
     VkSurfaceKHR m_hSurface = VK_NULL_HANDLE;
     VkSwapchainKHR m_hSwapchain = VK_NULL_HANDLE;
     std::vector<VkImage> m_kSwapImages;
+    std::vector<VkImageView> m_kSwapViews;
     std::vector<VkSemaphore> m_kPresentSems;
     VkExtent2D m_kSwapExtent = {0, 0};
     VkFormat m_eSwapFormat = VK_FORMAT_B8G8R8A8_UNORM;
     bool m_bSwapchainDirty = true;
     uint32_t m_uiVSyncSerial = 0;   // rhi::GetVSync serial the swapchain was made for
+    D3DGAMMARAMP m_kGammaRamp = {};
+    bool m_bGammaIdentity = true;
+    float m_afGammaLut[256][4] = {};
+    VkDescriptorSetLayout m_hGammaSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout m_hGammaPipeLayout = VK_NULL_HANDLE;
+    VkPipeline m_hGammaPipeline = VK_NULL_HANDLE;
+    VkFormat m_eGammaPipeFormat = VK_FORMAT_UNDEFINED;
+    VkShaderModule m_hGammaVS = VK_NULL_HANDLE, m_hGammaPS = VK_NULL_HANDLE;
+    VkSampler m_hGammaSamplerLinear = VK_NULL_HANDLE, m_hGammaSamplerNearest = VK_NULL_HANDLE;
+    void W_SetGammaRamp(const D3DGAMMARAMP* pRamp, bool bIdentity);
+    bool EnsureGammaPass();
+    void DestroyGammaPass();
     bool CreateSwapchain();
     void DestroySwapchain();
     bool CreateBackBuffer(std::string& error);
@@ -1149,7 +1185,10 @@ public:
     std::atomic<uint64_t> m_aExecutedApiFrame{0}, m_aCompletedApiFrame{0};
     std::atomic<int64_t> m_aLoaderLockWaitTicks{0};
     std::atomic<int64_t> m_aStagingWaitTicks{0}, m_aThrottleTicks{0};  // any thread: profiler only
+    std::atomic<int64_t> m_aProfShaderTicks{0};
+    std::atomic<uint32_t> m_aProfShadersCompiled{0};
     std::atomic<uint32_t> m_aStagingFlushes{0};
+    std::atomic<bool> m_bDestroying{false};
     CsChunk* CsGetChunk(size_t uiMin);
     void CsSubmit(CsChunk* c);
     void FlushChunk();

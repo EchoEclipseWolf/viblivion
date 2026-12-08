@@ -143,7 +143,8 @@ void EffectItem::Save()
         BS_ASSERT_LINE(pScriptEffectData, "C:\\Projects\\tes4\\TES Shared\\Magic\\EffectItem.cpp", 382);
         if (!pScriptEffectData)
             return;
-        ScriptEffectSaveData saved{};
+        ScriptEffectSaveData saved;
+        memset(&saved, 0, sizeof(saved));
         saved.iMagicSchool = pScriptEffectData->iMagicSchool;
         saved.iScriptID = TESForm::GetNumericIDForSave(pScriptEffectData->iScriptID);
         saved.iVisualsEffectID = pScriptEffectData->iVisualsEffectID;

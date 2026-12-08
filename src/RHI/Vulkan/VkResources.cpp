@@ -151,7 +151,11 @@ GpuImage* VulkanDevice::ResolveForRead(VkCommandBuffer hCmd, GpuImage& kImg)
         kInfo.mipLevels = kInfo.arrayLayers = 1;
         kInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         kInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-        kInfo.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VkFormatProperties kProps = {};
+        vkGetPhysicalDeviceFormatProperties(m_hPhysical, kImg.format, &kProps);
+        bool bSampled = (kProps.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
+        kInfo.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                      (bSampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0);
         VmaAllocationCreateInfo kAlloc = {};
         kAlloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
         if (vmaCreateImage(m_hAllocator, &kInfo, &kAlloc, &r.image, &r.alloc, 0) != VK_SUCCESS)
@@ -163,7 +167,11 @@ GpuImage* VulkanDevice::ResolveForRead(VkCommandBuffer hCmd, GpuImage& kImg)
         r.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
         r.width = kImg.width;
         r.height = kImg.height;
+        r.usage = kInfo.usage;
+        r.viewType = VK_IMAGE_VIEW_TYPE_2D;
         r.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        if (bSampled)
+            r.sampledView = CreateView(r, VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1, true, 0);
     }
     Transition(hCmd, kImg, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Transition(hCmd, r, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -660,7 +668,8 @@ void VulkanDevice::W_ReadbackSub(TexStorage& s, uint32_t uiSub, uint8_t* pDst, u
     const FormatInfo& f = *s.fmt;
     uint32_t w = s.LevelWidth(uiLevel), h = s.LevelHeight(uiLevel), d = s.LevelDepth(uiLevel);
     uint32_t uiRows = FormatRows(f, h);
-    uint32_t uiVkPitch = ((w + f.blockDim - 1) / f.blockDim) * f.vkBlockBytes;
+    uint32_t uiBlockBytes = (s.hasImage && s.img.format == VK_FORMAT_D16_UNORM_S8_UINT) ? 2u : f.vkBlockBytes;
+    uint32_t uiVkPitch = ((w + f.blockDim - 1) / f.blockDim) * uiBlockBytes;
     GpuBuffer kBuf;
     if (!CreateBuffer((VkDeviceSize)uiVkPitch * uiRows * d, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, kBuf))
         return;
@@ -682,7 +691,7 @@ void VulkanDevice::W_ReadbackSub(TexStorage& s, uint32_t uiSub, uint8_t* pDst, u
     Transition(hCmd, s.img, eOld);
     FlushAndWait();
     vmaInvalidateAllocation(m_hAllocator, kBuf.alloc, 0, VK_WHOLE_SIZE);
-    uint32_t uiBytes = std::min(uiPitch, FormatPitch(f, w));
+    uint32_t uiBytes = std::min(uiPitch, std::min(uiVkPitch, FormatPitch(f, w)));
     for (uint32_t z = 0; z < d; z++)
         for (uint32_t y = 0; y < uiRows; y++)
         {
@@ -1555,8 +1564,8 @@ HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSu
     if (!s)
         return D3DERR_INVALIDCALL;
     TexStorage& t = *s->m_pStorage;
-    VkFormat eVk = t.fmt->vk;
-    uint32_t uiBpp = t.fmt->vkBlockBytes;
+    VkFormat eVk = t.hasImage ? t.img.format : t.fmt->vk;
+    uint32_t uiBpp = (eVk == VK_FORMAT_D16_UNORM || eVk == VK_FORMAT_D16_UNORM_S8_UINT) ? 2u : t.fmt->vkBlockBytes;
     if (t.fmt->blockDim != 1 || t.fmt->conversion != FormatConversion::None)
         return E_NOTIMPL;
     uint32_t w = s->Width(), h = s->Height();
@@ -1597,10 +1606,19 @@ HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSu
         }
         case VK_FORMAT_R32_SFLOAT:
         case VK_FORMAT_D32_SFLOAT:
+        case VK_FORMAT_D32_SFLOAT_S8_UINT:
         {
             float f;
             memcpy(&f, p, 4);
             o[0] = o[1] = o[2] = To8(f);
+            break;
+        }
+        case VK_FORMAT_D16_UNORM:
+        case VK_FORMAT_D16_UNORM_S8_UINT:
+        {
+            uint16_t v;
+            memcpy(&v, p, 2);
+            o[0] = o[1] = o[2] = (uint8_t)(v >> 8);
             break;
         }
         case VK_FORMAT_D24_UNORM_S8_UINT:
@@ -1612,6 +1630,12 @@ HRESULT VulkanDevice::W_SaveSurfaceToFile(const char* pDestFile, Surface* pSrcSu
         }
         default:
             o[0] = o[1] = o[2] = p[0];
+        }
+        if (s == m_pBackBuffer && !m_bGammaIdentity)
+        {
+            o[0] = (uint8_t)((m_kGammaRamp.red[o[0]] * 255u + 32767u) / 65535u);
+            o[1] = (uint8_t)((m_kGammaRamp.green[o[1]] * 255u + 32767u) / 65535u);
+            o[2] = (uint8_t)((m_kGammaRamp.blue[o[2]] * 255u + 32767u) / 65535u);
         }
     }
     return WritePNG(pDestFile, w, h, kRGB.data()) ? D3D_OK : E_FAIL;
@@ -1687,7 +1711,10 @@ HRESULT VkBufferObj::LockImpl(UINT uiOffset, UINT uiSize, void** ppData, DWORD d
                     break;
                 }
             if (!m_kCurrent.buffer && !d->CreateBuffer(m_uiLength, m_eVkUsage, true, m_kCurrent))
+            {
+                m_aRetiredCount.store((uint32_t)m_kRetired.size(), std::memory_order_relaxed);
                 return D3DERR_OUTOFVIDEOMEMORY;
+            }
             if (m_kRetired.size() > 8)
             {
                 GpuBuffer kOld = m_kRetired.front().buf;
@@ -1695,6 +1722,7 @@ HRESULT VkBufferObj::LockImpl(UINT uiOffset, UINT uiSize, void** ppData, DWORD d
                 VmaAllocator hA = d->m_hAllocator;
                 d->DeferAnyThread([=]() { vmaDestroyBuffer(hA, kOld.buffer, kOld.alloc); });
             }
+            m_aRetiredCount.store((uint32_t)m_kRetired.size(), std::memory_order_relaxed);
             m_uiApiUseFrame = 0;
             // Draws recorded after this point use the new memory.
             GpuBuffer kNew = m_kCurrent;
@@ -1784,6 +1812,7 @@ void VkBufferObj::DestroyLocked()
             m_pDevice->DeferAnyThread([=]() { vmaDestroyBuffer(hA, k.buffer, k.alloc); });
         }
     m_kRetired.clear();
+    m_aRetiredCount.store(0, std::memory_order_relaxed);
     if (m_pShadow)
         m_pDevice->m_aShadowBytes -= m_uiLength;
     free(m_pShadow);
@@ -1993,18 +2022,19 @@ bool VulkanDevice::CompileModule(const std::string& glsl, bool bPixel, const cha
         {
             if (!count)
                 return;
-            d->m_kProf.shaderTicks += Ticks() - t0;
-            d->m_kProf.shadersCompiled++;
+            d->m_aProfShaderTicks.fetch_add(Ticks() - t0, std::memory_order_relaxed);
+            d->m_aProfShadersCompiled.fetch_add(1, std::memory_order_relaxed);
         }
     } kTimer = {this, tCompile, bCount};
     if (!m_kCompiler.Compile(glsl, bPixel, pName, kSpirv, kLog))
     {
-        static int s_iFails;
-        if (s_iFails++ < 20)
+        static std::atomic<int> s_iFails{0};
+        int nFail = s_iFails.fetch_add(1, std::memory_order_relaxed);
+        if (nFail < 20)
         {
             Log("Vulkan: shader compile failed (%s): %s", pName, kLog.c_str());
             char acPath[64];
-            sprintf(acPath, "VkShaderFail_%d.glsl", s_iFails);
+            sprintf(acPath, "VkShaderFail_%d.glsl", nFail + 1);
             FILE* f = fopen(acPath, "w");
             if (f)
             {
@@ -2052,19 +2082,21 @@ void VulkanDevice::BuildShader(ShaderModule& m, bool bCount)
 
 void VulkanDevice::QueueShader(ShaderModule& m)
 {
-    m.state = ShaderModule::kQueued;
+    std::unique_lock<std::mutex> kLock(m_kShaderJobMutex);
+    if (!m_bShaderJobsStop && !m_kShaderThreads.empty())
     {
-        std::lock_guard<std::mutex> kLock(m_kShaderJobMutex);
-        if (!m_kShaderThreads.empty())
-        {
-            m_kShaderJobs.push_back(&m);
-            m_kShaderJobCv.notify_one();
-            return;
-        }
+        m.state.store(ShaderModule::kQueued, std::memory_order_release);
+        m_kShaderJobs.push_back(&m);
+        kLock.unlock();
+        m_kShaderJobCv.notify_one();
+        return;
     }
-    m.state = ShaderModule::kBuilding;
+    m.state.store(ShaderModule::kBuilding, std::memory_order_release);
+    kLock.unlock();
     BuildShader(m, true);
-    m.state = ShaderModule::kReady;
+    kLock.lock();
+    m.state.store(ShaderModule::kReady, std::memory_order_release);
+    m_kShaderDoneCv.notify_all();
 }
 
 void VulkanDevice::WaitShader(ShaderModule& m, bool bCancel)
@@ -2072,19 +2104,26 @@ void VulkanDevice::WaitShader(ShaderModule& m, bool bCancel)
     if (m.state.load(std::memory_order_acquire) == ShaderModule::kReady)
         return;
     std::unique_lock<std::mutex> kLock(m_kShaderJobMutex);
-    if (m.state == ShaderModule::kQueued)
+    if (m.state.load(std::memory_order_acquire) == ShaderModule::kQueued)
     {
-        m_kShaderJobs.erase(std::find(m_kShaderJobs.begin(), m_kShaderJobs.end(), &m));
-        m.state = ShaderModule::kBuilding;
+        auto it = std::find(m_kShaderJobs.begin(), m_kShaderJobs.end(), &m);
+        if (it != m_kShaderJobs.end())
+            m_kShaderJobs.erase(it);
+        if (bCancel)
+        {
+            m.state.store(ShaderModule::kReady, std::memory_order_release);
+            m_kShaderDoneCv.notify_all();
+            return;
+        }
+        m.state.store(ShaderModule::kBuilding, std::memory_order_release);
         kLock.unlock();
-        if (!bCancel)
-            BuildShader(m, true);
+        BuildShader(m, true);
         kLock.lock();
         m.state.store(ShaderModule::kReady, std::memory_order_release);
         m_kShaderDoneCv.notify_all();
         return;
     }
-    m_kShaderDoneCv.wait(kLock, [&] { return m.state == ShaderModule::kReady; });
+    m_kShaderDoneCv.wait(kLock, [&] { return m.state.load(std::memory_order_acquire) == ShaderModule::kReady; });
 }
 
 void VulkanDevice::StartShaderWorkers()
@@ -2104,7 +2143,7 @@ void VulkanDevice::StartShaderWorkers()
                     return;
                 ShaderModule* m = m_kShaderJobs.front();
                 m_kShaderJobs.pop_front();
-                m->state = ShaderModule::kBuilding;
+                m->state.store(ShaderModule::kBuilding, std::memory_order_release);
                 kLock.unlock();
                 BuildShader(*m, false);
                 kLock.lock();
@@ -2119,8 +2158,15 @@ void VulkanDevice::StopShaderWorkers()
     {
         std::lock_guard<std::mutex> kLock(m_kShaderJobMutex);
         m_bShaderJobsStop = true;
+        while (!m_kShaderJobs.empty())
+        {
+            ShaderModule* m = m_kShaderJobs.front();
+            m_kShaderJobs.pop_front();
+            m->state.store(ShaderModule::kReady, std::memory_order_release);
+        }
     }
     m_kShaderJobCv.notify_all();
+    m_kShaderDoneCv.notify_all();
     for (std::thread& t : m_kShaderThreads)
         t.join();
     m_kShaderThreads.clear();
@@ -2139,7 +2185,10 @@ static HRESULT CreateDxsoShader(VulkanDevice* d, const DWORD* pFunction, bool bP
     d->AddRef();  // like D3D9 resources, shaders keep their device alive
     p->m_kCode.assign(pFunction, pFunction + n);
     p->m_kModule.code = &p->m_kCode;
+    p->m_kModule.owner = p;
+    p->m_kModule.ownerTryAddRef = [](Unknown* u) { return static_cast<T*>(u)->TryAddRef(); };
     p->m_kModule.pixel = bPixel;
+    d->Track(p);
     d->QueueShader(p->m_kModule);
     *pp = p;
     return D3D_OK;
@@ -2175,26 +2224,28 @@ static void DestroyModule(VulkanDevice* d, ShaderModule& m)
     m.module = VK_NULL_HANDLE;
 }
 
+template <class T>
+static void ShutdownShaderObj(T* s)
+{
+    if (VulkanDevice* d = s->m_pDevice)
+    {
+        d->Untrack(s);
+        d->WaitShader(s->m_kModule, true);
+        d->RegisterModule(s->m_kModule, false);
+        DestroyModule(d, s->m_kModule);
+        s->m_pDevice = nullptr;
+        d->Release();
+    }
+}
+
 VkVertexShaderObj::~VkVertexShaderObj()
 {
-    if (m_pDevice)
-    {
-        m_pDevice->WaitShader(m_kModule, true);
-        m_pDevice->RegisterModule(m_kModule, false);
-        DestroyModule(m_pDevice, m_kModule);
-        m_pDevice->Release();
-    }
+    ShutdownShaderObj(this);
 }
 
 VkPixelShaderObj::~VkPixelShaderObj()
 {
-    if (m_pDevice)
-    {
-        m_pDevice->WaitShader(m_kModule, true);
-        m_pDevice->RegisterModule(m_kModule, false);
-        DestroyModule(m_pDevice, m_kModule);
-        m_pDevice->Release();
-    }
+    ShutdownShaderObj(this);
 }
 
 HRESULT VkVertexShaderObj::GetFunction(void* pData, UINT* pSize)
@@ -2234,16 +2285,19 @@ DWORD VkQueryObj::GetDataSize()
 
 VkQueryObj::~VkQueryObj()
 {
-    if (m_pDevice && !m_kSlots.empty())
+    VulkanDevice* d = m_pDevice;
+    if (!d)
+        return;
+    d->Untrack(this);
+    if (!m_kSlots.empty())
     {
-        VulkanDevice* d = m_pDevice;
         std::vector<uint32_t> kSlots;
         kSlots.swap(m_kSlots);
         uint64_t uiSerial = m_uiLastSerial;
         d->Emit([d, kSlots, uiSerial]() mutable { d->ReleaseQuerySlots(kSlots, uiSerial); });
     }
-    if (m_pDevice)
-        m_pDevice->Release();
+    m_pDevice = nullptr;
+    d->Release();
 }
 
 HRESULT VkQueryObj::Issue(DWORD dwIssueFlags)
@@ -2387,30 +2441,68 @@ HRESULT VulkanDevice::CreateQuery(D3DQUERYTYPE Type, Query** pp)
     p->m_pDevice = this;
     AddRef();  // like D3D9 resources, queries keep their device alive (the renderer frees its last ones after the device)
     p->m_eType = Type;
+    Track(p);
     *pp = p;
     return D3D_OK;
+}
+
+template <class T>
+static void SwapErase(std::vector<T*>& kVec, T* p)
+{
+    auto it = std::find(kVec.begin(), kVec.end(), p);
+    if (it != kVec.end())
+    {
+        *it = kVec.back();
+        kVec.pop_back();
+    }
 }
 
 void VulkanDevice::Untrack(TexStorage* p)
 {
     std::lock_guard<std::mutex> kLock(m_kLiveMutex);
-    auto it = std::find(m_kLiveTex.begin(), m_kLiveTex.end(), p);
-    if (it != m_kLiveTex.end())
-    {
-        *it = m_kLiveTex.back();
-        m_kLiveTex.pop_back();
-    }
+    SwapErase(m_kLiveTex, p);
 }
 
 void VulkanDevice::Untrack(VkBufferObj* p)
 {
     std::lock_guard<std::mutex> kLock(m_kLiveMutex);
-    auto it = std::find(m_kLiveBuffers.begin(), m_kLiveBuffers.end(), p);
-    if (it != m_kLiveBuffers.end())
-    {
-        *it = m_kLiveBuffers.back();
-        m_kLiveBuffers.pop_back();
-    }
+    SwapErase(m_kLiveBuffers, p);
+}
+
+void VulkanDevice::Track(VkVertexShaderObj* p)
+{
+    std::lock_guard<std::mutex> kLock(m_kLiveMutex);
+    m_kLiveVShaders.push_back(p);
+}
+
+void VulkanDevice::Track(VkPixelShaderObj* p)
+{
+    std::lock_guard<std::mutex> kLock(m_kLiveMutex);
+    m_kLivePShaders.push_back(p);
+}
+
+void VulkanDevice::Track(VkQueryObj* p)
+{
+    std::lock_guard<std::mutex> kLock(m_kLiveMutex);
+    m_kLiveQueries.push_back(p);
+}
+
+void VulkanDevice::Untrack(VkVertexShaderObj* p)
+{
+    std::lock_guard<std::mutex> kLock(m_kLiveMutex);
+    SwapErase(m_kLiveVShaders, p);
+}
+
+void VulkanDevice::Untrack(VkPixelShaderObj* p)
+{
+    std::lock_guard<std::mutex> kLock(m_kLiveMutex);
+    SwapErase(m_kLivePShaders, p);
+}
+
+void VulkanDevice::Untrack(VkQueryObj* p)
+{
+    std::lock_guard<std::mutex> kLock(m_kLiveMutex);
+    SwapErase(m_kLiveQueries, p);
 }
 
 }  // namespace vk

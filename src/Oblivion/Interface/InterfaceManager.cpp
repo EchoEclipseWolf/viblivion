@@ -2950,6 +2950,16 @@ void InterfaceManager::PreIdleStuff()
     if (cMenuMode == 3 && !bLockMenuModeForFade)
     {
         pcontrols->ClearKeystrokes();
+#ifdef TES4_GAMEPAD_UI
+        // Clear newly-pressed gamepad edge bits so activating from gameplay (e.g. vampire Feed/Pickpocket)
+        // does not immediately click the default button on the opened menu's first frame.
+        for (SInt32 i = 0; i < Controls::NUM_BUTTONS; i++)
+        {
+            UInt32 uiState = pcontrols->GetPadButtonState(i);
+            if (uiState & 0x18)
+                pcontrols->SetButtonState(i, uiState & ~0x18);
+        }
+#endif
         this->cMenuMode = 5;
         pCursor->GetModel()->SetAppCulled(false);
         pCursor->Set(Tile::eVisible, 2.0f);
@@ -3206,7 +3216,6 @@ void InterfaceManager::Idle()
                     NiPoint3 dir;
                     NiPoint3 origin;
                     NiCamera* pCamera = Main::spWorldRoot->GetCamera();
-                    activatePick.SetIntersectType((NiPick::IntersectType)0);
                     pCamera->WindowPointToRay((SInt32)sRealCursorPos.x, (SInt32)sRealCursorPos.z, origin, dir);
                     if (activatePick.PickObjects(origin, dir, false) && activatePick.GetResults().m_pBase[0])
                     {
@@ -3649,9 +3658,24 @@ void InterfaceManager::Idle()
         AddToEnterStack(1);
         Interface::ShowMenus();
     }
-    else if ((pcontrols->GetUserAction(UACTN_MENUMODE, TF_PRESSED) || (idiscrete && idiscrete == ilastmenu)) && !pPlayer->GetControlsDisabled()
+    else if ((
+#ifdef TES4_GAMEPAD_UI
+            (pcontrols->cControlMap[0][UACTN_MENUMODE] != 0xFF
+                && pcontrols->GetMappedActionPerformed(DEVICE_KEYBOARD, pcontrols->cControlMap[0][UACTN_MENUMODE], TF_PRESSED))
+            || (pcontrols->cControlMap[1][UACTN_MENUMODE] != 0xFF
+                && pcontrols->GetMappedActionPerformed(DEVICE_MOUSE, pcontrols->cControlMap[1][UACTN_MENUMODE], TF_PRESSED))
+            || (!Interface::IsConsoleVisible() && !GamepadUI::KeyboardOpen() && pcontrols->IsPadInUse()
+                && (pcontrols->GetPadButtonState(11) & 0x18) == 0x18)
+#else
+            pcontrols->GetUserAction(UACTN_MENUMODE, TF_PRESSED)
+#endif
+            || (idiscrete && idiscrete == ilastmenu)) && !pPlayer->GetControlsDisabled()
         && TileIsAcceptingEvents(0) && cMenuMode == 2 && PopFromEnterStack(1, false) >= 0)
     {
+#ifdef TES4_GAMEPAD_UI
+        if (pcontrols->IsPadInUse())
+            pcontrols->ClearMenuButton(Interface::eButtonB);
+#endif
         if (appMain->GetAudioManager())
         {
             TESGameSoundHandle* pSound = appMain->GetAudioManager()->GetSoundHandleByEditorName("UIInventoryClose", 0x121, true);

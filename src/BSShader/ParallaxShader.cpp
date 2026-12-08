@@ -2592,6 +2592,9 @@ void BSBatchRenderer::RenderShadowLightPassList(BSTPersistentList<NiTPointerAllo
         if (*puiCurrent != 2)
         {
             *puiCurrent = 2;
+#ifdef TES4_FPS_UNLOCK
+            NiD3DRenderState::TouchStage(1);
+#endif
             ((rhi::Device*)pRenderState->m_pkD3DDevice)->SetSamplerState(D3DSAMP_ADDRESSU, (D3DSAMPLERSTATETYPE)7, 2);
         }
     }
