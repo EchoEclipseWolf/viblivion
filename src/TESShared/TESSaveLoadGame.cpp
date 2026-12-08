@@ -895,6 +895,14 @@ extern SettingT<GameSettingCollection> sQuickSaving;
 
 void (Error)(const char* format, ...);
 
+// Major 1 introduced the expanded plugin map. Major 2 uses that same map and
+// moves the Regions block before the global data so its extent can be checked
+// before changing the current game. Its uint32 count precedes 8-byte pairs
+// of FormID and timestamp, both little-endian. Direct FormIDs use the
+// plugin map, avoiding a linear numeric-ID array search for every region.
+static constexpr UInt8 ExpandedPluginsSaveVersion = 1;
+static constexpr UInt8 ExtendedRegionSaveVersion = 2;
+
 struct TESSaveLoadGame::SavedGlobals
 {
     struct Entry { UInt32 formID; float value; };
@@ -913,6 +921,34 @@ struct TESSaveLoadGame::SavedGlobals
             regionWeather.push_back({region ? region->GetFormID() : 0u, region ? region->GetLastWeatherUpdate() : 0.0f});
         }
         return count;
+    }
+
+    bool HasExtendedRegionWeather() const
+    {
+        return regionWeather.size() > TESRegion::LegacyMaxSavedWeatherRegions;
+    }
+
+    bool ReadExtendedRegionWeather(BSFile* file, uint64_t tableStart)
+    {
+        UInt32 count;
+        if (tableStart > file->GetFileSize() || uint64_t(file->Tell()) + sizeof(count) > tableStart ||
+            file->NiBinaryStream::Read(&count, sizeof(count)) != sizeof(count))
+            return false;
+#ifdef XENON
+        NiEndian::Swap32((char*)&count, 1);
+#endif
+        if (count > TESRegion::MaxSavedWeatherRegions ||
+            uint64_t(file->Tell()) + uint64_t(count) * sizeof(TESRegion::SavedWeather) > tableStart)
+            return false;
+
+        regionWeather.resize(count);
+        const UInt32 bytes = count * sizeof(TESRegion::SavedWeather);
+        if (bytes && file->NiBinaryStream::Read(regionWeather.data(), bytes) != bytes)
+            return false;
+#ifdef XENON
+        NiEndian::Swap32((char*)regionWeather.data(), bytes / sizeof(UInt32));
+#endif
+        return true;
     }
 
     static bool FitsInFile(BSFile* file, UInt32 fileStart, UInt32 numericIDOffset)
@@ -1014,7 +1050,7 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
         m_pSaveLoadStats = new SaveStats();
     ResetVersions();
     m_cCurrentVersion = SAVE_GAME_VERSION;
-    SaveHeader(pNewFile, apFileName);
+    SaveHeader(pNewFile, apFileName, globals.HasExtendedRegionWeather() ? ExtendedRegionSaveVersion : ExpandedPluginsSaveVersion);
     SavePluginList(pNewFile);
 
     UInt32 iseekBackOffset = 0;
@@ -1459,6 +1495,8 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     PluginSaveMap nextPlugins;
     UInt32 inumericIDArrayOffset = 0;
     UInt32 iformCount = 0;
+    SavedGlobals weather;
+    const bool extendedRegions = m_cMajorVersion == ExtendedRegionSaveVersion;
     bool valid = LoadPluginList(pNewFile, nextPlugins);
     if (valid)
     {
@@ -1470,7 +1508,10 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
             EndianConvert(&inumericIDArrayOffset, 4, 4);
             EndianConvert(&iformCount, 4, 4);
 #endif
-            valid = SavedGlobals::FitsInFile(pNewFile, m_iFileStartPosition, inumericIDArrayOffset);
+            if (extendedRegions)
+                valid = weather.ReadExtendedRegionWeather(pNewFile, uint64_t(m_iFileStartPosition) + inumericIDArrayOffset);
+            if (valid)
+                valid = SavedGlobals::FitsInFile(pNewFile, m_iFileStartPosition, inumericIDArrayOffset);
         }
         if (!valid)
             DisplayCorruptSaveGameMessage(pNewFile);
@@ -1508,7 +1549,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     LoadNumericIDArrays(pNewFile);
     pNewFile->Seek(iseekBackOffset, NiFile::ms_iSeekSet);
     pDataHandler->SetMasterFileLargeBuffer(0xFFFFFFFE);
-    LoadGlobalData(pNewFile);
+    LoadGlobalData(pNewFile, extendedRegions ? &weather : nullptr);
     pDataHandler->SetMasterFileLargeBuffer(0xFFFFFFFF);
 
     FormAndFlags* pplayerFormAndFlags = 0;
@@ -5681,7 +5722,7 @@ bool TESSaveLoadGame::LoadPluginList(BSFile* apFile, PluginSaveMap& next)
     }
     bool valid = next.Read([&](void* data, UInt32 size) {
         return apFile->NiBinaryStream::Read(data, size) == size;
-    }, m_cMajorVersion == 1 ? PluginSaveMap::Extended : PluginSaveMap::OriginalESS,
+    }, m_cMajorVersion == 0 ? PluginSaveMap::OriginalESS : PluginSaveMap::Extended,
     [&](const char* name) -> UInt32 {
         auto file = loaded.find(name);
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214
@@ -6266,10 +6307,10 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
     LoadBuffer(apFile, &isize, 4);
 #endif
     UInt8 ucMajor = m_cMajorVersion;
-    if (ucMajor > 1 || (abFullLoad && m_cMinorVersion != SAVE_GAME_VERSION && m_cMinorVersion < 0x13))
+    if (ucMajor > ExtendedRegionSaveVersion || (abFullLoad && m_cMinorVersion != SAVE_GAME_VERSION && m_cMinorVersion < 0x13))
     {
         sprintf(pmessage, "Save game version is %i.%02i and current version is %i.%02i, so errors may occur.  Continue trying to load?",
-            ucMajor, m_cMinorVersion, 0, SAVE_GAME_VERSION);
+            ucMajor, m_cMinorVersion, ExtendedRegionSaveVersion, SAVE_GAME_VERSION);
         pSaveLoadGame->SetBusy(true);
         UInt8 iresult = Interface::CreateModalMessageMenu(pmessage, 1, sYes.uValue.str, sNo.uValue.str, 0);
         pSaveLoadGame->SetBusy(false);
@@ -6832,11 +6873,11 @@ NiPixelData* TakeSaveGameScreenShot(UInt32* apHeight, UInt32* apWidth);
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00464AB0 XB1.2.1 0x82187620 PC1.2 0x00464AE0 PC1.1 0x0045FC10 PC1.0 0x0045FBB0 XB1.0 ?.
 // <Modified from original>
-void TESSaveLoadGame::SaveHeader(BSFile* apFile, const char* apFileName)
+void TESSaveLoadGame::SaveHeader(BSFile* apFile, const char* apFileName, UInt8 majorVersion)
 {
     ResetVersions();
     m_cCurrentVersion = SAVE_GAME_VERSION;
-    m_cMajorVersion = 1;
+    m_cMajorVersion = majorVersion;
     WriteFile(apFile, (void*)"TES4SAVEGAME", 12);
     WriteFile(apFile, &m_cMajorVersion, 1);
     WriteFile(apFile, &m_cMinorVersion, 1);
@@ -7216,6 +7257,21 @@ void TESSaveLoadGame::InitForms(NiTLargeArray<FormAndFlags*>* apInitArray, FormA
 // FUNCTION PC1.2.1 0x00462280 XB1.2.1 0x821790D8 PC1.2 0x004622C0 PC1.1 0x0045C3B0 PC1.0 0x0045C350 XB1.0 ?.
 void TESSaveLoadGame::SaveGlobalData(BSFile* apFile, SavedGlobals& globals)
 {
+    if (globals.HasExtendedRegionWeather())
+    {
+        UInt32 count = static_cast<UInt32>(globals.regionWeather.size());
+        const UInt32 bytes = count * sizeof(TESRegion::SavedWeather);
+#ifdef XENON
+        WriteFileEndian(apFile, &count, sizeof(count), sizeof(UInt32));
+        WriteFileEndian(apFile, globals.regionWeather.data(), bytes, sizeof(UInt32));
+#else
+        WriteFile(apFile, &count, sizeof(count));
+        WriteFile(apFile, globals.regionWeather.data(), bytes);
+#endif
+        if (m_pSaveLoadStats)
+            m_pSaveLoadStats->AddExtraStat(sizeof(count) + bytes, "Regions");
+    }
+
     UInt16 isize;
     UInt32 inextID = pDataHandler->GetNextFormID();
 #ifdef XENON
@@ -7276,8 +7332,11 @@ void TESSaveLoadGame::SaveGlobalData(BSFile* apFile, SavedGlobals& globals)
     SAVE_GLOBAL_SECTION(apFile, QuickKeysMenu::GetSaveSize(), QuickKeysMenu::SaveGame(), "Quick Keys")
     SAVE_GLOBAL_SECTION(apFile, HUDReticle::GetSaveSize(), HUDReticle::SaveGame(), "HUD Reticle")
     SAVE_GLOBAL_SECTION(apFile, Interface::GetSaveSize(), Interface::SaveGame(), "Interface")
-    const UInt16 regionCount = static_cast<UInt16>(globals.regionWeather.size());
-    SAVE_GLOBAL_SECTION(apFile, TESRegion::GetSaveSize(regionCount), TESRegion::SaveGame(globals.regionWeather.data(), regionCount), "Regions")
+    if (!globals.HasExtendedRegionWeather())
+    {
+        const UInt16 regionCount = static_cast<UInt16>(globals.regionWeather.size());
+        SAVE_GLOBAL_SECTION(apFile, TESRegion::GetSaveSize(regionCount), TESRegion::SaveGame(globals.regionWeather.data(), regionCount), "Regions")
+    }
 }
 
 // Number of cell test saves so far.
@@ -7408,7 +7467,7 @@ extern SettingT<INISettingCollection> bEnableBorderRegion;
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00462B20 XB1.2.1 0x82179878 PC1.2 0x00462B60 PC1.1 0x0045CC10 PC1.0 0x0045CBB0 XB1.0 ?.
 // <Modified from original>
-void TESSaveLoadGame::LoadGlobalData(BSFile* apFile)
+void TESSaveLoadGame::LoadGlobalData(BSFile* apFile, const SavedGlobals* extendedWeather)
 {
     SetLoadingGlobalData(true);
     SpectatorEventsRunning.RemoveAllSpectatorEvents();
@@ -7633,7 +7692,17 @@ void TESSaveLoadGame::LoadGlobalData(BSFile* apFile)
         HUDReticle::Revert();
     if (pSaveLoadGame->m_cCurrentVersion >= 0x53)
         LOAD_GLOBAL_BLOCK("Interface", Interface::LoadGame());
-    if (pSaveLoadGame->m_cCurrentVersion >= 0x79)
+    if (extendedWeather)
+    {
+        for (const auto& weather : extendedWeather->regionWeather)
+            TESRegion::RestoreWeather({ConvertNumericID(weather.regionID), weather.lastUpdate});
+        if (m_pSaveLoadStats)
+        {
+            const UInt32 count = static_cast<UInt32>(extendedWeather->regionWeather.size());
+            m_pSaveLoadStats->AddExtraStat(sizeof(count) + count * sizeof(TESRegion::SavedWeather), "Regions");
+        }
+    }
+    else if (pSaveLoadGame->m_cCurrentVersion >= 0x79)
         LOAD_GLOBAL_BLOCK("Regions", TESRegion::LoadGame());
     SetLoadingGlobalData(false);
 }
