@@ -275,8 +275,13 @@ void TESRegion::LoadGame()
         float flastWeatherUpdate = 0.0f;
         pSaveLoadGame->LoadNumericID(&iregionID, 4);
         pSaveLoadGame->LoadGameData(&flastWeatherUpdate, 4);
-        TESRegion* pregion = dynamic_cast<TESRegion*>(TESForm::GetFormByNumericID(iregionID));
-        if (pregion)
-            pregion->fLastWeatherUpdate = flastWeatherUpdate;
+        RestoreWeather({iregionID, flastWeatherUpdate});
     }
+}
+
+void TESRegion::RestoreWeather(const SavedWeather& weather)
+{
+    TESRegion* region = dynamic_cast<TESRegion*>(TESForm::GetFormByNumericID(weather.regionID));
+    if (region)
+        region->fLastWeatherUpdate = weather.lastUpdate;
 }

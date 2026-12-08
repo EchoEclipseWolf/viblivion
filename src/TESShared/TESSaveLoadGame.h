@@ -1442,7 +1442,7 @@ public:
 private:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00464AB0 XB1.2.1 0x82187620 PC1.2 0x00464AE0 PC1.1 0x0045FC10 PC1.0 0x0045FBB0 XB1.0 ?.
-    void SaveHeader(BSFile* apFile, const char* apFileName);
+    void SaveHeader(BSFile* apFile, const char* apFileName, UInt8 majorVersion);
 public:
     // Writes a buffer to the save file, or only counts it when sizing.
 private:
@@ -1537,7 +1537,7 @@ private:
     void LoadNumericIDArrays(BSFile* apFile);
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00462B20 XB1.2.1 0x82179878 PC1.2 0x00462B60 PC1.1 0x0045CC10 PC1.0 0x0045CBB0 XB1.0 ?.
-    void LoadGlobalData(BSFile* apFile);
+    void LoadGlobalData(BSFile* apFile, const SavedGlobals* extendedWeather);
 public:
     // Remaps a form ID read from the save.
     // Name & args src: OR PDB.
