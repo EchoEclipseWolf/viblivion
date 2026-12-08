@@ -4456,6 +4456,10 @@ TES::~TES()
 	delete[] pExteriorBuffer;
 	listLastLoadedExteriors.RemoveAll();
 	TESWaterSystem::ClearWaterRoot();
+#if !defined(XENON) && OBLIVION_VERSION >= OBLIVION_1_2_0214
+	// PurgeMovingSounds can queue scene nodes that still own Havok constraints.
+	NiObjectGarbage::ClearAll();
+#endif
 	KillHavokSystem();
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 change: the distant model texture lists and fade node data are freed.
 	TESBoundObject::DeleteDistantModelTextureLists();
