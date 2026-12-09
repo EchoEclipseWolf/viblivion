@@ -91,7 +91,26 @@ A navigation page contains `points[slot]` with `position`, `preferred` and `disa
 
 Call the drawing API from `onFrame`. A group disappears after a frame in which its package omits it. On world unload the host releases all groups. Geometry is depth-tested in the game scene. A key can be any exact nonnegative integer up to `2^53 - 1`. A group can contain up to 262,144 vertices. Each package can retain up to 2,048 groups and 1,048,576 vertices. The viewer builds at most six 256-slot pages per frame when entering a new area.
 
+## World-space weather and effect handlers
+
+[World-space Snow](examples/world-snow) and [Fire Meteors](examples/fire-meteors) both register for `weather.snow`. Copy either or both package directories into `native-mods/` beside a game build with the effects services. F11 → Mods can disable or reload each package. On the Fire Meteors page, **0 Yield** uses meteors only when no regular replacement is enabled, **1 Override** gives meteors priority 50 over snow's 10, and **2 Play together** runs the meteor handler after the selected snow handler. Disabling both restores the game's precipitation. Texture files for these examples come from Oblivion.
+
+Declare `viblivion.effects@1.0` and `viblivion.scene-particles@1.0` in the manifest. Register once at initialization. Each effect pass resolves enabled packages independently for each named slot. The weather source emits `weather.snow`, `weather.rain` and `weather.precipitation` (other precipitation models). When two transitioning weather records feed the same slot, their densities combine into one callback. Luau and native packages can emit their own named slots from a frame callback and use the same priority rules.
+
+| Luau call | Behavior |
+| --- | --- |
+| `effects.emit(localId, anchor, worldId, dt[, intensity])` | Drives a package-defined slot from `onFrame`. A package named `my.mod` emitting `embers` drives `my.mod:embers`. Any package can register or query that slot. Emit up to 32 distinct slots per frame. Omit a slot to release its visuals. |
+| `effects.register(slot, priority, mode, handler)` | Registers one handler per package for a slot. Highest signed integer priority wins among `"replace"` registrations, then among `"fallback"` when there is no regular replacement. Equal priority uses the alphabetically first package ID. |
+| `effects.winner(slot[, omitSelf])` | Returns the enabled base provider's package ID, or nil for the built-in effect. Pass true to find the provider underneath your own replacement. Initialization sees packages already active at that point. Use a fallback registration to yield regardless of load order. |
+| `effects.configure(slot, priority, mode)` | Changes an existing registration from `onFrame`. All enabled `"append"` handlers run after the selected base in descending priority, then alphabetical ID. Without a base replacement they layer over the game's visual. |
+| `particles.sprite(texture, position, radius, rgb[, opacity, u0, v0, u1, v1])` | Submits a textured, depth-tested world-space billboard in the current effect callback. Use a Data-relative `textures/...` path with forward slashes, a Luau vector, radius in game units, 24-bit RGB and opacity from 0 to 1. Optional UV bounds select a rectangle within a texture atlas and default to the full texture. Submissions for one texture share a mesh. Returns true on acceptance. |
+| `particles.cast(from, to)` | Returns the first collision position along the segment under the engine's dropping-pick filter, or nil. Both endpoints are world-space vectors. |
+
+A handler receives `slot`, `worldId`, `anchor` (player or ridden mount position), `dt` (seconds), `intensity` (0–1) and `restarted`. Initialize local simulation state when restarted or when the world changes. Each invocation can submit 4,096 sprites across 16 textures and make 128 segment queries. Omitted sprites disappear. The host releases scene geometry when an effect ends, loses its slot, or its package is disabled or reloaded. The Luau package controls particle positions, lifetimes, spawning and hit responses. The examples' bursts are visual.
+
 ## Suspending a package
+
+Use `suspend = unload` for a Luau package that should release its VM on disable. Its F11 settings stay available. Enabling reads the package source again and initializes a fresh VM, including edits made while disabled. A failed enable keeps the package off so the author can fix it and retry. A failed Reload on an active package keeps the working instance. If the package requests deferred cleanup, unloading waits for that cleanup. Both weather examples use this lifecycle.
 
 Add `suspend = callbacks` to the manifest when all gameplay work runs through host callbacks. F11 can stop and resume them immediately while retaining the VM and its settings. Disabling clears queued mod-page button presses and releases retained geometry. A disabled package initializes its registrations at startup and can be enabled in that session.
 

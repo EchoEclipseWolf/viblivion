@@ -164,6 +164,11 @@ void bindDisplay(lua_State* L)
     if (s.navigation) expose(VIB_NAVIGATION_SERVICE_ID, nav);
     if (s.navEdit) expose(VIB_NAVIGATION_EDIT_SERVICE_ID, edit);
     if (s.worldDraw) expose(VIB_WORLD_DRAW_SERVICE_ID, draw);
+    const luaL_Reg effects[] = {{"register", addEffectHandler}, {"configure", changeEffect}, {"winner", winnerOfEffect},
+                                 {"emit", emitEffectSlot}, {nullptr, nullptr}};
+    const luaL_Reg particles[] = {{"sprite", effectSprite}, {"cast", effectCast}, {nullptr, nullptr}};
+    if (s.effects) expose(VIB_EFFECTS_SERVICE_ID, effects);
+    if (s.particles) expose(VIB_SCENE_PARTICLES_SERVICE_ID, particles);
     if (s.activity) expose(VIB_ACTIVITY_SERVICE_ID, activity);
     if (s.details) expose(VIB_ACTOR_DETAILS_SERVICE_ID, details);
     if (s.overlay) expose(VIB_OVERLAY_SERVICE_ID, overlay);

@@ -14,6 +14,7 @@
 #include "../../../sdk/native/include/viblivion_world.h"
 #include "../../../sdk/native/include/viblivion_navigation.h"
 #include "../../../sdk/native/include/viblivion_world_draw.h"
+#include "../../../sdk/native/include/viblivion_effects.h"
 #include "Luau/Compiler.h"
 #include "lua.h"
 #include "lualib.h"
@@ -69,6 +70,9 @@ struct Instance {
     const VibNavigationService* navigation = nullptr;
     const VibNavigationEditService* navEdit = nullptr;
     const VibWorldDrawService* worldDraw = nullptr;
+    const VibEffectsService* effects = nullptr;
+    const VibSceneParticlesService* particles = nullptr;
+    std::map<std::string, int> effectRefs;
     const VibShortcutService* shortcuts = nullptr;
     const VibWorldService* world;
     const VibGameplayService* gameplay;
@@ -464,9 +468,9 @@ void pushModule(lua_State* L, const std::string& key)
     }
 }
 
-#include "Display.inl"
-
 bool run(Instance&, lua_CFunction, void*, std::chrono::milliseconds);
+#include "Effects.inl"
+#include "Display.inl"
 const char* const actionNames[] = {"BeforeCast", "OnCast", "AfterCast", "BeforeDamage", "OnDamage", "AfterDamage",
     "BeforeDeath", "OnDeath", "AfterDeath", "BeforeConsume", "OnConsume", "AfterConsume",
     "BeforePickup", "OnPickup", "AfterPickup", "OnSpellCostCalculation",
@@ -605,6 +609,8 @@ int requireModule(lua_State* L)
         (name == VIB_NAVIGATION_SERVICE_ID && instance(L).navigation) ||
         (name == VIB_NAVIGATION_EDIT_SERVICE_ID && instance(L).navEdit) ||
         (name == VIB_WORLD_DRAW_SERVICE_ID && instance(L).worldDraw) ||
+        (name == VIB_EFFECTS_SERVICE_ID && instance(L).effects) ||
+        (name == VIB_SCENE_PARTICLES_SERVICE_ID && instance(L).particles) ||
         (name == VIB_SHORTCUTS_SERVICE_ID && instance(L).shortcuts) ||
         (name == VIB_WORLD_SERVICE_ID && instance(L).world) || (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay) || (name == VIB_SETTINGS_SERVICE_ID && instance(L).settings)) {
         lua_getfield(L, LUA_REGISTRYINDEX, name.c_str());
@@ -838,6 +844,10 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
             VIB_NAVIGATION_EDIT_SERVICE_ID, 1, 0, sizeof(VibNavigationEditService)));
         s->worldDraw = static_cast<const VibWorldDrawService*>(host->import_service(host->context,
             VIB_WORLD_DRAW_SERVICE_ID, 1, 0, sizeof(VibWorldDrawService)));
+        s->effects = static_cast<const VibEffectsService*>(host->import_service(host->context,
+            VIB_EFFECTS_SERVICE_ID, 1, 0, sizeof(VibEffectsService)));
+        s->particles = static_cast<const VibSceneParticlesService*>(host->import_service(host->context,
+            VIB_SCENE_PARTICLES_SERVICE_ID, 1, 0, sizeof(VibSceneParticlesService)));
         s->overlay = static_cast<const VibOverlayService*>(host->import_service(host->context,
             VIB_OVERLAY_SERVICE_ID, 1, 0, sizeof(VibOverlayService)));
         s->shortcuts = static_cast<const VibShortcutService*>(host->import_service(host->context,

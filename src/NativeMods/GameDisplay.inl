@@ -67,6 +67,7 @@ static bool ShortcutPressed(uint32_t chord)
 }
 #include "GameNavigation.inl"
 #include "GameWorldDraw.inl"
+#include "GameSceneParticles.inl"
 #include "OBSE/Commands_PathGrid.h"
 static const NativeMods::DisplayHooks gameDisplay{{InspectActor, ActorAnchor},
                                                   ProjectPoint,
@@ -74,7 +75,7 @@ static const NativeMods::DisplayHooks gameDisplay{{InspectActor, ActorAnchor},
                                                   settingsui::SubmitPanel,
                                                   ShortcutPressed,
                                                   ScanNavigation, BuildWorldGeometry,
-                                                  DropWorldGeometry, SetAttachedPathEdge};
+                                                  DropSceneObject, SetAttachedPathEdge, UpdateSceneSprites, CastSceneSegment};
 static auto* displayHooks = &gameDisplay;
 #else
 static const NativeMods::DisplayHooks* displayHooks = nullptr;

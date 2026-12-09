@@ -17,5 +17,9 @@ build/macos-deps/
 /.idea/
 /.codex/
 /build/
-/toolchain/tests/
+/toolchain/tests/*
+!/toolchain/tests/native-mods/
+/toolchain/tests/native-mods/*
+!/toolchain/tests/native-mods/weather_effects.cpp
+!/toolchain/tests/native-mods/weather_effects.py
 /.worktrees/

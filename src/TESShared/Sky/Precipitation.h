@@ -29,7 +29,7 @@ private:
     // Builds the precipitation geometry from a model.
     // Name src: OR PDB. Args src: FNV PDB.
     // FUNCTION PC1.2.1 0x0053F1F0 XB1.2.1 0x82291B98 PC1.2 0x0053F260 PC1.1 0x00533A20 PC1.0 0x00534030 XB1.0 ?.
-    void Load(const char* apFilename);
+    void Load(const char* apFilename, const class TESWeather* weather = 0);
     // Builds the precipitation geometry of one particle system (0x53DA20, not recovered).
     // Name src: OR PDB. Args src: FNV PDB.
     // FUNCTION PC1.2.1 0x0053DA20 XB1.2.1 0x822926B8 PC1.2 0x0053DA90 PC1.1 0x00532340 PC1.0 0x005328F0 XB1.0 ?.
@@ -50,6 +50,10 @@ protected:
     class NiNode* pParent;          // 0C Name src: inferred. Name src: OR PDB
     float fBirthRate;                    // 10. Name src: OR PDB
     const TESModel* pQueuedModel;                  // 14. Name src: OR PDB
+#ifdef TES4_PTR64
+    const char* currentEffect = nullptr;
+    const char* lastEffect = nullptr;
+#endif
 };
 
 #endif

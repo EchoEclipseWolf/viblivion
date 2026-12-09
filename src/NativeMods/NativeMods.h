@@ -2,6 +2,7 @@
 #include "../../sdk/native/include/viblivion_actor_details.h"
 #include "../../sdk/native/include/viblivion_overlay.h"
 #include "../../sdk/native/include/viblivion_world_draw.h"
+#include "../../sdk/native/include/viblivion_effects.h"
 #include <cstddef>
 #include <vector>
 #include "../../sdk/native/include/viblivion_world.h"
@@ -20,6 +21,8 @@ struct DisplayHooks {
     void* (*buildGeometry)(const std::vector<VibDrawVertex>& lines, const std::vector<VibDrawVertex>& triangles) = nullptr;
     void (*dropGeometry)(void*) = nullptr;
     int (*setPathEdge)(uint32_t, uint32_t, uint32_t, uint32_t, bool) = nullptr;
+    void* (*updateSprites)(void* previous, const char* texture, const std::vector<VibSceneSprite>& sprites) = nullptr;
+    bool (*castSegment)(VibEffectPoint, VibEffectPoint, VibEffectPoint&) = nullptr;
 };
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);
@@ -74,6 +77,11 @@ struct ScriptCommandField {
 #if defined(TES4_PTR64)
 bool HasScriptCommands(const char* packageId);
 bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCommandField* fields, size_t count, double& result);
+struct EffectInput { const char* slot; float intensity; };
+bool HasEffectHandlers();
+// The return mask identifies engine inputs replaced during this pass (up to 32).
+uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffectFrame& frame);
+void ClearEffectVisuals();
 void Start(Log log, LookupForm lookup, ReadActor readActor, ScanActors scan = nullptr,
            ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr, const DisplayHooks* display = nullptr,
            const RecordHooks* records = nullptr);

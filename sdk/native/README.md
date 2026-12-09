@@ -89,6 +89,10 @@ Declare `requires_service = viblivion.records@1.0`. On the game thread, `list` e
 
 Edits are absolute and owned by the package. The last enabled package in activation order wins independently for each field. Clearing the edit, disabling a live modifier or reloading it reveals the next layer or the current winning ESM/ESP value. The host publishes edits after activation, on F11 apply and at a frame boundary for changes made during play. A read before publication sees the last published state. The game serializes the underlying data. Runtime-created FF forms are outside this API. Enumerating a record type scans the loaded form table, so keep the IDs for repeated access. [Native and Luau regression](../../toolchain/tests/native-mods/editable.cpp)
 
+## Registering world effects
+
+Native packages can register handlers for the same named effect slots as Luau packages. Import `viblivion.effects@1.0` for registration, queries and priority changes, and `viblivion.scene-particles@1.0` for billboard submissions and world collision segments. Each registration uses the package's host context. A successful callback returns nonzero. The host owns submitted geometry. [C ABI](include/viblivion_effects.h) · [Composition rules and runnable examples](../luau/README.md#world-space-weather-and-effect-handlers)
+
 ## Supplying game assets
 
 Put files below your package's `assets/` directory using their paths relative to Oblivion's Data directory. For example, `native-mods/my-icons/assets/textures/menus/icons/clutter/IconGold.dds` supplies the gold icon at the standard menu resolution. Oblivion can also request icons from `menus50` or `menus80` depending on display size. Supply those variants when applicable.

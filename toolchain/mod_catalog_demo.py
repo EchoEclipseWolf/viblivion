@@ -65,8 +65,12 @@ def generate(out, repo=DEFAULT_REPO, strength_banner=None, grid_banner=None):
         stable["banner"] = dev["banner"] = "art/strength-banner.png"
     if grid_banner:
         grid["banner"] = probe["banner"] = "art/grid-banner.png"
-    save_json(out / "main/catalog.json", {"schema": 1, "sources": [{"repo": repo, "ref": "main", "ids": [stable["id"], grid["id"]]}]})
-    save_json(out / "main/mod-source.json", {"schema": 1, "mods": [stable, grid]})
+    weather = [package(out, name) for name in ("world-snow", "fire-meteors")]
+    for effect in weather:
+        effect["category"] = "Visual"
+    community = [stable, grid, *weather]
+    save_json(out / "main/catalog.json", {"schema": 1, "sources": [{"repo": repo, "ref": "main", "ids": [mod["id"] for mod in community]}]})
+    save_json(out / "main/mod-source.json", {"schema": 1, "mods": community})
     save_json(out / "dev/mod-source.json", {"schema": 1, "mods": [dev, probe]})
     return stable, grid, dev, probe
 

@@ -19,6 +19,8 @@ add_test(NAME luau_menuque COMMAND luau_menuque "${root}/sdk/luau/examples/menuq
 add_subdirectory("${root}/src/NativeMods/Catalog" mod-catalog)
 add_executable(mod_probe probe.cpp editable.cpp mod_page.cpp diagnostics.cpp framework_reload.cpp actor_query_perf.cpp live_controls.cpp catalog_live.cpp asset_overrides.cpp "${root}/src/NativeMods/NativeMods.cpp")
 target_compile_features(mod_probe PRIVATE cxx_std_17)
+target_sources(mod_probe PRIVATE weather_effects.cpp)
+add_test(NAME weather_effects COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/weather_effects.py" "$<TARGET_FILE:mod_probe>")
 target_compile_definitions(mod_probe PRIVATE TES4_PTR64)
 target_include_directories(mod_probe PRIVATE "${root}/src")
 target_link_libraries(mod_probe PRIVATE VibLuau VibCatalog ${CMAKE_DL_LIBS})

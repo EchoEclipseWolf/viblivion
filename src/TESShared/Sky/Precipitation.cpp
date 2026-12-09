@@ -230,6 +230,10 @@
 #include "BSShader/PrecipitationShader.h"
 #include "BSHavok/bhkUtilFunctions.h"
 #include "TESShared/GlobalFunc.h"
+#ifdef TES4_PTR64
+#include "NativeMods/NativeMods.h"
+#include "Oblivion/AI/Creature.h"
+#endif
 
 // FUNCTION PC1.2.1 0x0053D520 XB1.2.1 ? PC1.2 0x0053D590 PC1.1 0x00531FA0 PC1.0 0x00532550 XB1.0 ?.
 Precipitation::Precipitation()
@@ -284,6 +288,9 @@ void Precipitation::Load(const TESModel* apPrecipNIF)
 // FUNCTION PC1.2.1 0x0053D6C0 XB1.2.1 0x822925F0 PC1.2 0x0053D730 PC1.1 0x00532140 PC1.0 0x005326F0 XB1.0 ?.
 void Precipitation::FlushAll()
 {
+#ifdef TES4_PTR64
+    NativeMods::ClearEffectVisuals();
+#endif
     if (spLastPrecipRoot)
     {
         pParent->DetachChild(this->spLastPrecipRoot);
@@ -757,12 +764,15 @@ NiGeometry* Precipitation::CreateShaderGeometry(NiParticleSystem* apParticleSyst
 
 // Name src: OR PDB. Args src: FNV PDB.
 // FUNCTION PC1.2.1 0x0053F1F0 XB1.2.1 0x82291B98 PC1.2 0x0053F260 PC1.1 0x00533A20 PC1.0 0x00534030 XB1.0 ?.
-void Precipitation::Load(const char* apFilename)
+void Precipitation::Load(const char* apFilename, const TESWeather* weather)
 {
     if (spCurrentPrecipRoot)
     {
         pParent->DetachChild(this->spCurrentPrecipRoot);
         spLastPrecipRoot = spCurrentPrecipRoot;
+#ifdef TES4_PTR64
+        lastEffect = currentEffect;
+#endif
         this->spLastPrecipRoot->SetName("Last Precip Root");
         pParent->AttachChild(spLastPrecipRoot, true);
         spCurrentPrecipRoot = 0;
@@ -773,6 +783,10 @@ void Precipitation::Load(const char* apFilename)
     if (!pModel)
         return;
     bool bSnow = !_stricmp(apFilename, "Sky\\Snow.NIF");
+#ifdef TES4_PTR64
+    currentEffect = (bSnow || (weather && weather->IsSnow())) ? "weather.snow" :
+        (weather && weather->IsRain()) ? "weather.rain" : "weather.precipitation";
+#endif
     pModel->UpdateDownwardPass(0.0f, false);
     spCurrentPrecipRoot = new NiNode(0);
     fBirthRate = 0.0f;
@@ -837,13 +851,13 @@ void Precipitation::Update(float afSecondsPassed)
             spCurrentPrecipRoot = 0;
         }
         if (pSky->GetLastWeather())
-            Load(pSky->GetLastWeather()->GetPrecipNIF()->GetModel());
+            Load(pTransition->GetPrecipNIF()->GetModel(), pTransition);
         if (pSky->GetCurrentWeather())
-            Load(pSky->GetCurrentWeather()->GetPrecipNIF()->GetModel());
+            Load(pCurrent->GetPrecipNIF()->GetModel(), pCurrent);
     }
     else if (pQueuedModel)
     {
-        TESModel* pModel = &pCurrent->precipNIF;
+        TESModel* pModel = pCurrent ? &pCurrent->precipNIF : 0;
         if (pModel && ((TESModel*)this->pQueuedModel)->cModel.Length() == pModel->cModel.Length()
             && !_stricmp(((TESModel*)this->pQueuedModel)->GetModel(), pModel->GetModel()))
         {
@@ -851,7 +865,7 @@ void Precipitation::Update(float afSecondsPassed)
             if (pModelLoader->FindModel(pcPath))
             {
                 this->pQueuedModel = 0;
-                Load(pcPath);
+                Load(pcPath, pCurrent);
                 pModelLoader->ReleaseFile(pcPath);
             }
         }
@@ -869,6 +883,9 @@ void Precipitation::Update(float afSecondsPassed)
         spLastPrecipRoot = 0;
     }
     fBirthRate = 0.0f;
+#ifdef TES4_PTR64
+    NativeMods::EffectInput inputs[2] = {{currentEffect, 0}, {lastEffect, 0}};
+#endif
     if (spCurrentPrecipRoot || spLastPrecipRoot)
     {
         g_fPrecipitationTimer += afSecondsPassed;
@@ -890,6 +907,9 @@ void Precipitation::Update(float afSecondsPassed)
                 fDensity = (fPercent - fBegin) / (1.0 - fBegin);
 #else
                 fDensity = (fPercent - fBegin) / (1.0f - fBegin);
+#endif
+#ifdef TES4_PTR64
+            inputs[0].intensity = fDensity;
 #endif
             for (UInt32 i = 0; ; )
             {
@@ -923,6 +943,9 @@ void Precipitation::Update(float afSecondsPassed)
             float fDensity = 0.0f;
             if (fPercent < fEnd)
                 fDensity = 1.0f - fPercent / fEnd;
+#ifdef TES4_PTR64
+            inputs[1].intensity = fDensity;
+#endif
             for (UInt32 i = 0; ; )
             {
                 NiAVObject* pChild = spLastPrecipRoot->m_kChildren.m_usSize <= i ? 0 : spLastPrecipRoot->m_kChildren.m_pBase[i].m_pObject;
@@ -951,20 +974,24 @@ void Precipitation::Update(float afSecondsPassed)
             }
         }
     }
-    if (spCurrentPrecipRoot)
-    {
-        if (bHide)
-            spCurrentPrecipRoot->SetAppCulled(true);
-        else
-            spCurrentPrecipRoot->SetAppCulled(false);
+    unsigned replaced = 0;
+#ifdef TES4_PTR64
+    if (NativeMods::HasEffectHandlers()) {
+        if (!bHide && !pSaveLoadGame->GetLoading() && pPlayer && pPlayer->GetParentCell()) {
+            TESObjectREFR* anchor = pPlayer;
+            if (pPlayer->GetSitSleepState() == SIT_SLEEP_IS_SITTING) {
+                if (auto* mount = pPlayer->GetHorse()) anchor = mount;
+            }
+            const auto& pos = anchor->GetLocationOnReference();
+            auto* space = pPlayer->GetWorldSpace();
+            VibEffectFrame frame{{pos.x, pos.y, pos.z}, space ? space->GetFormID() : pPlayer->GetParentCell()->GetFormID(),
+                                 afSecondsPassed, 0, 0};
+            replaced = NativeMods::RunEffectPass(inputs, 2, frame);
+        } else NativeMods::ClearEffectVisuals();
     }
-    if (spLastPrecipRoot)
-    {
-        if (bHide)
-            spLastPrecipRoot->SetAppCulled(true);
-        else
-            spLastPrecipRoot->SetAppCulled(false);
-    }
+#endif
+    if (spCurrentPrecipRoot) spCurrentPrecipRoot->SetAppCulled(bHide || (replaced & 1));
+    if (spLastPrecipRoot) spLastPrecipRoot->SetAppCulled(bHide || (replaced & 2));
 }
 
 class NiAVObject;

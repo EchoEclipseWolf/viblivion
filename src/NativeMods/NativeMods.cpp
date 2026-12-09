@@ -156,6 +156,7 @@ struct NativeLibrary {
 };
 
 struct ActionSubscription { VibActionCallback call; void* user; };
+struct EffectHandler { int32_t priority; unsigned mode; VibEffectCallback call; void* user; };
 struct ModPage {
     std::vector<MenuOption> rows;
     std::map<std::string, size_t> indices;
@@ -183,6 +184,7 @@ struct RegisteredSetting : MenuOption {
     }
 };
 struct Package {
+    std::map<std::string, EffectHandler> effects;
     RecordLayer records;
     ModPage page;
     std::map<ServiceKey, FrameworkMethods> methods;
@@ -195,6 +197,7 @@ struct Package {
     bool managed = false;
     std::unique_ptr<NativeLibrary> library;
     bool modifierOnly = false, assetsOnly = false, suspendCallbacks = false, enabled = true;
+    bool unloadOnDisable = false;
     bool liveToggle() const { return assetsOnly || modifierOnly || suspendCallbacks; }
     bool running() const { return state == State::Active && (enabled || !liveToggle()); }
     std::map<std::string, std::string> assets;
@@ -226,7 +229,7 @@ std::map<std::string, std::map<std::string, std::string>> textPreferences;
 std::map<std::string, Package> packages;
 std::vector<Package*> listeners, frameListeners, activationOrder;
 // Only disabled packages waiting to undo a world edit enter this list.
-std::set<const Package*> pendingCleanup;
+std::set<Package*, std::less<>> pendingCleanup;
 // A key polled before Enable may still be owed to another package this frame.
 std::map<const Package*, std::bitset<2048>> keysBeforeEnable;
 std::chrono::steady_clock::time_point nextCleanup;
@@ -563,8 +566,9 @@ bool readManifest(Package& p, std::string& error)
                 p.assetsOnly = true;
                 continue;
             }
-            if (key == "suspend" && !p.suspendCallbacks && value == "callbacks") {
+            if (key == "suspend" && !p.suspendCallbacks && (value == "callbacks" || value == "unload")) {
                 p.suspendCallbacks = true;
+                p.unloadOnDisable = value == "unload";
                 continue;
             }
             if (key == "live" && !p.modifierOnly && !p.managed && value == "framework") {
@@ -607,6 +611,9 @@ bool readManifest(Package& p, std::string& error)
         return false;
     }
     if (file.bad() || p.id.empty() || !hasVersion) { error = "mod.ini needs a readable id and version"; return false; }
+    if (p.unloadOnDisable && p.runtimeImport.first != "viblivion.luau") {
+        error = "suspend=unload requires the Luau runtime"; return false;
+    }
     if (p.suspendCallbacks && (p.modifierOnly || p.assetsOnly || !p.exports.empty() ||
         (!p.runtimeImport.first.empty() && p.runtimeImport.first != "viblivion.luau"))) {
         error = "suspend=callbacks requires a native or Luau package without service exports"; return false;
@@ -769,6 +776,7 @@ int VIB_MOD_CALL nearby(const VibNearbyQuery* query, VibActorView* out)
 }
 
 #include "WorldDraw.inl"
+#include "Effects.inl"
 
 int VIB_MOD_CALL setPathEdge(uint32_t cell, uint32_t point, uint32_t other, uint32_t target, int enabled)
 {
@@ -917,12 +925,28 @@ void reject(Package& p, const std::string& reason)
     p.page = {};
     p.methods.clear();
     p.actions.clear();
+    if (!p.effects.empty()) effectChainsDirty = true;
+    p.effects.clear();
     p.instance.reset();
     p.options.clear();
     p.settings.clear();
     p.state = State::Rejected;
     p.services.clear();
     report(p.id, reason);
+}
+
+// Preserve the F11 controls while releasing all references into this package's VM.
+void unloadSuspendedScript(Package& p)
+{
+    if (!p.suspendCallbacks || !p.unloadOnDisable || !p.instance) return;
+    for (auto& [key, option] : p.settings) {
+        option.value = option.current();
+        option.access = nullptr;
+        option.user = nullptr;
+    }
+    p.actions.clear();
+    p.effects.clear();
+    p.instance.reset();
 }
 
 void activate(Package& p)
@@ -972,6 +996,7 @@ void activate(Package& p)
     }
     else if ((p.callbacks.on_event || p.instance) && std::find(listeners.begin(), listeners.end(), &p) == listeners.end()) listeners.push_back(&p);
     report(p.id, (p.running() ? "active " : "initialized while disabled ") + p.version.text());
+    if (!p.enabled) unloadSuspendedScript(p);
 }
 
 int VIB_MOD_CALL subscribeAction(void* owner, uint32_t hook, VibActionCallback call, void* user)
@@ -983,6 +1008,7 @@ int VIB_MOD_CALL subscribeAction(void* owner, uint32_t hook, VibActionCallback c
 
 void updateFrameListeners()
 {
+    rebuildEffectChains();
     unsigned mask = 0;
     for (auto& chain : actionListeners) chain.clear();
     for (auto* p : activationOrder) {
@@ -1039,6 +1065,7 @@ struct Registration {
     ModPage page;
     decltype(Package::methods) methods;
     decltype(Package::actions) actions;
+    decltype(Package::effects) effects;
     decltype(Package::options) options;
     decltype(Package::settings) settings;
     decltype(Package::config) config;
@@ -1050,6 +1077,7 @@ struct Registration {
         std::swap(page, p.page);
         methods.swap(p.methods);
         actions.swap(p.actions);
+        effects.swap(p.effects);
         options.swap(p.options); settings.swap(p.settings); config.swap(p.config);
         services.swap(p.services); library.swap(p.library); std::swap(callbacks, p.callbacks);
     }
@@ -1089,6 +1117,7 @@ bool reloadFramework(Package& root, std::set<std::string>& reloaded)
     for (size_t i = old.size(); i > 0; --i) old[i - 1].retire(*group[i - 1]);
     for (auto* member : group) {
         releaseGeometry(member);
+        releaseEffectMeshes(member);
         reloaded.insert(member->id);
         scanAssets(*member);
         report(member->id, "reloaded with framework " + root.id);
@@ -1126,6 +1155,7 @@ void retryCleanup(bool worldChanged)
         if (!worldChanged && result == CleanupResult::Retry) { ++it; continue; }
         if (result == CleanupResult::Failed) report(p.id, "disable cleanup failed");
         else report(p.id, worldChanged ? "discarded cleanup from previous world" : "disable cleanup finished");
+        unloadSuspendedScript(p);
         it = pendingCleanup.erase(it);
     }
 }
@@ -1144,6 +1174,7 @@ bool reload(Package& p)
     ModPage oldPage;
     std::swap(oldPage, p.page);
     auto actions = std::move(p.actions);
+    auto effects = std::move(p.effects);
     auto library = std::move(p.library);
     auto options = std::move(p.options);
     auto settings = std::move(p.settings);
@@ -1156,12 +1187,14 @@ bool reload(Package& p)
     activate(p);
     if (p.state == State::Active) {
         releaseGeometry(&p);
+        releaseEffectMeshes(&p);
         report(p.id, "reloaded");
         return true;
     }
     p.records = std::move(oldRecords);
     p.page = std::move(oldPage);
     p.actions = std::move(actions);
+    p.effects = std::move(effects);
     p.library = std::move(library);
     p.options = std::move(options);
     p.settings = std::move(settings);
@@ -1335,7 +1368,8 @@ Replacement replaceDownload(Package& current, const Package& next)
         !next.exports.empty() || !current.packageDeps.empty() || !next.packageDeps.empty() ||
         current.imports != next.imports || current.runtimeImport != next.runtimeImport ||
         current.assetsOnly != next.assetsOnly || current.modifierOnly != next.modifierOnly ||
-        current.managed != next.managed || current.suspendCallbacks != next.suspendCallbacks)
+        current.managed != next.managed || current.suspendCallbacks != next.suspendCallbacks ||
+        current.unloadOnDisable != next.unloadOnDisable)
         return Replacement::Restart;
     for (const auto* p : activationOrder)
         if (p->requiredProviders.count(current.id) || p->optionalProviders.count(current.id)) return Replacement::Restart;
@@ -1522,7 +1556,13 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     provide(VIB_LUAU_BINDINGS_SERVICE_ID, bindings);
     static const VibActivityService activity{sampleActivity};
     provide(VIB_ACTIVITY_SERVICE_ID, activity);
+    static const VibEffectsService effects{addEffect, configureEffect, effectWinner, emitEffect};
+    provide(VIB_EFFECTS_SERVICE_ID, effects);
     if (display) {
+        if (display->updateSprites && display->castSegment && display->dropGeometry) {
+            static const VibSceneParticlesService particles{submitSprite, castSegment};
+            provide(VIB_SCENE_PARTICLES_SERVICE_ID, particles);
+        }
         static const VibShortcutService shortcuts{registerShortcut, shortcutPressed};
         static const VibOverlayService overlay{project, submitPanel};
         static const VibActorDetailsService details{inspectActor,actorAnchor};
@@ -1859,6 +1899,7 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
                 refresh |= targets;
                 if (!row.enabled) {
                     releaseGeometry(&p);
+                    releaseEffectMeshes(&p);
                     p.page.presses.clear();
                     navigation.nextFrame();
                     auto result = cleanUpScript(p);
@@ -1868,8 +1909,17 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
                     } else if (result == CleanupResult::Failed) {
                         report(p.id, "disable cleanup failed");
                     }
+                    if (result != CleanupResult::Retry) unloadSuspendedScript(p);
                 } else {
                     pendingCleanup.erase(&p);
+                    if (p.unloadOnDisable && !p.instance) {
+                        p.enabled = true;
+                        if (!reload(p)) {
+                            p.enabled = false;
+                            report(p.id, "enable failed; fix the package and enable again");
+                            continue;
+                        }
+                    }
                     if (pendingKeys.any()) keysBeforeEnable[&p] = pendingKeys;
                 }
             }
@@ -1948,7 +1998,7 @@ bool SetLiveEnabled(const std::string& id, bool enabled, unsigned& refresh)
     row.id = id;
     row.enabled = enabled;
     refresh = ApplyMenu({row}, preferMods);
-    return true;
+    return it->second.enabled == enabled;
 }
 
 bool HasActions(unsigned first, unsigned last)
@@ -2009,12 +2059,50 @@ void PollShortcuts()
 
 void InvalidateActorViews()
 {
+    sweepEffectVisuals(true, true);
+    ClearEffectVisuals();
     sweepGeometry(true);
     navigation.clear();
     pendingKeys.reset();
     actorQueries.invalidate();
     resetActivity();
     if (display) display->clear();
+}
+
+void ClearEffectVisuals()
+{
+    sweepEffectVisuals(false, true);
+}
+
+bool HasEffectHandlers() { return !effectChains.empty() || !effectMeshes.empty() || effectChainsDirty; }
+
+uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffectFrame& context)
+{
+    if (std::this_thread::get_id() != mainThread || inEvent || count > 32) return 0;
+    if (effectChainsDirty) rebuildEffectChains();
+    if (effectChains.empty() && effectMeshes.empty()) return 0;
+    inEvent = true;
+    uint32_t processed = 0, replaced = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!inputs[i].slot || (processed & (1u << i))) continue;
+        auto chain = effectChains.find(inputs[i].slot);
+        if (chain == effectChains.end()) continue;
+        auto frame = context;
+        frame.intensity = 0;
+        uint32_t mask = 0;
+        for (unsigned j = i; j < count; ++j) {
+            if (!inputs[j].slot || std::strcmp(inputs[i].slot, inputs[j].slot)) continue;
+            mask |= 1u << j;
+            frame.intensity += inputs[j].intensity;
+        }
+        processed |= mask;
+        if (!(frame.intensity > 0)) continue;
+        frame.intensity = (std::min)(frame.intensity, 1.f);
+        if (drawEffect(chain->second, inputs[i].slot, frame, nullptr)) replaced |= mask;
+    }
+    inEvent = false;
+    sweepEffectVisuals(false, false);
+    return replaced;
 }
 
 void Frame(bool worldReady)
@@ -2029,6 +2117,8 @@ void Frame(bool worldReady)
     navigationUsed = false;
     navigation.nextFrame();
     if (!worldReady || frameListeners.empty()) {
+        if (!worldReady) ClearEffectVisuals();
+        sweepEffectVisuals(true, true);
         keysBeforeEnable.clear();
         sweepGeometry(true);
         navigation.clear();
@@ -2044,6 +2134,7 @@ void Frame(bool worldReady)
         ActivityScope measure(p->instance ? VIB_ACTIVITY_LUAU : VIB_ACTIVITY_NATIVE,
                               p, 0, p->id.c_str());
         drawingPackage = p;
+        ownerEmissions = 0;
         if (p->callbacks.on_frame) p->callbacks.on_frame();
         else if (p->instance && !LuauFrame(p->instance.get()))
             reject(*p, "script frame callback disabled for this session");
@@ -2051,8 +2142,16 @@ void Frame(bool worldReady)
         drawingPackage = nullptr;
         builder.open = false;
     }
-    inEvent = outer;
     inFrame = false;
+    if (effectChainsDirty) rebuildEffectChains();
+    for (const auto& [slot, emission] : emissions) {
+        auto it = effectChains.find(slot);
+        if (it != effectChains.end() && emission.source->running() && emission.frame.intensity > 0)
+            drawEffect(it->second, slot.c_str(), emission.frame, emission.source);
+    }
+    emissions.clear();
+    sweepEffectVisuals(true, false);
+    inEvent = outer;
     keysBeforeEnable.clear();
     sweepGeometry(false);
     if (!navigationUsed) navigation.clear();

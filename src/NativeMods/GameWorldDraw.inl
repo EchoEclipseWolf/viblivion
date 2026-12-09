@@ -47,9 +47,9 @@ static void* BuildWorldGeometry(const std::vector<VibDrawVertex>& lines, const s
     return group;
 }
 
-static void DropWorldGeometry(void* handle)
+static void DropSceneObject(void* object)
 {
-    auto* group = static_cast<NiNode*>(handle);
-    if (auto* parent = group->GetParent()) parent->DetachChild(group);
-    group->DecRefCount();
+    auto* av = static_cast<NiAVObject*>(object);
+    if (auto* parent = av->GetParent()) parent->DetachChild(av);
+    av->DecRefCount();
 }
