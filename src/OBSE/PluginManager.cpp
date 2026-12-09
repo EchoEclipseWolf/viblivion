@@ -7,6 +7,7 @@
 #include "OBSE/StringVar.h"
 #include "OBSE/ArrayVar.h"
 #include "OBSE/FunctionScripts.h"
+#include "OBSE/LuauActorValues.h"
 #include "OBSE/Utilities.h"
 
 #if defined(_WIN64) && (defined(_M_X64) || defined(__x86_64__))
@@ -97,8 +98,6 @@ PluginManager::~PluginManager()
 	// The serialization registry lives in a different translation unit and
 	// may already be gone. The bridge state above this object is still alive.
 	LegacyGuest::StopWorker();
-#else
-	DeInit();
 #endif
 }
 
@@ -151,7 +150,21 @@ void PluginManager::DeInit(void)
 	LegacyGuest::GuestUnregisterAAV();
 	LegacyGuest::StopWorker();
 #endif
+	LuauActorValues::Reset();
 	m_plugins.clear();
+}
+
+void PluginManager::LoadLuauActorValues()
+{
+	if (GetInfoByName("AddActorValues") || GetInfoFromBase(LuauActorValues::opcodeBase) || !LuauActorValues::CanRegister()) return;
+	LoadedPlugin plugin{};
+	plugin.info = {PluginInfo::kInfoVersion, "AddActorValues", LuauActorValues::version};
+	m_plugins.push_back(plugin);
+	s_currentLoadingPlugin = &m_plugins.back();
+	s_currentPluginHandle = static_cast<PluginHandle>(m_plugins.size());
+	LuauActorValues::Register(g_OBSEInterface);
+	s_currentLoadingPlugin = nullptr;
+	_MESSAGE("loaded AddActorValues Luau command adapter at %04X", LuauActorValues::opcodeBase);
 }
 
 UInt32 PluginManager::GetNumPlugins(void)

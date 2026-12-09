@@ -29,6 +29,9 @@ namespace OBSEHooks
     // Main::OnIdle, once a frame: temp string/array cleanup, deferred tasks, events.
     void OnFrame();
 
+    // Queries an installed actor-value provider for a non-vanilla code.
+    bool ReadCustomActorValue(Actor* actor, UInt32 code, bool calculatedBase, double& value);
+
     // ScriptCompiler::GetFunctionDef and GetFunction: OBSE's table (script functions and commands from 0x1400).
     SCRIPT_FUNCTION* GetFunctionDef(UInt32 auiOpcode);
     SCRIPT_FUNCTION* GetFunctionByName(const char* apName);

@@ -198,7 +198,7 @@ EXTRA_TLS_INLINE void BaseExtraList::SetLastExtra(BaseExtraList* apList, BSExtra
 // FUNCTION PC1.2.1 0x00422F00 XB1.2.1 ? PC1.2 0x00422D10 PC1.1 0x0041FC20 PC1.0 0x0041FD90 XB1.0 ?.
 BaseExtraList::~BaseExtraList()
 {
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
     NativeMods::ForgetStack(this);
 #endif
     RemoveAll(true);

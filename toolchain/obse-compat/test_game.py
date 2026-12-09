@@ -1,8 +1,11 @@
-"""Exercise the guest DLL in a disposable Windows x64 game installation."""
+"""Exercise the guest DLL or Luau AAV addon in a disposable game installation."""
 
 import argparse
+import hashlib
+import math
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -40,7 +43,7 @@ def stage_game(game, binary, save, stage):
         source = binary.parent / name
         if source.is_dir() and source.resolve() != (game / name).resolve():
             shutil.copytree(source, stage / name, dirs_exist_ok=True)
-    shutil.copy2(binary, stage / "Oblivion.exe")
+    shutil.copy2(binary, stage / ("Oblivion.exe" if os.name == "nt" else "Oblivion64"))
     (stage / "Saves").mkdir()
     shutil.copy2(save, stage / "Saves/GuestInput.ess")
     if save.with_suffix(".obse").is_file():
@@ -49,12 +52,12 @@ def stage_game(game, binary, save, stage):
 
 
 def run_game(stage, base_ini, name, dll, save, script_body, markers, write_save=None,
-             declarations="", later_commands=(), quit_after=8):
+             declarations="", later_commands=(), quit_after=8, save_after=3):
     script = f"scn GuestRegression\nfloat value\n{declarations}\nbegin gamemode\n{script_body}\nend\n"
     (stage / "guest-check.txt").write_text(script, encoding="ascii")
     commands = "1:RunScriptFile guest-check.txt"
     if write_save:
-        commands += ";3:save " + write_save
+        commands += f";{save_after}:save {write_save}"
     for seconds, command in later_commands:
         commands += f";{seconds}:{command}"
     settings = {"bUseMyGamesDirectory": "0", "sLocalSavePath": "Saves\\",
@@ -67,13 +70,20 @@ def run_game(stage, base_ini, name, dll, save, script_body, markers, write_save=
         ini = set_key(ini, "General", key, value)
     ini = set_key(ini, "Display", "bFull Screen", "0")
     (stage / "Oblivion.ini").write_bytes(ini.encode("latin1"))
-    env = dict(os.environ, TES4_ALLOW_MULTI="1", VIBLIVION_OBSE_GUEST_PYTHON=sys.executable,
-               VIBLIVION_OBSE_GUEST_WORKER=str(HERE / "worker.py"), VIBLIVION_OBSE_GUEST_DLL=str(dll))
-    startup = subprocess.STARTUPINFO()
-    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    startup.wShowWindow = subprocess.SW_HIDE
-    subprocess.run([str(stage / "Oblivion.exe")], cwd=stage, env=env, startupinfo=startup,
-                   check=True, timeout=150)
+    env = dict(os.environ, TES4_ALLOW_MULTI="1", TES4_USER_DIR=str(stage))
+    for key in ("PYTHON", "WORKER", "DLL"):
+        env.pop("VIBLIVION_OBSE_GUEST_" + key, None)
+    if dll:
+        env.update(VIBLIVION_OBSE_GUEST_PYTHON=sys.executable, VIBLIVION_OBSE_GUEST_WORKER=str(HERE / "worker.py"),
+                   VIBLIVION_OBSE_GUEST_DLL=str(dll))
+    startup = None
+    binary = "Oblivion64"
+    if os.name == "nt":
+        binary = "Oblivion.exe"
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+    subprocess.run([str(stage / binary)], cwd=stage, env=env, startupinfo=startup, check=True, timeout=240)
     if not (stage / "Harness.log").is_file():
         raise RuntimeError(f"No Harness.log in {stage}. Check for another running game instance.")
     trace = (stage / "Harness.log").read_text(errors="replace")
@@ -85,6 +95,7 @@ def run_game(stage, base_ini, name, dll, save, script_body, markers, write_save=
         if marker not in trace:
             raise RuntimeError(f"Missing {marker!r}. See {stage / (name + '-Harness.log')}")
         print(marker, flush=True)
+    return trace
 
 
 def aav_chunk(data):
@@ -143,7 +154,9 @@ def check_archive(stage, ini, dll):
 
 def check_example(stage, ini, dll, example):
     name = "AddActorValues_example.esp"
-    shutil.copy2(example, stage / "Data" / name)
+    installed = stage / "Data" / name
+    original_hash = hashlib.sha256(example.read_bytes()).hexdigest()
+    shutil.copy2(example, installed)
     with (stage / "Plugins.txt").open("a", encoding="ascii") as plugins:
         plugins.write(f"\n{name}\n")
     # Suppress the example quest's introductory popup so the game clock keeps
@@ -159,9 +172,47 @@ PrintToConsole "DEMO-TOKEN %.0f" value
 if demoSpell
     player.Cast demoSpell player
 endif'''
-    run_game(stage, ini, "aav-example", dll, "GuestInput", cast, ["DEMO-SPELL 1", "DEMO-TOKEN 1"],
-             write_save="DemoActive", declarations="ref demoQuest\nref demoSpell\nref demoToken",
-             later_commands=[(18, "save DemoExpired")], quit_after=20)
+    if not dll:
+        cast = f'''set dynamicToken to GetFormFromMod "{name}" "000805"
+set value to player.ModAVModF dynamicToken "max" 20
+PrintToConsole "AAV-DYNAMIC %.2f" value
+set value to player.GetAVC 19
+set value to value + player.GetAVC 30
+set value to value + player.GetAVC 12
+PrintToConsole "AAV-EXPECTED-BASE %.2f" value
+''' + cast
+    # The harness clock is wall time. Allow the effect to run its full game
+    # duration on a software Vulkan driver before taking the second save.
+    expiry = 65 if os.name != "nt" else 18
+    trace = run_game(stage, ini, "aav-example", dll, "GuestInput", cast, ["DEMO-SPELL 1", "DEMO-TOKEN 1"],
+             write_save="DemoActive", declarations="ref demoQuest\nref demoSpell\nref demoToken\nref dynamicToken",
+             later_commands=[(expiry, "save DemoExpired")], quit_after=expiry+3,
+             save_after=5 if os.name != "nt" else 3)
+    if not dll:
+        def number(pattern, output):
+            match = re.search(pattern + r"([-+]?\d+(?:\.\d+)?)", output)
+            if not match:
+                raise AssertionError(f"Missing {pattern!r} in game output")
+            return float(match[1])
+
+        baseline = number("AAV-EXPECTED-BASE ", trace)
+        active = number(r"AAV Fortify Static Test AV: Fortifying for '[^']*' to a value of ", trace)
+        restored = number(r"AAV Fortify Static Test AV: Restoring for '[^']*' to a value of ", trace)
+        if (baseline <= 0 or not math.isclose(active, baseline + 100, abs_tol=.01)
+                or not math.isclose(restored, baseline, abs_tol=.01) or number("AAV-DYNAMIC ", trace) != 20):
+            raise AssertionError(f"Calculated base {baseline}, fortify {active}, restore {restored}")
+        reload_trace = run_game(stage, ini, "aav-luau-reload", None, "DemoActive",
+                                'set value to player.GetAVModC 256 "max"\nPrintToConsole "AAV-SAVED-MAX %.2f" value\n'
+                                'set value to player.GetAVCurrentC 256\nPrintToConsole "AAV-SAVED-CURRENT %.2f" value\n'
+                                f'set dynamicToken to GetFormFromMod "{name}" "000805"\n'
+                                'set value to player.GetAVCurrentF dynamicToken\nPrintToConsole "AAV-DYNAMIC-RELOAD %.2f" value',
+                                ["AAV-SAVED-MAX 100.00", "AAV-DYNAMIC-RELOAD 20.00"], declarations="ref dynamicToken")
+        if not math.isclose(number("AAV-SAVED-CURRENT ", reload_trace), active, abs_tol=.01):
+            raise AssertionError("Fresh process did not reproduce the spell's calculated value")
+        if hashlib.sha256(installed.read_bytes()).hexdigest() != original_hash:
+            raise AssertionError("The installed example ESP changed")
+        print(f"ESP SHA-256 {original_hash}. Base {baseline}, fortified {active}, restored {restored}.", flush=True)
+        return
     active = aav_records(stage / "Saves/DemoActive.obse")
     expired = aav_records(stage / "Saves/DemoExpired.obse")
     pcav = int.from_bytes(b"PCAV", "big")
@@ -179,11 +230,19 @@ def main():
     parser.add_argument("stage", type=Path, help="new output directory")
     parser.add_argument("--aav", type=Path, help="also test a save/relaunch using the original DLL")
     parser.add_argument("--example", type=Path, help="also cast the example ESP's static fortify spell")
+    parser.add_argument("--luau", action="store_true", help="test the Luau addon with the unchanged --example ESP")
     args = parser.parse_args()
-    if args.example and not args.aav:
-        parser.error("--example requires --aav")
+    if args.luau and (args.aav or not args.example):
+        parser.error("--luau requires --example and a DLL-free test")
+    if args.example and not (args.aav or args.luau):
+        parser.error("--example requires --aav or --luau")
     stage = args.stage.resolve()
     ini = stage_game(args.game, args.binary.resolve(), args.save, stage)
+    if args.luau:
+        package = HERE.parents[1] / "sdk/luau/examples/add-actor-values"
+        shutil.copytree(package, stage / "native-mods/add-actor-values")
+        check_example(stage, ini, None, args.example)
+        return
     fixture = build_fixture(stage)
     run_game(stage, ini, "fixture", fixture, "GuestInput",
              'set value to ReadFixtureValue\nPrintToConsole "GUEST-SCALAR %.2f" value',

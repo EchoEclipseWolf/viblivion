@@ -172,9 +172,25 @@ namespace
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0056AD60 XB1.2.1 0x822C46D8 PC1.2 0x0056ACE0 PC1.1 0x0055E240 PC1.0 0x0055E890 XB1.0 ?.
+#ifdef TES4_OBSE
+// AAV stores a dynamic token as a file-relative FormID in an integer AV parameter.
+static bool HasActorValueCode(const FUNCTION_DATA& fn)
+{
+    return fn.iFunction == FUNCTION_GET_ACTOR_VALUE - START_OF_FUNCTION_SECTION ||
+           fn.iFunction == FUNCTION_GET_BASE_ACTOR_VALUE - START_OF_FUNCTION_SECTION;
+}
+#endif
+
 void TESConditionItem::Save()
 {
     CONDITION_ITEM_DATA saveData = Data;
+#ifdef TES4_OBSE
+    UInt32 code = (UInt32)(uintptr_t)saveData.FunctionData.pParam[0];
+    if (HasActorValueCode(saveData.FunctionData) && code >= 0x800) {
+        if (auto* form = TESForm::GetFormByNumericID(code))
+            saveData.FunctionData.pParam[0] = (void*)(uintptr_t)form->GetFormIDForSave();
+    }
+#endif
     SInt32 iparamcount = TESParameters::GetParamCount(Data.FunctionData.iFunction);
     for (SInt32 i = 0; i < iparamcount; i++)
     {
@@ -217,6 +233,13 @@ void TESConditionItem::Load(TESFile* apFile)
         apFile->GetChunkData(&Data, 0x18);
 #endif
         Data.bOldVariableData = bOldVariableData;
+#ifdef TES4_OBSE
+        UInt32 code = (UInt32)(uintptr_t)Data.FunctionData.pParam[0];
+        if (HasActorValueCode(Data.FunctionData) && code >= 0x800) {
+            TESForm::AddCompileIndex(code, apFile);
+            Data.FunctionData.pParam[0] = (void*)(uintptr_t)code;
+        }
+#endif
     }
 }
 

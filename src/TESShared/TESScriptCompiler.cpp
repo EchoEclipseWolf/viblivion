@@ -512,7 +512,9 @@ SCRIPT_OUTPUT ScriptCompiler::GetNextExpression(ScriptCompileData* apCompileData
     if (bFound)
     {
         pNewLine->sExpression = (SCRIPT_OUTPUT)currentWord.eFunctionCode;
-        strcpy(pNewLine->pLine, pNewLine->pLine + pNewLine->uiOffset);
+        // Removing the command prefix shifts the remaining text within the same buffer.
+        const char* arguments = pNewLine->pLine + pNewLine->uiOffset;
+        memmove(pNewLine->pLine, arguments, strlen(arguments) + 1);
         pNewLine->uiSize -= pNewLine->uiOffset;
         apCompileData->uiLastLineNumber = (UInt32)pNewLine->uiLineNumber;
         if (pNewLine->sExpression == FLOW_SCRIPTNAME)

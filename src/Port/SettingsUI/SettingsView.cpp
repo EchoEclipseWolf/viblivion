@@ -276,12 +276,8 @@ void Populate(Action tab, const std::vector<Item>& newItems)
 void PopulateMods(std::vector<NativeMods::MenuPackage>& packages, ModBrowserServices services, bool& preferModAssets)
 {
     Populate(Action::Mods, {});
-#ifdef __SWITCH__
-    rows->SetInnerRML("<mod-description>Mod packages are unavailable on this platform.</mod-description>");
-#else
     onlineServices = services;
     modbrowser::Open(rows, choices, packages, services, preferModAssets);
-#endif
 }
 
 bool HandleBack() { return currentTab == Action::Mods && (online::Active() ? online::Back() : modbrowser::Back()); }

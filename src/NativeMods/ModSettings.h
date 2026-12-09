@@ -32,7 +32,7 @@ struct MenuPackage {
     bool cleanupPending = false;
     bool originalEnabled = true;
 };
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
 std::vector<MenuPackage> MenuPackages(const std::vector<MenuPackage>& edits = {});
 unsigned PollCatalog();
 bool RefreshPage(MenuPackage& snapshot);

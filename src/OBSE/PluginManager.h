@@ -13,6 +13,7 @@ public:
 
 	bool	Init(void);
 	void	DeInit(void);
+	void    LoadLuauActorValues();
 
 	PluginInfo *	GetInfoByName(const char * name);
 	PluginInfo *	GetInfoFromHandle(PluginHandle handle);

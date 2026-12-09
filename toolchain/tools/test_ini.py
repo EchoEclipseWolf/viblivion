@@ -3,7 +3,7 @@
 #   python -I test_ini.py restore                                  restores the original byte-for-byte
 import os, re, shutil, sys
 
-DOCS = os.path.join(os.environ['USERPROFILE'], 'Documents', 'My Games', 'Oblivion')
+DOCS = os.path.join(os.path.expanduser('~'), 'Documents', 'My Games', 'Oblivion')
 INI = os.path.join(DOCS, 'Oblivion.ini')
 BACKUP = INI + '.decomp-test-backup'
 

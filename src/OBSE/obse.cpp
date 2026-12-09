@@ -18,6 +18,7 @@
 #include "OBSE/Serialization.h"
 #include "OBSE/InternalSerialization.h"
 #include "OBSE/PluginManager.h"
+#include "OBSE/LuauActorValues.h"
 #include "OBSE/ThreadLocal.h"
 #include "OBSE/EventManager.h"
 #include "OBSE/StringVar.h"
@@ -168,6 +169,7 @@ void OBSEHooks::OnFrame()
 	{
 		g_mainThreadID = GetCurrentThreadId();
 		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor, ScanNativeModActors, ScanNativeModWorld, NativeModEnemy, displayHooks, recordHooks);
+		g_pluginManager.LoadLuauActorValues();
 		PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_GameInitialized, NULL, 0, NULL);
 	}
 
@@ -226,6 +228,7 @@ void OBSEHooks::SaveGame(const char* apPath)
 
 void OBSEHooks::PreLoadGame(const char* apPath)
 {
+	LuauActorValues::ClearTokenIndex();
 	NativeMods::InvalidateActorViews();
 	Serialization::HandlePreloadGame(apPath);
 }
@@ -238,6 +241,7 @@ void OBSEHooks::LoadGame(const char* apPath)
 	_MESSAGE("DoLoadGameHook: %s", apPath);
 	s_loadPath = apPath;
 	NativeMods::ClearPendingRecords();
+	LuauActorValues::BeginLoad();
 	Serialization::HandleLoadGame(apPath);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_LoadGame, (void*)apPath);
 }
@@ -246,6 +250,7 @@ void OBSEHooks::PostLoadGame(bool abLoaded)
 {
 	NativeMods::InvalidateActorViews();
 	NativeMods::FinishLoad(abLoaded);
+	LuauActorValues::FinishLoad(abLoaded);
 	Serialization::HandlePostLoadGame(abLoaded);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_PostLoadGame, (void*)abLoaded);
 	if (abLoaded) NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
@@ -265,6 +270,7 @@ void OBSEHooks::RenameGame(const char* apOldPath, const char* apNewPath)
 
 void OBSEHooks::NewGame()
 {
+	LuauActorValues::ClearTokenIndex();
 	NativeMods::InvalidateActorViews();
 	_MESSAGE("HandleNewGameHook");
 
@@ -274,6 +280,8 @@ void OBSEHooks::NewGame()
 	g_gameLoaded = 1;
 	Serialization::HandleNewGame();
 	NativeMods::FinishLoad(true);
+	LuauActorValues::BeginLoad();
+	LuauActorValues::FinishLoad(true);
 	NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_NEW_GAME, 0, 0, 0});
 }
 

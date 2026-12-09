@@ -280,7 +280,7 @@ Script* UserFunctionManager::GetInvokingScript(Script* fnScript)
 *****************************/
 
 FunctionInfo::FunctionInfo(Script* script)
-: m_script(script), m_destructibles(NULL), m_numDestructibles(0), m_functionVersion(-1), m_bad(0), m_instanceCount(0), m_eventList(NULL)
+: m_script(script), m_destructibles(NULL), m_numDestructibles(0), m_functionVersion(-1), m_bad(true), m_instanceCount(0), m_eventList(NULL)
 {
 	if (!script || !script->GetCompiledData())
 		return;
@@ -289,10 +289,11 @@ FunctionInfo::FunctionInfo(Script* script)
 	// scriptData should look like: 1D 00 00 00 | 10 00 | XX XX | 07 00 | XX XX XX XX | ....
 	//							        scn       begin    len    opcode   block len     our data
 	// if it doesn't, it's not a function script
-	if (script->GetDataLength() < 15)
+	if (script->GetDataLength() < 17)
 		return;
 
 	UInt8* data = (UInt8*)script->GetCompiledData();
+	const UInt8* end = data + script->GetDataLength();
 	if (*(data + 8) != 7)		// not a 'Begin Function' block
 	{
 		ShowRuntimeError(script, "Begin Function block not found in compiled script data");
@@ -318,6 +319,7 @@ FunctionInfo::FunctionInfo(Script* script)
 
 	// read params and construct ParamInfo
 	UInt8 numParams = *data++;
+	if (end - data < numParams * 3 + 1) return;
 	std::vector<UserFunctionParam> params(numParams);
 
 	for (UInt32 i = 0; i < numParams; i++)
@@ -333,6 +335,7 @@ FunctionInfo::FunctionInfo(Script* script)
 
 	// read destructibles
 	m_numDestructibles = *data++;
+	if (end - data < m_numDestructibles * 2) return;
 	if (m_numDestructibles)
 	{
 		m_destructibles = new UInt16[m_numDestructibles];
@@ -345,6 +348,7 @@ FunctionInfo::FunctionInfo(Script* script)
 
 	// construct event list
 	m_eventList = m_script->CreateEventList();
+	if (!m_eventList) return;
 
 	// successfully constructed
 	m_bad = false;

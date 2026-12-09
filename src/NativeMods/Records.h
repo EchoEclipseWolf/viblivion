@@ -8,7 +8,7 @@ struct RecordHooks {
     bool (*read)(uint32_t id, VibRecord& record);
     void (*changed)(unsigned fields);
 };
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
 bool HasRecordField(unsigned field);
 bool FindRecordEdit(uint32_t id, unsigned field, double& value);
 #else
