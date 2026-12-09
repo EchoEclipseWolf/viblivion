@@ -151,7 +151,8 @@ void TerrainLODFallback::AddCell(int x, int y, const TerrainLODCell& land, std::
     patches.push_back(patch);
 }
 
-void TerrainLODFallback::Fill(NiPointer<NiTriStrips>& mesh, NiPointer<NiTexture>& diffuse, NiPointer<NiTexture>& normal) const
+void TerrainLODFallback::Fill(int originCellX, int originCellY, NiPointer<NiTriStrips>& mesh,
+                              NiPointer<NiTexture>& diffuse, NiPointer<NiTexture>& normal) const
 {
     if (patches.empty()) return;
     if (!mesh)
@@ -184,6 +185,7 @@ void TerrainLODFallback::Fill(NiPointer<NiTriStrips>& mesh, NiPointer<NiTexture>
         }
         mesh = new NiTriStrips(cells*9, vertices, normals, nullptr, uv, 1, NiGeometryData::NBT_METHOD_NONE,
                                cells*8, cells*2, lengths, indices);
+        mesh->SetTranslate(originCellX * 4096.f, originCellY * 4096.f, 0.f);
     }
     if (diffuse && normal) return;
     NiTexture::FormatPrefs prefs;

@@ -186,7 +186,7 @@ bool TESTerrainLODQuad::BuildMesh()
             spMesh = (NiTriStrips*)kStream.pStream->GetObjectAt(0);
         if (!spMesh || !spDiffuse || !spNormals)
             if (auto tile = PluginAssetID::GetTerrainFallback(GetWorldSpace()->GetFormID(), x, y))
-                tile->Fill(spMesh, spDiffuse, spNormals);
+                tile->Fill(x, y, spMesh, spDiffuse, spNormals);
         if (!spMesh) return false;
         BSShaderPPLightingProperty* pProperty = 0;
         NiPointer<NiTexture> spDiffuseTexture;
@@ -439,7 +439,7 @@ void TerrainLODQuadLoadTask::Run()
 // FUNCTION PC1.2.1 0x004ED1B0 XB1.2.1 0x8222EC20 PC1.2 0x004ED180 PC1.1 0x004E2B00 PC1.0 0x004E2D30 XB1.0 ?.
 void TerrainLODQuadLoadTask::Finish()
 {
-    if (fallback) fallback->Fill(spMesh, spDiffuse, spNormals);
+    if (fallback) fallback->Fill(iLODX, iLODY, spMesh, spDiffuse, spNormals);
     if (spMesh)
     {
         BSShaderPPLightingProperty* pProperty = 0;
@@ -551,7 +551,6 @@ SInt32 TESTerrainLODQuad::SelectMeshes(NiNode* apParentNode, float afDistance, N
     }
     if (eLoadStatus == TQLS_LOADED || eLoadStatus == TQLS_TOBEFREED)
     {
-        pQuadMesh->SetTranslate(fXoffset, fYoffset, 0.0f);
         apParentNode->AttachChild((NiAVObject*)(NiRefObject*)pQuadMesh, true);
         eLoadStatus = TQLS_INUSE;
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214

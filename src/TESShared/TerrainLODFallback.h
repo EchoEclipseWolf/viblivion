@@ -26,7 +26,8 @@ class TerrainLODFallback
 {
 public:
     void AddCell(int x, int y, const TerrainLODCell& land, std::map<uint32_t, TerrainLODCell::RGB>& materials);
-    void Fill(NiPointer<NiTriStrips>& mesh, NiPointer<NiTexture>& diffuse, NiPointer<NiTexture>& normal) const;
+    void Fill(int originCellX, int originCellY, NiPointer<NiTriStrips>& mesh,
+              NiPointer<NiTexture>& diffuse, NiPointer<NiTexture>& normal) const;
 
 private:
     struct Patch
