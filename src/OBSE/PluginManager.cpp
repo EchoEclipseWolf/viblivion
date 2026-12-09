@@ -9,6 +9,13 @@
 #include "OBSE/FunctionScripts.h"
 #include "OBSE/Utilities.h"
 
+#if defined(_WIN64) && (defined(_M_X64) || defined(__x86_64__))
+#define VIB_LEGACY_OBSE_GUEST 1
+#include "OBSE/Commands_ActorValue.h"
+#include "OBSE/GameObjects.h"
+#include "OBSE/LegacyGuest.inl"
+#endif
+
 PluginManager g_pluginManager;
 
 OBSEExtension* OBSEExtension::s_head;
@@ -86,11 +93,20 @@ PluginManager::PluginManager()
 
 PluginManager::~PluginManager()
 {
+#ifdef VIB_LEGACY_OBSE_GUEST
+	// The serialization registry lives in a different translation unit and
+	// may already be gone. The bridge state above this object is still alive.
+	LegacyGuest::StopWorker();
+#else
 	DeInit();
+#endif
 }
 
 bool PluginManager::Init(void)
 {
+#ifdef VIB_LEGACY_OBSE_GUEST
+	LegacyGuest::RegisterIfConfigured();
+#endif
 	for (OBSEExtension* ext = OBSEExtension::s_head; ext; ext = ext->next)
 	{
 		LoadedPlugin plugin;
@@ -131,6 +147,10 @@ bool PluginManager::Init(void)
 
 void PluginManager::DeInit(void)
 {
+#ifdef VIB_LEGACY_OBSE_GUEST
+	LegacyGuest::GuestUnregisterAAV();
+	LegacyGuest::StopWorker();
+#endif
 	m_plugins.clear();
 }
 

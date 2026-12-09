@@ -206,6 +206,15 @@ static bool Cmd_GetAVMod_Execute(COMMAND_ARGS)
 	return true;
 }
 
+#if defined(_WIN64)
+static LegacyAVModifierHandler s_legacyAVModifier;
+
+void SetLegacyAVModifierHandler(LegacyAVModifierHandler handler)
+{
+	s_legacyAVModifier = handler;
+}
+#endif
+
 static bool ModAVMod_Execute(COMMAND_ARGS, bool bSet)
 {
 	// float actor.ModAVMod actorval {script|damage|max} amt
@@ -238,6 +247,10 @@ static bool ModAVMod_Execute(COMMAND_ARGS, bool bSet)
 				// return the new value of the modifier
 				result = GetAVModifier(actor, mod, avCode);
 			}
+#if defined(_WIN64)
+		} else if (!bSet && paramInfo[0].eParamType == kParamType_Integer && s_legacyAVModifier) {
+			return s_legacyAVModifier(thisObj, avCode, buf, amt, result);
+#endif
 		}
 	}
 

@@ -647,9 +647,9 @@ Token_Type ScriptToken::ReadFrom(ExpressionEvaluator* context)
 			refIdx = context->Read16();
 			UInt16 opcode = context->Read16();
 			value.cmd = g_scriptCommands.GetByOpcode(opcode);
-			if (!value.cmd) {
+			if (!value.cmd || !value.cmd->pFunctionName || !value.cmd->pFunctionName[0]) {
 				type = kTokenType_Invalid;
-				context->Error("Failed to resolve command with opcode %X", refIdx);
+				context->Error("Failed to resolve command with opcode %X", opcode);
 			}
 			break;
 		}

@@ -30,6 +30,17 @@ def find_x86_compiler():
     return vc / "Tools/MSVC" / version / "bin/Hostx64/x86/cl.exe"
 
 
+def build_fixture(directory):
+    directory = Path(directory).resolve()
+    dll = directory / "fixture.dll"
+    # The fixture needs no SDK headers, import libraries, or C runtime.
+    subprocess.run([str(find_x86_compiler()), "/nologo", "/TC", "/O1", "/GS-", "/Zl", "/LD",
+                    str(HERE / "command_fixture.c"), "/link", "/nodefaultlib",
+                    "/entry:DllMain@12", "/machine:x86", "/out:" + str(dll)],
+                   cwd=directory, check=True)
+    return dll
+
+
 class ProbeCase(unittest.TestCase):
     def probe(self, dll, *args, expected_exit=0):
         run = subprocess.run([sys.executable, str(HERE / "obse_probe.py"), str(dll), *args],
@@ -41,15 +52,9 @@ class ProbeCase(unittest.TestCase):
 class CommandFixtureTest(ProbeCase):
     @classmethod
     def setUpClass(cls):
-        compiler = find_x86_compiler()
         directory = tempfile.TemporaryDirectory()
         cls.addClassCleanup(directory.cleanup)
-        cls.dll = Path(directory.name) / "fixture.dll"
-        # No SDK headers, import libraries, or C runtime are needed by the fixture.
-        subprocess.run([str(compiler), "/nologo", "/TC", "/O1", "/GS-", "/Zl", "/LD",
-                        str(HERE / "command_fixture.c"), "/link", "/nodefaultlib",
-                        "/entry:DllMain@12", "/machine:x86", "/out:" + str(cls.dll)],
-                       cwd=directory.name, check=True)
+        cls.dll = build_fixture(directory.name)
 
     def test_command_callback(self):
         for version, expected in [(22, 32.75), (19, 28.25)]:

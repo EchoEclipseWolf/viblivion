@@ -1,49 +1,58 @@
-# Running legacy OBSE plugins on the 64-bit port
+# Running legacy OBSE plugins on Windows x64
 
-An original x86 plugin can run in an emulated Win32 process and exchange commands and co-save records with a host. This experiment runs the released **AddActorValues v1.0** game DLL that way. The first integration problem appears after registration, when the plugin writes a jump into Oblivion 1.2.0416's player actor-value implementation.
+This development bridge runs one original x86 OBSE game DLL in a persistent emulated Win32 process. The x64 game's script compiler can register and call guest commands. AddActorValues v1.0 can store a static player modifier through the game's ordinary save and load paths. The original OBSE loader and a recompiled plugin are unnecessary for these paths.
 
-## Reproduce
+## Run it
 
-From this directory on Windows with 64-bit Python 3.10 or newer, set up the development tool and point it at your own copy of the game plugin. The test run used Python 3.13. The game build has no dependency on this tool.
+From this directory, use a 64-bit Windows Python environment. Testing used Python 3.13, the pinned Speakeasy package, the project's x64 game build, and the original AddActorValues **game** DLL.
 
 ```powershell
 python -m venv "$env:TEMP\obse-compat-env"
 $python = "$env:TEMP\obse-compat-env\Scripts\python.exe"
 & $python -m pip install -r requirements.txt
-$env:AAV_DLL = "$env:USERPROFILE\Downloads\AddActorValues-33248\Oblivion\Data\OBSE\Plugins\AddActorValues.dll"
-& $python obse_probe.py $env:AAV_DLL
-& $python obse_probe.py $env:AAV_DLL --aav-smoke
-& $python test_probe.py -v
+$dll = "$env:USERPROFILE\Downloads\AddActorValues-33248\Oblivion\Data\OBSE\Plugins\AddActorValues.dll"
+$env:VIBLIVION_OBSE_GUEST_PYTHON = $python
+$env:VIBLIVION_OBSE_GUEST_WORKER = (Resolve-Path .\worker.py).Path
+$env:VIBLIVION_OBSE_GUEST_DLL = (Resolve-Path $dll).Path
 ```
 
-The first command that runs the DLL should report `blocked` at `0x0065E030` and exit 1. The smoke run should report `aav-smoke-passed` and exit 0. The tests also build a small independent x86 plugin in a temporary directory when the Visual Studio x86 C tools are available.
+Start the worktree's x64 executable from a prepared game directory in this PowerShell session. The bridge activates when the guest DLL variable is set and requires three absolute file paths. A normal launch without those settings uses the port's built-in OBSE extensions. The save and load regression below prepares its own disposable game directory.
 
-To investigate another plugin, pass its DLL as the positional argument. The JSON report on stdout includes registration attempts, plugin-reported identity, interface requests, and the first observed failure. A `load-returned` result covers startup and the post-load messages delivered during that run. Use `--call-command NAME` to exercise a registered numeric command that takes no parameters or actor reference. A failed Query skips Load. Startup failures can also reflect a missing emulator feature.
+## Verified behavior
 
-## What the unchanged DLL did
-
-| Experiment | Observation |
+| Input | Result |
 | --- | --- |
-| Version negotiation | The game DLL accepted OBSE 22 with Oblivion version word `0x010201A0`, reported `AddActorValues` version `0x0100FF00`, and rejected OBSE 18. The separate Construction Set DLL rejected game mode. |
-| Registration | The game DLL registered 14 commands at `0x4000–0x400D`, wrote replacement handlers into guest command records for `GetAVModC`, `SetAVModC`, and `ModAVModC`, subscribed to OBSE messages, and installed save, load, and new-game callbacks. |
-| Ordinary probe | After registration, the first unmapped write was at `0x0065E030`. The supplied source identifies it as the player integer actor-value getter. The registrations in this failed run are diagnostic observations. |
-| Guest fixture | Given 16 synthetic pages at the documented retail addresses, the DLL installed edits at 55 sites and Load returned success. The probe checked the written ranges, call/jump destinations, and untouched parts of those pages. The fixture is selected explicitly and bound to the tested DLL's SHA-256. |
-| Script command | Calling the registered `ModAVModC` handler for value 256 and modifier `max` returned `100.0` after adding 100, then `0.0` after subtracting it following reload. Both calls reached the DLL's installed player modifier and getter. The fixture supplied a synthetic player, one virtual method slot, a decoder for these literal arguments, and two runtime type casts. |
-| Player state | The DLL's save callback produced a 16-byte `PCAV` payload with the ID followed by the floats `100, 0, 0`. New game cleared it, reload reproduced the exact bytes, and subtracting 100 removed the record. These are in-memory OBSE records. |
-| Independent plugin | The same generic interface registered and called a numeric command from a separately compiled DLL. Its result changed from 32.75 to 28.25 when the emulated OBSE version changed from 22 to 19. |
+| Independent x86 DLL built from `command_fixture.c` | A script compiled by the running x64 game called `ReadFixtureValue` and received 32.75. Offline, changing the reported OBSE version from 22 to 19 changed the result to 28.25. |
+| Original AddActorValues v1.0 DLL | An in-game script called `player.ModActorValueModC 256 "max" 100` and received 100. The game wrote an `.ess` and an OBSE co-save with the plugin's original `HEAD` and `PCAV` records. |
+| Fresh game process | Loading that save and calling `player.ModAVModC 256 "max" 0` returned 100. Subtracting 100 returned zero. A second save contained only the AAV header. The zero-delta call reads the **maximum modifier**, which is one component of the current actor value. |
+| Original example ESP | The x64 game cast the unmodified ten-second fortify spell. Its start script added 100 by code. Its finish script removed the modifier through the static MISC token. A save during the effect contained the 100-point `PCAV` record. A save after expiry contained only `HEAD`. The two printed current-value expressions still report missing getter commands. |
+| Mixed player and NPC co-save | Loading a test copy with an additional `ACAV` NPC record disabled guest mutations for that load. The x64 game saved all AAV records byte-for-byte, in their original order. |
+| Installed `RuntimeEditorIDs.dll` | In the offline probe the DLL requested OBSE's string-variable interface (2) and declined Query with that interface unavailable. Load and command execution remain untested for that DLL. |
 
-The game DLL is 253,952 bytes, SHA-256 `103ce23e9011a2024aa1d5f8ccbfe64a4f7e34d9bade281a8e0f9d65a43909fe`. Its PE export RVAs are `0x23570` for Query and `0x23860` for Load. Its import library is `KERNEL32.dll`. The plugin obtains OBSE through function pointers and reaches Oblivion directly, so its import list alone cannot predict compatibility.
+The generic live profile accepts reference-free, zero-argument numeric commands with standard metadata. The AAV profile publishes two of its 14 commands under their original opcodes, `ModActorValueModC` at `0x4003` and `ModActorValueModF` at `0x4006`. It also routes the stock `ModAVModC` opcode `0x196E` for custom values. It handles the player's `max` modifier for static codes 256 through 2047. For the F command, the host validates the real file-backed MISC token, and the original DLL reads the corresponding guest object. The built-in numeric IDs continue through the engine's existing modifier implementation. NPCs, dynamic codes, calculated current values, conditions, UI hooks and the Construction Set require additional integration. Only Windows x64 has a live host.
 
-## What can be shared across plugins
+The port supplies the player form ID and parsed arguments over pipes. The DLL runs its original handler and manages its own emulated state. Its save callback produces records for the port's co-save writer. For an existing AAV block outside the supported profile, the host disables guest mutations for that load and retains the original records for the next save. Larger or unsupported record shapes are streamed through a temporary file. [Host registration](../../src/OBSE/LegacyGuest.inl) · [Player and co-save adapter](../../src/OBSE/LegacyGuestAAV.inl) · [Worker](worker.py)
 
-Speakeasy supplies the PE loader, x86 emulation, and modeled Win32 calls. The probe runs the DLL entry point, passes 32-bit guest structures to the named OBSE exports, copies command metadata, and calls registered guest functions. The guest has its own pointers and memory. The input DLL is supplied as bytes with automatic host-directory mounting disabled. Unsupported OBSE function slots stop with a diagnostic. The command-table mirror currently contains only the three core command names needed here. [Speakeasy library](https://github.com/mandiant/speakeasy/blob/master/doc/library.md) · [xOBSE plugin ABI](https://github.com/llde/xOBSE/blob/master/obse/obse/PluginAPI.h)
+## Reproduce the tests
 
-A Windows-only alternative is a separate x86 helper using WOW64 and IPC. Windows can load the DLL in that helper, but the helper still needs a representation of Oblivion's objects, code addresses, and callbacks. Emulation lets the host control that address space and observe which engine operations each DLL needs. Only the Windows desktop development probe was exercised here. [Microsoft process interoperability](https://learn.microsoft.com/en-us/windows/win32/winprog64/process-interoperability)
+Set the paths for a portable QA installation, a worktree-built executable, a known working input save and a **new** output directory. The game test stages the resources, compiles its own x86 fixture, starts separate game processes, and checks console output and the actual co-save payload. The fixture requires the Visual Studio x86 C tools. The optional example test stops the demo's introductory quest in the test session to keep its popup from pausing the spell timer.
 
-## Connecting this to viblivion
+```powershell
+$env:AAV_DLL = $dll
+& $python -m unittest test_probe test_worker -v
+& $python test_game.py $qaGame $x64Exe $inputEss $newStage --aav $dll
+```
 
-1. **Prove a simple command in the game.** Join the existing OBSE manager during startup, before its post-load notifications. Assign a guest plugin its real handle and opcode base. Copy command names and signatures into host-owned storage and dispatch script calls back into the guest. Start with `ReadFixtureValue` from the independent test DLL. Publish registrations only after successful Load, so a failed plugin cannot leave callable handlers behind. The existing manager translates command declarations into separate `SCRIPT_FUNCTION` records, which also matters for guest edits to a core command. [PluginManager.cpp](../../src/OBSE/PluginManager.cpp) · [CommandTable.cpp](../../src/OBSE/CommandTable.cpp)
-2. **Bridge actor values by meaning.** Register guest actor/form representations by stable game identity and mirror only the fields or virtual calls the plugin uses. Route custom IDs before indexing the player's 72-entry native modifier arrays. For example, the guest hook at `0x00565CC0` corresponds to the port's actor-value name lookup. Other edits live *inside* functions, including `0x005EAD1D` and `0x005EAD50` inside the base-value calculation at `0x005EAD00`. Each such site needs a host implementation of its effect or an emulated retail code path with the relevant state. A write on a synthetic page alone gives the native function no new behavior. [ActorValue.cpp](../../src/TESShared/ActorValue.cpp) · [Actor.cpp](../../src/Oblivion/AI/Actor.cpp) · [PlayerCharacter.h](../../src/Oblivion/AI/PlayerCharacter.h)
-3. **Test the supplied ESP across an actual save.** Run its fortify effect against value 256 by code and token, then exercise its dialogue, dynamic form IDs, NPC state, and conditions. Connect the guest buffer operations and form-ID resolution to the port's co-save dispatcher. Verify save, quit, reload, and a changed mod load order. Token linking, script callbacks, and the stats menu also have native engine dependencies. [Serialization.cpp](../../src/OBSE/Serialization.cpp) · [TESConditionFunctions.cpp](../../src/TESShared/TESConditionFunctions.cpp)
+Pass `--example <path-to-AddActorValues_example.esp>` on the same command to test the released fortify spell. The example's calculated-value text uses `GetAVCurrentC` and `GetAVCurrentF`. Its static token has an attached script that queries the player's Alchemy, Security and Armorer. The host reports those unavailable AAV getter opcodes in `obse.log`. To support the text, the bridge needs to invoke the token's script against the live player and combine the calculated base with the saved modifiers.
 
-The original addon source in the download supplies the comparison points in `AAV/AddActorValues_plugin.cpp`, `RSH/Commands/Commands.cpp`, `RSH/GameObjects/AVHooks.cpp`, and `RSH/GameForms/AVToken.cpp` under `Source/AddActorValues`. The offline tests use the compiled DLL. The remaining milestones require the running x64 game and the example ESP.
+For offline diagnostics, run the probe with a DLL path. The JSON report records Query, Load, registration, requests for extender interfaces and the first observed failure. A successful Load only demonstrates the paths exercised at startup.
+
+```powershell
+& $python obse_probe.py $dll
+& $python obse_probe.py $dll --aav-smoke
+& $python obse_probe.py $otherDll
+```
+
+The ordinary AAV probe registers 14 commands, then stops on an unmapped write at `0x0065E030` (expected exit 1). The AAV fixture supplies 16 synthetic retail pages and verifies edits at 55 sites before exercising the player command. `--aav-smoke` should print `aav-smoke-passed` and exit 0. The synthetic pages belong to the guest. Each engine behavior that a plugin expects from a patched site still needs a corresponding host operation. The fixture is selected by the original game DLL's SHA-256, `103ce23e9011a2024aa1d5f8ccbfe64a4f7e34d9bade281a8e0f9d65a43909fe`.
+
+Speakeasy supplies PE loading, x86 execution and modeled Windows APIs. The probe supplies the 32-bit OBSE interfaces and guest game objects. A separate WOW64 helper would still need those game objects and callbacks. The archive's source provides comparison points in `AAV/AddActorValues_plugin.cpp`, `RSH/Commands/Commands.cpp`, `RSH/GameObjects/AVHooks.cpp` and `RSH/GameForms/AVToken.cpp` under `Source/AddActorValues`. [Speakeasy library](https://github.com/mandiant/speakeasy/blob/master/doc/library.md) · [xOBSE plugin ABI](https://github.com/llde/xOBSE/blob/master/obse/obse/PluginAPI.h) · [Windows process interoperability](https://learn.microsoft.com/en-us/windows/win32/winprog64/process-interoperability)

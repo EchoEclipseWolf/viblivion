@@ -1,6 +1,7 @@
 """Run a legacy OBSE DLL against an offline, 32-bit guest interface."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import struct
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import pefile
 from speakeasy import Speakeasy, SpeakeasyError
+from speakeasy.report import RunType
 
 
 class ProbeError(Exception):
@@ -23,20 +25,25 @@ COMMAND = struct.Struct("<4I2H5I")  # Win32 CommandInfo, including two UInt16 fi
 BUILTINS = {"GetAVModC": 0x196C, "ModAVModC": 0x196E, "SetAVModC": 0x1970}
 AAV_SHA256 = "103ce23e9011a2024aa1d5f8ccbfe64a4f7e34d9bade281a8e0f9d65a43909fe"
 MAX_RECORD_BYTES = 1024 * 1024
+MAX_RECORDS = 4096
 
 
 class Probe:
-    def __init__(self, se, report, text_ranges):
+    def __init__(self, se, report, text_ranges, handle):
         self.se = se
         self.report = report
         self.text_ranges = text_ranges
+        self.handle = handle
+        self.opcode_base = None
+        self.command_buffer = None
+        self.custom_command_metadata = False
         self.functions = []
         self.commands = {}
         self.mirrors = {}
         self.callbacks = {}
         self.obse_listener = None
         self.opcode = None
-        self.saved_records = []
+        self.begin_save()
         self.begin_read([])
         self.stop_reason = None
         self.stage = "startup"
@@ -87,7 +94,7 @@ class Probe:
 
         def set_callback(name):
             def register(handle, callback):
-                if handle != 1:
+                if handle != self.handle or not any(lo <= callback < hi for lo, hi in self.text_ranges):
                     raise ProbeError(f"unexpected plugin handle {handle}")
                 self.callbacks[name] = callback
             return self.gate(name, 2, register)
@@ -117,7 +124,7 @@ class Probe:
         return self.blob(words(
             version, 0x010201A0, 0, 0,
             self.gate("RegisterCommand", 1, self.register), self.gate("SetOpcodeBase", 1, self.set_base),
-            self.gate("QueryInterface", 1, query_interface), self.gate("GetPluginHandle", 0, lambda: 1),
+            self.gate("QueryInterface", 1, query_interface), self.gate("GetPluginHandle", 0, lambda: self.handle),
             self.gate("RegisterTypedCommand", 2, self.register), self.gate("GetOblivionDirectory"),
             self.gate("GetPluginLoaded"), self.gate("GetPluginVersion"),
         ))
@@ -126,13 +133,18 @@ class Probe:
         if self.stage != "OBSEPlugin_Load" or not 0x1400 <= opcode <= 0x7FFF:
             raise ProbeError(f"unexpected opcode base {opcode:#x} in {self.stage}")
         self.opcode = opcode
+        if self.opcode_base is None:
+            self.opcode_base = opcode
 
     def register(self, ptr, return_type=0):
         if self.stage != "OBSEPlugin_Load" or self.opcode is None or self.opcode > 0x7FFF:
             raise ProbeError("command registration requires an opcode base during Load")
+        if len(self.commands) >= 4096:
+            raise ProbeError("too many commands")
         if self.opcode in self.commands:
             raise ProbeError(f"duplicate plugin opcode {self.opcode:#x}")
-        name, alias, _, _, parent, count, params, execute, _, _, _ = COMMAND.unpack(self.se.mem_read(ptr, COMMAND.size))
+        name, alias, _, _, parent, count, params, execute, parse, evaluate, flags = COMMAND.unpack(self.se.mem_read(ptr, COMMAND.size))
+        self.custom_command_metadata |= bool(parse or evaluate or flags)
         if not name:
             raise ProbeError("registered command is missing its long name")
         cmd = {"opcode": self.opcode, "name": self.string(name), "alias": self.string(alias),
@@ -151,7 +163,7 @@ class Probe:
                 if self.se.mem_read(addr + 24, 4) != words(original)]
 
     def listen(self, handle, sender, callback):
-        if handle != 1 or not callback:
+        if handle != self.handle or not any(lo <= callback < hi for lo, hi in self.text_ranges):
             return False
         sender_name = self.string(sender) if sender else None
         if sender_name is not None and sender_name.casefold() != "obse":
@@ -195,7 +207,14 @@ class Probe:
         self.remaining = self.remaining[len(data):]
         return len(data)
 
+    def begin_save(self):
+        self.saved_records = []
+        self.saved_size = 0
+
     def open_record(self, kind, version):
+        if len(self.saved_records) >= MAX_RECORDS or self.saved_size + 12 > MAX_RECORD_BYTES:
+            raise ProbeError("co-save exceeds record count or byte limit")
+        self.saved_size += 12
         self.saved_records.append((kind, version, bytearray()))
         return True
 
@@ -203,10 +222,11 @@ class Probe:
         if not self.saved_records:
             return False
         data = self.saved_records[-1][2]
-        if len(data) + length > MAX_RECORD_BYTES:
+        if length + self.saved_size > MAX_RECORD_BYTES:
             raise ProbeError("co-save record exceeded probe limit")
         if length:
             data.extend(self.se.mem_read(src, length))
+            self.saved_size += length
         return True
 
     def write_record(self, kind, version, src, length):
@@ -233,24 +253,31 @@ class Probe:
     def call(self, label, addr, params):
         self.stage = label
         self.se.call(addr, params)
-        run = self.se.get_report().runs[-1]
-        if run.start_address != addr:
+        # A game can call the same command repeatedly. Read the completed run
+        # directly instead of rebuilding the report for the whole session.
+        run = self.se.emu.get_current_run()
+        if run is None or run.start_addr != addr:
             raise ProbeError(f"{label}: emulator did not run the requested entry point")
         return self.checked_run(run)
 
     def execute(self, name):
-        for cmd, params, handler in self.commands.values():
+        for cmd, _, _ in self.commands.values():
             if name.casefold() not in (cmd["name"].casefold(), cmd["alias"].casefold()):
                 continue
-            if cmd["requires_reference"] or cmd["parameter_count"] or cmd["return_type"]:
-                raise ProbeError("command probe supports only zero-argument, reference-free numeric commands")
-            result = self.blob(bytes(8))
-            offset = self.blob(words(0))
-            script_data = self.blob(bytes(4))
-            if not self.call(name, handler, [params, script_data, 0, 0, 0, 0, result, offset]) & 0xFF:
-                raise ProbeError(f"{name} returned false")
-            return struct.unpack("<d", self.se.mem_read(result, 8))[0]
+            return self.execute_zero(cmd["opcode"])
         raise ProbeError(f"unknown registered command {name!r}")
+
+    def execute_zero(self, opcode):
+        cmd, params, handler = self.commands[opcode]
+        if cmd["requires_reference"] or cmd["parameter_count"] or cmd["return_type"]:
+            raise ProbeError("expected a zero-argument numeric command")
+        if self.command_buffer is None:
+            self.command_buffer = self.blob(bytes(16))
+        result = self.command_buffer
+        self.se.mem_write(result, bytes(16))
+        if not self.call(cmd["name"], handler, [params, result + 12, 0, 0, 0, 0, result, result + 8]) & 0xFF:
+            raise ProbeError(f"{cmd['name']} returned false")
+        return struct.unpack("<d", self.se.mem_read(result, 8))[0]
 
 
 CONFIG = {
@@ -262,19 +289,43 @@ CONFIG = {
 }
 
 
-def inspect_dll(args, report):
-    data = args.dll.read_bytes()
+def new_report():
+    return {"status": "blocked", "commands": [], "interfaces_requested": [], "listeners": [], "messages_delivered": []}
+
+
+def bind_game_thread(se):
+    # Speakeasy 2.1 constructs a fresh emulator thread for every call lacking
+    # a thread. Reuse the DLL entry thread for main-thread game callbacks so
+    # its TLS survives and the process's thread list stays bounded.
+    emu = se.emu
+    game_thread = emu.get_current_thread()
+    enqueue = emu.add_run
+
+    def enqueue_on_game_thread(run):
+        if run.type == RunType.CALL and run.thread is None:
+            run.thread = game_thread
+        return enqueue(run)
+
+    emu.add_run = enqueue_on_game_thread
+
+
+@contextmanager
+def load_guest(dll, obse_version, report, *, handle=1, aav=False, live=False):
+    with dll.open("rb") as stream:
+        data = stream.read(64 * 1024 * 1024 + 1)
+    if len(data) > 64 * 1024 * 1024:
+        raise ProbeError("plugin file exceeds 64 MiB")
     report["sha256"] = hashlib.sha256(data).hexdigest()
     with pefile.PE(data=data, fast_load=True) as pe:
         if pe.FILE_HEADER.Machine != 0x14C or pe.OPTIONAL_HEADER.Magic != 0x10B or not pe.is_dll() or pe.is_driver():
             raise ProbeError("expected a 32-bit x86 Windows user-mode DLL")
         text_sections = [(s.VirtualAddress, s.Misc_VirtualSize) for s in pe.sections if s.IMAGE_SCN_MEM_EXECUTE]
-    if args.aav_smoke and report["sha256"] != AAV_SHA256:
+    if aav and report["sha256"] != AAV_SHA256:
         raise ProbeError("the AAV smoke fixture requires the original AddActorValues v1.0 game DLL")
 
     se = Speakeasy(config=CONFIG, auto_mount=False)
     try:
-        mod = se.load_module(data=data, filename=args.dll.name)
+        mod = se.load_module(data=data, filename=dll.name)
         exports = {item.name: item.address for item in mod.get_exports()}
         for name in ("OBSEPlugin_Query", "OBSEPlugin_Load"):
             if name not in exports:
@@ -286,17 +337,20 @@ def inspect_dll(args, report):
             if run.type.value == "dll_entry" and not run.return_value:
                 raise ProbeError("DLL initialization failed: entry point returned false")
         text_ranges = [(mod.base + rva, mod.base + rva + length) for rva, length in text_sections]
-        probe = Probe(se, report, text_ranges)
-        if args.aav_smoke:
-            from aav_fixture import prepare_aav, exercise_aav
+        probe = Probe(se, report, text_ranges, handle)
+        if live:
+            bind_game_thread(se)
+        if aav or (live and report["sha256"] == AAV_SHA256):
+            from aav_fixture import prepare_aav
             prepare_aav(probe)
-        api = probe.interface(args.obse_version)
+        api = probe.interface(obse_version)
         info = probe.blob(bytes(12))
         accepted = probe.call("OBSEPlugin_Query", exports["OBSEPlugin_Query"], [api, info]) & 0xFF
         info_version, name, version = struct.unpack("<3I", se.mem_read(info, 12))
         report["plugin"] = {"name": probe.string(name), "version": version, "info_version": info_version}
         if not accepted:
             report["status"] = "query-rejected"
+            yield None
             return
         if not name:
             raise ProbeError("Query accepted without returning a plugin name")
@@ -307,14 +361,22 @@ def inspect_dll(args, report):
             report["serialization_callbacks"] = list(probe.callbacks)
         if not loaded:
             raise ProbeError("OBSEPlugin_Load returned false")
-        probe.post_load(args.obse_version)
+        probe.post_load(obse_version)
+        yield probe
+    finally:
+        se.shutdown()
+
+
+def inspect_dll(args, report):
+    with load_guest(args.dll, args.obse_version, report, aav=args.aav_smoke) as probe:
+        if probe is None:
+            return
         if args.aav_smoke:
+            from aav_fixture import exercise_aav
             report["aav_smoke"] = exercise_aav(probe)
         if args.call_command:
             report["command_result"] = probe.execute(args.call_command)
         report["status"] = "aav-smoke-passed" if args.aav_smoke else "load-returned"
-    finally:
-        se.shutdown()
 
 
 def main():
@@ -326,7 +388,7 @@ def main():
     args = parser.parse_args()
     if not 0 <= args.obse_version <= 0xFFFFFFFF:
         parser.error("OBSE version must be an unsigned 32-bit integer")
-    report = {"status": "blocked", "commands": [], "interfaces_requested": [], "listeners": [], "messages_delivered": []}
+    report = new_report()
     try:
         inspect_dll(args, report)
     except (ProbeError, OSError, ValueError, RuntimeError, SpeakeasyError, pefile.PEFormatError, struct.error) as exc:
