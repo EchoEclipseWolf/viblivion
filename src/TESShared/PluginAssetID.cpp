@@ -222,9 +222,10 @@ namespace
     TerrainFit matchesLandscape(const Assets& index, uint32_t world, int x, int y, NiTriStrips& mesh)
     {
         std::set<std::pair<int, int>> matched;
+        const NiPoint3 tileOrigin(x * 4096.f, y * 4096.f, 0.f);
         for (unsigned i = 0; i < mesh.GetVertexCount(); ++i)
         {
-            NiPoint3 v = mesh.GetRotate() * mesh.GetVertices()[i] * mesh.GetScale();
+            const NiPoint3 v = mesh.GetLocalTransform() * mesh.GetVertices()[i] - tileOrigin;
             if (!(v.x >= -1 && v.x <= 131073 && v.y >= -1 && v.y <= 131073 && std::isfinite(v.z)))
                 continue;
             int ix = int(std::round(v.x / 2048.f)), iy = int(std::round(v.y / 2048.f));
