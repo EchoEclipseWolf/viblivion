@@ -521,17 +521,36 @@ void BipedAnim::RemovePart(BIPOBJECT* apObj, bool abClear, SInt32 aiClearValue)
         }
         if (apObj == &pSaved[9] || apObj == &object[9])
         {
+            // (Original Oblivion Bug) Never destroy an equipped torch node if it
+            // happens to be attached under BackWeapon/SideWeapon during weapon cleanup.
+            NiNode* pTorch = GetBipedTorchClone();
+            NiNode* pSavedTorch = (pSaved[14].pParent && pSaved[14].pParent->GetFormType() == LIGH_ID)
+                ? (NiNode*)pSaved[14].pPartClone : 0;
             NiAVObject* pNode = bone[4].pParent;
             if (pNode)
             {
+                NiPointer<NiAVObject> spTorch = pTorch ? ((NiNode*)pNode)->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
+                NiPointer<NiAVObject> spSavedTorch = (pSavedTorch && pSavedTorch != pTorch)
+                    ? ((NiNode*)pNode)->DetachChild(pSavedTorch) : NiPointer<NiAVObject>(0);
                 bhkNiCollisionObject::EnableCollision(pNode, false);
                 ((NiNode*)pNode)->m_kChildren.RemoveAll();
+                if (spTorch)
+                    (bone[8].pParent ? bone[8].pParent : (NiNode*)pNode)->AttachChild(spTorch, true);
+                if (spSavedTorch)
+                    (bone[8].pParent ? bone[8].pParent : (NiNode*)pNode)->AttachChild(spSavedTorch, true);
             }
             pNode = bone[5].pParent;
             if (pNode)
             {
+                NiPointer<NiAVObject> spTorch = pTorch ? ((NiNode*)pNode)->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
+                NiPointer<NiAVObject> spSavedTorch = (pSavedTorch && pSavedTorch != pTorch)
+                    ? ((NiNode*)pNode)->DetachChild(pSavedTorch) : NiPointer<NiAVObject>(0);
                 bhkNiCollisionObject::EnableCollision(pNode, false);
                 ((NiNode*)pNode)->m_kChildren.RemoveAll();
+                if (spTorch)
+                    (bone[8].pParent ? bone[8].pParent : (NiNode*)pNode)->AttachChild(spTorch, true);
+                if (spSavedTorch)
+                    (bone[8].pParent ? bone[8].pParent : (NiNode*)pNode)->AttachChild(spSavedTorch, true);
             }
             if (m_pRequester == pPlayer && this == pPlayer->GetBiped(false))
                 Interface::SetHUDWeaponIcon(sHandToHandIcon.uValue.str);
@@ -1166,6 +1185,12 @@ void BipedAnim::LoadBipedParts()
     if (bBipedAnimUpdateSkins)
         BSFaceGenManager::ClearBodyTexturesFromPalette(m_pRequester->GetObjectReference()->GetFormID());
     BIPOBJECT* pSaved = g_savedBipObjects;
+    // (Original Oblivion Bug) Defer ForceWeaponDrawnSheathed until after slot 14
+    // (BO_TORCH) has been restored from g_savedBipObjects or removed. Otherwise,
+    // calling it at n == 9 sees GetBipedTorchClone() == 0 while the saved torch
+    // is still on the Torch bone, reparenting the torch onto BackWeapon where
+    // weapon cleanup later destroys it and leaves object[14].pPartClone dangling.
+    bool bUpdateWeaponDraw = false;
     for (BIPED_OBJECT n = (BIPED_OBJECT)0; n < 16; n = (BIPED_OBJECT)(n + 1))
     {
         if (object[n].pPart && object[n].pPart == pSaved[n].pPart)
@@ -1291,19 +1316,7 @@ void BipedAnim::LoadBipedParts()
 #endif
                 AttachToParent(root, (NiNode*)pClone, 0, this, n, 0);
                 if (!pSaveLoadGame->GetLoading() && n == 9 && ((Actor*)m_pRequester)->GetCurrentAIProcess())
-                {
-                    Actor* pactor = (Actor*)m_pRequester;
-                    if (pactor == pPlayer && pPlayer->GetBiped(true) == this)
-                    {
-                        pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this, pPlayer->GetAnimation(true),
-                            pactor);
-                    }
-                    else
-                    {
-                        pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this,
-                            pactor->TESObjectREFR::GetAnimation(), pactor);
-                    }
-                }
+                    bUpdateWeaponDraw = true;
             }
             {
                 BSStringT<char> newName;
@@ -1355,6 +1368,20 @@ void BipedAnim::LoadBipedParts()
                 }
                 object[n].pPartClone = pobj;
             }
+        }
+    }
+    if (bUpdateWeaponDraw && ((Actor*)m_pRequester)->GetCurrentAIProcess())
+    {
+        Actor* pactor = (Actor*)m_pRequester;
+        if (pactor == pPlayer && pPlayer->GetBiped(true) == this)
+        {
+            pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this, pPlayer->GetAnimation(true),
+                pactor);
+        }
+        else
+        {
+            pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this,
+                pactor->TESObjectREFR::GetAnimation(), pactor);
         }
     }
     m_pRequester->m_spData3D->UpdateProperties();
