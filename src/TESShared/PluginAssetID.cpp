@@ -4,6 +4,7 @@
 #include "TESShared/TESDataHandler.h"
 #include "TESShared/TESFile.h"
 #include "TESShared/TESObject.h"
+#include "TESShared/TESObjectSTAT.h"
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESWorldSpace.h"
 #include "TESShared/TESLand.h"
@@ -41,6 +42,8 @@ namespace
     struct Assets
     {
         uint32_t primary = PluginFormID::Invalid;
+        uint32_t mergedSlot = PluginFormID::Invalid;
+        uint32_t mergedBakedSlot = PluginFormID::Invalid;
         std::map<Cell, std::vector<Placement>> cells;
         std::array<std::map<TerrainKey, std::set<uint32_t>>, 3> tiles;
         std::map<uint32_t, std::vector<uint32_t>> worldsPerLocal;
@@ -320,7 +323,38 @@ namespace
         return it == index.cells.end() ? empty : it->second;
     }
 
-    bool readRows(BSFile& file, DISTANT_LOD_DATA& out, const std::vector<Placement>& refs, uint32_t primary,
+    // slowLODGen records the original two-digit mod index in the TES4 description.
+    uint32_t mergedBakedSlot(const TESFile& plugin)
+    {
+        const char marker[] = "load order position ";
+        const char* slot = strstr(plugin.GetDescription(), marker);
+        if (!slot)
+            return PluginFormID::Invalid;
+        slot += sizeof(marker) - 1;
+        if (strspn(slot, "0123456789ABCDEFabcdef") != 2 || slot[2] != ' ')
+            return PluginFormID::Invalid;
+        const auto value = static_cast<uint32_t>(strtoul(slot, nullptr, 16));
+        return value && value < 0xff ? value : PluginFormID::Invalid;
+    }
+
+    TESObjectSTAT* mergedCellModel(const Assets& index, uint32_t id, const DISTANT_LOD_DATA& cell)
+    {
+        if ((id >> 24) != index.mergedBakedSlot || !cell.pWorld)
+            return nullptr;
+        const auto form = PluginFormID::Find(index.mergedSlot, id & PluginFormID::LocalMask);
+        auto* object = dynamic_cast<TESObjectSTAT*>(TESForm::GetFormByNumericID(form));
+        if (!object || object->GetDeleted())
+            return nullptr;
+        // The queued .lod is named for the LOD world, including in child worldspaces.
+        auto* parent = cell.pWorld->GetParent();
+        auto* world = parent ? parent : cell.pWorld;
+        char model[MAX_PATH];
+        const int length = snprintf(model, sizeof(model), "MergedLOD\\%s_%d_%d.nif",
+                                    world->GetFormEditorID(), cell.iX, cell.iY);
+        return length > 0 && size_t(length) < sizeof(model) && !_stricmp(model, object->GetModel()) ? object : nullptr;
+    }
+
+    bool readRows(BSFile& file, DISTANT_LOD_DATA& out, const std::vector<Placement>& refs, const Assets& index,
                   std::set<const Placement*>& seen)
     {
         if (!file.Open(false, false))
@@ -335,6 +369,7 @@ namespace
         uint32_t rows;
         if (!read(&rows, 4) || rows > remaining / 8)
             return false;
+        bool placedMergedModel = false;
         for (uint32_t i = 0; i < rows; ++i)
         {
             uint32_t id, count;
@@ -342,12 +377,13 @@ namespace
                 return false;
             if (!count)
                 continue;
-            const bool fromPrimary = (id >> 24) == 0 && primary != PluginFormID::Invalid;
+            const bool fromPrimary = (id >> 24) == 0 && index.primary != PluginFormID::Invalid;
+            auto* merged = count == 1 ? mergedCellModel(index, id, out) : nullptr;
             auto* base =
                 fromPrimary && id
-                    ? dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(PluginFormID::Find(primary, id)))
+                    ? dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(PluginFormID::Find(index.primary, id)))
                     : nullptr;
-            if ((fromPrimary && (!base || !wanted(*base, out.iWhatToLoad))) || (!fromPrimary && refs.empty()))
+            if ((fromPrimary && (!base || !wanted(*base, out.iWhatToLoad))) || (!fromPrimary && !merged && refs.empty()))
             {
                 // Compressed BSA members have a separate physical cursor. Read
                 // through it so short reads never publish a partial cell.
@@ -370,6 +406,17 @@ namespace
                 return false;
             for (uint32_t j = 0; j < count; ++j)
             {
+                // The generated STAT has no REFR. The cell file places it once at
+                // the center, with ground-normal/color fractions packed into XYZ and scale.
+                if (merged && std::abs(positions[j].x - (out.iX + 0.5f) * 4096.f) <= 1.f &&
+                    std::abs(positions[j].y - (out.iY + 0.5f) * 4096.f) <= 1.f && std::isfinite(positions[j].z) &&
+                    rotations[j] == NiPoint3::ZERO && std::floor(scales[j]) == 100.f)
+                {
+                    if (!placedMergedModel)
+                        append(out, merged, positions[j], rotations[j], scales[j]);
+                    placedMergedModel = true;
+                    continue;
+                }
                 auto* r = matchPlacement(refs, id & PluginFormID::LocalMask, positions[j], rotations[j]);
                 float scaleColor = scales[j];
                 if (!fromPrimary)
@@ -405,6 +452,11 @@ void PluginAssetID::IndexAssets(TESDataHandler& data)
     for (uint32_t i = 0; i < data.CountCompiled(); ++i)
     {
         TESFile* f = data.GetCompiledFile(i);
+        if (!_stricmp(f->GetFilename(), "MergedLOD.esm"))
+        {
+            next->mergedSlot = f->GetCompileIndex();
+            next->mergedBakedSlot = mergedBakedSlot(*f);
+        }
         if (f->GetCompileIndex() != next->primary)
             indexReferences(*f, data, *next, winners);
     }
@@ -591,8 +643,11 @@ bool PluginAssetID::ReadDistantCell(BSFile* input, DISTANT_LOD_DATA& out)
     const auto& refs = !combined.empty() ? combined : child.empty() ? parent : child;
     std::set<const Placement*> seen;
     DISTANT_LOD_DATA staged;
+    staged.pWorld = out.pWorld;
+    staged.iX = out.iX;
+    staged.iY = out.iY;
     staged.iWhatToLoad = out.iWhatToLoad;
-    bool valid = file && readRows(*file, staged, refs, a->primary, seen);
+    bool valid = file && readRows(*file, staged, refs, *a, seen);
     if (valid)
     {
         void* pos = staged.DataMap.GetFirstPos();
