@@ -6820,12 +6820,16 @@ void TESObjectREFR::RemoveWeapon()
     }
     if (pprocess)
     {
+        NiNode* pTorch = pbiped ? pbiped->GetBipedTorchClone() : 0;
         NiNode* pbone = pprocess->GetRightWeaponBone(0);
         if (pbone)
         {
             SetDeviceThreadMode(3);
+            NiPointer<NiAVObject> spTorch = pTorch ? pbone->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
             BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pbone);
             pbone->m_kChildren.RemoveAll();
+            if (spTorch)
+                pbone->AttachChild(spTorch, true);
             SetDeviceThreadMode(2);
         }
         NiNode* pbone2 = pprocess->GetLeftWeaponBone(0);
@@ -6838,8 +6842,13 @@ void TESObjectREFR::RemoveWeapon()
                 if (pobj && pobj->GetName() && !strcmp(pobj->GetName(), "Bow"))
                 {
                     SetDeviceThreadMode(3);
+                    // (Original Oblivion Bug) The bow shares this bone with the equipped torch.
+                    // Keep the torch attached after weapon cleanup so its slot stays valid.
+                    NiPointer<NiAVObject> spTorch = pTorch ? pbone2->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
                     BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pbone2);
                     pbone2->m_kChildren.RemoveAll();
+                    if (spTorch)
+                        pbone2->AttachChild(spTorch, true);
                     SetDeviceThreadMode(2);
                     break;
                 }
@@ -6849,8 +6858,11 @@ void TESObjectREFR::RemoveWeapon()
         if (pSheath)
         {
             SetDeviceThreadMode(3);
+            NiPointer<NiAVObject> spTorch = pTorch ? pSheath->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
             BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pSheath);
             pSheath->m_kChildren.RemoveAll();
+            if (spTorch)
+                pSheath->AttachChild(spTorch, true);
             SetDeviceThreadMode(2);
         }
     }
