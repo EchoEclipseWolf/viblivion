@@ -7076,7 +7076,7 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
         else if (target->pCurrentProcess && target->pCurrentProcess->GetCurrentShield(1) && target->pCurrentProcess->GetCurrentShield(1)->pContainerObj)
         {
             ImpactMixer::PlayHitSound(this, damage, blockMult, target, weapon ? (SInt8)weapon->GetWeaponType() : -1,
-                ((TESObjectARMO*)target->pCurrentProcess->GetCurrentShield(1)->pContainerObj)->GetArmorWeight(), -1, 0, hit);
+                -1, ((TESObjectARMO*)target->pCurrentProcess->GetCurrentShield(1)->pContainerObj)->GetArmorWeight(), 0, hit);
             blockReported = true;
         }
         if (!handToHand)
@@ -7198,13 +7198,13 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
                         caster->SetCurrentSpell(active);
                     }
                 }
-            }
-            if (knockdown && stagger)
-            {
-                float force = CombatFormulas::GetDeathForce(50.0f);
-                TESObjectREFR* source = arrow ? (TESObjectREFR*)arrow : this;
-                target->pCurrentProcess->KnockExplosion(target, source->GetLocationOnReference(), force);
-                stagger = false;
+                if (knockdown && stagger)
+                {
+                    float force = CombatFormulas::GetDeathForce(50.0f);
+                    TESObjectREFR* source = arrow ? (TESObjectREFR*)arrow : this;
+                    target->pCurrentProcess->KnockExplosion(target, source->GetLocationOnReference(), force);
+                    stagger = false;
+                }
             }
             float ratio = damage / target->GetActorValue(ActorValue::HEALTH);
             bool recoil = Actor::CheckAttackDisarm(target, (ActorValue::Index)skill);
@@ -7261,7 +7261,7 @@ void Actor::AttackHandling(bool useAnimMult, ArrowProjectile* arrow, Actor* targ
             {
                 float force = CombatFormulas::GetKnockbackSpeed(target->GetActorValue((ActorValue::Index)ActorValue::AGILITY), target->GetActorValue(ActorValue::LUCK), target->GetFatiguePercentage(),
                     (SInt32)baseDamage);
-                NiPoint3 dir = GetLocationOnReference() - target->GetLocationOnReference();
+                NiPoint3 dir = target->GetLocationOnReference() - GetLocationOnReference();
                 if (*fKnockbackForceMax.GetFloatPtr() < force)
                     force = *fKnockbackForceMax.GetFloatPtr();
                 dir.Unitize();
@@ -13476,13 +13476,15 @@ bool Actor::ObjectHit()
                 bhkRigidBody* pbody = bhkRigidBody::Getbhk(prb);
                 bret = true;
                 NiAVObject* pav = Get3D();
+                NiPoint3 swingStart = NiPoint3::ZERO;
+                NiPoint3 swingEnd = NiPoint3::ZERO;
                 if (pav)
                 {
                     const NiTransform& rWorld = pav->GetWorldTransform();
-                    origin = rWorld * *pCurrentProcess->GetWeaponLastPos();
-                    direction = rWorld * GetWeaponPosition();
+                    swingStart = rWorld * *pCurrentProcess->GetWeaponLastPos();
+                    swingEnd = rWorld * GetWeaponPosition();
                 }
-                NiPoint3 dir = direction - origin;
+                NiPoint3 dir = swingEnd - swingStart;
                 dir.Unitize();
                 NiPoint3 contactPoint;
                 HK2NI(&contactPoint, &phitCaster->PointCollector.getHits()[0].m_contact.getPosition());
