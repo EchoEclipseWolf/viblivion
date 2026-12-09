@@ -905,6 +905,7 @@ bool InterfaceManager::IsMenuInStack(UInt32 aiMenuID)
 InterfaceManager* InterfaceManager::pInstance;
 
 #ifdef TES4_PTR64
+Tile* InterfaceManager::spPickedTile = 0;
 SettingT<INISettingCollection> iUIScale("iUIScale:Display", 100);
 
 // The retail canvas: 960 units tall (1280 wide when the screen is taller than wide).
@@ -2980,6 +2981,18 @@ void InterfaceManager::PreIdleStuff()
         cMenuMode = 2;
 }
 
+#ifdef TES4_PTR64
+// Nulls Idle()'s local picked-tile pointers if Tile::Release() / Tile::~Tile() freed spPickedTile mid-callback.
+static inline void ClearInvalidPickedTile(Tile*& arpPicked, Menu*& arpMenu)
+{
+    if (!InterfaceManager::spPickedTile)
+    {
+        arpPicked = 0;
+        arpMenu = 0;
+    }
+}
+#endif
+
 // Per-frame update of the interface: switches the HUD's menu mode, updates the cursor, sends the mouse events
 // (enter, leave, clicks, wheel) to the menus under the cursor, describes the clicked reference while the console
 // is open, passes typed keys to the console and the top menu, handles the quick save, console, pause and hotkey
@@ -3120,6 +3133,9 @@ void InterfaceManager::Idle()
 #endif
         {
             Tile* pover_target = PickMenus(false);
+#ifdef TES4_PTR64
+            spPickedTile = pover_target;
+#endif
             Menu* pmenu = 0;
             if (pover_target)
             {
@@ -3134,6 +3150,9 @@ void InterfaceManager::Idle()
                     this->pMouseOverTarget->Set(Tile::eMouseOver, 0.0f);
                     this->pMouseOverTarget->GetMenu()->DoLeave((SInt32)this->pMouseOverTarget->GetFloat(Tile::eID), rOverTile);
                     this->pMouseOverTarget = 0;
+#ifdef TES4_PTR64
+                    ClearInvalidPickedTile(pover_target, pmenu);
+#endif
                 }
 #endif
             }
@@ -3144,11 +3163,21 @@ void InterfaceManager::Idle()
 #endif
             {
                 if (rDownMenu && rDownMenu->xFadeState == Menu::FADE_SHOWN)
+                {
                     rDownMenu->DoDragLeave((SInt32)rDownTile->GetFloat(Tile::eID), rDownTile, rOverTile);
+#ifdef TES4_PTR64
+                    ClearInvalidPickedTile(pover_target, pmenu);
+#endif
+                }
                 rDownTile = pover_target;
                 rDownMenu = pmenu;
                 if (pmenu && pmenu->xFadeState == Menu::FADE_SHOWN)
+                {
                     rDownMenu->DoDragEnter((SInt32)rDownTile->GetFloat(Tile::eID), rDownTile, rOverTile);
+#ifdef TES4_PTR64
+                    ClearInvalidPickedTile(pover_target, pmenu);
+#endif
+                }
             }
             if (imouse_up)
             {
@@ -3166,7 +3195,11 @@ void InterfaceManager::Idle()
                     rOverTile->Set(Tile::eClicked, 1.0f);
                     rOverTile->Set(Tile::eClicked, 0.0f);
                     rOverMenu->DoClick((SInt32)rOverTile->GetFloat(Tile::eID), rOverTile);
+#ifdef TES4_PTR64
+                    if (!rOverTile || !spPickedTile)
+#else
                     if (!rOverTile)
+#endif
                     {
                         pover_target = 0;
                         pmenu = 0;
@@ -3181,6 +3214,9 @@ void InterfaceManager::Idle()
                 {
                     rOverTile->Set(Tile::eMouseOver, 0.0f);
                     rOverMenu->DoLeave((SInt32)rOverTile->GetFloat(Tile::eID), rOverTile);
+#ifdef TES4_PTR64
+                    ClearInvalidPickedTile(pover_target, pmenu);
+#endif
                 }
                 if (pmenu && pmenu->xFadeState == Menu::FADE_SHOWN)
                 {
@@ -3407,6 +3443,9 @@ void InterfaceManager::Idle()
                     }
                 }
             }
+#endif
+#ifdef TES4_PTR64
+            spPickedTile = 0;
 #endif
         }
         if (imouse_held)

@@ -142,6 +142,9 @@
 #include <stdlib.h>
 #include <string>
 #include <string.h>
+#ifdef TES4_PTR64
+#include <vector>
+#endif
 #include "TESShared/ActorValue.h"
 #include "TESShared/Animation.h"
 #include "TESShared/BirthSigns.h"
@@ -762,6 +765,9 @@ TESDataHandler::~TESDataHandler()
     delete rdm;
     delete pIdleManager;
     pIdleManager = 0;
+#ifdef TES4_PTR64
+    TESForm::ScopedAllFormsLock kAllFormsLock;
+#endif
     TESForm::allForms.RemoveAll();
 }
 
@@ -844,6 +850,9 @@ TESForm* TESDataHandler::LookupForm(UInt32 formID)
 {
     if (!formID)
         return 0;
+#ifdef TES4_PTR64
+    TESForm::ScopedAllFormsLock kAllFormsLock;
+#endif
     TESForm* form = 0;
     return TESForm::allForms.GetAt(formID, form) ? form : 0;
 }
@@ -854,6 +863,9 @@ inline TESForm* TESDataHandler::GetFormByNumericID(UInt32 aSearchID)
 {
     if (!aSearchID)
         return (TESForm*)aSearchID;
+#ifdef TES4_PTR64
+    TESForm::ScopedAllFormsLock kAllFormsLock;
+#endif
     TESForm* form = 0;
     if (TESForm::allForms.GetAt(aSearchID, form))
         return form;
@@ -1295,7 +1307,16 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
         else
         {
             TESForm* pOldForm = 0;
-            if (TESForm::allForms.GetAt(formID, pOldForm))
+            bool bFoundOldForm = false;
+#ifdef TES4_PTR64
+            {
+                TESForm::ScopedAllFormsLock kAllFormsLock;
+                bFoundOldForm = TESForm::allForms.GetAt(formID, pOldForm);
+            }
+#else
+            bFoundOldForm = TESForm::allForms.GetAt(formID, pOldForm);
+#endif
+            if (bFoundOldForm)
                 pnewform = pOldForm;
             else
                 pnewform = 0;
@@ -1635,7 +1656,17 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00448D40 XB1.2.1 0x8216B1D8 PC1.2 0x00448F50 PC1.1 0x00443E50 PC1.0 0x00443FA0 XB1.0 ?.
 // <Modified from original>
+#ifdef TES4_PTR64
 UInt32 TESDataHandler::GetNextID()
+{
+    TESForm::ScopedAllFormsLock kAllFormsLock;
+    return GetNextIDUnlocked();
+}
+
+UInt32 TESDataHandler::GetNextIDUnlocked()
+#else
+UInt32 TESDataHandler::GetNextID()
+#endif
 {
     const UInt32 firstID = iNextID;
     TESForm* form;
@@ -2012,6 +2043,45 @@ BOOL TESDataHandler::ClearData()
     bool savedWarnings = MessageHandler::QDisableWarningMessageBox();
     MessageHandler::SetDisableWarningMessageBox(true);
     bool leaked = false;
+#ifdef TES4_PTR64
+    std::vector<TESForm*> kResetForms;
+    {
+        TESForm::ScopedAllFormsLock kAllFormsLock;
+        NiTMapIterator pos = TESForm::allForms.GetFirstPos();
+        while (pos)
+        {
+            UInt32 key;
+            TESForm* pForm;
+            TESForm::allForms.GetNext(pos, key, pForm);
+            if (pForm)
+            {
+                SInt32 type = pForm->GetFormType();
+                if (type != 3)
+                {
+                    if (type <= 10 || type > 12)
+                    {
+                        UInt32 ileakedID = pForm->GetFormID();
+                        const char* typeName = pForm->GetFormTypeString();
+                        const char* fileName = pForm->GetFile(-1) ? pForm->GetFile(-1)->GetFilename() : "UNKNOWN";
+                        Warning("Form '%s' (%08X) of type %s in file '%s' was not freed.",
+                            pForm->GetFormEditorID(), ileakedID, typeName, fileName);
+                        TESForm::allForms.SetAt(key, 0);
+                        leaked = true;
+                    }
+                }
+                else
+                {
+                    kResetForms.push_back(pForm);
+                }
+            }
+        }
+    }
+    for (TESForm* pForm : kResetForms)
+    {
+        pForm->ClearFiles();
+        pForm->SetFormID(0, true);
+    }
+#else
     NiTMapIterator pos = TESForm::allForms.GetFirstPos();
     while (pos)
     {
@@ -2041,6 +2111,7 @@ BOOL TESDataHandler::ClearData()
             }
         }
     }
+#endif
     MessageHandler::SetDisableWarningMessageBox(savedWarnings);
     if (leaked)
     {
@@ -2663,7 +2734,16 @@ void TESDataHandler::GenerateDefaultObjects()
     {
         UInt32 formID = ifurFormID[i];
         TESForm* pForm = 0;
-        if (!formID || !TESForm::allForms.GetAt(formID, pForm) || !pForm)
+        bool bHasForm = false;
+#ifdef TES4_PTR64
+        {
+            TESForm::ScopedAllFormsLock kAllFormsLock;
+            bHasForm = formID && TESForm::allForms.GetAt(formID, pForm) && pForm;
+        }
+#else
+        bHasForm = formID && TESForm::allForms.GetAt(formID, pForm) && pForm;
+#endif
+        if (!bHasForm)
         {
             TESObjectSTAT* pDefFur = new TESObjectSTAT();
             pDefFur->SetFormID(formID, true);
@@ -4134,6 +4214,23 @@ void TESDataHandler::CheckIcons()
 {
     if (bFileSkipIconChecks.uValue.b)
         return;
+#ifdef TES4_PTR64
+    std::vector<TESForm*> kForms;
+    {
+        TESForm::ScopedAllFormsLock kAllFormsLock;
+        NiTMapIterator it = TESForm::allForms.GetFirstPos();
+        while (it)
+        {
+            UInt32 uiKey;
+            TESForm* pform = 0;
+            TESForm::allForms.GetNext(it, uiKey, pform);
+            if (pform)
+                kForms.push_back(pform);
+        }
+    }
+    for (TESForm* pform : kForms)
+    {
+#else
     TESForm* pform = 0;
     NiTMapIterator it = TESForm::allForms.GetFirstPos();
     while (it)
@@ -4142,6 +4239,7 @@ void TESDataHandler::CheckIcons()
         TESForm::allForms.GetNext(it, uiKey, pform);
         if (!pform)
             continue;
+#endif
         TESIcon* picon = dynamic_cast<TESIcon*>(pform);
         TESTexture* ptexture = dynamic_cast<TESTexture*>(pform);
         TESBipedModelForm* pbiped = dynamic_cast<TESBipedModelForm*>(pform);
