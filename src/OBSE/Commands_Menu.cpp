@@ -17,6 +17,15 @@
 #include "OBSE/Hooks_Gameplay.h"
 #include "OBSE/GameData.h"
 #include "OBSE/Utilities.h"
+#include "OBSE/LuauMenuQue.h"
+#include "OBSE/LuauMenuQueQuest.h"
+#include "OBSE/LuauMenuQueEvents.h"
+#include "NativeMods/NativeMods.h"
+#include "Oblivion/Interface/Menus/GenericMenu.h"
+#include "TESShared/FileIO/FileFinder.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
+#include <charconv>
+#include <string_view>
 #include "Oblivion/Interface/QuantityMenu.h"
 #include "Oblivion/Interface/Menus/AlchemyMenu.h"
 #include "Oblivion/Interface/Menus/BookMenu.h"
@@ -684,6 +693,10 @@ static bool Cmd_SetButtonPressed_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentName_Execute(COMMAND_ARGS)
 {
+	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+		AssignToStringVar(PASS_COMMAND_ARGS, clicked->name.c_str());
+		return true;
+	}
 	const char* name = "";
 
 	Tile* actTile = GetActiveTile();
@@ -696,6 +709,10 @@ static bool Cmd_GetActiveUIComponentName_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentFullName_Execute(COMMAND_ARGS)
 {
+	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+		AssignToStringVar(PASS_COMMAND_ARGS, clicked->path.c_str());
+		return true;
+	}
 	const char* name = "";
 	std::string nameStr;
 
@@ -711,6 +728,10 @@ static bool Cmd_GetActiveUIComponentFullName_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentID_Execute(COMMAND_ARGS)
 {
+	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+		result = clicked->id;
+		return true;
+	}
 	result = -1;
 
 	Tile* actTile = GetActiveTile();
@@ -763,7 +784,7 @@ static bool Cmd_ClickMenuButton_Execute(COMMAND_ARGS)
 			}
 
 			if (parentTile)
-				menu->DoClick(buttonID, parentTile);
+				menu->HandleClick(buttonID, parentTile);
 		}
 	}
 
@@ -1623,3 +1644,7 @@ DEFINE_COMMAND(scrwtf, testing, 0, 1, kParams_OneQuest);
 
 DEFINE_COMMAND(UpdateContainerMenu, updates list of items displayed in the container menu, 0, 0, NULL);
 DEFINE_COMMAND(UpdateSpellPurchaseMenu, updates list of spells displayed in spell purchase menu, 0, 0, NULL);
+
+#if OBLIVION
+#include "OBSE/LuauMenuQue.inl"
+#endif

@@ -8,7 +8,12 @@
 #include "OBSE/ArrayVar.h"
 #include "OBSE/FunctionScripts.h"
 #include "OBSE/LuauActorValues.h"
+#include "OBSE/LuauMenuQue.h"
+#include "NativeMods/NativeMods.h"
 #include "OBSE/Utilities.h"
+#include <algorithm>
+#include <initializer_list>
+#include <set>
 
 #if defined(_WIN64) && (defined(_M_X64) || defined(__x86_64__))
 #define VIB_LEGACY_OBSE_GUEST 1
@@ -88,6 +93,70 @@ static OBSEScriptInterface g_OBSEScriptInterface =
 	PluginAPI::IsUserFunction
 };
 
+namespace {
+struct OpcodeRange
+{
+	UInt32 first;
+	UInt32 last;
+	bool Contains(UInt32 opcode) const { return opcode >= first && opcode <= last; }
+};
+
+struct PortablePlugin
+{
+	const char* package;
+	const char* name;
+	UInt32 version;
+	std::initializer_list<OpcodeRange> ranges;
+	void (*describe)(PortableCommands&);
+	void (*onRegister)(const OBSEInterface&);
+	void (*reset)();
+};
+
+const PortablePlugin portablePlugins[] = {
+	{"add-actor-values", "AddActorValues", LuauActorValues::version, {{LuauActorValues::opcodeBase, LuauActorValues::CurrentF}},
+		LuauActorValues::Describe, LuauActorValues::OnRegister, LuauActorValues::Reset},
+	{"menuque", "OBSE_Kyoma_MenuQue", LuauMenuQue::version, {{LuauMenuQue::opcodeBase, 0x25EE}, {0x26B0, 0x26CF}, {0x27B0, 0x27CA}},
+		LuauMenuQue::Describe, nullptr, LuauMenuQue::Reset},
+};
+
+bool CanPublish(const PortablePlugin& plugin, const PortableCommands& commands)
+{
+	for (const OpcodeRange& range : plugin.ranges) {
+		for (UInt32 op = range.first; op <= range.last; ++op) {
+			auto* slot = g_scriptCommands.GetByOpcode(op);
+			if (g_pluginManager.GetInfoFromBase(op) || (slot && slot->pFunctionName && *slot->pFunctionName)) {
+				_WARNING("Cannot load %s: opcode %04X is occupied", plugin.name, op);
+				return false;
+			}
+		}
+	}
+	auto ignoreCase = [](const char* lhs, const char* rhs) { return _stricmp(lhs, rhs) < 0; };
+	std::set<const char*, decltype(ignoreCase)> names(ignoreCase);
+	std::set<UInt32> opcodes;
+	for (const PortableCommand& cmd : commands) {
+		const CommandInfo* info = cmd.info;
+		if (!info || !info->execute || !info->longName || !*info->longName || cmd.returnType >= kRetnType_Max)
+			return false;
+		const bool inRange = std::any_of(plugin.ranges.begin(), plugin.ranges.end(),
+			[&](const OpcodeRange& range) { return range.Contains(info->opcode); });
+		if (!inRange || !opcodes.insert(info->opcode).second ||
+			!names.insert(info->longName).second || g_scriptCommands.GetByName(info->longName)) {
+			_WARNING("Cannot register %s command %s (%04X)", plugin.name, info->longName, info->opcode);
+			return false;
+		}
+		if (!info->shortName || !*info->shortName || !_stricmp(info->longName, info->shortName)) continue;
+		const auto* alias = g_scriptCommands.GetByName(info->shortName);
+		const bool shared = alias && cmd.sharedAlias && UInt32(alias->eOutput) == cmd.sharedAlias->opcode &&
+			alias->pExecuteFunction == cmd.sharedAlias->execute;
+		if (!names.insert(info->shortName).second || (alias && !shared)) {
+			_WARNING("Cannot register %s command alias %s (%04X)", plugin.name, info->shortName, info->opcode);
+			return false;
+		}
+	}
+	return !commands.empty();
+}
+}
+
 PluginManager::PluginManager()
 {
 }
@@ -108,8 +177,7 @@ bool PluginManager::Init(void)
 #endif
 	for (OBSEExtension* ext = OBSEExtension::s_head; ext; ext = ext->next)
 	{
-		LoadedPlugin plugin;
-		memset(&plugin, 0, sizeof(plugin));
+		LoadedPlugin plugin{};
 		plugin.extension = ext;
 
 		s_currentLoadingPlugin = &plugin;
@@ -136,6 +204,7 @@ bool PluginManager::Init(void)
 	}
 
 	s_currentLoadingPlugin = NULL;
+	s_currentPluginHandle = 0;
 
 	// alert any listeners that plugin load has finished
 	Dispatch_Message(0, OBSEMessagingInterface::kMessage_PostLoad, NULL, 0, NULL);
@@ -150,21 +219,38 @@ void PluginManager::DeInit(void)
 	LegacyGuest::GuestUnregisterAAV();
 	LegacyGuest::StopWorker();
 #endif
-	LuauActorValues::Reset();
+	for (const auto& plugin : m_plugins) {
+		if (plugin.reset) plugin.reset();
+		for (UInt32 opcode : plugin.commands) g_scriptCommands.ClearCommand(opcode);
+	}
 	m_plugins.clear();
 }
 
-void PluginManager::LoadLuauActorValues()
+void PluginManager::LoadPortablePlugins()
 {
-	if (GetInfoByName("AddActorValues") || GetInfoFromBase(LuauActorValues::opcodeBase) || !LuauActorValues::CanRegister()) return;
-	LoadedPlugin plugin{};
-	plugin.info = {PluginInfo::kInfoVersion, "AddActorValues", LuauActorValues::version};
-	m_plugins.push_back(plugin);
-	s_currentLoadingPlugin = &m_plugins.back();
-	s_currentPluginHandle = static_cast<PluginHandle>(m_plugins.size());
-	LuauActorValues::Register(g_OBSEInterface);
-	s_currentLoadingPlugin = nullptr;
-	_MESSAGE("loaded AddActorValues Luau command adapter at %04X", LuauActorValues::opcodeBase);
+	for (const auto& adapter : portablePlugins) {
+		if (!NativeMods::HasScriptCommands(adapter.package) || GetInfoByName(adapter.name)) continue;
+		PortableCommands commands;
+		adapter.describe(commands);
+		if (!CanPublish(adapter, commands)) continue;
+
+		auto& plugin = m_plugins.emplace_back();
+		plugin.info = {PluginInfo::kInfoVersion, adapter.name, adapter.version};
+		plugin.reset = adapter.reset;
+		s_currentLoadingPlugin = &plugin;
+		s_currentPluginHandle = static_cast<PluginHandle>(m_plugins.size());
+		SetOpcodeBase(adapter.ranges.begin()->first);
+		for (const auto& command : commands) {
+			g_scriptCommands.PadTo(command.info->opcode);
+			RegisterTypedCommand(command.info, command.returnType);
+		}
+		g_scriptCommands.SetCurID(g_scriptCommands.GetMaxID());
+		if (adapter.onRegister) adapter.onRegister(g_OBSEInterface);
+		_MESSAGE("loaded %s Luau command adapter at %04X (version %u, handle %u, %u commands)",
+			adapter.name, plugin.baseOpcode, adapter.version, s_currentPluginHandle, UInt32(commands.size()));
+		s_currentLoadingPlugin = nullptr;
+		s_currentPluginHandle = 0;
+	}
 }
 
 UInt32 PluginManager::GetNumPlugins(void)
@@ -250,6 +336,7 @@ bool PluginManager::RegisterTypedCommand(CommandInfo* _info, CommandReturnType r
 		info.helpText = "";
 
 	_MESSAGE("RegisterCommand %s (%04X)", info.longName, g_scriptCommands.GetCurID());
+	s_currentLoadingPlugin->commands.push_back(g_scriptCommands.GetCurID());
 	g_scriptCommands.Add(&info, retnType, s_currentLoadingPlugin->baseOpcode);
 	return true;
 }

@@ -54,12 +54,16 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005A4510 XB1.2.1 0x8230F578 PC1.2 0x005A43C0 PC1.1 0x00596B70 PC1.0 0x00596D70 XB1.0 ?.
     static bool CheckQueue();
+    static bool ShowScriptMenu(const char* xml, SInt32 closingID);
 
 private:
+    static bool CreateMenu(const char* xml, void (*result)(), bool queue, void* pointer, Interface::enumParamType type,
+                           VaListPtr args, SInt32 scriptClosingID);
     void (*fpResult)();               // 28. Name src: OR PDB
     float fTimer;                  // 2C. Name src: OR PDB
     float fTimerInc;               // 30. Name src: OR PDB
     void* pPointer;                    // 34. Name src: OR PDB
+    SInt32 iScriptClosingID = 0;
 };
 
 // Name src: OR PDB.

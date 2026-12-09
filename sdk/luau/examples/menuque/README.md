@@ -1,0 +1,34 @@
+# MenuQue for Viblivion
+
+This package implements a selection of Kyoma's MenuQue v16b script commands for portable Viblivion builds. Compiled ESPs use their original OBSE opcode numbers. The game resolves their arguments against the current menu tree. The Luau package handles command rules, and the adapter reads or changes the selected tile through the engine.
+
+## Install
+
+1. Use a Viblivion build that includes the MenuQue adapter. Copy this folder to `native-mods/menuque/` beside the executable. Keep `mod.ini` and `res/main.luau` together. On Switch the folder is `sdmc:/switch/oblivion/native-mods/menuque/`.
+2. For Maskar's LINK 1.4, install the author's `LINK.esp`, `LINK.bsa`, `LINK.ini`, and `LINK.cfg` in `Data/`. Enable `LINK.esp` in `Plugins.txt` and restart the game. The archive contains the menu layouts, templates, and textures used by the ESP.
+3. Load a game and open Options. LINK relabels the Downloads button **Mods**. Clicking it requests a list of installed mods. LINK supplies its own configuration, so selecting its entry should open the list of settings defined by `LINK.cfg`.
+
+## Script interface
+
+| Command | Behavior |
+| --- | --- |
+| `tile_GetFloat`, `tile_GetString`, `tile_HasTrait` | Read a trait or check whether it exists. A missing or incompatible trait reads as zero or an empty string. |
+| `tile_SetFloat`, `tile_SetString` | Write a number or string to an existing trait. Supply `canCreate` to create a trait. A string setter takes `path/to/trait\|text` in an ESP or `path/to/trait@text` in the console. |
+| `tile_FadeFloat` | Animate an existing numeric trait with the engine's UI timer. Positive seconds start a fade, zero cancels it, and negative seconds force a restart. The current adapter accepts the default timer flags (zero). LINK uses this to bring the **Mods** button text from alpha 0 to 255 in 0.25 seconds. |
+| `tile_GetName`, `tile_GetInfo`, `tile_GetVar` | Return the selected tile's name, menu-relative path, child count, v16b sibling result, or live numeric handle. A handle can serve as the root of another tile command. |
+| `GetMousePos`, `GetMouseImage` | Read the live UI cursor. Position mode 0 returns a fraction, 1 returns display pixels, and 2 returns XML screen units. The v16b binary defaults to pixels when the mode is omitted. LINK relies on this behavior while dragging sliders. |
+| `ShowGenericMenu`, `InsertXMLTemplate` | Open a generic menu XML from `Data/Menus/Generic/` and insert instances of a template into its live tile tree. A successful open returns 1. Insertion returns the new tile's handle. LINK uses the path, template, and instance name to build rows dynamically. |
+| `SetMenuEventHandler`, `RemoveMenuEventHandler`, `GetMenuEventType` | Register or remove ESP callbacks for `OnClick` and `OnMouseover` and identify an active callback. LINK registers clicks on the Options button and on its generic menu. |
+| `mqGetCurrentQuests`, `mqGetActiveQuestTargets` | Return OBSE arrays built from the player's live quest log and active targets. |
+| `mqGetCompletedQuests`, `mqGetActiveQuest`, `mqSetActiveQuest`, `mqGetQuestCompleted`, `mqUncompleteQuest` | Call the corresponding game or OBSE quest command at its original MenuQue opcode. |
+| `mqGetSelectedClass`, `mqGetHighlightedClass`, `mqGetEnchMenuBaseItem`, `mqGetMapMarkers` | Query the class and enchanting menus or enumerate map markers through the corresponding OBSE command. |
+
+Addresses may start at an open menu's numeric ID, the strings root (1), or the active tile (2). For example, `tile_GetFloat "background\#1\width" 1001` reads the first child in XML order. Use `#-1` to select the last child, or `row#2` for the second child named `row`. An unqualified duplicate name uses the engine's child-list order. These rules matter for menus containing repeated templates.
+
+`tile_GetInfo` preserves a v16b discrepancy. On a parent with three children named `a`, `b`, and `a`, and a parent named `list`, the original sibling modes Â±1 return 0 and Â±2 return 3 for every child. The nonzero modes scan the parent's children after losing the selected child's identity. Mode 0 on an existing tile reports its child count.
+
+The package defines no persistent UI state. LINK supplies its own ESP logic and settings files. The optional ConScribe integration for settings export/import belongs to that separate addon. Extra-font loading, extended skill forms, and arbitrary MenuQue binary hooks are outside this port.
+
+## Verification
+
+The `luau_menuque` CTest loads this package in the game's Luau runtime and checks command results, including the shipped cursor units and sibling behavior. The native fade uses `Tile::AddFadeControl`, so the game updates it across UI frames. The focused test exercises the Luau decision for LINK's exact fade arguments. The combined game regression in `toolchain/obse-compat/test_menuque.py` runs on Windows and Linux with the released LINK and AddActorValues ESPs. It opens Options → Mods, reads and sorts the live mod list, opens LINK’s settings, and checks the title and all eight rows from the released configuration. The same run casts the AddActorValues example spell and verifies its value across save and reload. Switch validation covers the packaged Luau commands under emulation. Full-game menu interaction on Switch remains unverified.

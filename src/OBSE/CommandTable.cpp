@@ -2125,6 +2125,13 @@ bool CommandTable::Replace(UInt32 opcodeToReplace, CommandInfo* replaceWith)
 	return true;
 }
 
+void CommandTable::ClearCommand(UInt32 opcode)
+{
+	Replace(opcode, &kPaddingCommand);
+	m_returnTypes.erase(opcode);
+	m_flags.erase(opcode);
+}
+
 void CommandTable::PadTo(UInt32 id, CommandInfo* info)
 {
 	if (!info) info = &kPaddingCommand;

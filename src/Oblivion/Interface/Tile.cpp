@@ -5,6 +5,7 @@
 #include <vector>
 #include <algorithm>
 #endif
+#include "OBSE/Hooks.h"
 #include "BSShared/BSAssert.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -573,14 +574,15 @@ void Tile::DeleteChildren()
 // FUNCTION PC1.2.1 0x005894A0 XB1.2.1 ? PC1.2 0x00589430 PC1.1 0x0057CBD0 PC1.0 0x0057CDB0 XB1.0 ?.
 float Tile::GetFadeEndFor(SInt32 aiTrait)
 {
-    FadeControl* pfade = pFadeControls;
-    while (pfade)
-    {
-        if (pfade->iTrait == aiTrait)
-            return pfade->fEnd;
-        pfade = pfade->pNext;
-    }
-    return GetFloat(aiTrait);
+    auto* fade = FindFadeControl(aiTrait);
+    return fade ? fade->fEnd : GetFloat(aiTrait);
+}
+
+Tile::FadeControl* Tile::FindFadeControl(SInt32 aiTrait) const
+{
+    for (auto* fade = pFadeControls; fade; fade = fade->pNext)
+        if (fade->iTrait == aiTrait) return fade;
+    return nullptr;
 }
 
 // Name & locals src: OR PDB.
@@ -1115,6 +1117,9 @@ void NiTPointerListBase<DFALL<Tile*>, Tile*>::AddHead(Tile* const& element);
 // FUNCTION PC1.2.1 0x0058FAB0 XB1.2.1 0x822E7AA8 PC1.2 0x0058FA10 PC1.1 0x005822C0 PC1.0 0x00582470 XB1.0 ?.
 Tile::~Tile()
 {
+#ifdef TES4_OBSE
+    OBSEHooks::MenuTileDestroyed(this);
+#endif
     InterfaceManager* pim = InterfaceManager::Instance(false, true);
     if (pim->pOverTileTarget == this)
     {

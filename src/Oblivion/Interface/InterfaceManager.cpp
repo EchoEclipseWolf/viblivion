@@ -1151,7 +1151,7 @@ void InterfaceManager::SetStatsPageNumber(char acTab)
     {
         Menu* pmenu = ptile->GetMenu();
         if (pmenu)
-            pmenu->DoClick(acTab, 0);
+            pmenu->HandleClick(acTab, 0);
     }
 }
 
@@ -1165,7 +1165,7 @@ void InterfaceManager::SetInventoryPageNumber(char acTab)
     {
         Menu* pmenu = ptile->GetMenu();
         if (pmenu)
-            pmenu->DoClick(acTab, 0);
+            pmenu->HandleClick(acTab, 0);
     }
 }
 
@@ -1179,7 +1179,7 @@ void InterfaceManager::SetMagicPageNumber(char acTab)
     {
         Menu* pmenu = ptile->GetMenu();
         if (pmenu)
-            pmenu->DoClick(acTab, 0);
+            pmenu->HandleClick(acTab, 0);
     }
 }
 
@@ -1212,7 +1212,7 @@ void InterfaceManager::SetMapPageNumber(char acTab)
     {
         Menu* pmenu = ptile->GetMenu();
         if (pmenu)
-            pmenu->DoClick(acTab, 0);
+            pmenu->HandleClick(acTab, 0);
     }
 }
 
@@ -2109,7 +2109,7 @@ void InterfaceManager::SetCurrentFocusTarget(Tile* apTarget, SInt32 aiType, SInt
             this->pMouseOverTarget->Set(0xFF0, this->iLastXDefault);
         }
         apTarget->Set(Tile::eMouseOver, 1.0f);
-        this->pMouseOverTarget->GetMenu()->DoEnter((SInt32)this->pMouseOverTarget->GetFloat(Tile::eID), this->pMouseOverTarget);
+        this->pMouseOverTarget->GetMenu()->HandleMouseover((SInt32)this->pMouseOverTarget->GetFloat(Tile::eID), this->pMouseOverTarget);
     }
     else if (aiType == 0xFE1)
     {
@@ -2119,7 +2119,7 @@ void InterfaceManager::SetCurrentFocusTarget(Tile* apTarget, SInt32 aiType, SInt
         apTarget->Set(Tile::eClickCountAfter, apTarget->GetFloat(Tile::eClickCountBefore) + 1.0f);
         apTarget->Set(Tile::eClicked, 1.0f);
         apTarget->Set(Tile::eClicked, 0.0f);
-        apTarget->GetMenu()->DoClick((SInt32)apTarget->GetFloat(Tile::eID), apTarget);
+        apTarget->GetMenu()->HandleClick((SInt32)apTarget->GetFloat(Tile::eID), apTarget);
         apTarget->UpdateChildren(0);
         if (this->pMouseOverTarget && (!this->pMouseOverTarget->IsVisible() || this->pMouseOverTarget->GetFloat(Tile::eTarget) != 2.0f))
         {
@@ -2302,7 +2302,7 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
 #endif
             ptarget->Set(Tile::eClicked, 1.0f);
             ptarget->Set(Tile::eClicked, 0.0f);
-            pFrontMenu->DoClick((SInt32)ptarget->GetFloat(Tile::eID), ptarget);
+            pFrontMenu->HandleClick((SInt32)ptarget->GetFloat(Tile::eID), ptarget);
             return;
         }
         Tile* pnext = pTargetTile->GetFirstRefCopy(uiId, itype);
@@ -2457,7 +2457,7 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
 #endif
         ptarget->Set(Tile::eClicked, 1.0f);
         ptarget->Set(Tile::eClicked, 0.0f);
-        ptarget->GetMenu()->DoClick((SInt32)ptarget->GetFloat(Tile::eID), pFocus);
+        ptarget->GetMenu()->HandleClick((SInt32)ptarget->GetFloat(Tile::eID), pFocus);
         if (itype == 0xFDF)
             this->iModifierKeys &= 0xFFFB;
         pcontrols->ClearMenuButton(aiButton);
@@ -2476,7 +2476,7 @@ void InterfaceManager::DoGamepadEvent(Interface::enumGamepadButtons aiButton)
 #endif
         pFocus->Set(Tile::eClicked, 1.0f);
         pFocus->Set(Tile::eClicked, 0.0f);
-        pFocus->GetMenu()->DoClick((SInt32)pFocus->GetFloat(Tile::eID), pFocus);
+        pFocus->GetMenu()->HandleClick((SInt32)pFocus->GetFloat(Tile::eID), pFocus);
         pcontrols->ClearMenuButton(Interface::eButtonA);
     }
 }
@@ -3194,7 +3194,7 @@ void InterfaceManager::Idle()
 #endif
                     rOverTile->Set(Tile::eClicked, 1.0f);
                     rOverTile->Set(Tile::eClicked, 0.0f);
-                    rOverMenu->DoClick((SInt32)rOverTile->GetFloat(Tile::eID), rOverTile);
+                    rOverMenu->HandleClick((SInt32)rOverTile->GetFloat(Tile::eID), rOverTile);
 #ifdef TES4_PTR64
                     if (!rOverTile || !spPickedTile)
 #else
@@ -3232,7 +3232,7 @@ void InterfaceManager::Idle()
                 {
                     this->pMouseOverTarget = rOverTile;
                     rOverTile->Set(Tile::eMouseOver, 1.0f);
-                    rOverMenu->DoEnter((SInt32)rOverTile->GetFloat(Tile::eID), rOverTile);
+                    rOverMenu->HandleMouseover((SInt32)rOverTile->GetFloat(Tile::eID), rOverTile);
                 }
                 if (this->bMouseInMotion)
                     this->pMouseOverTarget = 0;
@@ -3615,14 +3615,14 @@ void InterfaceManager::Idle()
             Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eSaveMenu);
             Menu* pmenu = pTile->GetMenu();
             if (pmenu && pmenu->GetClass() == 0x40F)
-                pmenu->DoClick(1, 0);
+                pmenu->HandleClick(1, 0);
         }
         else if (MenuManager::Instance(true)->IsMenuOpen(Interface::eLoadMenu))
         {
             Tile* pTile = (Tile*)Tile::GetMenuByClass(Interface::eLoadMenu);
             Menu* pmenu = pTile->GetMenu();
             if (pmenu && pmenu->GetClass() == 0x40E && ((LoadgameMenu*)pmenu)->CanExit())
-                pmenu->DoClick(1, 0);
+                pmenu->HandleClick(1, 0);
         }
     }
 #ifdef XENON  // no hotkey menus on the pad; the menu button toggles menu mode

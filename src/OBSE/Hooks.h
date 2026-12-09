@@ -16,6 +16,7 @@ class TESForm;
 class TESObjectREFR;
 class ExtraDataList;
 class Actor;
+class Tile;
 class ItemChange;
 class MagicCaster;
 class MagicItem;
@@ -28,6 +29,9 @@ namespace OBSEHooks
     void Init();
     // Main::OnIdle, once a frame: temp string/array cleanup, deferred tasks, events.
     void OnFrame();
+    void MenuTileClick(UInt32 menu, Tile* tile, SInt32 id);
+    void MenuTileDestroyed(Tile* tile);
+    void MenuTileMouseover(UInt32 menu, Tile* tile, SInt32 id);
 
     // Queries an installed actor-value provider for a non-vanilla code.
     bool ReadCustomActorValue(Actor* actor, UInt32 code, bool calculatedBase, double& value);

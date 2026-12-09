@@ -58,7 +58,7 @@ void GenericMenu::Close(SInt32 aiID)
 // FUNCTION PC1.2.1 0x005A3D80 XB1.2.1 0x8230F730 PC1.2 0x005A3C30 PC1.1 0x005963E0 PC1.0 0x005965E0 XB1.0 ?.
 void GenericMenu::DoClick(SInt32 aiID, Tile* apTarget)
 {
-    if ((SInt32)aiID <= 0)
+    if ((SInt32)aiID <= 0 || (iScriptClosingID > 0 && aiID != iScriptClosingID))
         return;
     SInt32 pusers[21] = {
         0xFAE, 0xFAF, 0xFB0, 0xFB1, 0xFB2, 0xFB3, 0xFB4, 0xFB5, 0xFB6, 0xFB7, 0xFB8,
@@ -125,13 +125,24 @@ GenericMenu::GenericQueueItem::GenericQueueItem()
 // FUNCTION PC1.2.1 0x005A3FF0 XB1.2.1 0x8230EDE8 PC1.2 0x005A3EA0 PC1.1 0x00596650 PC1.0 0x00596850 XB1.0 ?.
 bool GenericMenu::Create(const char* axXMLFilename, void (*afpResult)(), bool abQueue, void* apPointer, Interface::enumParamType aeType, VaListPtr axList)
 {
+    return CreateMenu(axXMLFilename, afpResult, abQueue, apPointer, aeType, axList, -1);
+}
+
+bool GenericMenu::ShowScriptMenu(const char* xml, SInt32 closingID)
+{
+    return CreateMenu(xml, nullptr, false, nullptr, Interface::eDONE, nullptr, closingID > 0 ? closingID : 0);
+}
+
+bool GenericMenu::CreateMenu(const char* axXMLFilename, void (*afpResult)(), bool abQueue, void* apPointer,
+                             Interface::enumParamType aeType, VaListPtr axList, SInt32 scriptClosingID)
+{
     SInt32 pusers[21] = {
         0xFAE, 0xFAF, 0xFB0, 0xFB1, 0xFB2, 0xFB3, 0xFB4, 0xFB5, 0xFB6, 0xFB7, 0xFB8,
         0xFB9, 0xFBA, 0xFBB, 0xFBC, 0xFBD, 0xFBE, 0xFBF, 0xFC0, 0xFC1, 0xFC2 };
     Tile* pold_menu_tile = (Tile*)Tile::GetMenuByClass(Interface::eGenericMenu);
-    if ((pold_menu_tile && pold_menu_tile->GetMenu() && aeType != Interface::eVALUE
+    if (scriptClosingID < 0 && ((pold_menu_tile && pold_menu_tile->GetMenu() && aeType != Interface::eVALUE
             && (pold_menu_tile->GetMenu()->xFadeState == Menu::FADING_IN || pold_menu_tile->GetMenu()->xFadeState == Menu::FADE_SHOWN))
-        || (Interface::IsMenuIDVisible(Interface::eDialogMenu, 0) && ((Tile*)Tile::GetMenuByClass(Interface::eDialogMenu))->GetMenu()->xFadeState == Menu::FADE_SHOWN))
+        || (Interface::IsMenuIDVisible(Interface::eDialogMenu, 0) && ((Tile*)Tile::GetMenuByClass(Interface::eDialogMenu))->GetMenu()->xFadeState == Menu::FADE_SHOWN)))
     {
         GenericQueueItem* pqueue = new GenericQueueItem;
         pqueue->xXMLFilename.Set(axXMLFilename, 0);
@@ -165,13 +176,14 @@ bool GenericMenu::Create(const char* axXMLFilename, void (*afpResult)(), bool ab
         BSStringT<char> xpath;
         xpath.SPrintF("%s\\%s", "Data\\Menus\\Generic", axXMLFilename);
         Tile* ptile = pin->GetMenusRoot()->ReadFile(xpath.m_data);
-        Menu* pmenu = ptile->GetMenu();
+        Menu* pmenu = ptile ? ptile->GetMenu() : nullptr;
         if (!pmenu)
             return false;
         if (pmenu->GetClass() == 0x3F3)
         {
             pmenu->SetMenuTile(dynamic_cast<TileMenu*>(ptile));
             GenericMenu* pme = dynamic_cast<GenericMenu*>(pmenu);
+            pme->iScriptClosingID = scriptClosingID;
             if (ptile->GetFloat(Tile::eStackingType) == 6006.0f || ptile->GetFloat(Tile::eStackingType) == 102.0f)
                 ptile->Set(Tile::eDepth, ftop_depth);
             pme->fpResult = afpResult;

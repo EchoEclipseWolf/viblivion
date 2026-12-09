@@ -195,29 +195,21 @@ CommandInfo commands[] = {
 };
 }
 
-bool CanRegister()
+void Describe(PortableCommands& out)
 {
-    if (registered || !NativeMods::HasScriptCommands(package)) return false;
-    for (const auto& cmd : commands) {
-        auto* existing = g_scriptCommands.GetByOpcode(cmd.opcode);
-        if (existing && existing->pFunctionName && *existing->pFunctionName && existing->pExecuteFunction != cmd.execute) return false;
-        auto* named = g_scriptCommands.GetByName(cmd.longName);
-        if (named && named != existing) return false;
-        auto* alias = g_scriptCommands.GetByName(cmd.shortName);
-        if (!alias || alias == existing) continue;
-        if (!(cmd.opcode == GetModC && alias->pExecuteFunction == kCommandInfo_GetAVModC.execute) &&
-            !(cmd.opcode == ModC && alias->pExecuteFunction == kCommandInfo_ModAVModC.execute) &&
-            !(cmd.opcode == SetC && alias->pExecuteFunction == kCommandInfo_SetAVModC.execute)) return false;
+    for (auto& command : commands) {
+        const CommandInfo* sharedAlias = nullptr;
+        switch (command.opcode) {
+        case GetModC: sharedAlias = &kCommandInfo_GetAVModC; break;
+        case ModC: sharedAlias = &kCommandInfo_ModAVModC; break;
+        case SetC: sharedAlias = &kCommandInfo_SetAVModC; break;
+        }
+        out.push_back({&command, kRetnType_Default, sharedAlias});
     }
-    return true;
 }
 
-void Register(const OBSEInterface& api)
+void OnRegister(const OBSEInterface& api)
 {
-    UInt32 cursor = g_scriptCommands.GetCurID();
-    api.SetOpcodeBase(opcodeBase);
-    for (auto& command : commands) api.RegisterCommand(&command);
-    g_scriptCommands.SetCurID((std::max)(cursor, g_scriptCommands.GetCurID()));
     RegisterLegacy(api.GetPluginHandle());
     registered = true;
 }

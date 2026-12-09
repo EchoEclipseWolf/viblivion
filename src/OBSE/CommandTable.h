@@ -151,6 +151,7 @@ public:
 	void	Add(const SCRIPT_FUNCTION& cmd, CommandReturnType retnType = kRetnType_Default);
 	void	PadTo(UInt32 id, CommandInfo* info = NULL);
 	bool	Replace(UInt32 opcodeToReplace, CommandInfo* replaceWith);
+	void	ClearCommand(UInt32 opcode);
 	void	SetBaseID(UInt32 id) { m_baseID = id; m_curID = id; }
 
 	void	Dump(void);

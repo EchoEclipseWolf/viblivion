@@ -104,6 +104,8 @@ public:
     }
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 F0x0060CF60 XB1.2.1 ? PC1.2 F0x005A4610 PC1.1 F0x005A7320 PC1.0 F0x00597010 XB1.0 ?.
+    void HandleClick(SInt32 id, Tile* target);
+    void HandleMouseover(SInt32 id, Tile* target);
     virtual void DoDownClick(SInt32 aiID,class Tile * apTarget) // 02
     {
     }
@@ -227,6 +229,7 @@ public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00585410 XB1.2.1 0x822E2888 PC1.2 0x005853E0 PC1.1 0x005788D0 PC1.0 0x00578A80 XB1.0 ?.
     Tile* RenderTemplate(Tile* apParent, const char* axName, Tile* apLast);
+    Tile::TileTemplate* FindTemplate(const char* name);
 
     // Adds an item owned by the menu.
     // Name & args src: OR PDB.

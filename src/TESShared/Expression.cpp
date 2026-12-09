@@ -313,6 +313,11 @@ char* CExpression::InfixToPostfix(char* apInfix, UInt32& auiSize)
     m_ExpressionError = ERROR_EXPRESSION_NOERROR;
     m_charStack.reset();
     m_operandStack.reset();
+    if (auiSize > sizeof(m_Infix) - 3)
+    {
+        SetError(ERROR_EXPRESSION_SYNTAX);
+        return nullptr;
+    }
     char* pWrite = m_Infix;
     *pWrite = '(';
     pWrite++;
@@ -323,13 +328,23 @@ char* CExpression::InfixToPostfix(char* apInfix, UInt32& auiSize)
     char* ifptr = this->m_Infix;
     char* pfptr = m_Postfix;
     *pfptr = 0;
+    auto emit = [&](const char* data, size_t length) {
+        if (length + 2 > size_t(m_Postfix + sizeof(m_Postfix) - pfptr)) {
+            SetError(ERROR_EXPRESSION_SYNTAX);
+            return false;
+        }
+        *pfptr++ = ' ';
+        memcpy(pfptr, data, length);
+        pfptr += length;
+        return true;
+    };
     bool bPrevWasValue = false;
     int iLen;
     do
     {
-        char token[0x40];
+        char token[sizeof(m_Infix) + 1];
         EXPRESSION_OPERATORS eNewOperator = EXP_COUNT;
-        iLen = GetNextToken(&ifptr, token, eNewOperator, false, 0);
+        iLen = GetNextToken(&ifptr, pWrite + 1, token, sizeof(token), eNewOperator, false, 0);
         if (iLen)
         {
             if (eNewOperator < EXP_COUNT)
@@ -357,10 +372,7 @@ char* CExpression::InfixToPostfix(char* apInfix, UInt32& auiSize)
                     while ((eOperator = m_charStack.pop()) != EXP_LEFTPAREN)
                     {
                         const char* pName = scriptOperators[eOperator].pOperator;
-                        *pfptr++ = ' ';
-                        UInt32 uiSize = strlen(pName);
-                        memcpy(pfptr, pName, uiSize);
-                        pfptr += uiSize;
+                        if (!emit(pName, strlen(pName))) return nullptr;
                     }
                     continue;
                 }
@@ -378,10 +390,7 @@ char* CExpression::InfixToPostfix(char* apInfix, UInt32& auiSize)
                         break;
                     }
                     const char* pName = scriptOperators[eOperator].pOperator;
-                    *pfptr++ = ' ';
-                    UInt32 uiSize = strlen(pName);
-                    memcpy(pfptr, pName, uiSize);
-                    pfptr += uiSize;
+                    if (!emit(pName, strlen(pName))) return nullptr;
                 }
                 if (m_charStack.full())
                 {
@@ -392,9 +401,7 @@ char* CExpression::InfixToPostfix(char* apInfix, UInt32& auiSize)
             }
             else
             {
-                *pfptr++ = ' ';
-                memcpy(pfptr, token, iLen);
-                pfptr += iLen;
+                if (!emit(token, iLen)) return nullptr;
             }
         }
         if (eNewOperator == EXP_COUNT)
@@ -423,76 +430,53 @@ char* CExpression::InfixToPostfix(char* apInfix, UInt32& auiSize)
 // are copied up to the next token. Returns the token length and advances the text.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x004F3320 XB1.2.1 0x82236670 PC1.2 0x004F3380 PC1.1 0x004E8D30 PC1.0 0x004E91F0 XB1.0 ?.
-UInt32 CExpression::GetNextToken(char** appInput, char* apToken, EXPRESSION_OPERATORS& aeOperator, bool abEndian,
+UInt32 CExpression::GetNextToken(char** appInput, const char* end, char* apToken, size_t capacity, EXPRESSION_OPERATORS& aeOperator, bool abEndian,
     char** apScriptData)
 {
     char* pSrc = *appInput;
-    char* pOut = apToken;
     aeOperator = EXP_COUNT;
     bool bFirstPass = true;
-    while (*pSrc && *pSrc < 0x21)
+    while (pSrc < end && *pSrc && *pSrc < 0x21)
     {
         pSrc++;
         if (abEndian && apScriptData)
             (*apScriptData)++;
     }
-    while (*pSrc)
+    const char* start = pSrc;
+    while (pSrc < end && *pSrc)
     {
         char c = *pSrc;
-        SInt16 sOpcode = *(SInt16*)(pSrc + 1);
-#ifdef TES4_OBSE  // OBSE commands too (OBSE patched this bound)
-        if (c == 'X' && sOpcode >= 0x1000 && ScriptCompiler::GetFunctionDef((SCRIPT_OUTPUT)sOpcode))
+        UInt16 opcode = 0;
+        if (c == 'X' && end - pSrc >= 3)
+            memcpy(&opcode, pSrc + 1, sizeof(opcode));
+        size_t bytes = 0;
+#ifdef TES4_OBSE
+        if (opcode >= 0x1000 && ScriptCompiler::GetFunctionDef((SCRIPT_OUTPUT)opcode))
 #else
-        if (c == 'X' && sOpcode >= 0x1000 && sOpcode < 0x1000 + SCRIPT_FUNCTION_COUNT)
+        if (opcode >= 0x1000 && opcode < 0x1000 + SCRIPT_FUNCTION_COUNT)
 #endif
         {
-            SInt16 sSize = *(SInt16*)(pSrc + 3);
-            sSize += 5;
-            memcpy(pOut, pSrc, sSize);
-            pOut += sSize;
-            pSrc += sSize;
-            break;
+            if (end - pSrc < 5) { SetError(ERROR_EXPRESSION_SYNTAX); return 0; }
+            UInt16 parameters;
+            memcpy(&parameters, pSrc + 3, sizeof(parameters));
+            bytes = 5u + parameters;
         }
-        else if (c == 's' || c == 'l' || c == 'f' || c == 'G' || c == 'Z' || c == 'r')
+        else if (c == 's' || c == 'l' || c == 'f' || c == 'G' || c == 'Z' || c == 'r') bytes = 3;
+        else if (c == 'n') bytes = 5;
+        else if (c == 'z') bytes = 9;
+
+        if (bytes)
         {
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            if (c == 'r')
-                bFirstPass = false;
-            else
-                break;
-        }
-        else if (c == 'n')
-        {
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            break;
-        }
-        else if (c == 'z')
-        {
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            *pOut++ = *pSrc++;
-            break;
+            if (bytes > size_t(end - pSrc)) { SetError(ERROR_EXPRESSION_SYNTAX); return 0; }
+            pSrc += bytes;
+            if (c != 'r') break;
+            bFirstPass = false;
         }
         else if (c == '"')
         {
             pSrc++;
-            *pOut++ = '"';
-            while (*pSrc && *pSrc != '"')
-                *pOut++ = *pSrc++;
-            if (*pSrc == '"')
-                *pOut++ = *pSrc++;
+            while (pSrc < end && *pSrc && *pSrc != '"') pSrc++;
+            if (pSrc < end && *pSrc == '"') pSrc++;
             break;
         }
         else if (c == ' ' || c == '	')
@@ -510,7 +494,7 @@ UInt32 CExpression::GetNextToken(char** appInput, char* apToken, EXPRESSION_OPER
                 const char* pCmp = pSrc;
                 for (; *pName; pName++, pCmp++)
                 {
-                    if (*pName != *pCmp)
+                    if (pCmp == end || *pName != *pCmp)
                     {
                         bPartialOperator = false;
                         break;
@@ -525,11 +509,7 @@ UInt32 CExpression::GetNextToken(char** appInput, char* apToken, EXPRESSION_OPER
             {
                 if (bFirstPass)
                 {
-                    for (const char* pName = scriptOperators[aeOperator].pOperator; *pName; pName++)
-                    {
-                        *pOut++ = *pName;
-                        pSrc++;
-                    }
+                    pSrc += strlen(scriptOperators[aeOperator].pOperator);
                 }
                 else
                     aeOperator = EXP_COUNT;
@@ -537,14 +517,16 @@ UInt32 CExpression::GetNextToken(char** appInput, char* apToken, EXPRESSION_OPER
             }
             if (bFound)
                 SetError(ERROR_EXPRESSION_SYNTAX);
-            *pOut++ = c;
             bFirstPass = false;
             pSrc++;
         }
     }
-    *pOut = 0;
+    const size_t length = pSrc - start;
+    if (length >= capacity) { SetError(ERROR_EXPRESSION_SYNTAX); return 0; }
+    memcpy(apToken, start, length);
+    apToken[length] = 0;
     *appInput = pSrc;
-    return pOut - apToken;
+    return static_cast<UInt32>(length);
 }
 
 // Evaluates a compiled expression on a value stack: numbers and variables are pushed, an operator pops its
@@ -560,15 +542,16 @@ double CExpression::Eval(const char* sptr, TESObjectREFR* apFunctionOwner, TESOb
     ExpressionOperand kA;
     ExpressionOperand kResult;
     memset(&kResult, 0, sizeof(kResult));
-    char tokenBuffer[0x40];
-    char postfix[0x201];
+    char tokenBuffer[sizeof(m_Postfix) + 1];
+    char postfix[sizeof(tokenBuffer)];
+    if (postfixSize < 0 || static_cast<size_t>(postfixSize) >= sizeof(postfix)) { SetError(ERROR_EXPRESSION_SYNTAX); return 0.0; }
     if (!postfixSize || m_ExpressionError)
         return 0.0;
     m_operandStack.top = -1;
     memcpy(postfix, sptr, postfixSize);
     postfix[postfixSize] = 0;
     char* tokenInPostfix = postfix;
-    SInt32 iLength = GetNextToken(&tokenInPostfix, tokenBuffer, eOperator, abEndian, (char**)&sptr);
+    SInt32 iLength = GetNextToken(&tokenInPostfix, postfix + postfixSize, tokenBuffer, sizeof(tokenBuffer), eOperator, abEndian, (char**)&sptr);
     while (iLength)
     {
         if (eOperator >= EXP_AND && eOperator <= EXP_UNARYMINUS)
@@ -913,7 +896,7 @@ double CExpression::Eval(const char* sptr, TESObjectREFR* apFunctionOwner, TESOb
         if (!iLength)
             break;
         sptr += iLength;
-        iLength = GetNextToken(&tokenInPostfix, tokenBuffer, eOperator, abEndian, (char**)&sptr);
+        iLength = GetNextToken(&tokenInPostfix, postfix + postfixSize, tokenBuffer, sizeof(tokenBuffer), eOperator, abEndian, (char**)&sptr);
     }
     if (m_operandStack.empty())
     {

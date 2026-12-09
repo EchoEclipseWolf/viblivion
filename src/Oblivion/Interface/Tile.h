@@ -733,6 +733,7 @@ public:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x005894A0 XB1.2.1 ? PC1.2 0x00589430 PC1.1 0x0057CBD0 PC1.0 0x0057CDB0 XB1.0 ?.
     float GetFadeEndFor(SInt32 aiTrait);
+    FadeControl* FindFadeControl(SInt32 aiTrait) const;
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005893F0 XB1.2.1 0x822EC128 PC1.2 0x00589380 PC1.1 0x0057CA40 PC1.0 0x0057CC20 XB1.0 ?.
     void DeleteChildren();

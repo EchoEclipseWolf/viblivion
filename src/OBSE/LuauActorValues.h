@@ -1,5 +1,6 @@
 #pragma once
 #include "OBSE/PluginAPI.h"
+#include "OBSE/PortableCommands.h"
 
 class Actor;
 namespace LuauActorValues {
@@ -9,8 +10,8 @@ enum Opcode : UInt32 {
     DumpC = opcodeBase, DumpF, GetModC, ModC, SetC, GetModF, ModF, SetF,
     BaseCalcC, BaseCalcF, MaxC, MaxF, CurrentC, CurrentF
 };
-bool CanRegister();
-void Register(const OBSEInterface& api);
+void Describe(PortableCommands& out);
+void OnRegister(const OBSEInterface& api);
 void Reset();
 void ClearTokenIndex();
 void BeginLoad();
