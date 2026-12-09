@@ -16,3 +16,10 @@ typedef struct VibModPageService {
     /* Current committed text. Borrowed until this setting changes or the package reloads. */
     const char* (VIB_MOD_CALL *text)(void* owner, const char* key);
 } VibModPageService;
+
+typedef struct VibModPageService12 {
+    VibModPageService base;
+    /* Place a registered numeric setting on the page. Pass NULL and zero for a slider,
+       or one label per step (2 to 8) for a segmented selector. Labels are copied. */
+    int (VIB_MOD_CALL *control)(void* owner, const char* key, const char* const* labels, uint32_t count);
+} VibModPageService12;

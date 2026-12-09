@@ -48,6 +48,25 @@ int VIB_MOD_CALL addPageRow(void* owner, const char* key, uint32_t kind, const c
     return 1;
 }
 
+int VIB_MOD_CALL addPageControl(void* owner, const char* key, const char* const* labels, uint32_t count)
+{
+    if (!owner || !key || count > 8 || (count != 0) != (labels != nullptr)) return 0;
+    auto& p = *static_cast<Package*>(owner);
+    auto it = p.settings.find(key);
+    if (it == p.settings.end() || it->second.binding) return 0;
+    auto& setting = it->second;
+    if (count && count != 1u + (setting.maximum - setting.minimum) / setting.step) return 0;
+    std::vector<std::string> names;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!labels[i] || !*labels[i] || !validPageText(labels[i], 64)) return 0;
+        names.emplace_back(labels[i]);
+    }
+    if (!addPageRow(owner, key, VIB_PAGE_OPTION, "", "", 0)) return 0;
+    setting.slider = count == 0;
+    setting.segments = std::move(names);
+    return 1;
+}
+
 int VIB_MOD_CALL updatePageRow(void* owner, const char* key, const char* text, double fraction)
 {
     if (!owner || !key || !text || std::this_thread::get_id() != mainThread ||

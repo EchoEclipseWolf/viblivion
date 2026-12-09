@@ -47,6 +47,20 @@ select-button.mod-option value { flex: 0 0 54dp; text-align: center; }
 
 select-button.mod-option.binding value { flex: 0 0 auto; text-align: right; }
 
+select-button.mod-field { flex-direction: column; align-items: stretch; gap: 5dp; }
+mod-line, mod-segments { display: flex; align-items: center; gap: 4dp; }
+mod-line value { flex: 0 0 auto; }
+mod-segments { flex-wrap: wrap; }
+.mod-segment { flex: 1 0 auto; text-align: center; padding: 5dp 8dp; cursor: pointer;
+    color: var(--color-text); border-radius: 5dp; border: 1dp #625a3a; background-color: #211f17; }
+.mod-segment:hover { border-color: var(--color-accent); }
+.mod-segment.selected { border-color: var(--color-accent); background-color: #574820; color: #fff4c9; }
+.mod-slider { width: 100%; height: 22dp; cursor: pointer; }
+.mod-slider slidertrack { height: 6dp; margin: 8dp 0; border-radius: 3dp; background-color: #514b38; }
+.mod-slider sliderbar { width: 17dp; height: 18dp; margin-top: 2dp; border-radius: 6dp; background-color: var(--color-accent); }
+.mod-slider sliderprogress { height: 6dp; background-color: #9f8745; }
+.mod-slider sliderarrowinc, .mod-slider sliderarrowdec { width: 0; }
+
 .mod-detail .choice { width: 100%; }
 mod-track, mod-fill { display: block; height: 6dp; border-radius: 3dp; }
 mod-track { width: 100%; background-color: #312f26; }

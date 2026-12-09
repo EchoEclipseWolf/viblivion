@@ -1,10 +1,30 @@
 local effects = require("viblivion.effects")
 local particles = require("viblivion.scene-particles")
+local settings = require("viblivion.settings")
+local page = require("viblivion.mod-page")
+local slot = "weather.snow"
+local priority = 10
+local modes = {"fallback", "replace", "append"}
+local state = {}
+assert(settings.add("composition", {label = "Snow interaction", minimum = 0, maximum = 2, step = 1, initial = 1}))
+assert(settings.bind("composition", state))
+assert(page.segments("composition", {"Yield", "Override", "Same Time"}))
+
+local function slider(key, label, suffix, low, high, step, initial)
+    assert(settings.add(key, {label = label, suffix = suffix, minimum = low, maximum = high, step = step, initial = initial}))
+    assert(settings.bind(key, state))
+    assert(page.slider(key))
+end
+slider("height", "Maximum spawn height", " units", 210, 1470, 70, 630)
+slider("speed", "Fall speed", "%", 25, 300, 5, 100)
+slider("density", "Snow density", "%", 0, 200, 10, 100)
+
 local vec = vector.create
 local texture = "textures/sky/snowflake.dds"
-local tileSize, radius, depth = 256, 790, 840
+local tileSize, radius = 256, 790
+local below, period = 210, 1680 -- Full vertical extent at maximum height.
 local previous, worldId
-local clock, velocity = 0, vec(0, 0, 0)
+local clock, fallTime, velocity = 0, 0, vec(0, 0, 0)
 local tiles = {}
 
 -- Each column owns its seeds. A newly visible column is already snowing.
@@ -15,10 +35,10 @@ local function seedColumn(x, y)
         return seed / 4294967296
     end
     local flakes = {}
-    for i = 1, 15 do
+    for i = 1, 60 do
         flakes[i] = {
             x = (x + random()) * tileSize, y = (y + random()) * tileSize,
-            phase = random()*depth, speed = 61 + 40*random(), radius = 1.3 + 2.2*random(),
+            phase = random()*period, speed = 61 + 40*random(), radius = 1.3 + 2.2*random(),
         }
     end
     return flakes
@@ -36,6 +56,9 @@ local function snowfall(frame)
     end
     previous, worldId = anchor, frame.worldId
     clock += dt
+    fallTime += dt * state.speed / 100
+    local count = math.round(30 * state.density / 100)
+    if count == 0 then return end
     local speed = vector.magnitude(velocity)
     local lead = velocity * math.min(0.9, 850 / math.max(speed, 1))
     local ahead = anchor + lead
@@ -44,14 +67,18 @@ local function snowfall(frame)
     local xmax = math.floor((math.max(anchor.x, ahead.x) + radius) / tileSize)
     local ymin = math.floor((math.min(anchor.y, ahead.y) - radius) / tileSize)
     local ymax = math.floor((math.max(anchor.y, ahead.y) + radius) / tileSize)
-    local floorZ = anchor.z - 210
+    local floorZ = anchor.z - below
+    local depth = state.height + below
     for x = xmin, xmax do
         local column = tiles[x] or {}
         tiles[x] = column
         for y = ymin, ymax do
             local flakes = column[y] or seedColumn(x, y)
             column[y] = flakes
-            for _, f in flakes do
+            for i = 1, count do
+                local f = flakes[i]
+                local z = (f.phase - f.speed*fallTime - floorZ) % period
+                if z >= depth then continue end
                 local px = f.x + 10*math.sin(clock*0.65 + f.phase)
                 local py = f.y + 7*math.cos(clock*0.52 + f.phase)
                 local delta = vec(px - anchor.x, py - anchor.y, 0)
@@ -59,7 +86,6 @@ local function snowfall(frame)
                 local distance = vector.magnitude(delta - lead*along)
                 if distance >= radius then continue end
                 -- Changing the anchor only recycles flakes at the top/bottom edges.
-                local z = (f.phase - f.speed*clock - floorZ) % depth
                 local fade = math.clamp(math.min((radius-distance)/150, z/65, (depth-z)/65), 0, 1)
                 -- The shipped flake occupies the lower-right 16 by 16 pixels of its 64px texture.
                 particles.sprite(texture, vec(px, py, floorZ + z), f.radius, 0xe6eef6,
@@ -75,5 +101,13 @@ local function snowfall(frame)
     end
 end
 
-assert(effects.register("weather.snow", 10, "replace", snowfall))
-return {}
+local mode = state.composition
+assert(effects.register(slot, priority, modes[mode+1], snowfall))
+return {
+    onFrame = function()
+        if state.composition ~= mode then
+            mode = state.composition
+            assert(effects.configure(slot, priority, modes[mode+1]))
+        end
+    end,
+}

@@ -11,10 +11,11 @@ void BindKey(unsigned chord);
 void Close();
 void Hover(Rml::Element* target);
 void Click(Rml::Element* target);
+void RangeChanged(Rml::Element* range, int value);
 void Navigate(Key key);
 bool Back();
 bool HasPackage(const std::string& id);
-void Update();
+void Update(int changingSlider = -1);
 Texture LoadPng(const std::filesystem::path& path, Rml::Vector2i& size, unsigned maxDimension);
 Texture LoadIcon(const Rml::String& source, Rml::Vector2i& size);
 } }

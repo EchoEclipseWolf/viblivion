@@ -82,6 +82,7 @@ struct Instance {
     const VibSettingsService12* settings12;
     std::map<std::string, SettingField> settingFields;
     const VibModPageService* page;
+    const VibModPageService12* page12 = nullptr;
     lua_State* vm = nullptr;
     size_t allocated = 0;
     std::map<std::string, Module> modules;
@@ -827,6 +828,7 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
         s->actions = static_cast<const VibActionsService*>(host->import_service(host->context, VIB_ACTIONS_SERVICE_ID, 1, 0, sizeof(VibActionsService)));
         s->records = static_cast<const VibRecordsService*>(host->import_service(host->context, VIB_RECORDS_SERVICE_ID, 1, 0, sizeof(VibRecordsService)));
         s->page = static_cast<const VibModPageService*>(host->import_service(host->context, VIB_MOD_PAGE_SERVICE_ID, 1, 0, sizeof(VibModPageService)));
+        s->page12 = static_cast<const VibModPageService12*>(host->import_service(host->context, VIB_MOD_PAGE_SERVICE_ID, 1, 2, sizeof(VibModPageService12)));
         s->settings = static_cast<const VibSettingsService*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 0, sizeof(VibSettingsService)));
         s->settings12 = static_cast<const VibSettingsService12*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 2, sizeof(VibSettingsService12)));
         s->settings11 = static_cast<const VibSettingsService11*>(host->import_service(host->context, VIB_SETTINGS_SERVICE_ID, 1, 1, sizeof(VibSettingsService11)));

@@ -20,6 +20,8 @@ struct MenuOption {
     bool liveValue = false;
     std::string originalText;
     int originalValue = 0; // Value at the last refresh, before staged edits.
+    bool slider = false;
+    std::vector<std::string> segments;
 };
 struct MenuPackage {
     std::string id, name, version, runtime, status;

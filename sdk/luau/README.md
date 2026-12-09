@@ -103,7 +103,9 @@ Call the drawing API from `onFrame`. A group disappears after a frame in which i
 
 ## World-space weather and effect handlers
 
-[World-space Snow](examples/world-snow) and [Fire Meteors](examples/fire-meteors) both register for `weather.snow`. Copy either or both package directories into `native-mods/` beside a game build with the effects services. F11 → Mods can disable or reload each package. On the Fire Meteors page, **0 Yield** uses meteors only when no regular replacement is enabled, **1 Override** gives meteors priority 50 over snow's 10, and **2 Play together** runs the meteor handler after the selected snow handler. Disabling both restores the game's precipitation. Texture files for these examples come from Oblivion.
+[World-space Snow](examples/world-snow) and [Fire Meteors](examples/fire-meteors) both register for `weather.snow`. Copy either or both package directories into `native-mods/` beside a game build with the effects services and mod-page 1.2. Each mod has its own **Snow interaction** selector in F11 → Mods. **Yield** supplies a fallback when no mod is set to **Override**. **Override** competes to replace the game's snow. **Same Time** adds the mod's effect alongside the selected replacement, or alongside the game's snow when both mods use **Same Time**. Both default to **Override**. When both compete in the same mode, meteors have priority 50 and snow has 10, regardless of load order.
+
+World-space Snow also has live sliders for maximum spawn height above the player or mount (210–1,470 game units), fall speed (25–300%) and density (0–200%). Their defaults are 630 units, 100% and 100%. Disabling both packages restores the game's precipitation.
 
 Declare `viblivion.effects@1.0` and `viblivion.scene-particles@1.0` in the manifest. Register once at initialization. Each effect pass resolves enabled packages independently for each named slot. The weather source emits `weather.snow`, `weather.rain` and `weather.precipitation` (other precipitation models). When two transitioning weather records feed the same slot, their densities combine into one callback. Luau and native packages can emit their own named slots from a frame callback and use the same priority rules.
 
@@ -243,6 +245,8 @@ Each successful call returns a read-only view with one-based indices. Use `#view
 Declare the service, for example `requires_service = example.world@1.1`, then import it with `local world = require("example.world")`. The default ABI major is 1. Use `require("example.world", 2)` for major 2. For an `optional_service`, wrap `require` in `pcall` to handle a missing provider or a provider without script bindings. Functions are called with dot syntax. A framework call can exchange multiple values and nested records or dense arrays. Each call copies its inputs and outputs. The module table is read-only and is cached per VM and major. [Provider example](../native/examples/framework/framework.cpp) and [service limits](../native/README.md#exposing-a-framework-to-luau)
 
 ## Building your F11 mod page
+
+Declare `viblivion.mod-page@1.2` to display a registered numeric setting as a slider with `page.slider(key)` or as labeled segments with `page.segments(key, {"First", "Second", "Third"})`. Supply one label per step from minimum to maximum, with two to eight labels. Bound settings apply immediately. Players can click a segment, drag a slider, or focus the row and use Left/Right on the keyboard or D-pad.
 
 Add `requires_service = viblivion.mod-page@1.0` and require the module. Register the page in display order during initialization. Each registration returns a boolean.
 

@@ -78,8 +78,8 @@ int main(int argc, char **argv) try {
     Refresh();
     settle();
     check(State().status.empty() && State().mods.size() == 7, "Curated list");
-    check(entry("weather.world-snow", "main").version == "1.0" &&
-          entry("weather.fire-meteors", "main").version == "1.0", "Installable weather mods");
+    check(entry("weather.world-snow", "main").version == "1.2" &&
+          entry("weather.fire-meteors", "main").version == "1.1", "Installable weather mods");
     const char *strength = "example.strength-capacity";
     auto stable = entry(strength, "main");
     Install(stable);

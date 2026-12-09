@@ -318,4 +318,6 @@ The callback receives borrowed arguments and a synchronous output writer. Call `
 
 Declare `requires_service = viblivion.mod-page@1.0` and import `VibModPageService`. During initialization, add sections, status lines, progress bars, action buttons and editable text in display order. An option row places an already registered numeric setting, toggle, scale or shortcut at that position. The inspector appends other registered options at the end. Keys are unique within a page. The host accepts up to 128 rows per package. [Page ABI](include/viblivion_mod_page.h)
 
+For sliders and labeled segments, import `VibModPageService12` at version 1.2. Its `control` function places a registered numeric setting on the page. Pass a null label array and count zero for a slider, or two to eight labels in ascending setting-value order for a segmented selector.
+
 Call `update` from the game thread for status text and progress. Pass progress as a fraction from 0 to 1. Each click queues a press, and `pressed` consumes one. A frame callback can therefore update the visible page while F11 stays open. Gameplay frame callbacks run while a world is loaded. Text fields and existing options commit when F11 closes. A text field holds up to 128 bytes and the loader persists it in the package preferences. [Working page example](../luau/examples/world-notebook/res/main.luau)

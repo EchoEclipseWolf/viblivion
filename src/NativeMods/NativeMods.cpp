@@ -1550,8 +1550,8 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         static const VibRecordsService service{listRecords, readRecord, setRecord, clearRecord};
         provide(VIB_RECORDS_SERVICE_ID, service);
     }
-    static const VibModPageService page{addPageRow, updatePageRow, takePagePress, pageText};
-    provide(VIB_MOD_PAGE_SERVICE_ID, page, 1);
+    static const VibModPageService12 page{{addPageRow, updatePageRow, takePagePress, pageText}, addPageControl};
+    provide(VIB_MOD_PAGE_SERVICE_ID, page, 2);
     static const VibLuauBindingsService bindings{addFrameworkMethod};
     provide(VIB_LUAU_BINDINGS_SERVICE_ID, bindings);
     static const VibActivityService activity{sampleActivity};
@@ -1853,7 +1853,7 @@ bool SetLiveOption(const std::string& id, const std::string& key, int value)
     auto found = packages.find(id);
     if (found == packages.end() || found->second.state != State::Active) return false;
     auto it = found->second.settings.find(key);
-    if (it == found->second.settings.end() || !it->second.access || !it->second.write(value)) return false;
+    if (it == found->second.settings.end() || !it->second.liveValue || !it->second.write(value)) return false;
     preferences[id]["option." + key] = it->second.value;
     savePreferences();
     return true;

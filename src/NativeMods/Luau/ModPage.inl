@@ -34,12 +34,39 @@ int pageText(lua_State* L)
     return 1;
 }
 
+int pageSlider(lua_State* L)
+{
+    auto& s = instance(L);
+    lua_pushboolean(L, s.page12->control(s.host->context, textArg(L, 1, 96), nullptr, 0));
+    return 1;
+}
+
+int pageSegments(lua_State* L)
+{
+    auto& s = instance(L);
+    const char* key = textArg(L, 1, 96);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    const int count = lua_objlen(L, 2);
+    if (count < 2 || count > 8) luaL_argerror(L, 2, "expected 2 to 8 segment labels");
+    const char* labels[8];
+    for (int i = 0; i < count; ++i) {
+        lua_rawgeti(L, 2, i + 1);
+        labels[i] = textArg(L, -1, 64);
+    }
+    lua_pushboolean(L, s.page12->control(s.host->context, key, labels, count));
+    return 1;
+}
+
 void bindModPage(lua_State* L)
 {
     const luaL_Reg methods[] = {{"update", updatePage}, {"pressed", pagePressed}, {"getText", pageText}, {nullptr, nullptr}};
     const char* names[] = {"option", "section", "status", "progress", "button", "textField"};
     lua_newtable(L);
     luaL_register(L, nullptr, methods);
+    if (instance(L).page12) {
+        const luaL_Reg controls[] = {{"slider", pageSlider}, {"segments", pageSegments}, {nullptr, nullptr}};
+        luaL_register(L, nullptr, controls);
+    }
     for (unsigned i = 0; i < sizeof(names) / sizeof(*names); ++i) {
         lua_pushunsigned(L, i);
         lua_pushcclosure(L, addPageRow, names[i], 1);

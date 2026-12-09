@@ -128,6 +128,11 @@ void Change(int dir)
 ModBrowserServices onlineServices{};
 class Listener final : public Rml::EventListener {
     void ProcessEvent(Rml::Event& e) override {
+        if (e.GetId() == Rml::EventId::Change) {
+            if (currentTab == Action::Mods && e.GetTargetElement()->HasAttribute("data-range"))
+                modbrowser::RangeChanged(e.GetTargetElement(), e.GetParameter<int>("value", 0));
+            return;
+        }
         if (e.GetId() != Rml::EventId::Click) {
             if (currentTab == Action::Mods) modbrowser::Hover(e.GetId() == Rml::EventId::Mouseover ? e.GetTargetElement() : nullptr);
             return;
@@ -201,6 +206,7 @@ bool Open()
     choices = document->GetElementById("choices");
     if (!rows || !choices) { Close(); return false; }
     document->AddEventListener(Rml::EventId::Click, &listener);
+    document->AddEventListener(Rml::EventId::Change, &listener);
     document->AddEventListener(Rml::EventId::Mouseover, &listener);
     document->AddEventListener(Rml::EventId::Mouseout, &listener);
     document->Show();

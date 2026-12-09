@@ -35,7 +35,7 @@ std::string priorityLabel() { return *preferMods ? "Prefer F11 mods" : "Prefer g
 
 std::string escape(const std::string& s) { return Rml::StringUtilities::EncodeRml(s); }
 MenuPackage& current() { return packages->at(selected); }
-bool isSwitch(const MenuOption& o) { return o.minimum == 0 && o.maximum == 1 && o.suffix.empty(); }
+bool isSwitch(const MenuOption& o) { return !o.slider && o.segments.empty() && o.minimum == 0 && o.maximum == 1 && o.suffix.empty(); }
 
 std::string badge(const MenuPackage& p)
 {
@@ -163,6 +163,24 @@ std::string optionRow(const MenuOption& o, int index)
     case VIB_PAGE_TEXT:
         return "<select-button class='mod-option binding" + focused + "'" + target + "><key>" + escape(o.label) +
             "</key><value id='value-" + n + "'>" + escape(o.text) + "</value></select-button>" + (editing && focus == index ? palette() : "");
+    }
+    if (!o.segments.empty()) {
+        std::string html = "<select-button class='mod-option mod-field" + focused + "'" + target + "><key>" +
+            escape(o.label) + "</key><mod-segments>";
+        for (size_t i = 0; i < o.segments.size(); ++i) {
+            const int value = o.minimum + int(i) * o.step;
+            html += "<button id='segment-" + n + "-" + std::to_string(i) + "' class='mod-segment" +
+                (value == o.value ? " selected" : "") + "' data-control='" + n + "' data-value='" +
+                std::to_string(value) + "'>" + escape(o.segments[i]) + "</button>";
+        }
+        return html + "</mod-segments></select-button>";
+    }
+    if (o.slider) {
+        return "<select-button class='mod-option mod-field" + focused + "'" + target + "><mod-line><key>" +
+            escape(o.label) + "</key><value id='value-" + n + "'>" + valueText(o) + "</value></mod-line>" +
+            "<input type='range' class='mod-slider' id='range-" + n + "' data-range='" + n +
+            "' min='" + std::to_string(o.minimum) + "' max='" + std::to_string(o.maximum) +
+            "' step='" + std::to_string(o.step) + "' value='" + std::to_string(o.value) + "'/></select-button>";
     }
     const auto adjust = [&](int dir, const char* symbol) {
         return "<button class='mod-adjust' data-control='" + n + "' data-dir='" + std::to_string(dir) + "'>" + symbol + "</button>";
@@ -295,6 +313,32 @@ void movePalette(Key key)
     button->ScrollIntoView({Rml::ScrollAlignment::Nearest});
 }
 
+void showValue(const MenuOption& o, int index, bool syncSlider = true)
+{
+    const std::string n = std::to_string(index);
+    if (!o.segments.empty()) {
+        for (size_t i = 0; i < o.segments.size(); ++i)
+            detail->GetElementById("segment-" + n + "-" + std::to_string(i))->SetClass("selected", o.value == o.minimum + int(i) * o.step);
+        return;
+    }
+    detail->GetElementById("value-" + n)->SetInnerRML(valueText(o));
+    if (o.slider && syncSlider) {
+        auto* range = detail->GetElementById("range-" + n);
+        if (range->GetAttribute<int>("value", o.minimum) != o.value) range->SetAttribute("value", o.value);
+    }
+}
+
+void setValue(MenuOption& o, int next, bool syncSlider = true)
+{
+    if (o.liveValue) {
+        if (next != o.value && browser.setLive(current().id, o.key, next))
+            Update(syncSlider ? -1 : focus);
+        return;
+    }
+    o.value = next;
+    showValue(o, focus, syncSlider);
+}
+
 void activate(int dir)
 {
     if (prioritySelected()) {
@@ -342,11 +386,7 @@ void activate(int dir)
         }
         if (o.liveValue) Update();
         const auto next = isSwitch(o) ? !o.value : std::clamp(o.value + dir * o.step, o.minimum, o.maximum);
-        if (o.liveValue) {
-            if (!browser.setLive(p.id, o.key, next)) return;
-            Update();
-        } else o.value = next;
-        detail->GetElementById("value-" + std::to_string(focus))->SetInnerRML(valueText(o));
+        setValue(o, next);
         updateFocus();
         return;
     }
@@ -467,7 +507,29 @@ void Click(Rml::Element* target)
     if (target->HasAttribute("data-mod")) { selectMod(target->GetAttribute<int>("data-mod", 0)); return; }
     inDetail = true;
     focus = target->GetAttribute<int>("data-control", Reload);
+    if (!prioritySelected() && focus >= FirstOption) {
+        auto& o = current().options.at(focus - FirstOption);
+        if (o.slider || !o.segments.empty()) {
+            if (target->HasAttribute("data-value")) setValue(o, target->GetAttribute<int>("data-value", o.value));
+            updateFocus();
+            return;
+        }
+    }
     activate(target->GetAttribute<int>("data-dir", 1));
+}
+
+void RangeChanged(Rml::Element* range, int value)
+{
+    if (!packages || prioritySelected() || showingLogs) return;
+    const int index = range->GetAttribute<int>("data-range", -1);
+    if (index < FirstOption || index - FirstOption >= int(current().options.size())) return;
+    auto& o = current().options[index - FirstOption];
+    if (!o.slider || value == o.value || range != detail->GetElementById("range-" + std::to_string(index))) return;
+    if (value < o.minimum || value > o.maximum || (value - o.minimum) % o.step) return;
+    focus = index;
+    inDetail = true;
+    setValue(o, value, false);
+    updateFocus();
 }
 
 bool TextKey(unsigned key)
@@ -540,7 +602,14 @@ void Navigate(Key key)
         return;
     }
     const int end = Logs + int(current().options.size());
-    if (key == Key::Confirm) { activate(1); return; }
+    if (key == Key::Confirm) {
+        if (focus >= FirstOption) {
+            const auto& o = current().options[focus - FirstOption];
+            if (o.slider || !o.segments.empty()) return;
+        }
+        activate(1);
+        return;
+    }
     if (focus >= FirstOption && (key == Key::Left || key == Key::Right)) {
         if (current().options[focus - FirstOption].kind == VIB_PAGE_OPTION) activate(key == Key::Left ? -1 : 1);
         else if (key == Key::Left) { inDetail = false; updateFocus(); }
@@ -581,7 +650,7 @@ bool Back()
     return true;
 }
 
-void Update()
+void Update(int changingSlider)
 {
     if (!packages || prioritySelected()) return;
     if (!showingLogs) {
@@ -597,7 +666,7 @@ void Update()
             }
             if (o.kind == VIB_PAGE_OPTION) {
                 if (!(capturing && focus == FirstOption + int(i)))
-                    detail->GetElementById("value-" + std::to_string(FirstOption + i))->SetInnerRML(valueText(o));
+                    showValue(o, FirstOption + int(i), changingSlider != FirstOption + int(i));
                 continue;
             }
             if (o.kind == VIB_PAGE_BUTTON) {

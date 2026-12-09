@@ -7,9 +7,9 @@ local slot = "weather.snow"
 local fire = "textures/magic/fireareaeffect/areaeffect09.dds"
 local modes = {"fallback", "replace", "append"}
 local state = {}
-assert(settings.add("composition", {label = "0 Yield   1 Override   2 Play together", minimum = 0, maximum = 2, step = 1, initial = 1}))
+assert(settings.add("composition", {label = "Snow interaction", minimum = 0, maximum = 2, step = 1, initial = 1}))
 assert(settings.bind("composition", state))
-assert(page.option("composition"))
+assert(page.segments("composition", {"Yield", "Override", "Same Time"}))
 assert(page.status("other", "Checking snow replacements"))
 
 local rocks, bursts = {}, {}
