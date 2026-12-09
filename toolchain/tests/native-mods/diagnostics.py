@@ -1,21 +1,16 @@
-"""Exercise the standalone tool DLLs and a Luau consumer using the same services."""
+"""Exercise the shipped Luau diagnostics and a second consumer of their services."""
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 
-examples = Path(__file__).resolve().parents[3] / "sdk/native/examples"
+examples = Path(__file__).resolve().parents[3] / "sdk/luau/examples"
 with tempfile.TemporaryDirectory() as tmp:
     stage = Path(tmp)
     exe = shutil.copy2(sys.argv[1], stage)
-    for name, binary in zip(("script-activity", "actor-inspector"), sys.argv[2:]):
-        pkg = stage / "native-mods" / name
-        pkg.mkdir(parents=True)
-        shutil.copy2(binary, pkg)
-        shutil.copy2(examples / name / "mod.ini", pkg)
-    for name in ("path-grid-viewer", "path-edge-probe"):
-        shutil.copytree(examples.parents[1] / "luau/examples" / name, stage / "native-mods" / name)
+    for name in ("script-activity", "actor-inspector", "path-grid-viewer", "path-edge-probe"):
+        shutil.copytree(examples / name, stage / "native-mods" / name)
     pkg = stage / "native-mods" / "reader"
     (pkg / "res").mkdir(parents=True)
     imports = ("activity", "shortcuts", "overlay", "actor-details", "navigation", "world-draw")

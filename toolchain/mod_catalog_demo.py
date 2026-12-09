@@ -40,7 +40,7 @@ def package(out, slug, preview=False):
     return {"id": manifest["id"], "name": manifest["name"], "version": version, "author": manifest["author"],
             "summary": manifest["description"], "description": manifest["description"],
             "updated": datetime.now(timezone.utc).date().isoformat(), "published": datetime.now(timezone.utc).date().isoformat(),
-            "category": "Gameplay" if slug == "strength-capacity" else "Utility",
+            "category": "Gameplay" if slug in ("strength-capacity", "spell-discount") else "Utility",
             "files": {"any": {"tag": tag, "asset": filename, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}}}
 
 
@@ -49,6 +49,9 @@ def generate(out, repo=DEFAULT_REPO, strength_banner=None, grid_banner=None):
         raise ValueError("Use a GitHub owner/repository name")
     stable = package(out, "strength-capacity")
     grid = package(out, "path-grid-viewer")
+    spell = package(out, "spell-discount")
+    profiler = package(out, "script-activity")
+    inspector = package(out, "actor-inspector")
     probe = package(out, "path-edge-probe")
     dev = package(out, "strength-capacity", True)
     stable["description"] += "\n\nOpen the Mods tab and choose Strength Carry Capacity to adjust the multiplier. The default is 10×."
@@ -61,6 +64,8 @@ def generate(out, repo=DEFAULT_REPO, strength_banner=None, grid_banner=None):
             if source:
                 shutil.copyfile(source, art / name)
     stable["icon"] = dev["icon"] = "art/strength.png"
+    shutil.copyfile(EXAMPLES / "spell-discount/icon.png", out / "main/art/spell-discount.png")
+    spell["icon"] = "art/spell-discount.png"
     if strength_banner:
         stable["banner"] = dev["banner"] = "art/strength-banner.png"
     if grid_banner:
@@ -68,7 +73,7 @@ def generate(out, repo=DEFAULT_REPO, strength_banner=None, grid_banner=None):
     weather = [package(out, name) for name in ("world-snow", "fire-meteors")]
     for effect in weather:
         effect["category"] = "Visual"
-    community = [stable, grid, *weather]
+    community = [stable, grid, inspector, profiler, spell, *weather]
     save_json(out / "main/catalog.json", {"schema": 1, "sources": [{"repo": repo, "ref": "main", "ids": [mod["id"] for mod in community]}]})
     save_json(out / "main/mod-source.json", {"schema": 1, "mods": community})
     save_json(out / "dev/mod-source.json", {"schema": 1, "mods": [dev, probe]})

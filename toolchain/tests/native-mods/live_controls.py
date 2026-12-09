@@ -5,18 +5,19 @@ import subprocess
 import sys
 import tempfile
 
-probe, spell, framework, journal = map(Path, sys.argv[1:])
+probe, framework, journal = map(Path, sys.argv[1:])
 sdk = Path(__file__).resolve().parents[3] / "sdk"
 with tempfile.TemporaryDirectory() as temp:
     stage = Path(temp)
     exe = shutil.copy2(probe, stage)
     mods = stage / "native-mods"
-    for name, library in [("spell-discount", spell), ("framework", framework), ("journal", journal)]:
+    for name, library in [("framework", framework), ("journal", journal)]:
         dest = mods / name
         dest.mkdir(parents=True)
         shutil.copy2(sdk / "native/examples" / name / "mod.ini", dest)
         shutil.copy2(library, dest)
     carry = mods / "strength-capacity"
+    shutil.copytree(sdk / "luau/examples/spell-discount", mods / "spell-discount")
     shutil.copytree(sdk / "luau/examples/strength-capacity", carry)
     broken = mods / "invalid"
     shutil.copytree(carry, broken)

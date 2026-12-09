@@ -279,6 +279,12 @@ int runDiagnostics()
     tick(VIB_SHIFT | VIB_F10);
     require(cards.size() == 1 && cards[0].count > 0 && cards[0].count <= 10 && cards[0].caption.find("11-") != std::string::npos,
             "pagination");
+    require(PressPageButton("tools.script-activity", "change-ranking"), "controller ranking button");
+    tick();
+    require(cards[0].first == "Slow", "controller ranking resets to the first page");
+    require(PressPageButton("tools.script-activity", "advance-page"), "controller paging button");
+    tick();
+    require(cards[0].caption.find("11-") != std::string::npos, "controller advances the page");
     tick(0x3c);
     require(cards.size() == 2, "Luau reads same completed window");
     showFromMenu("tools.actor-inspector");
@@ -310,10 +316,10 @@ int runDiagnostics()
     require(recording && cards.size() == 1 && !cards[0].count, "new chord starts fresh window");
     setEnabled("tools.script-activity", false);
     tick(VIB_CTRL | 0x40);
-    require(!recording && cards.empty(), "disabled native profiler stops requesting samples and panels");
+    require(!recording && cards.empty(), "disabled profiler stops requesting samples and panels");
     setEnabled("tools.script-activity", true);
     tick();
-    require(recording && cards.size() == 1, "native profiler resumes with its Show preference");
+    require(recording && cards.size() == 1, "profiler resumes with its Show preference");
     auto reload = MenuPackages();
     for (auto& mod : reload)
         if (mod.id == "tools.script-activity") mod.reload = true;

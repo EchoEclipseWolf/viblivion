@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from mod_catalog_demo import generate
 
 
-def main(probe, host, *libraries):
+def main(probe, host):
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
         fixture = stage / "fixture"
@@ -45,15 +45,13 @@ def main(probe, host, *libraries):
         live_host = shutil.copy2(exe, live)
         for z in (fixture / "releases").rglob("*.zip"):
             shutil.copy2(z, live)
-        examples = Path(__file__).resolve().parents[3] / "sdk/native/examples"
-        for library, slug in zip(libraries, ("actor-inspector", "script-activity", "spell-discount")):
-            with zipfile.ZipFile(live / f"{slug}-1.0.zip", "w") as z:
-                z.write(examples / slug / "mod.ini", "mod.ini")
-                z.write(library, Path(library).name)
-            if slug == "actor-inspector":
-                with zipfile.ZipFile(live / f"{slug}-1.1.zip", "w") as z:
-                    z.writestr("mod.ini", (examples / slug / "mod.ini").read_text().replace("version = 1.0", "version = 1.1"))
-                    z.write(library, Path(library).name)
+        with zipfile.ZipFile(live / "actor-inspector-1.1.zip") as original:
+            with zipfile.ZipFile(live / "actor-inspector-1.2.zip", "w") as updated:
+                for name in original.namelist():
+                    data = original.read(name)
+                    if name == "mod.ini":
+                        data = data.replace(b"version = 1.1", b"version = 1.2")
+                    updated.writestr(name, data)
         with zipfile.ZipFile(live / "strength-capacity-0.9.zip") as original:
             with zipfile.ZipFile(live / "broken.zip", "w") as bad:
                 bad.writestr("mod.ini", original.read("mod.ini"))

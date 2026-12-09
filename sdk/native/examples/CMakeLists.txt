@@ -16,7 +16,7 @@ else()
     message(FATAL_ERROR "Unsupported native mod target: ${CMAKE_SYSTEM_NAME} ${cpu}")
 endif()
 
-foreach(mod IN ITEMS framework journal spell-discount script-activity actor-inspector)
+foreach(mod IN ITEMS framework journal)
     add_library(${mod} SHARED ${mod}/${mod}.cpp)
     target_compile_features(${mod} PRIVATE cxx_std_11)
     target_compile_definitions(${mod} PRIVATE VIB_MOD_BUILD)
@@ -29,9 +29,11 @@ foreach(mod IN ITEMS framework journal spell-discount script-activity actor-insp
         ARCHIVE DESTINATION lib/${mod} EXCLUDE_FROM_ALL)
     install(FILES ${mod}/mod.ini DESTINATION native-mods/${mod})
 endforeach()
-install(FILES spell-discount/icon.png DESTINATION native-mods/spell-discount)
 install(FILES journal/config.ini DESTINATION native-mods/journal)
 install(DIRECTORY
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/spell-discount"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/script-activity"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/actor-inspector"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/world-notebook"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/strength-capacity"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/path-edge-probe"

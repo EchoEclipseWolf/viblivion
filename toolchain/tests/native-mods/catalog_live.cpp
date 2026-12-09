@@ -65,9 +65,9 @@ int liveCatalog() try {
     auto edits = NativeMods::MenuPackages();
     check(edits.size() == 1 && edits.front().id == strength && edits.front().status == "Active", "First download missing from open menu");
     edits.front().options.at(0).value = 13;
-    refresh |= download("example.spell-discount", "1.0");
-    download("tools.actor-inspector", "1.0");
-    check(download("tools.script-activity", "1.0") & NativeMods::RefreshModList, "Overlay-only download did not refresh the list");
+    refresh |= download("example.spell-discount", "1.1");
+    download("tools.actor-inspector", "1.1");
+    check(download("tools.script-activity", "1.1") & NativeMods::RefreshModList, "Overlay-only download did not refresh the list");
     download("tools.path-grid-viewer", "1.1");
     download("tools.path-edge-probe", "1.0");
     check((refresh & (1u << VIB_PLAYER_SPELL_COST)) && (refresh & (1u << VIB_PLAYER_STRENGTH_CAPACITY)), "Missing menu refresh");
@@ -76,11 +76,11 @@ int liveCatalog() try {
           "Expected all six packages to be active");
     check(State().installed.at(strength).folder == "strength-capacity", "Fresh install folder");
     checkEffects();
-    download("tools.actor-inspector", "1.1");
-    const auto nativeUpdate = NativeMods::MenuPackages();
-    check(std::any_of(nativeUpdate.begin(), nativeUpdate.end(), [](const auto& p) {
-        return p.id == "tools.actor-inspector" && p.version == "1.1" && p.status == "Active";
-    }), "Reloadable native package did not switch builds");
+    download("tools.actor-inspector", "1.2");
+    const auto updatedTools = NativeMods::MenuPackages();
+    check(std::any_of(updatedTools.begin(), updatedTools.end(), [](const auto& p) {
+        return p.id == "tools.actor-inspector" && p.version == "1.2" && p.status == "Active";
+    }), "Inspector did not switch builds");
     download(strength, "0.9");
     check(State().installed.at(strength).folder == "strength-capacity-2", "Parallel version folder");
     const auto updated = NativeMods::MenuPackages(rows);

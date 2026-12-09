@@ -29,7 +29,7 @@ target_compile_features(catalog_probe PRIVATE cxx_std_17)
 target_include_directories(catalog_probe PRIVATE "${root}/src")
 target_link_libraries(catalog_probe PRIVATE VibCatalog)
 add_test(NAME online_mod_catalog COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/catalog_test.py"
-    "$<TARGET_FILE:catalog_probe>" "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:actor-inspector>" "$<TARGET_FILE:script-activity>" "$<TARGET_FILE:spell-discount>")
+    "$<TARGET_FILE:catalog_probe>" "$<TARGET_FILE:mod_probe>")
 add_library(editable_native SHARED editable_native.cpp)
 add_library(binding_probe SHARED binding_probe.cpp)
 add_library(failing_mod SHARED failing.cpp)
@@ -61,7 +61,7 @@ add_test(NAME rich_mod_pages COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SO
     "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:framework>")
 
 add_test(NAME live_mod_controls COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/live_controls.py"
-    "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:spell-discount>" "$<TARGET_FILE:framework>" "$<TARGET_FILE:journal>")
+    "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:framework>" "$<TARGET_FILE:journal>")
 
 add_test(NAME asset_overrides COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/asset_overrides.py"
     "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:framework>")
@@ -83,7 +83,7 @@ add_test(NAME framework_reload COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_
     "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:managed_one>" "$<TARGET_FILE:managed_two>" "$<TARGET_FILE:managed_consumer>")
 
 add_test(NAME diagnostic_tools COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/diagnostics.py"
-    "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:script-activity>" "$<TARGET_FILE:actor-inspector>")
+    "$<TARGET_FILE:mod_probe>")
 
 add_test(NAME editable_systems COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/editable.py"
     "$<TARGET_FILE:mod_probe>" "$<TARGET_FILE:editable_native>" "$<TARGET_FILE_NAME:framework>")

@@ -1,6 +1,16 @@
 # Luau mods for Viblivion
 
-Copy the [combat journal](examples/combat-journal) directory to `native-mods/combat-journal` beside the running desktop game executable. Restart, load a save, and look for `example.script-journal: gameLoaded` in `obse.log`. The game compiles the source at activation. Players need only the package files and a game build with the runtime.
+Copy the [combat journal](examples/combat-journal) directory to `native-mods/combat-journal` beside the running game executable. Restart, load a save, and look for `example.script-journal: gameLoaded` in `obse.log`. The game compiles the source at activation. Players need only the package files and a game build with the runtime.
+
+## Installing the three portable mods
+
+Copy the package folders you want into `native-mods/` beside the Linux executable or into `sdmc:/switch/oblivion/native-mods/` on Switch. Use a Switch NRO built with the Luau runtime. Each folder contains its own `mod.ini` and `res/main.luau`. For a manual upgrade, replace the old package folder as a unit. The loader rejects a script package containing an old platform library. Preferences are stored separately by package ID, so existing settings and keyboard bindings carry over.
+
+| Package | Controls |
+| --- | --- |
+| [Spell Magicka Discount](examples/spell-discount) | Regular player spells cost 50% less by default. Adjust **Magicka discount** from 0% to 100% in steps of 5% in the Mods tab. |
+| [Script Activity](examples/script-activity) | Turn on **Show** in Mods or press F10. Use **Switch ranking** and **Next results page** with a controller, or Ctrl+F10 and Shift+F10 on a keyboard. |
+| [Actor Inspector](examples/actor-inspector) | Turn on **Show** in Mods or press Alt+F10. **Show attributes** adds all eight attributes to the labels above visible actors. |
 
 ## ESP commands
 

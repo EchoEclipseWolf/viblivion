@@ -68,7 +68,7 @@ static void checkBrowser(std::vector<MenuPackage>& rows)
     auto log = NativeMods::PackageLog(carry.id);
     check(std::find(log.begin(), log.end(), "reload failed; kept previous version") != log.end(), "failed reload missing from log");
     log = NativeMods::PackageLog(spell.id);
-    check(std::count(log.begin(), log.end(), "reloaded") == 1, "native reload or log isolation");
+    check(std::count(log.begin(), log.end(), "reloaded") == 1, "spell reload or log isolation");
     std::ofstream(path) << original;
     check(NativeMods::ApplyMenu(rows) == 2, "retry after fixing the script");
     factors(0.5f, 10);
@@ -88,11 +88,16 @@ static void checkActionChains()
     spell.spell_id = 42;
     VibActionResult price{100};
     NativeMods::RunAction(spell, price);
-    check(price.amount == 57, "Luau +10, native 50% discount, Luau +2 in activation order");
+    check(price.amount == 57, "+10, spell discount, +2 in activation order");
     price.amount = 100;
     spell.self_is_player = 0;
     NativeMods::RunAction(spell, price);
     check(price.amount == 112, "NPC costs and previous listener error isolation");
+    spell.self_is_player = 1;
+    spell.spell_type = 2; // power
+    price.amount = 100;
+    NativeMods::RunAction(spell, price);
+    check(price.amount == 112, "player powers retain their cost");
     NativeMods::Action cast(VIB_BEFORE_CAST);
     cast.result.amount = 57;
     check(cast.begin() && cast.result.amount == 7, "per-cast price is independently adjustable");
