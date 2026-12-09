@@ -1,7 +1,7 @@
 // Included by the OBSE runtime with the native UI and script interfaces.
 namespace LuauMenuQueEvents {
 namespace {
-enum Kind : UInt32 { Click = 3, Mouseover = 4 };
+enum Kind : UInt32 { Open = 1, Close = 2, Click = 3, Mouseover = 4 };
 constexpr UInt32 setHandler = 0x26B6, removeHandler = 0x26B7, getType = 0x26B8;
 
 struct Handler {
@@ -15,17 +15,21 @@ struct Handler {
 struct Invocation {
     Handler handler;
     TileContext tile;
+    UInt32 formID;
 };
 std::vector<Handler> handlers;
 std::vector<Invocation> pending;
 UInt64 nextSerial = 0;
+UInt64 worldGeneration = 0;
 const Invocation* current = nullptr;
 
-bool MatchesSignature(Script* script)
+bool MatchesSignature(Script* script, Kind kind)
 {
     if (!PluginAPI::IsUserFunction(script)) return false;
     UInt8 types[256]; // The UDF bytecode stores a single-byte parameter count.
-    return UserFunctionManager::GetFunctionParamTypes(script, types) == 3 &&
+    const auto count = UserFunctionManager::GetFunctionParamTypes(script, types);
+    if (kind == Open || kind == Close) return count == 1 && types[0] == Script::eVarType_Integer;
+    return count == 3 &&
         types[0] == Script::eVarType_Integer && types[1] == Script::eVarType_String && types[2] == Script::eVarType_Integer;
 }
 
@@ -42,8 +46,9 @@ bool ChangeHandler(COMMAND_ARGS)
     NativeMods::ScriptCommandField field{"event", name.data()};
     double code = 0;
     if (!NativeMods::InvokeScriptCommand("menuque", remove ? removeHandler : setHandler, &field, 1, code) ||
-        (code != double(Click) && code != double(Mouseover))) return true;
+        (code < double(Open) || code > double(Mouseover))) return true;
     const auto kind = static_cast<Kind>(code);
+    if (kind == Open || kind == Close) tileFilter = 0;
     const UInt32 formId = form->GetFormID();
     auto matches = [&](const Handler& h) {
         return h.kind == kind && h.menu == menu && h.formId == formId &&
@@ -54,7 +59,7 @@ bool ChangeHandler(COMMAND_ARGS)
     } else {
         if (std::any_of(handlers.begin(), handlers.end(), matches)) return true;
         auto* script = dynamic_cast<Script*>(form);
-        if (!MatchesSignature(script)) return true;
+        if (!MatchesSignature(script, kind)) return true;
         handlers.push_back({kind, menu, tileFilter, formId, fullPath != 0, ++nextSerial});
         result = 1;
     }
@@ -66,7 +71,8 @@ bool GetType(COMMAND_ARGS)
     NativeMods::ScriptCommandField field{"kind", current ? double(current->handler.kind) : 0.0};
     double code = 0;
     NativeMods::InvokeScriptCommand("menuque", getType, &field, 1, code);
-    AssignToStringVar(PASS_COMMAND_ARGS, code == double(Click) ? "OnClick" : code == double(Mouseover) ? "OnMouseover" : "");
+    AssignToStringVar(PASS_COMMAND_ARGS, code == Open ? "OnOpen" : code == Close ? "OnClose" :
+        code == Click ? "OnClick" : code == Mouseover ? "OnMouseover" : "");
     return true;
 }
 
@@ -83,14 +89,23 @@ void Capture(Kind kind, UInt32 menu, Tile* tile, SInt32 id)
     for (const Handler& h : handlers) {
         if (h.kind != kind || h.menu != menu || (h.tileFilter && h.tileFilter != UInt32(id))) continue;
         const char* name = tile ? tile->GetName() : nullptr;
-        pending.push_back({h, {name ? name : "", tile ? Tile_GetQualifiedName(tile) : "", id}});
+        pending.push_back({h, {name ? name : "", tile ? Tile_GetQualifiedName(tile) : "", id},
+            kind == Open || kind == Close ? MenuSourceID(menu) : 0});
     }
 }
 }
 
 const TileContext* CurrentTile()
 {
-    return current ? &current->tile : nullptr;
+    return current && (current->handler.kind == Click || current->handler.kind == Mouseover) ? &current->tile : nullptr;
+}
+
+bool CurrentMenuSource(UInt32 menu, UInt32& formID)
+{
+    if (!current || (current->handler.kind != Open && current->handler.kind != Close) ||
+        (menu != UINT32_MAX && menu != current->handler.menu)) return false;
+    formID = current->formID;
+    return true;
 }
 
 void Describe(PortableCommands& out)
@@ -107,26 +122,38 @@ void DispatchPending()
     // Run after input has released its tile references, using copied arguments.
     std::vector<Invocation> work;
     work.swap(pending);
+    const UInt64 generation = worldGeneration;
     for (const auto& call : work) {
+        if (generation != worldGeneration) break;
         const Handler& h = call.handler;
         if (std::none_of(handlers.begin(), handlers.end(), [&](const Handler& live) { return h.serial == live.serial; })) continue;
         auto* script = dynamic_cast<Script*>(LookupFormByID(h.formId));
         if (!script) continue;
         current = &call;
-        const auto& argument = h.fullPath ? call.tile.path : call.tile.name;
         OBSEArrayVarInterface::Element ignored;
-        PluginAPI::CallFunctionScript(script, nullptr, nullptr, &ignored, 3,
-            reinterpret_cast<void*>(uintptr_t(h.menu)), static_cast<void*>(const_cast<char*>(argument.c_str())),
-            reinterpret_cast<void*>(intptr_t(call.tile.id)));
+        auto* menuArg = reinterpret_cast<void*>(uintptr_t(h.menu));
+        if (h.kind == Open || h.kind == Close) {
+            PluginAPI::CallFunctionScript(script, nullptr, nullptr, &ignored, 1, menuArg);
+        } else {
+            const auto& argument = h.fullPath ? call.tile.path : call.tile.name;
+            PluginAPI::CallFunctionScript(script, nullptr, nullptr, &ignored, 3, menuArg,
+                static_cast<void*>(const_cast<char*>(argument.c_str())), reinterpret_cast<void*>(intptr_t(call.tile.id)));
+        }
         current = nullptr;
     }
+}
+
+void ClearPending()
+{
+    ++worldGeneration;
+    pending.clear();
+    current = nullptr;
 }
 
 void Reset()
 {
     handlers.clear();
-    pending.clear();
-    current = nullptr;
+    ClearPending();
 }
 }
 
@@ -138,4 +165,9 @@ void OBSEHooks::MenuTileClick(UInt32 menu, Tile* tile, SInt32 id)
 void OBSEHooks::MenuTileMouseover(UInt32 menu, Tile* tile, SInt32 id)
 {
     LuauMenuQueEvents::Capture(LuauMenuQueEvents::Mouseover, menu, tile, id);
+}
+
+void OBSEHooks::MenuVisibilityChanged(UInt32 menu, bool open)
+{
+    LuauMenuQueEvents::Capture(open ? LuauMenuQueEvents::Open : LuauMenuQueEvents::Close, menu, nullptr, 0);
 }

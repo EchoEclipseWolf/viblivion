@@ -1,4 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESObjectBOOK.cpp).
+#ifdef TES4_OBSE
+#include "OBSE/PortableSkills.h"
+#endif
 #include <float.h>
 #include <malloc.h>
 #include "Oblivion/AI/PlayerCharacter.h"
@@ -148,9 +151,13 @@ bool TESObjectBOOK::Load(TESFile* apFile)
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-inline void TESObjectBOOK::SetTeaches(ActorValue::Index aeVal)
+void TESObjectBOOK::SetTeaches(ActorValue::Index aeVal)
 {
-    Data.eTeaches = aeVal == -1 ? -1 : (char)ActorValue::ToArrayIndex(ActorValue::SKILL, aeVal);
+    bool valid = ActorValue::IsSkill(aeVal);
+#ifdef TES4_OBSE
+    valid = valid || PortableSkills::Find(aeVal);
+#endif
+    Data.eTeaches = valid ? static_cast<char>(aeVal - ActorValue::SKILL_START) : -1;
 }
 
 // Name src: OR PDB.
@@ -216,12 +223,21 @@ bool TESObjectBOOK::Activate(TESObjectREFR* apItemActivated, TESObjectREFR* apAc
         if (pActor == pPlayer)
         {
             pPlayer->IncMiscStat(PlayerCharacter::MSL_BOOKS_READ, 1);
-            if (GetTeaches() != ActorValue::SKILL_NONE && pPlayer->GetBaseActorValue(GetTeaches()) < 100)
-            {
+            const auto taught = GetTeaches();
+            TESSkill* skill = nullptr;
+            float level = 0;
+            if (ActorValue::IsSkill(taught)) {
+                skill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, taught));
+                level = pPlayer->GetBaseActorValue(taught);
+            }
+#ifdef TES4_OBSE
+            else if ((skill = PortableSkills::Find(taught))) {
+                level = PortableSkills::Level(skill);
+            }
+#endif
+            if (skill && level < 100) {
                 pPlayer->IncMiscStat(PlayerCharacter::MSL_SKILL_BOOKS_READ, 1);
-                TESSkill* pskill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, GetTeaches()));
-                if (pskill)
-                    pPlayer->AdvanceSkill(pskill, 1, 1);
+                pPlayer->AdvanceSkill(skill, true, true);
                 SetTeaches(ActorValue::SKILL_NONE);
                 AddChange(CHANGE_BOOK_TEACHES_SKILL);
             }
@@ -242,7 +258,7 @@ ActorValue::Index TESObjectBOOK::GetTeaches()
 {
     if (Data.eTeaches == -1)
         return ActorValue::SKILL_NONE;
-    return ActorValue::ToActorValue(ActorValue::SKILL, Data.eTeaches);
+    return static_cast<ActorValue::Index>(ActorValue::SKILL_START + static_cast<UInt8>(Data.eTeaches));
 }
 
 // Name src: EXE. Args src: OR PDB.

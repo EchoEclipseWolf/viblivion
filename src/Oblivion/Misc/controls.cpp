@@ -1,3 +1,4 @@
+#include "Port/PadSelection.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Misc/controls.cpp).
 #ifdef TES4_OBSE
 #include "OBSE/Hooks_Input.h"
@@ -480,6 +481,9 @@ SInt32 Controls::GetMouseAxis(SInt32 axisFlag)
 // FUNCTION PC1.2.1 0x00403380 XB1.2.1 ? PC1.2 0x00403390 PC1.1 0x004033E0 PC1.0 0x00403340 XB1.0 ?.
 void Controls::ForceUserAction(USERACTIONS aeAction)
 {
+#ifdef TES4_OBSE
+    if (OBSEHooks::JoystickControlDisabled(aeAction)) return;
+#endif
     if (aeAction >= 14)
         return;
     SInt32 iDevice = 0;
@@ -826,6 +830,9 @@ SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
         SInt32 iretVal = 0;
         for (SInt32 n = 0; n < 3; n++)
         {
+#ifdef TES4_OBSE
+            if (n == DEVICE_JOYSTICK && OBSEHooks::JoystickControlDisabled(aeAction)) continue;
+#endif
             if (cControlMap[n][aeAction] != 0xFF)
                 iretVal += GetMappedActionPerformed((DEVICE)n, cControlMap[n][aeAction], aeToggleFlags);
         }
@@ -1029,6 +1036,15 @@ SInt32 Controls::GetMouseButton(SInt32 buttonNumber, SInt32 toggleFlags)
     return 0;
 }
 
+int GameplayJoystickIndex(const Controls* controls)
+{
+#if defined(TES4_SDL) && defined(TES4_GAMEPAD_UI)
+    return static_cast<int>(port::InputXPadJoystick(controls->uiActivePad));
+#else
+    return 0;
+#endif
+}
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00403490 XB1.2.1 ? PC1.2 0x004034A0 PC1.1 0x004034F0 PC1.0 0x00403450 XB1.0 ?.
 SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLAGS aeToggleFlags)
@@ -1046,7 +1062,7 @@ SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLA
     case DEVICE_NONE:
         return 0;
     }
-    SInt32 iJoystick = aeDevice - 2;
+    SInt32 iJoystick = aeDevice == DEVICE_JOYSTICK ? GameplayJoystickIndex(this) : aeDevice - 2;
     if (iJoystick >= joystickCount)
         return 0;
     UInt8 ucKey = (UInt8)key;

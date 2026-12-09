@@ -1,3 +1,5 @@
+local skillProgress = require("./skills")
+
 local function mousePosition(args)
     if not args.canvas or args.canvas <= 0 or not args.position then return -1 end
     if args.mode == 2 then return args.position end
@@ -21,6 +23,10 @@ end
 local events = { onopen = 1, onclose = 2, onclick = 3, onmouseover = 4 }
 
 local function command(opcode, args)
+    if opcode == 0x27b2 or opcode == 0x27b4 then return skillProgress(opcode, args) end
+    if opcode == 0x25e4 then
+        return if args.tileFound == 1 and args.hasXML == 1 then 1 else 0
+    end
     if opcode == 0x25ec then
         return if args.tileFound == 1 and args.templateFound == 1 then 1 else 0
     end

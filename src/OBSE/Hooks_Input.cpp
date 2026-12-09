@@ -4,6 +4,12 @@
 #include "Oblivion/Interface/Menu.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Misc/Main.h"
+#include "Oblivion/Misc/controls.h"
+#include "TESShared/Settings/XINISetting.h"
+#include "TESShared/Settings/Setting.h"
+#include <bitset>
+#include <charconv>
+#include <string_view>
 
 static OSInputGlobalsEx s_inputGlobal;
 OSInputGlobalsEx* g_inputGlobal = nullptr;
@@ -204,38 +210,111 @@ inline void OSInputGlobalsEx::SendMouseEvent(UInt16 idx) {
 	}
 }
 
-inline void OSInputGlobalsEx::SendControlEvents() {
-	for (UInt8 idx = 0; idx < 29; idx++) {
-		UInt8 key = KeyboardInputControls[idx];
-		if (key != 0xFF) {
-			if ((KeyMaskState[key] & kStateSignalled) == kStateSignalled && (KeyMaskState[key] & kStatePSignalled) != kStatePSignalled) {
-				EventManager::HandleEvent(EventManager::kEventID_EventControl, (void*)(uintptr_t)idx, (void*)(uintptr_t)KeyEvent_Down);
-				continue;
-			}
-			else if ((KeyMaskState[key] & kStateSignalled) != kStateSignalled && (KeyMaskState[key] & kStatePSignalled) == kStatePSignalled) {
-				EventManager::HandleEvent(EventManager::kEventID_EventControl, (void*)(uintptr_t)idx, (void*)(uintptr_t)KeyEvent_Up);
-				continue;
-			}
-			else if ((KeyMaskState[key] & kStateSignalled) == kStateSignalled && (KeyMaskState[key] & kStatePSignalled) == kStatePSignalled) {
-				EventManager::HandleEvent(EventManager::kEventID_EventControl, (void*)(uintptr_t)idx, (void*)(uintptr_t)KeyEvent_Hold);
-				continue;
-			}
-		}
-		key = MouseInputControls[idx];
-		if (key != 0xFF) {
-			if (this->oldMouseButtonSwap && key == 0) key = 1;
-			else if (this->oldMouseButtonSwap && key == 1) key = 0;
+namespace {
+SettingT<INISettingCollection> sOBSEGamepadKeys("sOBSEGamepadKeys:Controls", "");
+struct PadKeyChord {
+    UInt8 modifier, button, key;
+};
+std::string bindingText;
+std::vector<PadKeyChord> bindings;
+std::bitset<256> padKeys;
+UInt64 consumedButtons = 0;
+UInt32 consumedControls = 0;
 
-			if ((MouseMaskState.rgbButtons[key] & kStateSignalled) == kStateSignalled && (MouseMaskState.rgbButtons[key] & kStatePSignalled) != kStatePSignalled)
-				EventManager::HandleEvent(EventManager::kEventID_EventControl, (void*)(uintptr_t)idx, (void*)(uintptr_t)KeyEvent_Down);
-			else if ((MouseMaskState.rgbButtons[key] & kStateSignalled) != kStateSignalled && (MouseMaskState.rgbButtons[key] & kStatePSignalled) == kStatePSignalled) {
-				EventManager::HandleEvent(EventManager::kEventID_EventControl, (void*)(uintptr_t)idx, (void*)(uintptr_t)KeyEvent_Up);
-			}
-			else if ((MouseMaskState.rgbButtons[key] & kStateSignalled) == kStateSignalled && (MouseMaskState.rgbButtons[key] & kStatePSignalled) == kStatePSignalled) {
-				EventManager::HandleEvent(EventManager::kEventID_EventControl, (void*)(uintptr_t)idx, (void*)(uintptr_t)KeyEvent_Hold);
-			}
-		}
-	}
+int PadButton(std::string_view name)
+{
+    static constexpr const char* buttons[] = {"A","B","X","Y","LB","RB","BACK","START","LS","RS","LT","RT"};
+    static constexpr const char* hat[] = {"UP","UPRIGHT","RIGHT","DOWNRIGHT","DOWN","DOWNLEFT","LEFT","UPLEFT"};
+    for (size_t i = 0; i < std::size(buttons); ++i) if (name == buttons[i]) return static_cast<int>(i);
+    for (size_t i = 0; i < std::size(hat); ++i) if (name == hat[i]) return HAT_UP + static_cast<int>(i);
+    return -1;
+}
+
+void ParsePadKeyChords(std::string_view text)
+{
+    bindings.clear();
+    while (!text.empty()) {
+        const auto comma = text.find(',');
+        auto entry = text.substr(0, comma);
+        text = comma == text.npos ? std::string_view{} : text.substr(comma + 1);
+        const auto plus = entry.find('+'), equal = entry.find('=');
+        if (plus == entry.npos || equal == entry.npos || equal <= plus) continue;
+        const int modifier = PadButton(entry.substr(0, plus));
+        const int button = PadButton(entry.substr(plus + 1, equal - plus - 1));
+        const auto number = entry.substr(equal + 1);
+        unsigned key = 0;
+        auto parsed = std::from_chars(number.data(), number.data() + number.size(), key);
+        if (modifier >= 0 && button >= 0 && modifier != button && key > 0 && key < 255 &&
+            parsed.ec == std::errc{} && parsed.ptr == number.data() + number.size())
+            bindings.push_back({UInt8(modifier), UInt8(button), UInt8(key)});
+    }
+}
+
+void UpdatePadKeyChords(UInt64 buttons)
+{
+    padKeys.reset();
+    consumedButtons &= buttons; // Releasing the modifier first must not activate the underlying hotkey.
+    const char* setting = sOBSEGamepadKeys.uValue.str;
+    if (bindingText != (setting ? setting : "")) {
+        bindingText = setting ? setting : "";
+        ParsePadKeyChords(bindingText);
+        consumedButtons = 0;
+    }
+    for (const auto& binding : bindings) {
+        const UInt64 primary = UInt64(1) << binding.button;
+        const UInt64 chord = primary | (UInt64(1) << binding.modifier);
+        if ((buttons & chord) != chord) continue;
+        padKeys.set(binding.key);
+        consumedButtons |= primary;
+    }
+}
+
+// Apply the same joystick bindings and analog thresholds as the game. OBSE exposes
+// physical control transitions even when a script masks the associated gameplay action.
+UInt32 ReadJoystickControls(const UInt8* mappings)
+{
+    Controls* controls = appMain ? appMain->GetControls() : nullptr;
+    UInt64 buttons = 0;
+    UInt32 held = 0;
+    if (controls && controls->GetJoystickCount()) {
+        const int joystick = GameplayJoystickIndex(controls);
+        for (int i = 0; i < controls->GetButtonCount(joystick) && i < 32; ++i)
+            if (controls->GetJoystickButton(joystick, i, TF_NORMAL)) buttons |= UInt64(1) << i;
+        const int hat = controls->GetJoystickHat(joystick, 0);
+        if (hat >= HAT_UP && hat <= HAT_UP_LEFT) buttons |= UInt64(1) << hat;
+        const auto stick = ReadDirectionalStick(controls, joystick);
+        if (stick.x < 0) held |= 1u << UACTN_SLDLEFT;
+        if (stick.x > 0) held |= 1u << UACTN_SLDRIGHT;
+        if (stick.y < 0) held |= 1u << UACTN_FORWARD;
+        if (stick.y > 0) held |= 1u << UACTN_BACK;
+        if (stick.run) held |= 1u << UACTN_RUN;
+    }
+    UpdatePadKeyChords(buttons);
+    consumedControls = 0;
+    for (UInt32 i = 0; i < kControlsMapped; ++i) {
+        const UInt8 button = mappings[i];
+        if (button >= 64) continue;
+        const UInt64 bit = UInt64(1) << button;
+        if (consumedButtons & bit) consumedControls |= 1u << i;
+        else if (buttons & bit) held |= 1u << i;
+    }
+    return held;
+}
+}
+
+inline void OSInputGlobalsEx::SendControlEvents()
+{
+    const UInt32 previous = controlsHeld;
+    controlsHeld = 0;
+    for (UInt8 i = 0; i < kControlsMapped; ++i) {
+        if (PluginAPI::IsControlPressedReal(i)) controlsHeld |= 1u << i;
+    }
+    for (UInt8 i = 0; i < kControlsMapped; ++i) {
+        const UInt32 bit = 1u << i;
+        if (!((previous | controlsHeld) & bit)) continue;
+        const KeyEvent event = !(previous & bit) ? KeyEvent_Down : (controlsHeld & bit) ? KeyEvent_Hold : KeyEvent_Up;
+        EventManager::HandleEvent(EventManager::kEventID_EventControl, (void*)(uintptr_t)i, (void*)(uintptr_t)event);
+    }
 }
 
 inline void OSInputGlobalsEx::SendWheelEvents() {
@@ -308,6 +387,7 @@ UInt16 OSInputGlobalsEx::GetMouseControlKey(UInt16 ctrl)
 
 // order: hammer (by frame), hold, disable, tap; disable beats hold and hammer but not tap
 void OSInputGlobalsEx::InputPollFakeHandle() {
+	joystickHeld = ReadJoystickControls(JoystickInputControls);
 	if (MouseDisabled) {
 		CurrentMouseState->lX = 0;
 		CurrentMouseState->lY = 0;
@@ -386,7 +466,7 @@ void OSInputGlobalsEx::InputPollFakeHandle() {
 		if ((KeyMaskState[idx] & kStateSignalled) == kStateSignalled) KeyMaskState[idx] |= kStatePSignalled;
 		else KeyMaskState[idx] &= ~kStatePSignalled;
 
-		if (CurrentKeyState[idx] == 0x80) KeyMaskState[idx] |= kStateSignalled;
+		if (CurrentKeyState[idx] == 0x80 || padKeys.test(idx)) KeyMaskState[idx] |= kStateSignalled;
 		else KeyMaskState[idx] &= ~kStateSignalled;
 
 		if (FrameIndex == 0 && (KeyMaskState[idx] & kStateHammered) == kStateHammered) CurrentKeyState[idx] = 0x80;
@@ -447,6 +527,9 @@ void OBSEHooks::InputInit(char (*apKeyState)[0x100], _DIMOUSESTATE2* apMouseStat
 	ZeroMemory(&input->MouseMaskState, sizeof(input->MouseMaskState));
 	input->MouseDisabled = 0;
 	input->FrameIndex = 0;
+	input->joystickHeld = input->joystickDisabled = input->controlsHeld = 0;
+	consumedButtons = consumedControls = 0;
+	padKeys.reset();
 	input->MouseAxisMovementPerSecond[0] = 0;
 	input->MouseAxisMovementPerSecond[1] = 0;
 	input->MouseAxisAccumulator[0] = 0;
@@ -461,6 +544,11 @@ void OBSEHooks::InputPoll()
 {
 	if (g_inputGlobal)
 		g_inputGlobal->InputPollFakeHandle();
+}
+
+bool OBSEHooks::JoystickControlDisabled(UInt32 control)
+{
+    return g_inputGlobal && control < kControlsMapped && ((g_inputGlobal->joystickDisabled | consumedControls) & (1u << control));
 }
 
 SInt32 OBSEHooks::InputFakeBufferedKey(UInt32* apKey)
@@ -503,12 +591,16 @@ namespace PluginAPI {
 	void DisableKey(UInt16 dxCode) { g_inputGlobal->SetMask(dxCode); }
 	void EnableKey(UInt16 dxCode) { g_inputGlobal->SetUnMask(dxCode); }
 	void DisableControl(UInt16 controlCode) {
+		if (!g_inputGlobal || controlCode >= kControlsMapped) return;
+		g_inputGlobal->joystickDisabled |= 1u << controlCode;
 		UInt8 keyCode = g_inputGlobal->KeyboardInputControls[controlCode];
 		if (keyCode != 0xFF) g_inputGlobal->SetMask(keyCode);
 		keyCode = g_inputGlobal->MouseInputControls[controlCode];
 		if (keyCode != 0xFF) g_inputGlobal->SetMask(keyCode + 256);
 	}
 	void EnableControl(UInt16 controlCode) {
+		if (!g_inputGlobal || controlCode >= kControlsMapped) return;
+		g_inputGlobal->joystickDisabled &= ~(1u << controlCode);
 		UInt8 keyCode = g_inputGlobal->KeyboardInputControls[controlCode];
 		if (keyCode != 0xFF) g_inputGlobal->SetUnMask(keyCode);
 		keyCode = g_inputGlobal->MouseInputControls[controlCode];
@@ -517,6 +609,8 @@ namespace PluginAPI {
 	bool IsKeyPressedReal(UInt16 dxCode) { return g_inputGlobal->IsKeyPressedReal(dxCode); }
 	bool IsKeyPressedSimulated(UInt16 dxCode) { return g_inputGlobal->IsKeyPressedSimulated(dxCode); }
 	bool IsControlPressedReal(UInt16 controlCode) {
+		if (!g_inputGlobal || controlCode >= kControlsMapped) return false;
+		if (g_inputGlobal->joystickHeld & (1u << controlCode)) return true;
 		UInt8 keyCode = g_inputGlobal->KeyboardInputControls[controlCode];
 		bool result = false;
 		if (keyCode != 0xFF) result = g_inputGlobal->IsKeyPressedReal(keyCode);
@@ -525,6 +619,8 @@ namespace PluginAPI {
 		return result;
 	}
 	bool IsControlPressedSimulated(UInt16 controlCode) {
+		if (!g_inputGlobal || controlCode >= kControlsMapped) return false;
+		if ((g_inputGlobal->joystickHeld & ~g_inputGlobal->joystickDisabled) & (1u << controlCode)) return true;
 		UInt8 keyCode = g_inputGlobal->KeyboardInputControls[controlCode];
 		bool result = false;
 		if (keyCode != 0xFF) result = g_inputGlobal->IsKeyPressedSimulated(keyCode);

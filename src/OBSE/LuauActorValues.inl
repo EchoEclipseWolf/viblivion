@@ -1,4 +1,5 @@
 // Included after the OBSE modifier helpers in Commands_ActorValue.cpp.
+#include "OBSE/PortableSkills.h"
 namespace LuauActorValues {
 namespace {
 constexpr const char* package = "add-actor-values";
@@ -130,6 +131,13 @@ bool Invoke(Actor* actor, UInt32 op, UInt32 code, TESObjectMISC* token, const ch
 {
     result = 0;
     if (!registered || !NativeMods::HasScriptCommands(package) || !actor || !std::isfinite(amount)) return false;
+    if (!token) {
+        if (auto* skill = PortableSkills::Find(code)) {
+            token = PortableSkills::Token(skill);
+            if (!token) return false;
+            code = TokenCode(token);
+        }
+    }
     if (op == DumpC || op == DumpF) {
         double base = 0, maximum = 0, current = 0;
         Invoke(actor, BaseCalcC, code, token, "", 0, base);

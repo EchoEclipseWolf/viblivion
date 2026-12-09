@@ -435,6 +435,7 @@ const char* OBSEHooks::QuestStageText(TESQuestStageItem* item)
 }
 
 #include "OBSE/LuauMenuQueQuest.h"
+#include "OBSE/PortableSkills.inl"
 #include "OBSE/Commands_Menu.h"
 #include "TESShared/TESQuestTarget.h"
 
@@ -496,6 +497,7 @@ bool ActiveTargets(COMMAND_ARGS)
 
 void Describe(PortableCommands& commands)
 {
+    PortableSkills::Describe(commands);
     // v16b itself forwards these nine opcodes to the engine's existing handlers.
     static CommandInfo selectedClass = PortableAlias(0x25D1, "mqGetSelectedClass", kCommandInfo_GetClassMenuSelectedClass);
     static CommandInfo highlightedClass = PortableAlias(0x25D2, "mqGetHighlightedClass", kCommandInfo_GetClassMenuHighlightedClass);

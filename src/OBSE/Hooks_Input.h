@@ -14,6 +14,7 @@ namespace OBSEHooks
                    bool abMouseButtonsSwapped);
     // Controls::Poll, at the end: applies disabled/held/hammered/tapped keys and mouse moves, raises key events.
     void InputPoll();
+    bool JoystickControlDisabled(UInt32 control);
     // Controls::GetBufferedKeyStateChange, once the keyboard check passes: keys queued by MenuTapKey and co.
     // Returns 1 press, 2 release, 0 when none is queued.
     SInt32 InputFakeBufferedKey(UInt32* apKey);
@@ -81,6 +82,7 @@ public:
 	UInt8			FrameIndex;
 	UInt8			MouseDisabled;
 
+	UInt32          joystickHeld, joystickDisabled, controlsHeld;
 	KeyControlState	KeyMaskState[256];
 	DIMOUSESTATEInn MouseMaskState;
 	float			MouseAxisMovementPerSecond[2];

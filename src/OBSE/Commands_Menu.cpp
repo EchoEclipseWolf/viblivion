@@ -124,6 +124,25 @@ union MenuInfo {
 	UInt32	 integer;
 };
 
+static const TESForm* MenuSource(Menu* menu)
+{
+    if (!menu) return nullptr;
+    switch (menu->iClass) {
+    case kMenuType_Container: return static_cast<ContainerMenu*>(menu)->GetContainer();
+    case kMenuType_SpellPurchase: return SpellPurchaseMenu_GetMerchant(static_cast<SpellPurchaseMenu*>(menu));
+    case kMenuType_Book: return static_cast<BookMenu*>(menu)->GetBook();
+    case kMenuType_Dialog: return static_cast<DialogMenu*>(menu)->GetSpeaker();
+    case kMenuType_Recharge: return static_cast<RechargeMenu*>(menu)->pActor;
+    default: return nullptr;
+    }
+}
+
+UInt32 LuauMenuQueEvents::MenuSourceID(UInt32 menu)
+{
+    const auto* source = MenuSource(GetMenuByType(menu));
+    return source ? source->GetFormID() : 0;
+}
+
 static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* out, UInt32 whichMenu = 0)
 {
 	InterfaceManager* intfc = InterfaceManager::Instance(false, false);
@@ -154,6 +173,14 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 	if (whichMenu)	//specific menu, so look it up directly
 		activeMenu = GetMenuByType(whichMenu);
 
+    if (whichValue == kMenu_Ref) {
+        UInt32 sourceID = 0;
+        if (LuauMenuQueEvents::CurrentMenuSource(intArg, sourceID))
+            out->form = sourceID ? LookupFormByID(sourceID) : nullptr;
+        else
+            out->form = MenuSource(activeMenu);
+        return out->form != nullptr;
+    }
 	if (!activeMenu)
 		return false;
 
@@ -216,12 +243,6 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 					out->integer = 1;
 				gotValue = true;
 				break;
-			case kMenu_Ref:
-				{
-					out->form = menu->GetContainer();
-					gotValue = true;
-					break;
-				}
 			case kMenu_Filter:
 				out->integer = ContainerMenu_GetFilter(menu);
 				gotValue = true;
@@ -311,12 +332,6 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 					}
 					break;
 				}
-			case kMenu_Ref:
-				{
-					out->form = SpellPurchaseMenu_GetMerchant(menu);
-					gotValue = true;
-					break;
-				}
 			default:
 				break;
 			}
@@ -348,10 +363,6 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 			BookMenu* menu = (BookMenu*)activeMenu;
 			switch (whichValue)
 			{
-			case kMenu_Ref:
-				out->form = menu->GetBook();
-				gotValue = true;
-				break;
 			case kMenu_Object:
 				out->form = BookMenu_GetBook(menu);
 				gotValue = true;
@@ -382,34 +393,6 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 				break;
 			case kMenu_Filter:
 				out->integer = InventoryMenu_GetFilter(menu);
-				gotValue = true;
-				break;
-			default:
-				break;
-			}
-		}
-		break;
-	case kMenuType_Dialog:
-		{
-			DialogMenu* menu = (DialogMenu*)activeMenu;
-			switch (whichValue)
-			{
-			case kMenu_Ref:
-				out->form = menu->GetSpeaker();
-				gotValue = true;
-				break;
-			default:
-				break;
-			}
-		}
-		break;
-	case kMenuType_Recharge:
-		{
-			RechargeMenu* menu = (RechargeMenu*)activeMenu;
-			switch (whichValue)
-			{
-			case kMenu_Ref:
-				out->form = menu->pActor;
 				gotValue = true;
 				break;
 			default:

@@ -759,6 +759,10 @@ void Menu::StartFadeOut()
     if (ffade == 0.0f)
         ffade = pMenu->GetFloat(Tile::eExploreFade);
     InterfaceManager::NewTimer(this, ffade);
+#ifdef TES4_OBSE
+    if (xFadeState != FADING_OUT && xFadeState != FADE_HIDDEN)
+        OBSEHooks::MenuVisibilityChanged(GetClass(), false);
+#endif
     xFadeState = Menu::FADING_OUT;
     if (iIsModal && pMenu->GetFloat(0x1772) == 2.0f)
     {
@@ -776,6 +780,10 @@ void Menu::StartFadeIn()
     if (ffade == 0.0f)
         ffade = pMenu->GetFloat(Tile::eExploreFade);
     InterfaceManager::NewTimer(this, ffade);
+#ifdef TES4_OBSE
+    if (xFadeState != FADING_IN && xFadeState != FADE_SHOWN)
+        OBSEHooks::MenuVisibilityChanged(GetClass(), true);
+#endif
     xFadeState = Menu::FADING_IN;
     InterfaceManager::Instance(0, 1)->UpdateAllTimers();
 }

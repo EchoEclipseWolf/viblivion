@@ -255,7 +255,7 @@ void OBSEHooks::LoadGame(const char* apPath)
 
 void OBSEHooks::PostLoadGame(bool abLoaded)
 {
-	if (abLoaded) LuauMenuQue::Reset();
+	if (abLoaded) LuauMenuQue::ResetWorld();
 	NativeMods::InvalidateActorViews();
 	NativeMods::FinishLoad(abLoaded);
 	LuauActorValues::FinishLoad(abLoaded);
@@ -278,7 +278,7 @@ void OBSEHooks::RenameGame(const char* apOldPath, const char* apNewPath)
 
 void OBSEHooks::NewGame()
 {
-	LuauMenuQue::Reset();
+	LuauMenuQue::ResetWorld();
 	LuauActorValues::ClearTokenIndex();
 	NativeMods::InvalidateActorViews();
 	_MESSAGE("HandleNewGameHook");

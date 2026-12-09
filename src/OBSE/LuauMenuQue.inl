@@ -1,13 +1,15 @@
 // MenuQue v16b commands. All tile pointers belong to the current UI tree.
 #include "OBSE/Hooks.h"
 #include <unordered_map>
+#include <memory>
+#include "TESShared/FileIO/BSFile.h"
 
 namespace LuauMenuQue {
 namespace {
 using Field = NativeMods::ScriptCommandField;
 constexpr const char* package = "menuque";
 enum Opcode : UInt32 {
-    InsertXMLTemplate = 0x25ec, ShowGenericMenu = 0x26b2, MousePos = 0x26be, GetFloat = 0x26c4,
+    InsertXML = 0x25e4, InsertXMLTemplate = 0x25ec, ShowGenericMenu = 0x26b2, MousePos = 0x26be, GetFloat = 0x26c4,
     GetString = 0x26c5, HasTrait = 0x26c6, SetFloat = 0x26c8, SetString = 0x26c9,
     GetInfo = 0x26cb, GetName = 0x26cc, GetMouseImage = 0x26ce, GetVar = 0x27ca
 };
@@ -285,6 +287,52 @@ bool Generic(COMMAND_ARGS)
     return true;
 }
 
+bool InsertMarkup(COMMAND_ARGS)
+{
+    result = 0;
+    char buffer[kMaxMessageLength]{};
+    UInt32 menuID = 0, keepRoot = 0;
+    // v16b reads the menu ID and one optional flag from its three trailing descriptors.
+    if (!ExtractFormatStringArgs(0, buffer, paramInfo, arg1, opcodeOffset, scriptObj, eventList, 23, &menuID, &keepRoot))
+        return true;
+    const char separator = IsConsoleMode() && !std::strchr(buffer, '|') ? '@' : '|';
+    char* component = std::strchr(buffer, separator);
+    if (component) *component++ = 0;
+    auto* target = Resolve(Root(menuID), component ? component : "");
+    if (!target || !*buffer) return true;
+
+    std::string source(buffer);
+    std::string markup;
+    if (source.size() >= 4 && !_stricmp(source.c_str() + source.size() - 4, ".xml")) {
+        std::replace(source.begin(), source.end(), '/', '\\');
+        if (source.front() == '\\' || source.find(':') != source.npos ||
+            ("\\" + source + "\\").find("\\..\\") != source.npos) return true;
+        source.insert(0, "Data\\Menus\\Prefabs\\");
+        if (source.size() >= 260) return true;
+        std::unique_ptr<BSFile> file(FileFinder::GetBSFile(source.c_str(), NiFile::READ_ONLY, 0x2800, 4));
+        if (!file || !*file) return true;
+        UInt32 size = file->GetSize();
+        if (!size || size > 0x100000) return true;
+        markup.resize(size);
+        unsigned int byteSize = 1;
+        if (file->BinaryRead(markup.data(), size, &byteSize, 1) != size) return true;
+    } else {
+        markup = std::move(source);
+        source = "MenuQue.xml";
+    }
+    double accepted = 0;
+    if (!Dispatch(InsertXML, {{"tileFound", 1.0}, {"hasXML", double(!markup.empty())}}, accepted) || accepted != 1) return true;
+    // A temporary first element lets the native parser apply subsequent top-level
+    // traits to the target and create all remaining elements as its children.
+    if (!keepRoot) markup.insert(0, "<rect name=\"_MenuQue_Dummy\"></rect>\n");
+    if (auto* first = target->ReadXMLText(source.c_str(), markup.c_str())) {
+        if (!keepRoot) delete first;
+        target->UpdateChildren(false);
+        result = 1;
+    }
+    return true;
+}
+
 bool InsertTemplate(COMMAND_ARGS)
 {
     result = 0;
@@ -329,6 +377,7 @@ ParamInfo genericMenu[] = {{"filePath", kParamType_String, 0}, {"closingID", kPa
 ParamInfo insert[] = {FORMAT_STRING_PARAMS, {"int", kParamType_Integer, 0}, {"int", kParamType_Integer, 1}, {"int", kParamType_Integer, 1}};
 
 CommandInfo ui[] = {
+    {"InsertXML", "mqInsertXML", InsertXML, "", 0, NUM_PARAMS(insert), insert, InsertMarkup},
     {"InsertXMLTemplate", "", InsertXMLTemplate, "", 0, NUM_PARAMS(insert), insert, InsertTemplate},
     {"ShowGenericMenu", "", ShowGenericMenu, "", 0, NUM_PARAMS(genericMenu), genericMenu, Generic},
     {"GetMousePos", "", MousePos, "", 0, NUM_PARAMS(mouseAxis), mouseAxis, MousePosition},
@@ -357,13 +406,19 @@ void Describe(PortableCommands& commands)
     LuauMenuQueEvents::Describe(commands);
 }
 
-void Reset()
+void ResetWorld()
 {
     if (activeVariables) {
         activeVariables->slots.clear();
         activeVariables->indices.clear();
         activeVariables->firstFree = 0;
     }
+    LuauMenuQueEvents::ClearPending();
+}
+
+void Reset()
+{
+    ResetWorld();
     LuauMenuQueEvents::Reset();
 }
 }

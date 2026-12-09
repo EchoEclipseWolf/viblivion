@@ -29,6 +29,7 @@ namespace OBSEHooks
     void Init();
     // Main::OnIdle, once a frame: temp string/array cleanup, deferred tasks, events.
     void OnFrame();
+    void MenuVisibilityChanged(UInt32 menu, bool open);
     void MenuTileClick(UInt32 menu, Tile* tile, SInt32 id);
     void MenuTileDestroyed(Tile* tile);
     void MenuTileMouseover(UInt32 menu, Tile* tile, SInt32 id);

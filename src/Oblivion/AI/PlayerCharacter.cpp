@@ -1,9 +1,11 @@
 #include "NativeMods/GameActions.h"
 #include "Port/Platform.h"
+#include "Oblivion/Misc/controls.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/PlayerCharacter.cpp).
 #include "BSHavok/bhkBlendController.h"
 #ifdef TES4_OBSE
 #include "OBSE/Hooks.h"
+#include "OBSE/PortableSkills.h"
 #endif
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
@@ -4884,10 +4886,26 @@ extern SettingT<GameSettingCollection> sMiscPlayerDeadLoadOption;
 // GLOBAL PC1.2.1 0x00B38C18 XB1.2.1 ? PC1.2 0x00B38C18 PC1.1 0x00AF8448 PC1.0 0x00ADF4F8 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> sMiscPlayerDeadMenuOption;
 
+DirectionalStickState ReadDirectionalStick(Controls* controls, int joystick)
+{
+    const SInt32 rawX = controls->GetJoystickAxis(joystick, iJoystickMoveLeftRight.uValue.u);
+    const SInt32 rawY = controls->GetJoystickAxis(joystick, iJoystickMoveFrontBack.uValue.u);
+    const SInt32 x = static_cast<SInt32>(rawX * fJoystickMoveLRMult.uValue.f);
+    const SInt32 y = static_cast<SInt32>(rawY * fJoystickMoveFBMult.uValue.f);
+#ifdef TES4_GAMEPAD_UI
+    const SInt32 tiltSquared = rawX * rawX + rawY * rawY;
+    const bool run = bLowerStickRunThreshold.uValue.b ? tiltSquared >= 80 * 80 : tiltSquared > 98 * 98;
+#else
+    const bool run = abs(x) > 0x62 || abs(y) > 0x62;
+#endif
+    return {x, y, run};
+}
+
 static bool ApplyDirectionalStick(Controls* pControls, UInt32& icnt)
 {
-    SInt32 ijoyX = (SInt32)(pControls->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u) * fJoystickMoveLRMult.uValue.f);
-    SInt32 ijoyY = (SInt32)(pControls->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u) * fJoystickMoveFBMult.uValue.f);
+    const auto stick = ReadDirectionalStick(pControls, GameplayJoystickIndex(pControls));
+    const SInt32 ijoyX = stick.x;
+    const SInt32 ijoyY = stick.y;
     if (ijoyX)
     {
         if (ijoyX > 0)
@@ -4922,14 +4940,7 @@ static bool ApplyDirectionalStick(Controls* pControls, UInt32& icnt)
 #endif
     if (fPCMoveScale > 1.0f)
         fPCMoveScale = 1.0f;
-#ifdef TES4_GAMEPAD_UI
-    const SInt32 rawX = pControls->GetJoystickAxis(0, iJoystickMoveLeftRight.uValue.u);
-    const SInt32 rawY = pControls->GetJoystickAxis(0, iJoystickMoveFrontBack.uValue.u);
-    const SInt32 tiltSquared = rawX * rawX + rawY * rawY;
-    if (bLowerStickRunThreshold.uValue.b ? tiltSquared >= 80 * 80 : tiltSquared > 98 * 98)
-#else
-    if (absX > 0x62 || absY > 0x62)
-#endif
+    if (stick.run)
         pControls->ForceUserAction(UACTN_RUN);
     return absX || absY;
 }
@@ -5068,8 +5079,8 @@ void PlayerCharacter::Update(float afDelta)
     SInt32 imouseY = pControls->GetMouseAxis(2);
     SInt32 imouseZ = pControls->GetMouseAxis(3);
 #ifdef TES4_GAMEPAD_UI  // the stick stays a float delta, turned by fJoystickLookSensitivity where the mouse's applies
-    float fAxisX = (float)pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u);
-    float fAxisY = (float)pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u);
+    float fAxisX = (float)pControls->GetJoystickAxis(GameplayJoystickIndex(pControls), iJoystickLookLeftRight.uValue.u);
+    float fAxisY = (float)pControls->GetJoystickAxis(GameplayJoystickIndex(pControls), iJoystickLookUpDown.uValue.u);
     // Cardinal snap: within about 8.5 degrees of an axis the look runs straight along it.
     if (fabsf(fAxisY) < fabsf(fAxisX) * 0.15f)
         fAxisY = 0.0f;
@@ -5098,13 +5109,13 @@ void PlayerCharacter::Update(float afDelta)
     float fStickY = fStickRateY;
 #endif
 #elif defined(TES4_FPS_UNLOCK)
-    float fStickRateX = (float)pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f;
-    float fStickRateY = (float)pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f;
+    float fStickRateX = (float)pControls->GetJoystickAxis(GameplayJoystickIndex(pControls), iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f;
+    float fStickRateY = (float)pControls->GetJoystickAxis(GameplayJoystickIndex(pControls), iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f;
     float fStickX = fStickRateX * (afDelta * 60.0f);
     float fStickY = fStickRateY * (afDelta * 60.0f);
 #else
-    imouseX += (SInt32)(pControls->GetJoystickAxis(0, iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f);
-    imouseY += (SInt32)(pControls->GetJoystickAxis(0, iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f);
+    imouseX += (SInt32)(pControls->GetJoystickAxis(GameplayJoystickIndex(pControls), iJoystickLookLeftRight.uValue.u) * fJoystickLookLRMult.uValue.f);
+    imouseY += (SInt32)(pControls->GetJoystickAxis(GameplayJoystickIndex(pControls), iJoystickLookUpDown.uValue.u) * fJoystickLookUDMult.uValue.f);
 #endif
     if (this->bUFOMode)
     {
@@ -5301,7 +5312,7 @@ void PlayerCharacter::Update(float afDelta)
         float stickScale = 0.0f;
         if (analogEnabled)
         {
-            stickTilt = port::InputMovementStick(0, iJoystickMoveLeftRight.uValue.u, iJoystickMoveFrontBack.uValue.u,
+            stickTilt = port::InputMovementStick(GameplayJoystickIndex(pControls), iJoystickMoveLeftRight.uValue.u, iJoystickMoveFrontBack.uValue.u,
                 stickDirection.x, stickDirection.y);
             stickDirection.x *= fJoystickMoveLRMult.uValue.f;
             stickDirection.y *= -fJoystickMoveFBMult.uValue.f; // Forward is +Y in actor space.
@@ -8356,25 +8367,40 @@ static inline void PlayerAdvanceSkill_PlaySound(bool abNewInstance, bool abSkipP
 // FUNCTION PC1.2.1 0x00668070 XB1.2.1 0x82414F20 PC1.2 0x00667B20 PC1.1 0x00651280 PC1.0 0x00651510 XB1.0 ?.
 void PlayerCharacter::AdvanceSkill(TESSkill* apSkill, bool abUsedBook, bool abShowMessage)
 {
-    IncMiscStat(MSL_SKILL_INCREASES, 1);
+    const auto uiSkill = apSkill->GetIndex();
+    SkillLevel::Value eoldlevel, ecurrentlevel;
 #ifdef TES4_OBSE
-    OBSEHooks::SkillUp(apSkill->GetIndex());  // OBSE's OnSkillUp event
+    // Extension skills store progress in the addon. Only built-in skills index
+    // fSkillLevels and the native usage arrays.
+    if (!ActorValue::IsSkill(uiSkill)) {
+        const float previous = PortableSkills::Level(apSkill);
+        if (!PortableSkills::Advance(apSkill)) return;
+        eoldlevel = SkillLevel::GetSkillLevel(static_cast<SInt32>(previous));
+        ecurrentlevel = SkillLevel::GetSkillLevel(static_cast<SInt32>(previous + 1));
+        IncMiscStat(MSL_SKILL_INCREASES, 1);
+        OBSEHooks::SkillUp(uiSkill);
+    } else
 #endif
-    if (!abUsedBook)
     {
-        float fskillUsage = GetSkillUsage((ActorValue::Index)apSkill->GetIndex()) - GetSkillAdvancementUses(apSkill);
-        SetSkillUsage((ActorValue::Index)apSkill->GetIndex(), fskillUsage);
+        IncMiscStat(MSL_SKILL_INCREASES, 1);
+#ifdef TES4_OBSE
+        OBSEHooks::SkillUp(uiSkill);
+#endif
+        if (!abUsedBook) {
+            float usage = GetSkillUsage(uiSkill) - GetSkillAdvancementUses(apSkill);
+            SetSkillUsage(uiSkill, usage);
+        }
+        eoldlevel = GetSkillLevel(uiSkill);
+        SetActorBaseValue(uiSkill, GetBaseActorValue(uiSkill) + 1);
+        ecurrentlevel = GetSkillLevel(uiSkill);
+        CalculateSkillAdvancementUses(uiSkill);
+        fSkillLevels[uiSkill - ActorValue::SKILL_START]++;
     }
-    SInt32 eoldlevel = GetSkillLevel((ActorValue::Index)apSkill->GetIndex());
-    ActorValue::Index uiSkill = apSkill->GetIndex();
-    SetActorBaseValue(uiSkill, GetBaseActorValue(uiSkill) + 1);
-    SkillLevel::Value ecurrentlevel = (SkillLevel::Value)GetSkillLevel((ActorValue::Index)apSkill->GetIndex());
-    CalculateSkillAdvancementUses((ActorValue::Index)apSkill->GetIndex());
-    fSkillLevels[apSkill->GetIndex() - 0xC]++;
     SInt32 iSpecialization = apSkill->GetSpecialization();
     if (iSpecialization >= 0 && iSpecialization < 3)
         iSpecializationCount[iSpecialization]++;
-    AdvanceAttributeSkillCount((ActorValue::Index)apSkill->GetAttribute());
+    const auto attribute = static_cast<ActorValue::Index>(apSkill->GetAttribute());
+    if (ActorValue::IsAttribute(attribute)) AdvanceAttributeSkillCount(attribute);
     bool bMajor = false;
     if (pPlayer->GetClass() && pPlayer->GetClass()->IsMajorSkill((ActorValue::Index)apSkill->GetIndex()))
     {
@@ -8402,7 +8428,7 @@ void PlayerCharacter::AdvanceSkill(TESSkill* apSkill, bool abUsedBook, bool abSh
             {
                 if (abShowMessage)
                 {
-                    sprintf(pstring, "%s %s %s.  %s", sYour.String(), apSkill->GetSkillName(), sSkillIncreased.String(), sMeditate.String());
+                    snprintf(pstring, sizeof(pstring), "%s %s %s.  %s", sYour.String(), apSkill->GetSkillName(), sSkillIncreased.String(), sMeditate.String());
                     Interface::ShowText(pstring, 0, 1, 4.0f);
                     PlayerAdvanceSkill_PlaySound(true, false);
                 }
@@ -8413,7 +8439,7 @@ void PlayerCharacter::AdvanceSkill(TESSkill* apSkill, bool abUsedBook, bool abSh
             bShowIncreased = true;
         if (bShowIncreased)
         {
-            sprintf(pstring, "%s %s %s.", sYour.String(), apSkill->GetSkillName(), sSkillIncreased.String());
+            snprintf(pstring, sizeof(pstring), "%s %s %s.", sYour.String(), apSkill->GetSkillName(), sSkillIncreased.String());
             PlayerAdvanceSkill_PlaySound(false, true);
             Interface::ShowText(pstring, 0, 1, -1.0f);
         }

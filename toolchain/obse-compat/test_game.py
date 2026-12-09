@@ -52,7 +52,7 @@ def stage_game(game, binary, save, stage):
 
 
 def run_game(stage, base_ini, name, dll, save, script_body, markers, write_save=None,
-             declarations="", later_commands=(), quit_after=8, save_after=3):
+             declarations="", later_commands=(), quit_after=8, save_after=3, pad_script=""):
     script = f"scn GuestRegression\nfloat value\n{declarations}\nbegin gamemode\n{script_body}\nend\n"
     (stage / "guest-check.txt").write_text(script, encoding="ascii")
     commands = "1:RunScriptFile guest-check.txt"
@@ -63,7 +63,7 @@ def run_game(stage, base_ini, name, dll, save, script_body, markers, write_save=
     settings = {"bUseMyGamesDirectory": "0", "sLocalSavePath": "Saves\\",
                 "sHarnessConsole": commands, "sHarnessLoadSave": save, "fHarnessQuitAfter": str(quit_after),
                 "bHarnessAlwaysActive": "1", "bHarnessConsoleLog": "1", "sHarnessShots": "",
-                "sHarnessPadScript": "", "sHarnessTour": "", "bHarnessPadTest": "0",
+                "sHarnessPadScript": pad_script, "sHarnessTour": "", "bHarnessPadTest": "0",
                 "SIntroSequence": "", "bSaveOnTravel": "0"}
     ini = base_ini
     for key, value in settings.items():

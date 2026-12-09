@@ -1,7 +1,14 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/TrainingMenu.cpp).
 #include <ctype.h>
 #include <mbstring.h>
+#ifdef TES4_OBSE
+#include "OBSE/PortableSkills.h"
+#include "OBSE/Hooks.h"
+#endif
 #include "Oblivion/AI/PlayerCharacter.h"
+#ifdef TES4_OBSE
+#include "TESShared/TESObjectMISC.h"
+#endif
 #include "TESShared/MenuGameSettings.h"
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/Menus/DialogMenu.h"
@@ -158,6 +165,29 @@ extern SettingT<GameSettingCollection> sYour;
 // FUNCTION PC1.2.1 0x005DD4B0 XB1.2.1 0x82363008 PC1.2 0x005DD2A0 PC1.1 0x005CEFE0 PC1.0 0x005CF160 XB1.0 ?.
 Tile* TrainingMenu::Create(Actor* apActor)
 {
+    const auto trainingSkill = apActor->GetActorBase(false)->GetTrainingSkill();
+    TESSkill* skill = nullptr;
+    const char* skillName = nullptr;
+    float level = 0;
+    SkillLevel::Value mastery{};
+    if (ActorValue::IsSkill(trainingSkill)) {
+        skill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, trainingSkill));
+        skillName = ActorValue::GetActorValueName(trainingSkill);
+        level = pPlayer->GetActorFloatValue(trainingSkill);
+        mastery = pPlayer->GetSkillLevel(trainingSkill);
+    }
+#ifdef TES4_OBSE
+    else if ((skill = PortableSkills::Find(trainingSkill))) {
+        skillName = TESFullName::GetFullName(PortableSkills::Token(skill));
+        level = PortableSkills::Level(skill);
+        double current = level;
+        if (OBSEHooks::ReadCustomActorValue(pPlayer, trainingSkill, false, current))
+            level = static_cast<float>(current);
+        mastery = SkillLevel::GetSkillLevel(static_cast<SInt32>(level));
+    }
+#endif
+    if (!skill) return nullptr;
+
     char TempString[300];
     Tile* pold_menu_tile = (Tile*)Tile::GetMenuByClass(Interface::eTrainingMenu);
     if (pold_menu_tile)
@@ -175,9 +205,9 @@ Tile* TrainingMenu::Create(Actor* apActor)
         if (ptile->GetFloat(Tile::eStackingType) == 6006.0f || ptile->GetFloat(Tile::eStackingType) == 102.0f)
             ptile->Set(Tile::eDepth, ftop_depth);
         pme->pActor = apActor;
-        pme->pSkill = (TESSkill*)pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, apActor->GetActorBase(false)->GetTrainingSkill()));
+        pme->pSkill = skill;
         pme->iMaxTrain = apActor->GetActorBase(false)->GetTrainingSkillLevel();
-        pme->iCost = (SInt32)(pPlayer->GetActorFloatValue(apActor->GetActorBase(false)->GetTrainingSkill()) * fTrainingCostMult.uValue.f);
+        pme->iCost = (SInt32)(level * fTrainingCostMult.uValue.f);
         if (pme->iCost > pPlayer->GetGoldAmount())
             pme->pTrainButton->Set(Tile::eUser1, 1.0f);
         const char* pTrainerLevel = SkillLevel::GetSkillLevelName(SkillLevel::GetSkillLevel(pme->iMaxTrain));
@@ -185,28 +215,21 @@ Tile* TrainingMenu::Create(Actor* apActor)
         char* pgold = (char*)(_mbsstr((unsigned char*)TempString, (const unsigned char*)sGold.uValue.str));
         *pgold = (unsigned char)toupper((char)*pgold);
         ptile->Set(Tile::eUser0, TempString);
-        TESSkill* pSkill = (TESSkill*)pme->pSkill;
-        sprintf(TempString, "%s", ActorValue::GetActorValueName((ActorValue::Index)pSkill->GetIndex()));
-        pme->pNameText->Set(Tile::eString, TempString);
+        pme->pNameText->Set(Tile::eString, skillName);
         sprintf(TempString, "%s %s", pme->pTrainerLevel->GetString(Tile::eString), pTrainerLevel);
         pme->pTrainerLevel->Set(Tile::eString, TempString);
         sprintf(TempString, "%s %i", pme->pGold->GetString(Tile::eString), pme->iCost);
         pme->pGold->Set(Tile::eString, TempString);
-        ActorValue::Index eSkill = (ActorValue::Index)(((TESSkill*)pme->pSkill)->GetData()->eIndex);
-        const char* cstring = SkillLevel::GetSkillLevelName(pPlayer->GetSkillLevel(eSkill));
+        const char* cstring = SkillLevel::GetSkillLevelName(mastery);
         sprintf(TempString, "%s %s", pme->pPlayerSkill->GetString(Tile::eString), cstring);
         pme->pPlayerSkill->Set(Tile::eString, TempString);
         UInt32 uiTimesTrained;
         sprintf(TempString, "%s %i/%i", pme->pTimesTrained->GetString(Tile::eString), uiTimesTrained = pPlayer->iNumberTraining, iTrainingSkills.uValue.i);
         pme->pTimesTrained->Set(Tile::eString, TempString);
-        pSkill = (TESSkill*)pme->pSkill;
-        sprintf(TempString, "%s", pSkill->GetDescription(0, DESC_ID));
-        pme->pSkillText->Set(Tile::eString, TempString);
-        const char* pIcon = ((TESSkill*)pme->pSkill)->TextureName.m_data;
+        pme->pSkillText->Set(Tile::eString, skill->GetDescription(0, DESC_ID));
+        const char* pIcon = skill->TextureName.m_data;
         pme->pSkillPicture->Set(Tile::eFilename, pIcon ? pIcon : "");
-        PlayerCharacter* pPlayerRef = pPlayer;
-        eSkill = (ActorValue::Index)(((TESSkill*)pme->pSkill)->GetData()->eIndex);
-        if (pPlayerRef->GetActorValue(eSkill) >= (SInt32)pme->iMaxTrain)
+        if (level >= pme->iMaxTrain)
         {
             pme->pWarningText->Set(Tile::eString, sCanNotTrainHigher.uValue.str);
             pme->pTrainButton->Set(Tile::eVisible, 1.0f);
