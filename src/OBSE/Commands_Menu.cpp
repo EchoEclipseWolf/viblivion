@@ -17,6 +17,15 @@
 #include "OBSE/Hooks_Gameplay.h"
 #include "OBSE/GameData.h"
 #include "OBSE/Utilities.h"
+#include "OBSE/LuauMenuQue.h"
+#include "OBSE/LuauMenuQueQuest.h"
+#include "OBSE/LuauMenuQueEvents.h"
+#include "NativeMods/NativeMods.h"
+#include "Oblivion/Interface/Menus/GenericMenu.h"
+#include "TESShared/FileIO/FileFinder.h"
+#include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
+#include <charconv>
+#include <string_view>
 #include "Oblivion/Interface/QuantityMenu.h"
 #include "Oblivion/Interface/Menus/AlchemyMenu.h"
 #include "Oblivion/Interface/Menus/BookMenu.h"
@@ -115,6 +124,25 @@ union MenuInfo {
 	UInt32	 integer;
 };
 
+static const TESForm* MenuSource(Menu* menu)
+{
+    if (!menu) return nullptr;
+    switch (menu->iClass) {
+    case kMenuType_Container: return static_cast<ContainerMenu*>(menu)->GetContainer();
+    case kMenuType_SpellPurchase: return SpellPurchaseMenu_GetMerchant(static_cast<SpellPurchaseMenu*>(menu));
+    case kMenuType_Book: return static_cast<BookMenu*>(menu)->GetBook();
+    case kMenuType_Dialog: return static_cast<DialogMenu*>(menu)->GetSpeaker();
+    case kMenuType_Recharge: return static_cast<RechargeMenu*>(menu)->pActor;
+    default: return nullptr;
+    }
+}
+
+UInt32 LuauMenuQueEvents::MenuSourceID(UInt32 menu)
+{
+    const auto* source = MenuSource(GetMenuByType(menu));
+    return source ? source->GetFormID() : 0;
+}
+
 static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* out, UInt32 whichMenu = 0)
 {
 	InterfaceManager* intfc = InterfaceManager::Instance(false, false);
@@ -145,6 +173,14 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 	if (whichMenu)	//specific menu, so look it up directly
 		activeMenu = GetMenuByType(whichMenu);
 
+    if (whichValue == kMenu_Ref) {
+        UInt32 sourceID = 0;
+        if (LuauMenuQueEvents::CurrentMenuSource(intArg, sourceID))
+            out->form = sourceID ? LookupFormByID(sourceID) : nullptr;
+        else
+            out->form = MenuSource(activeMenu);
+        return out->form != nullptr;
+    }
 	if (!activeMenu)
 		return false;
 
@@ -207,12 +243,6 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 					out->integer = 1;
 				gotValue = true;
 				break;
-			case kMenu_Ref:
-				{
-					out->form = menu->GetContainer();
-					gotValue = true;
-					break;
-				}
 			case kMenu_Filter:
 				out->integer = ContainerMenu_GetFilter(menu);
 				gotValue = true;
@@ -302,12 +332,6 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 					}
 					break;
 				}
-			case kMenu_Ref:
-				{
-					out->form = SpellPurchaseMenu_GetMerchant(menu);
-					gotValue = true;
-					break;
-				}
 			default:
 				break;
 			}
@@ -339,10 +363,6 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 			BookMenu* menu = (BookMenu*)activeMenu;
 			switch (whichValue)
 			{
-			case kMenu_Ref:
-				out->form = menu->GetBook();
-				gotValue = true;
-				break;
 			case kMenu_Object:
 				out->form = BookMenu_GetBook(menu);
 				gotValue = true;
@@ -373,34 +393,6 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 				break;
 			case kMenu_Filter:
 				out->integer = InventoryMenu_GetFilter(menu);
-				gotValue = true;
-				break;
-			default:
-				break;
-			}
-		}
-		break;
-	case kMenuType_Dialog:
-		{
-			DialogMenu* menu = (DialogMenu*)activeMenu;
-			switch (whichValue)
-			{
-			case kMenu_Ref:
-				out->form = menu->GetSpeaker();
-				gotValue = true;
-				break;
-			default:
-				break;
-			}
-		}
-		break;
-	case kMenuType_Recharge:
-		{
-			RechargeMenu* menu = (RechargeMenu*)activeMenu;
-			switch (whichValue)
-			{
-			case kMenu_Ref:
-				out->form = menu->pActor;
 				gotValue = true;
 				break;
 			default:
@@ -684,6 +676,10 @@ static bool Cmd_SetButtonPressed_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentName_Execute(COMMAND_ARGS)
 {
+	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+		AssignToStringVar(PASS_COMMAND_ARGS, clicked->name.c_str());
+		return true;
+	}
 	const char* name = "";
 
 	Tile* actTile = GetActiveTile();
@@ -696,6 +692,10 @@ static bool Cmd_GetActiveUIComponentName_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentFullName_Execute(COMMAND_ARGS)
 {
+	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+		AssignToStringVar(PASS_COMMAND_ARGS, clicked->path.c_str());
+		return true;
+	}
 	const char* name = "";
 	std::string nameStr;
 
@@ -711,6 +711,10 @@ static bool Cmd_GetActiveUIComponentFullName_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentID_Execute(COMMAND_ARGS)
 {
+	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+		result = clicked->id;
+		return true;
+	}
 	result = -1;
 
 	Tile* actTile = GetActiveTile();
@@ -763,7 +767,7 @@ static bool Cmd_ClickMenuButton_Execute(COMMAND_ARGS)
 			}
 
 			if (parentTile)
-				menu->DoClick(buttonID, parentTile);
+				menu->HandleClick(buttonID, parentTile);
 		}
 	}
 
@@ -1623,3 +1627,7 @@ DEFINE_COMMAND(scrwtf, testing, 0, 1, kParams_OneQuest);
 
 DEFINE_COMMAND(UpdateContainerMenu, updates list of items displayed in the container menu, 0, 0, NULL);
 DEFINE_COMMAND(UpdateSpellPurchaseMenu, updates list of spells displayed in spell purchase menu, 0, 0, NULL);
+
+#if OBLIVION
+#include "OBSE/LuauMenuQue.inl"
+#endif

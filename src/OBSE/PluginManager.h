@@ -3,6 +3,7 @@
 #pragma once
 
 #include "OBSE/PluginAPI.h"
+#include <deque>
 #include <vector>
 
 class PluginManager
@@ -13,6 +14,7 @@ public:
 
 	bool	Init(void);
 	void	DeInit(void);
+	void    LoadPortablePlugins();
 
 	PluginInfo *	GetInfoByName(const char * name);
 	PluginInfo *	GetInfoFromHandle(PluginHandle handle);
@@ -42,9 +44,12 @@ private:
 		OBSEExtension*	extension;
 		PluginInfo		info;
 		UInt32			baseOpcode;
+		std::vector<UInt32> commands;
+		void (*reset)() = nullptr;
 	};
 
-	typedef std::vector <LoadedPlugin>	LoadedPluginList;
+	// PluginInfo pointers returned to extensions must survive later registrations.
+	typedef std::deque<LoadedPlugin> LoadedPluginList;
 
 	LoadedPluginList	m_plugins;
 

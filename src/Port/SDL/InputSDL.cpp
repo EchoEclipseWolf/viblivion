@@ -1,3 +1,4 @@
+#include "Port/PadSelection.h"
 // SDL2 keyboard, mouse and game controllers in DirectInput shapes (see Port/Platform.h).
 #ifdef TES4_SDL
 
@@ -279,6 +280,16 @@ namespace port
         }
         memset(s_akPads, 0, sizeof(s_akPads));
         s_uiPadCount = 0;
+    }
+
+    unsigned InputXPadJoystick(unsigned pad)
+    {
+        if (pad < 4 && s_apXPad[pad]) {
+            for (UInt32 i = 0; i < s_uiPadCount; ++i) {
+                if (s_akPads[i].pController == s_apXPad[pad]) return i;
+            }
+        }
+        return 0;
     }
 
     bool InputPadIsController(UInt32 auiPad)

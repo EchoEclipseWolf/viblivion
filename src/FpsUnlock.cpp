@@ -30,6 +30,7 @@ static LONGLONG Now()
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/Menus/MainMenu.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
+#include "Oblivion/Interface/PauseMenu.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "TESShared/TESConditionItem.h"
 #include "Oblivion/Misc/Main.h"
@@ -1281,6 +1282,8 @@ void FpsUnlock::HarnessTick()
                         BSShaderManager::bBlurShader = atoi(acCmd + 6) != 0 && !BSShaderManager::bHDR;
                         fprintf(stderr, "stats: bloom %d\n", (int)BSShaderManager::bBlurShader);
                     }
+                    else if (!_stricmp(acCmd, "OpenPauseMenu"))
+                        PauseMenu::Create();
                     else if (!_stricmp(acCmd, "OpenVideoMenu"))
                     {
                         if (VideoMenu::Create())

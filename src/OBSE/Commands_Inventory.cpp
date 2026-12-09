@@ -844,22 +844,6 @@ enum
 static bool BookIsScroll(TESObjectBOOK* book) { return (OBSEAccess::TESObjectBOOK_Data(book).cFlags & kBook_IsScroll) != 0; }
 static bool BookCantBeTaken(TESObjectBOOK* book) { return (OBSEAccess::TESObjectBOOK_Data(book).cFlags & kBook_CantBeTaken) != 0; }
 
-static float BookTeaches(TESObjectBOOK* book)
-{
-	UInt8 teachesSkill = (UInt8)OBSEAccess::TESObjectBOOK_Data(book).eTeaches;
-	if (teachesSkill == 255) return -1;
-	return (float)(teachesSkill + kActorVal_Armorer);
-}
-
-static void BookSetTeaches(TESObjectBOOK* book, UInt32 skill)
-{
-	char& teachesSkill = OBSEAccess::TESObjectBOOK_Data(book).eTeaches;
-	if (skill >= kActorVal_Armorer && skill <= kActorVal_Speechcraft)
-		teachesSkill = (char)(skill - kActorVal_Armorer);
-	else
-		teachesSkill = (char)255;
-}
-
 static bool GetWeaponBaseValue(TESForm * type, UInt32 valueType, double& result)
 {
 	TESObjectWEAP* weapon = dynamic_cast<TESObjectWEAP*>(type);
@@ -933,7 +917,7 @@ static bool GetBookValue(TESObjectBOOK* book, UInt32 whichValue, double& result)
 			}
 		case kVal_BookTeaches:
 			{
-				result = BookTeaches(book);
+				result = book->GetTeaches();
 				break;
 			}
 		default:
@@ -1854,7 +1838,7 @@ static bool ChangeObjectBaseValue(TESForm* form, ChangeValueState& state, double
 		{
 			TESObjectBOOK* book = dynamic_cast<TESObjectBOOK*>(form);
 			if (book) {
-				BookSetTeaches(book, intVal);
+				book->SetTeaches(static_cast<ActorValue::Index>(intVal));
 				return true;
 			}
 			break;

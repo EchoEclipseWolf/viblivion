@@ -433,3 +433,88 @@ const char* OBSEHooks::QuestStageText(TESQuestStageItem* item)
 {
 	return OBSE_GetQuestStageItemText(item);
 }
+
+#include "OBSE/LuauMenuQueQuest.h"
+#include "OBSE/PortableSkills.inl"
+#include "OBSE/Commands_Menu.h"
+#include "TESShared/TESQuestTarget.h"
+
+namespace LuauMenuQueQuest {
+namespace {
+bool MatchesState(TESQuest* quest, UInt32 state)
+{
+    if (state == 5) return true;
+    if (state == 4) return quest->GetCompleted();
+    if (!quest->GetEnabled() || state > 3) return false;
+    if (state == 0) return true;
+
+    bool hasEntry = false;
+    for (auto* node = quest->GetStageList(); node && node->m_item; node = node->m_pkNext) {
+        auto* stage = node->m_item;
+        for (auto* entry = stage->GetStageItemList(); entry && entry->m_item; entry = entry->m_pkNext) {
+            if (entry->m_item->HasLogEntry()) {
+                hasEntry = true;
+                if (state == 1 || state == 3) return state == 1;
+            }
+            if (hasEntry && stage->GetDone() && state == 2) return true;
+        }
+    }
+    return state == 3 && !hasEntry;
+}
+
+bool CurrentQuests(COMMAND_ARGS)
+{
+    UInt32 state = 2;
+    const ArrayID quests = g_ArrayMap.CreateArray(scriptObj->GetModIndex());
+    result = quests;
+    if (!ExtractArgs(PASS_EXTRACT_ARGS, &state) || !pDataHandler) return true;
+    double index = 0;
+    for (auto* node = pDataHandler->GetQuestList(); node && node->m_item; node = node->m_pkNext) {
+        if (MatchesState(node->m_item, state))
+            g_ArrayMap.SetElementFormID(quests, index++, node->m_item->GetFormID());
+    }
+    return true;
+}
+
+bool ActiveTargets(COMMAND_ARGS)
+{
+    const UInt32 mod = scriptObj->GetModIndex();
+    const ArrayID targets = g_ArrayMap.CreateArray(mod);
+    result = targets;
+    if (!pPlayer) return true;
+    double index = 0;
+    for (auto* node = pPlayer->GetCurrentTargetList(); node && node->m_item; node = node->m_pkNext) {
+        auto* ref = node->m_item->GetReference(false);
+        auto* door = node->m_item->GetClosestLoadDoor();
+        const ArrayID row = g_ArrayMap.CreateStringMap(mod);
+        g_ArrayMap.SetElementFormID(row, "target", ref ? ref->GetFormID() : 0);
+        g_ArrayMap.SetElementFormID(row, "door", door ? door->GetFormID() : 0);
+        g_ArrayMap.SetElementArray(targets, index++, row);
+    }
+    return true;
+}
+}
+
+void Describe(PortableCommands& commands)
+{
+    PortableSkills::Describe(commands);
+    // v16b itself forwards these nine opcodes to the engine's existing handlers.
+    static CommandInfo selectedClass = PortableAlias(0x25D1, "mqGetSelectedClass", kCommandInfo_GetClassMenuSelectedClass);
+    static CommandInfo highlightedClass = PortableAlias(0x25D2, "mqGetHighlightedClass", kCommandInfo_GetClassMenuHighlightedClass);
+    static CommandInfo enchantedItem = PortableAlias(0x25D4, "mqGetEnchMenuBaseItem", kCommandInfo_GetEnchMenuBaseItem);
+    static CommandInfo mapMarkers = PortableAlias(0x25D5, "mqGetMapMarkers", kCommandInfo_GetMapMarkers);
+    static CommandInfo completed = PortableAlias(0x25E6, "mqGetCompletedQuests", kCommandInfo_GetCompletedQuests);
+    static CommandInfo active = PortableAlias(0x25E7, "mqGetActiveQuest", kCommandInfo_GetActiveQuest);
+    static CommandInfo setActive = PortableAlias(0x25E8, "mqSetActiveQuest", kCommandInfo_SetActiveQuest);
+    static CommandInfo isComplete = PortableAlias(0x25E9, "mqGetQuestCompleted", kCommandInfo_IsQuestCompleted);
+    static CommandInfo clearComplete = PortableAlias(0x25EA, "mqUncompleteQuest", kCommandInfo_UncompleteQuest);
+    static ParamInfo filter[] = {{"state", kParamType_Integer, 1}};
+    static CommandInfo current = {"mqGetCurrentQuests", "", 0x25E5, "", 0, 1, filter, CurrentQuests};
+    static CommandInfo targets = {"mqGetActiveQuestTargets", "", 0x25EB, "", 0, 0, nullptr, ActiveTargets};
+    commands.insert(commands.end(), {
+        {&selectedClass, kRetnType_Form}, {&highlightedClass, kRetnType_Form}, {&enchantedItem, kRetnType_Form},
+        {&mapMarkers, kRetnType_Array}, {&current, kRetnType_Array}, {&completed, kRetnType_Array},
+        {&active, kRetnType_Form}, {&setActive}, {&isComplete}, {&clearComplete}, {&targets, kRetnType_Array}
+    });
+}
+}

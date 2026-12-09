@@ -1,6 +1,11 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/StatsMenu.cpp).
 #include <intrin.h>
 #include <mbstring.h>
+#ifdef TES4_OBSE
+#include "OBSE/PortableSkills.h"
+#include "OBSE/Hooks.h"
+#include <string>
+#endif
 #include "Oblivion/AI/Actor.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Misc/calendar.h"
@@ -410,17 +415,29 @@ void StatsMenu::DoEnter(SInt32 aiID, Tile* apTarget)
         if (aiID != 0x22)
             return;
         ActorValue::Index eactval = (ActorValue::Index)(SInt32)apTarget->GetFloat(Tile::eUser6);
-        char iindex = ActorValue::ToArrayIndex(ActorValue::SKILL, eactval);
-        TESSkill* pskill = pDataHandler->GetSkill(iindex);
+        TESSkill* pskill = nullptr;
+        if (ActorValue::IsSkill(eactval))
+            pskill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, eactval));
+#ifdef TES4_OBSE
+        else
+            pskill = PortableSkills::Find(eactval);
+#endif
         if (pskill)
         {
             Tile* pPop = pPopup;
             pPop->Set(Tile::eUser4, 2.0f);
             pPopup->Set(Tile::eUser2, pskill->GetTextureName());
             BSStringT<char> temp;
+            SkillLevel::Value mastery;
+#ifdef TES4_OBSE
+            if (!ActorValue::IsSkill(eactval))
+                mastery = SkillLevel::GetSkillLevel(SInt32(PortableSkills::Level(pskill)));
+            else
+#endif
+                mastery = pPlayer->GetSkillLevel(eactval);
             temp.SPrintF("%s\n\n%s%s\n\n%s%s", pskill->GetDescription(0, DESC_ID), sGoverningAttribute.String(),
                          ActorValue::GetActorValueName((ActorValue::Index)pskill->GetAttribute()), sSkillLevel.String(),
-                         SkillLevel::GetSkillLevelName(pPlayer->GetSkillLevel(eactval)));
+                         SkillLevel::GetSkillLevelName(mastery));
             pPopup->Set(Tile::eUser3, temp.m_data);
             SInt32 damage = eactval == ActorValue::HANDTOHAND ? pPlayer->GetAttackDamage() : -1;
             Tile* pDamagePop = pPopup;
@@ -452,6 +469,18 @@ void StatsMenu::UpdatePlayerName()
     pPage1->Set(Tile::eUser4, pPlayer->GetClassFullName());
     pPage1->Set(Tile::eUser5, (float)pPlayer->GetLevel());
 }
+
+#ifdef TES4_OBSE
+static void SetExtraSkillValues(Tile* row, TESSkill* skill, UInt32 code)
+{
+    double current = 0;
+    OBSEHooks::ReadCustomActorValue(pPlayer, code, false, current);
+    row->Set(Tile::eUser1, 1.0f);
+    row->Set(Tile::eUser2, PortableSkills::Progression(skill));
+    row->Set(Tile::eUser3, float(current));
+    row->Set(Tile::eUser7, PortableSkills::Level(skill));
+}
+#endif
 
 // Fills the skill list, major skills first.
 // Name src: OR PDB.
@@ -516,6 +545,25 @@ void StatsMenu::AddSkills()
         pnew->Set(Tile::eUser7, (float)pPlayer->GetBaseActorValue((ActorValue::Index)eactorvalue));
         UpdateActorValue((ActorValue::Index)eactorvalue);
     }
+#ifdef TES4_OBSE
+    for (UInt32 code = PortableSkills::firstCode; code <= PortableSkills::lastCode; ++code) {
+        auto* skill = PortableSkills::Find(code);
+        if (!skill || !PortableSkills::Token(skill)) continue;
+        Tile* row = RenderTemplate(pPage3Pane, "stat_skill_template", 0);
+        if (!row) break;
+        const char* name = skill->GetSkillName();
+        const char* texture = skill->GetTextureName();
+        std::string icon = texture ? texture : "";
+        auto extension = icon.find_last_of('.');
+        if (extension != std::string::npos) icon.insert(extension, "_small");
+        row->SetName(name);
+        row->Set(Tile::eListIndex, float(iminors++));
+        row->Set(Tile::eUser4, name);
+        row->Set(Tile::eUser5, icon.c_str());
+        row->Set(Tile::eUser6, float(code));
+        SetExtraSkillValues(row, skill, code);
+    }
+#endif
 }
 
 // Name src: OR PDB.
@@ -731,6 +779,16 @@ void StatsMenu::UpdateActorValue(ActorValue::Index aiWhich)
         pAllSkills[uiIndex]->Set(Tile::eUser3, (float)pPlayer->GetActorValue((ActorValue::Index)aiWhich));
         pAllSkills[uiIndex]->Set(Tile::eUser7, (float)pPlayer->GetBaseActorValue((ActorValue::Index)aiWhich));
     }
+#ifdef TES4_OBSE
+    if (pPage3Pane && (aiWhich == ActorValue::VALUE_NONE || PortableSkills::Find(aiWhich))) {
+        for (void* pos = pPage3Pane->xChildren.GetHeadPos(); pos;) {
+            auto* row = pPage3Pane->xChildren.GetNext(pos);
+            const UInt32 code = UInt32(row->GetFloat(Tile::eUser6));
+            if (aiWhich == ActorValue::VALUE_NONE || UInt32(aiWhich) == code)
+                if (auto* skill = PortableSkills::Find(code)) SetExtraSkillValues(row, skill, code);
+        }
+    }
+#endif
     if (aiWhich == ActorValue::VALUE_NONE)
     {
         SInt32 eactorvalue = 12;

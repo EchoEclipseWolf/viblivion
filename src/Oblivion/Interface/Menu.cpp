@@ -6,6 +6,7 @@
 #endif
 #include "BSHavok/bhkBlendController.h"
 #include "OblivionVersion.h"
+#include "OBSE/Hooks.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
 #include "BSHavok/bhkEntityListener.h"
@@ -304,6 +305,22 @@ bool Menu::DoGamepad(Interface::enumGamepadButtons aiButton, float afValue)
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00584960 XB1.2.1 ? PC1.2 0x00584950 PC1.1 0x00577F90 PC1.0 0x00578160 XB1.0 ?.
+void Menu::HandleClick(SInt32 id, Tile* target)
+{
+#ifdef TES4_OBSE
+    OBSEHooks::MenuTileClick(GetClass(), target, id);
+#endif
+    DoClick(id, target);
+}
+
+void Menu::HandleMouseover(SInt32 id, Tile* target)
+{
+#ifdef TES4_OBSE
+    OBSEHooks::MenuTileMouseover(GetClass(), target, id);
+#endif
+    DoEnter(id, target);
+}
+
 void Menu::AddTemplate(Tile::TileTemplate* apTemplate)
 {
     if (apTemplate)
@@ -742,6 +759,10 @@ void Menu::StartFadeOut()
     if (ffade == 0.0f)
         ffade = pMenu->GetFloat(Tile::eExploreFade);
     InterfaceManager::NewTimer(this, ffade);
+#ifdef TES4_OBSE
+    if (xFadeState != FADING_OUT && xFadeState != FADE_HIDDEN)
+        OBSEHooks::MenuVisibilityChanged(GetClass(), false);
+#endif
     xFadeState = Menu::FADING_OUT;
     if (iIsModal && pMenu->GetFloat(0x1772) == 2.0f)
     {
@@ -759,6 +780,10 @@ void Menu::StartFadeIn()
     if (ffade == 0.0f)
         ffade = pMenu->GetFloat(Tile::eExploreFade);
     InterfaceManager::NewTimer(this, ffade);
+#ifdef TES4_OBSE
+    if (xFadeState != FADING_IN && xFadeState != FADE_SHOWN)
+        OBSEHooks::MenuVisibilityChanged(GetClass(), true);
+#endif
     xFadeState = Menu::FADING_IN;
     InterfaceManager::Instance(0, 1)->UpdateAllTimers();
 }
@@ -817,6 +842,13 @@ void Menu::SetMenuTile(TileMenu* apMenu)
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x00585410 XB1.2.1 0x822E2888 PC1.2 0x005853E0 PC1.1 0x005788D0 PC1.0 0x00578A80 XB1.0 ?.
+Tile::TileTemplate* Menu::FindTemplate(const char* name)
+{
+    for (auto* node = &xTemplates; node; node = node->m_pkNext)
+        if (node->m_item && !node->m_item->xName.CompareI(name)) return node->m_item;
+    return nullptr;
+}
+
 Tile* Menu::RenderTemplate(Tile* apParent, const char* axName, Tile* apLast)
 {
     Tile* preturn_val = 0;

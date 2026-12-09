@@ -40,7 +40,7 @@ public:
     // Reads the next token of a compiled expression.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x004F3320 XB1.2.1 0x82236670 PC1.2 0x004F3380 PC1.1 0x004E8D30 PC1.0 0x004E91F0 XB1.0 ?.
-    UInt32 GetNextToken(char** appInput, char* apToken, EXPRESSION_OPERATORS& aeOperator, bool abEndian, char** apScriptData);
+    UInt32 GetNextToken(char** appInput, const char* end, char* apToken, size_t capacity, EXPRESSION_OPERATORS& aeOperator, bool abEndian, char** apScriptData);
 
 private:
     EXPRESSION_ERROR m_ExpressionError;                  // 000. Name src: OR PDB

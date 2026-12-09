@@ -149,6 +149,7 @@ public:
     TESCondition* GetConditions() { return &this->objConditions; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+    bool HasLogEntry() const { return m_bHasLogEntry; }
     Date* GetLogDate() { return m_pLogDate; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

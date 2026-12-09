@@ -36,6 +36,16 @@ inline DEVICE& operator--(DEVICE& aeDevice)
     return aeDevice;
 }
 
+class Controls;
+struct DirectionalStickState
+{
+    int x;
+    int y;
+    bool run;
+};
+int GameplayJoystickIndex(const Controls* controls);
+DirectionalStickState ReadDirectionalStick(Controls* controls, int joystick);
+
 extern const char* userActionKeys[0x1D];
 
 #endif

@@ -10,6 +10,7 @@
 #include "OBSE/GameAPI.h"
 #include "OBSE/GameForms.h"
 #include "OBSE/GameObjects.h"
+#include "OBSE/Hooks.h"
 #include "OBSE/Hooks_Gameplay.h"
 
 /* Print formatted string to Oblivion console
@@ -73,17 +74,6 @@ bool Cmd_PrintToFile_Execute(COMMAND_ARGS)
 	return true;
 }
 
-bool RunScriptLine2(const char * buf, bool bSuppressOutput)
-{
-	// we have to retain the original RunScriptLine() (w/o output suppression option) for plugins
-	ToggleConsoleOutput(!bSuppressOutput);
-
-	bool bResult = RunScriptLine(buf);
-
-	ToggleConsoleOutput(true);
-	return bResult;
-}
-
 // compiles and runs a line as the console does (OBSE used the console's compiler state)
 static ScriptCompiler* s_runLineCompiler;
 
@@ -94,7 +84,13 @@ bool RunScriptLine(const char* buf)
 
 bool RunScriptLineOnREFR(const char * buf, TESObjectREFR* callingObj, bool bSuppressOutput)
 {
-	ToggleConsoleOutput(!bSuppressOutput);
+	// A batch line can run another console line through a quest stage script.
+	// Inner calls inherit suppression and restore the enclosing call's state.
+	struct RestoreConsoleOutput {
+		bool enabled = !OBSEHooks::QConsoleOutputSuppressed();
+		~RestoreConsoleOutput() { ToggleConsoleOutput(enabled); }
+	} restore;
+	if (bSuppressOutput) ToggleConsoleOutput(false);
 
 	if (!s_runLineCompiler)
 		s_runLineCompiler = new ScriptCompiler;
@@ -103,10 +99,7 @@ bool RunScriptLineOnREFR(const char * buf, TESObjectREFR* callingObj, bool bSupp
 	tempScriptObj.SetTemporary();
 	tempScriptObj.SetText(buf);
 	tempScriptObj.CompileAndRun(s_runLineCompiler, SYSTEM_WINDOW_COMPILER, callingObj);
-	bool bResult = tempScriptObj.GetHeader()->dataSize != 0;
-
-	ToggleConsoleOutput(true);
-	return bResult;
+	return tempScriptObj.GetHeader()->dataSize != 0;
 }
 bool Cmd_RunBatchScript_Execute(COMMAND_ARGS)
 {
@@ -136,16 +129,8 @@ bool Cmd_RunBatchScript_Execute(COMMAND_ARGS)
 				if(line[lineLen - 1] == '\n')
 					line[lineLen - 1] = 0;
 
-				if (bRunOnRef)
-				{
-					if (!RunScriptLineOnREFR(line, thisObj, bSuppressOutput ? true : false))
-						result = 0;
-				}
-				else
-				{
-					if (!RunScriptLine2(line, bSuppressOutput ? true : false))
-						result = 0;
-				}
+				if (!RunScriptLineOnREFR(line, bRunOnRef ? thisObj : nullptr, bSuppressOutput != 0))
+					result = 0;
 			}
 		}
 
@@ -168,10 +153,7 @@ static bool Cmd_RunScriptLine_Execute(COMMAND_ARGS)
 	UInt32 len = strlen(scriptText);
 	if (len)
 	{
-		if (bRunOnRef)
-			result = RunScriptLineOnREFR(scriptText, thisObj, bSuppressOutput ? true : false) ? 1 : 0;
-		else
-			result = RunScriptLine2(scriptText, bSuppressOutput ? true : false) ? 1 : 0;
+		result = RunScriptLineOnREFR(scriptText, bRunOnRef ? thisObj : nullptr, bSuppressOutput != 0) ? 1 : 0;
 	}
 
 	return true;

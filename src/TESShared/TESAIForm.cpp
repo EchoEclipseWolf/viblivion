@@ -1,4 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESAIForm.cpp).
+#ifdef TES4_OBSE
+#include "OBSE/PortableSkills.h"
+#endif
 #include "BSShared/BSAssert.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiNode.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiPoint3.h"
@@ -237,6 +240,9 @@ bool TESAIForm::GetOffersService(UInt32 aiServeFlag)
 ActorValue::Index TESAIForm::GetTrainingSkill()
 {
     ActorValue::Index eskill = (ActorValue::Index)(AIData.cTrainingSkill + 0xC);
+#ifdef TES4_OBSE
+    if (PortableSkills::Find(eskill)) return eskill;
+#endif
     BS_ASSERT_LINE(ActorValue::IsSkill(eskill), "C:\\Projects\\tes4\\TES Shared\\TESAIForm.cpp", 218);
     return eskill;
 }
@@ -245,6 +251,12 @@ ActorValue::Index TESAIForm::GetTrainingSkill()
 // FUNCTION PC1.2.1 0x004684C0 XB1.2.1 ? PC1.2 0x00468370 PC1.1 0x00461E80 PC1.0 0x00461E30 XB1.0 ?.
 void TESAIForm::SetTrainingSkill(ActorValue::Index aeSkill)
 {
+#ifdef TES4_OBSE
+    if (PortableSkills::Find(aeSkill)) {
+        AIData.cTrainingSkill = static_cast<UInt8>(aeSkill - ActorValue::SKILL_START);
+        return;
+    }
+#endif
     BS_ASSERT_LINE(ActorValue::IsSkill(aeSkill), "C:\\Projects\\tes4\\TES Shared\\TESAIForm.cpp", 227);
     if (ActorValue::IsSkill(aeSkill))
         AIData.cTrainingSkill = aeSkill - 0xC;

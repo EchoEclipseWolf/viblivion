@@ -2308,7 +2308,7 @@ extern SettingT<INISettingCollection> fLODFadeOutObjectMultComplex;
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-inline NiCamera* Main::WorldRootCamera()
+NiCamera* Main::WorldRootCamera()
 {
     return spWorldRoot->GetCamera();
 }

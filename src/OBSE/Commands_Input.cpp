@@ -417,37 +417,18 @@ static bool Cmd_IsKeyPressed3_Execute(COMMAND_ARGS)
 static bool Cmd_IsControlPressed_Execute(COMMAND_ARGS)
 {
 	result = 0;
-	UINT ctrl;
-	if (!ExtractArgs(PASS_EXTRACT_ARGS, &ctrl))	return true;
-	UInt8 keyCode = g_inputGlobal->KeyboardInputControls[ctrl];
-	if (keyCode != NOKEY) {
-		result = g_inputGlobal->IsKeyPressedReal(keyCode);
-//		if (result != 0) return true;
-	}
-	UInt8 mouseCode = g_inputGlobal->MouseInputControls[ctrl];
-	if (mouseCode != NOKEY && result == 0) {
-		result = g_inputGlobal->IsKeyPressedReal(mouseCode + 256);
-	}
-//	_MESSAGE("IsControlPressed %0X  %f %s", ctrl, result, GetNthModName(scriptObj->GetModIndex()));
+	UInt32 ctrl = 0;
+	if (ExtractArgs(PASS_EXTRACT_ARGS, &ctrl) && ctrl < kControlsMapped)
+		result = PluginAPI::IsControlPressedReal(ctrl);
 	return true;
 }
 
 static bool Cmd_DisableControl_Execute(COMMAND_ARGS)
 {
 	result = 0;
-	UInt32	ctrl = 0;
-
-	if(!ExtractArgs(PASS_EXTRACT_ARGS, &ctrl))	return true;
-	UInt8 dxCode = g_inputGlobal->KeyboardInputControls[ctrl];
-	if (dxCode != NOKEY) {
-		g_inputGlobal->SetMask(dxCode);
-	}
-
-	dxCode = g_inputGlobal->MouseInputControls[ctrl];
-	if (dxCode != NOKEY){
-		g_inputGlobal->SetMask(dxCode + 256);
-	}
-//	_MESSAGE("DisableControl  %0X  %s", ctrl, GetNthModName(scriptObj->GetModIndex()));
+	UInt32 ctrl = 0;
+	if (ExtractArgs(PASS_EXTRACT_ARGS, &ctrl) && ctrl < kControlsMapped)
+		PluginAPI::DisableControl(ctrl);
 	return true;
 }
 
@@ -457,6 +438,7 @@ static bool Cmd_IsControlDisabled_Execute(COMMAND_ARGS)
 	UInt32 ctrl = 0;
 
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &ctrl) && ctrl < kControlsMapped) {
+		if (OBSEHooks::JoystickControlDisabled(ctrl)) { result = 1; return true; }
 		UInt8 dxCode = g_inputGlobal->KeyboardInputControls[ctrl];
 		if (dxCode != NOKEY) {
 			result = (g_inputGlobal->GetMaskStatus(dxCode) & kStateDisabled) == kStateDisabled;
@@ -475,20 +457,9 @@ static bool Cmd_IsControlDisabled_Execute(COMMAND_ARGS)
 static bool Cmd_EnableControl_Execute(COMMAND_ARGS)
 {
 	result = 0;
-	UInt32	ctrl = 0;
-
-	if(!ExtractArgs(PASS_EXTRACT_ARGS, &ctrl)) return true;
-	UInt8 dxCode = g_inputGlobal->KeyboardInputControls[ctrl];
-	if (dxCode != NOKEY) {
-		g_inputGlobal->SetUnMask(dxCode);
-	}
-
-	dxCode = g_inputGlobal->MouseInputControls[ctrl];
-	if (dxCode != NOKEY) {
-		g_inputGlobal->SetUnMask(dxCode + 256);
-	}
-//	_MESSAGE("EnableControl  %0X %s", ctrl, GetNthModName(scriptObj->GetModIndex()));
-
+	UInt32 ctrl = 0;
+	if (ExtractArgs(PASS_EXTRACT_ARGS, &ctrl) && ctrl < kControlsMapped)
+		PluginAPI::EnableControl(ctrl);
 	return true;
 }
 
@@ -519,19 +490,10 @@ static bool Cmd_OnKeyDown_Execute(COMMAND_ARGS)
 
 static bool Cmd_OnControlDown_Execute(COMMAND_ARGS)
 {
-	UInt32 ctrl = 0;
-	bool pressed = false;
-	result = 0;
-
-	if (!ExtractArgs(PASS_EXTRACT_ARGS, &ctrl))	return true;
-	UInt8 keyCode = g_inputGlobal->KeyboardInputControls[ctrl];
-	if (keyCode != NOKEY) {
-		pressed = g_inputGlobal->IsKeyPressedReal(keyCode);
-	}
-	UInt8 mouseCode = g_inputGlobal->MouseInputControls[ctrl];
-	if (mouseCode != NOKEY && !pressed) {
-		pressed = g_inputGlobal->IsKeyPressedReal(mouseCode + 256);
-	}
+    UInt32 ctrl = 0;
+    result = 0;
+    if (!ExtractArgs(PASS_EXTRACT_ARGS, &ctrl) || ctrl >= kControlsMapped) return true;
+    bool pressed = PluginAPI::IsControlPressedReal(ctrl);
 
 	if (scriptObj) {
 		std::set<UInt16>* ctrls = &ctrListeners[scriptObj->GetFormID()];

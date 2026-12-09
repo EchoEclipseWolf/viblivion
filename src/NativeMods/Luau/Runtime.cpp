@@ -2,6 +2,7 @@
 #include "../../../sdk/native/include/viblivion_activity.h"
 #include "../../../sdk/native/include/viblivion_actor_details.h"
 #include "Runtime.h"
+#include "../NativeMods.h"
 #include "Framework.h"
 #include "../../../sdk/native/include/viblivion_records.h"
 #include "../../../sdk/native/include/viblivion_mod_page.h"
@@ -82,6 +83,7 @@ struct Instance {
     std::map<std::string, Module> modules;
     int callback = LUA_NOREF;
     int frameCallback = LUA_NOREF;
+    int scriptCommand = LUA_NOREF;
     int disableCallback = LUA_NOREF;
     bool starting = true;
     bool timedOut = false;
@@ -722,6 +724,43 @@ int initialize(lua_State* L)
         if (!lua_isfunction(L, -1)) luaL_error(L, "onDisable must be a function");
         s.disableCallback = lua_ref(L, -1);
     }
+    lua_pop(L, 1);
+    lua_rawgetfield(L, -1, "onScriptCommand");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_isfunction(L, -1)) luaL_error(L, "onScriptCommand must be a function");
+        s.scriptCommand = lua_ref(L, -1);
+    }
+    return 0;
+}
+
+struct ScriptInvocation {
+    uint32_t opcode;
+    const ScriptCommandField* fields;
+    size_t count;
+    uint32_t saveGeneration;
+    double result{};
+    bool handled{};
+};
+
+int invokeScriptCommand(lua_State* L)
+{
+    auto& call = *static_cast<ScriptInvocation*>(lua_touserdata(L, 1));
+    lua_getref(L, instance(L).scriptCommand);
+    lua_pushunsigned(L, call.opcode);
+    lua_createtable(L, 0, static_cast<int>(call.count + 1));
+    uintField(L, "saveGeneration", call.saveGeneration);
+    for (size_t i = 0; i < call.count; ++i) {
+        const auto& field = call.fields[i];
+        if (field.type == ScriptCommandField::Type::Number) lua_pushnumber(L, field.number);
+        else if (field.text) lua_pushstring(L, field.text);
+        else continue;
+        lua_setfield(L, -2, field.name);
+    }
+    lua_call(L, 2, 1);
+    if (lua_type(L, -1) == LUA_TNUMBER) {
+        call.result = lua_tonumber(L, -1);
+        call.handled = std::isfinite(call.result);
+    }
     return 0;
 }
 
@@ -838,6 +877,31 @@ bool LuauHandles(void* context, const VibEvent& event)
 }
 
 bool LuauHasFrame(void* context) { return static_cast<Instance*>(context)->frameCallback != LUA_NOREF; }
+
+bool LuauHasScriptCommand(void* context) { return static_cast<Instance*>(context)->scriptCommand != LUA_NOREF; }
+
+bool LuauScriptCommand(void* context, uint32_t opcode, const ScriptCommandField* fields, size_t count, uint32_t saveGeneration, double& result)
+{
+    if (!context || count > 32 || (count && !fields)) return false;
+    for (size_t i = 0; i < count; ++i) {
+        const auto& f = fields[i];
+        if (!f.name || !*f.name || std::strlen(f.name) > 63 || std::strcmp(f.name, "saveGeneration") == 0) return false;
+        for (size_t j = 0; j < i; ++j)
+            if (std::strcmp(fields[j].name, f.name) == 0) return false;
+        if (f.type == ScriptCommandField::Type::Number) {
+            if (!std::isfinite(f.number)) return false;
+        } else if (f.type != ScriptCommandField::Type::Text || (f.text && std::strlen(f.text) > 4096)) return false;
+    }
+    auto& s = *static_cast<Instance*>(context);
+    if (s.scriptCommand == LUA_NOREF) return false;
+    ScriptInvocation call{opcode, fields, count, saveGeneration};
+    const int top = lua_gettop(s.vm);
+    const bool ok = run(s, invokeScriptCommand, &call, std::chrono::milliseconds(100));
+    lua_settop(s.vm, top);
+    if (!ok || !call.handled) return false;
+    result = call.result;
+    return true;
+}
 
 bool LuauHasDisable(void* context) { return static_cast<Instance*>(context)->disableCallback != LUA_NOREF; }
 

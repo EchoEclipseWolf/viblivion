@@ -12,6 +12,12 @@
 #include "OBSE/ArrayVar.h"
 #include "OBSE/ScriptUtils.h"
 #include "OBSE/Access.h"
+#include "OBSE/FunctionScripts.h"
+#include "OBSE/LuauActorValues.h"
+#include "OBSE/Serialization.h"
+#include <chrono>
+#include "NativeMods/NativeMods.h"
+#include "TESShared/TESObjectMISC.h"
 #include "TESShared/TESSkill.h"
 #include "TESShared/TESDataHandler.h"
 #include "TESShared/GamePlayFormulas.h"
@@ -184,11 +190,14 @@ static eAVModifier GetAVModifierForString(const char* str)
 		return kAVModifier_Invalid;
 }
 
+#include "OBSE/LuauActorValuesSave.inl"
+#include "OBSE/LuauActorValues.inl"
+
 static bool Cmd_GetAVMod_Execute(COMMAND_ARGS)
 {
 	// float actor.GetAVMod actorValue {"script"|"damage"|"max"}
 	UInt32 avCode = kActorVal_OblivionMax;
-	char buf[0x100] = { 0 };
+	char buf[0x8000] = { 0 };
 	result = 0;
 
 	Actor* actor = OBLIVION_CAST(thisObj, TESObjectREFR, Actor);
@@ -200,17 +209,30 @@ static bool Cmd_GetAVMod_Execute(COMMAND_ARGS)
 		if (avCode < kActorVal_OblivionMax) {
 			eAVModifier mod = GetAVModifierForString(buf);
 			result = GetAVModifier(actor, mod, avCode);
+			if (mod == kAVModifier_Invalid && paramInfo[0].eParamType == kParamType_Integer)
+				LuauActorValues::Execute(actor, LuauActorValues::GetModC, avCode, buf, 0, result);
+		} else if (paramInfo[0].eParamType == kParamType_Integer) {
+			LuauActorValues::Execute(actor, LuauActorValues::GetModC, avCode, buf, 0, result);
 		}
 	}
 
 	return true;
 }
 
+#if defined(_WIN64)
+static LegacyAVModifierHandler s_legacyAVModifier;
+
+void SetLegacyAVModifierHandler(LegacyAVModifierHandler handler)
+{
+	s_legacyAVModifier = handler;
+}
+#endif
+
 static bool ModAVMod_Execute(COMMAND_ARGS, bool bSet)
 {
 	// float actor.ModAVMod actorval {script|damage|max} amt
 	UInt32 avCode = kActorVal_OblivionMax;
-	char buf[0x100] = { 0 };
+	char buf[0x8000] = { 0 };
 	float amt = 0;
 	result = 0;
 
@@ -237,7 +259,15 @@ static bool ModAVMod_Execute(COMMAND_ARGS, bool bSet)
 			
 				// return the new value of the modifier
 				result = GetAVModifier(actor, mod, avCode);
+			} else if (paramInfo[0].eParamType == kParamType_Integer) {
+				LuauActorValues::Execute(actor, bSet ? LuauActorValues::SetC : LuauActorValues::ModC, avCode, buf, amt, result);
 			}
+#if defined(_WIN64)
+		} else if (!bSet && paramInfo[0].eParamType == kParamType_Integer && s_legacyAVModifier) {
+			return s_legacyAVModifier(thisObj, avCode, buf, amt, result);
+#endif
+		} else if (paramInfo[0].eParamType == kParamType_Integer) {
+			LuauActorValues::Execute(actor, bSet ? LuauActorValues::SetC : LuauActorValues::ModC, avCode, buf, amt, result);
 		}
 	}
 
@@ -263,6 +293,8 @@ static bool Cmd_GetMaxAV_Execute(COMMAND_ARGS)
 	if (actor && ExtractArgs(PASS_EXTRACT_ARGS, &avCode)) {
 		if (avCode < kActorVal_OblivionMax) {
 			result = actor->GetBaseActorFloatValue((ActorValue::Index)avCode) + GetAVModifier(actor, kAVModifier_Max, avCode);
+		} else if (paramInfo[0].eParamType == kParamType_Integer) {
+			LuauActorValues::Execute(actor, LuauActorValues::MaxC, avCode, "", 0, result);
 		}
 	}
 

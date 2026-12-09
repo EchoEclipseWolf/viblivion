@@ -67,8 +67,10 @@ std::string iconSource(const MenuPackage& p)
 
 void cards()
 {
-    std::string html = "<mod-entry id='online-entry' data-online='open' class='" + std::string(onlineFocused ? "focused" : "")
-        + "'><mod-icon>&#xe2c0;</mod-icon><mod-info><mod-name>Online mods</mod-name><mod-summary>Browse community mods and check for updates.</mod-summary></mod-info></mod-entry>";
+    std::string html;
+    if (online::Available)
+        html = "<mod-entry id='online-entry' data-online='open' class='" + std::string(onlineFocused ? "focused" : "")
+            + "'><mod-icon>&#xe2c0;</mod-icon><mod-info><mod-name>Online mods</mod-name><mod-summary>Browse community mods and check for updates.</mod-summary></mod-info></mod-entry>";
     for (size_t i = 0; i < packages->size(); ++i) {
         const auto& p = (*packages)[i];
         const bool chosen = int(i) == selected;
@@ -511,7 +513,7 @@ void Navigate(Key key)
         return;
     }
     if (!inDetail) {
-        if (onlineFocused || (key == Key::Up && selected == 0)) {
+        if (online::Available && (onlineFocused || (key == Key::Up && selected == 0))) {
             auto* entry = list->GetElementById("online-entry");
             if (onlineFocused && (key == Key::Confirm || key == Key::Right)) {
                 online::Open(list->GetOwnerDocument(), browser);

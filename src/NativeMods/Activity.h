@@ -2,7 +2,7 @@
 #include <stddef.h>
 #include "../../sdk/native/include/viblivion_activity.h"
 
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
 #include <atomic>
 namespace NativeMods
 {

@@ -2,6 +2,7 @@
 #include "../../sdk/native/include/viblivion_actor_details.h"
 #include "../../sdk/native/include/viblivion_overlay.h"
 #include "../../sdk/native/include/viblivion_world_draw.h"
+#include <cstddef>
 #include <vector>
 #include "../../sdk/native/include/viblivion_world.h"
 
@@ -27,7 +28,7 @@ using ReadActor = decltype(VibActorService::read);
 // instead of making an indirect call for every loaded reference.
 class ActorBatch {
 public:
-    using Sink = void (*)(void*, const VibActiveActor*, size_t);
+    using Sink = void (*)(void*, const VibActiveActor*, std::size_t);
     ActorBatch(void* context, Sink sink) : context(context), sink(sink) {}
     void add(const VibActiveActor& row) {
         rows[count++] = row;
@@ -38,10 +39,10 @@ public:
         count = 0;
     }
 private:
-    static constexpr size_t Capacity = 64;
+    static constexpr std::size_t Capacity = 64;
     void* context;
     Sink sink;
-    size_t count = 0;
+    std::size_t count = 0;
     VibActiveActor rows[Capacity];
 };
 using IsEnemy = bool (*)(uint32_t actor, uint32_t center);
@@ -57,7 +58,22 @@ bool StageRecord(uint32_t schema, const uint8_t* record, uint32_t length);
 void ClearPendingRecords();
 void FinishLoad(bool success);
 
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+// Native command adapters resolve game references before calling the package.
+// Field names and text are borrowed for this synchronous call. A null text maps to nil.
+// Up to 32 distinct field names (1..63 bytes), finite numbers and text up to
+// 4096 bytes. The runtime adds saveGeneration when it delivers the argument table.
+struct ScriptCommandField {
+    enum class Type { Number, Text };
+    const char* name;
+    Type type;
+    union { double number; const char* text; };
+    ScriptCommandField(const char* key, double value) : name(key), type(Type::Number), number(value) {}
+    ScriptCommandField(const char* key, const char* value) : name(key), type(Type::Text), text(value) {}
+};
+
+#if defined(TES4_PTR64)
+bool HasScriptCommands(const char* packageId);
+bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCommandField* fields, size_t count, double& result);
 void Start(Log log, LookupForm lookup, ReadActor readActor, ScanActors scan = nullptr,
            ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr, const DisplayHooks* display = nullptr,
            const RecordHooks* records = nullptr);
@@ -66,6 +82,8 @@ void PollShortcuts();
 void InvalidateActorViews();
 void Dispatch(const VibEvent& event);
 #else
+inline bool HasScriptCommands(const char*) { return false; }
+inline bool InvokeScriptCommand(const char*, uint32_t, const ScriptCommandField*, size_t, double&) { return false; }
 inline void Start(Log, LookupForm, ReadActor, ScanActors = nullptr, ScanWorld = nullptr, IsEnemy = nullptr, const DisplayHooks* = nullptr, const RecordHooks* = nullptr) {}
 inline void Frame(bool) {}
 inline void PollShortcuts() {}

@@ -1580,6 +1580,10 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
     }
     case 0xB:
     {
+#ifdef TES4_OBSE
+        // The original handler preallocates only the 21 built-in skills.
+        if (!pnewform) pnewform = new TESSkill;
+#endif
         if (pnewform)
         {
             if (TESSkill* pSkill = dynamic_cast<TESSkill*>(pnewform))

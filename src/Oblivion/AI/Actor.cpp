@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/Actor.cpp).
 #include "NativeMods/GameActions.h"
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
 #include "NativeMods/ModSettings.h"
 #endif
 #include "BSShader/GethitShader.h"
@@ -3992,7 +3992,7 @@ bool Actor::PutItemInReference(TESBoundObject* apObject, ExtraDataList* apExtra,
 
 static float CastingCost(Actor* caster, MagicItem* spell, float cost)
 {
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
     if (auto* charge = NativeMods::CastCharge::find(caster, spell)) return charge->amount;
     if (caster == pPlayer && spell->GetSpellType() == MagicSystem::SPELL)
         cost *= NativeMods::GameplayScale(VIB_PLAYER_SPELL_COST); // ABI 1 declaration providers.
@@ -5412,7 +5412,7 @@ void Actor::StartCombat(Actor* apTarget, bool abForceCombat, bool abIsAggressor,
 static float StrengthCapacity(Actor* actor, float strength)
 {
     float capacity = GamePlayFormulas::GetActorMaxEncumbrance(strength);
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
     if (actor == pPlayer) capacity *= NativeMods::GameplayScale(VIB_PLAYER_STRENGTH_CAPACITY);
     if (NativeMods::HasActions(VIB_ON_CARRY_CAPACITY, VIB_ON_CARRY_CAPACITY))
         capacity = NativeMods::ActorCalculation(VIB_ON_CARRY_CAPACITY, actor, ActorValue::STRENGTH, strength, capacity);

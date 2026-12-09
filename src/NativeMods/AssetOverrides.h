@@ -6,7 +6,7 @@
 namespace NativeMods {
 // The game IO API accepts paths shorter than 260 bytes. Readers may run on worker threads.
 enum class AssetMatch { None, PackageFirst, GameFirst };
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
 bool HasAssetOverrides();
 AssetMatch FindAsset(const char* logicalPath, char (&physicalPath)[260]);
 std::string AssetKey(const char* logicalPath);

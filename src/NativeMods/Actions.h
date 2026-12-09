@@ -2,7 +2,7 @@
 #include "../../sdk/native/include/viblivion_actions.h"
 
 namespace NativeMods {
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
 bool HasActions(unsigned first, unsigned last);
 void RunAction(const VibAction& event, VibActionResult& result);
 #else

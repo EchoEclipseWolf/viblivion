@@ -21,6 +21,11 @@ extern CommandInfo kCommandInfo_GetAVMod;
 extern CommandInfo kCommandInfo_GetAVModC;
 extern CommandInfo kCommandInfo_ModAVMod;
 extern CommandInfo kCommandInfo_ModAVModC;
+#if defined(_WIN64)
+// Optional handler for custom IDs belonging to a loaded legacy AAV guest.
+using LegacyAVModifierHandler = bool (*)(TESObjectREFR*, UInt32, const char*, float, double&);
+void SetLegacyAVModifierHandler(LegacyAVModifierHandler handler);
+#endif
 extern CommandInfo kCommandInfo_SetAVMod;
 extern CommandInfo kCommandInfo_SetAVModC;
 extern CommandInfo kCommandInfo_GetMaxAV;

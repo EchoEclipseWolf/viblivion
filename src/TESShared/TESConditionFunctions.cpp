@@ -1,6 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESConditionFunctions.cpp).
 #include "BSHavok/bhkBlendController.h"
 #ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
 class TESRace;
 bool OBSE_IsRaceAlias(TESRace* charRace, TESRace* aliasRace);   // Commands_Race.cpp
 #endif
@@ -427,6 +428,12 @@ bool Script::GetBaseActorValueConditionFunction(CONDITION_FUNCTION_ARGS)
     if (apRefObject && apRefObject->IsActor())
     {
         UInt32 uiAV = (UInt32)(uintptr_t)apParam1;
+#ifdef TES4_OBSE
+        if (uiAV >= ActorValue::ACTOR_VALUE_COUNT) {
+            OBSEHooks::ReadCustomActorValue((Actor*)apRefObject, uiAV, true, afReturnValue);
+            return true;
+        }
+#endif
         afReturnValue = ((Actor*)apRefObject)->GetBaseActorValue((ActorValue::Index)uiAV);
         if (m_bSystemOutput)
             Interface::PrintLine("GetBaseActorValue: %s >> %0.2f", actorValueNames[uiAV], afReturnValue);
@@ -1814,6 +1821,12 @@ bool Script::GetActorValueConditionFunction(CONDITION_FUNCTION_ARGS)
     {
         UInt32 uiAV = (UInt32)(uintptr_t)apParam1;
         Actor* pActor = (Actor*)apRefObject;
+#ifdef TES4_OBSE
+        if (uiAV >= ActorValue::ACTOR_VALUE_COUNT) {
+            OBSEHooks::ReadCustomActorValue(pActor, uiAV, false, afReturnValue);
+            return true;
+        }
+#endif
         if (!pActor->GetDisabled())
             afReturnValue = pActor->GetActorFloatValue((ActorValue::Index)uiAV);
         else

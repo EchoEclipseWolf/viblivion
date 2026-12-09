@@ -524,7 +524,7 @@ void HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback
 
 				// find the corresponding plugin
 				UInt32	pluginIdx = (s_pluginHeader.opcodeBase == kObseOpcodeBase) ? 0 : g_pluginManager.LookupHandleFromBaseOpcode(s_pluginHeader.opcodeBase);
-				if(pluginIdx != kPluginHandle_Invalid)
+				if(pluginIdx != kPluginHandle_Invalid && pluginIdx < s_pluginCallbacks.size())
 				{
 					s_pluginCallbacks[pluginIdx].hadData = true;
 

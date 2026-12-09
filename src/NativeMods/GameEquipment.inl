@@ -9,7 +9,7 @@ static void describeStack(VibAction& e, ExtraDataList* stack) {
     e.worn_left = stack && stack->GetWorn(true);
     auto* poison = stack ? stack->GetPoison() : nullptr;
     e.instance_poison = poison ? poison->GetFormID() : 0;
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
     e.instance_id = stack ? StackToken(stack) : 0;
 #endif
 }

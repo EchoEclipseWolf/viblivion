@@ -1,5 +1,5 @@
 // Game-side producers for the generic details, input and overlay services.
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
 #include "NativeMods/Activity.h"
 #include "NativeMods/Shortcuts.h"
 #include "Oblivion/Interface/Interface.h"

@@ -1,5 +1,7 @@
 #include "OBSE/obse_prefix.h"
 #include "OBSE/Commands_Actor.h"
+#include "OBSE/Hooks.h"
+#include "OBSE/LuauActorValues.h"
 #include "OBSE/ParamInfos.h"
 #include "OBSE/Script.h"
 
@@ -216,7 +218,8 @@ static bool Cmd_GetActorValueC_Execute(COMMAND_ARGS)
 	if (thisObj && thisObj->IsActor())
 	{
 		Actor* actor = (Actor*)thisObj;
-		result = actor->GetActorValue((ActorValue::Index)type);
+		if (type < kActorVal_OblivionMax) result = actor->GetActorValue((ActorValue::Index)type);
+		else if (OBSEHooks::ReadCustomActorValue(actor, type, false, result)) result = std::trunc(result);
 
 		if (IsConsoleMode()) {
 			Console_Print("GetActorValueC >> %.2f", result);
@@ -235,7 +238,8 @@ static bool Cmd_GetBaseActorValueC_Execute(COMMAND_ARGS)
 	if (thisObj && thisObj->IsActor())
 	{
 		Actor* actor = (Actor*)thisObj;
-		result = actor->GetBaseActorValue((ActorValue::Index)type);
+		if (type < kActorVal_OblivionMax) result = actor->GetBaseActorValue((ActorValue::Index)type);
+		else OBSEHooks::ReadCustomActorValue(actor, type, true, result);
 	}
 
 	return true;
@@ -251,7 +255,11 @@ static bool Cmd_SetActorValueC_Execute(COMMAND_ARGS)
 	if (thisObj && thisObj->IsActor())
 	{
 		Actor* actor = (Actor*)thisObj;
-		actor->SetActorValue((ActorValue::Index)type, (SInt32)amount);
+		if (type < kActorVal_OblivionMax) actor->SetActorValue((ActorValue::Index)type, (SInt32)amount);
+		else {
+			double ignored;
+			LuauActorValues::Execute(actor, LuauActorValues::SetC, type, "base", float(amount), ignored);
+		}
 	}
 
 	return true;
@@ -267,7 +275,11 @@ static bool Cmd_ModActorValue2_Execute(COMMAND_ARGS)
 	if (thisObj && thisObj->IsActor())
 	{
 		Actor* actor = (Actor*)thisObj;
-		actor->GameModActorValue((ActorValue::Index)type, (SInt32)amount, NULL);
+		if (type < kActorVal_OblivionMax) actor->GameModActorValue((ActorValue::Index)type, (SInt32)amount, NULL);
+		else if (paramInfo[0].eParamType == kParamType_Integer) {
+			double ignored;
+			LuauActorValues::Execute(actor, LuauActorValues::ModC, type, "damage", float(amount), ignored);
+		}
 	}
 
 	return true;

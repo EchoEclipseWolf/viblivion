@@ -22,6 +22,7 @@ struct SaveRecord {
     std::vector<uint8_t> data;
 };
 std::map<std::string, SaveRecord> worldRecords, pendingRecords;
+uint32_t saveGeneration = 0;
 }
 
 void WriteRecords(SaveWriter writer)
@@ -47,12 +48,15 @@ void ClearPendingRecords() { pendingRecords.clear(); }
 
 void FinishLoad(bool success)
 {
-    if (success) worldRecords.swap(pendingRecords);
+    if (success) {
+        worldRecords.swap(pendingRecords);
+        ++saveGeneration;
+    }
     pendingRecords.clear();
 }
 }
 
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(TES4_PTR64)
 #include "Luau/Runtime.h"
 #include "Luau/Framework.h"
 #include "Records.h"
@@ -82,8 +86,10 @@ void FinishLoad(bool success)
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <dlfcn.h>
 #include <unistd.h>
+#ifndef __SWITCH__
+#include <dlfcn.h>
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -140,7 +146,7 @@ struct NativeLibrary {
         if (handle) {
 #ifdef _WIN32
             FreeLibrary(static_cast<HMODULE>(handle));
-#else
+#elif !defined(__SWITCH__)
             dlclose(handle);
 #endif
         }
@@ -339,6 +345,10 @@ void publishAssets(const std::set<std::string>& reloaded)
 void readPreferences()
 {
     std::ifstream file(preferencesPath);
+#ifdef __SWITCH__
+    // A power interruption during a FAT rename can leave the previous file here.
+    if (!file) file.open(preferencesPath.string() + ".bak");
+#endif
     std::string line, id;
     while (std::getline(file, line)) {
         line = trim(line);
@@ -387,6 +397,23 @@ void savePreferences()
     }
     file.close();
     if (file) fs::rename(tmp, preferencesPath, ec);
+#ifdef __SWITCH__
+    // Horizon cannot rename over an existing file. Retain the old preferences
+    // until the replacement is installed, including across an interrupted save.
+    if (file && ec) {
+        std::error_code status;
+        if (fs::is_regular_file(preferencesPath, status)) {
+            const fs::path backup = preferencesPath.string() + ".bak";
+            fs::remove(backup, ec);
+            if (!ec) fs::rename(preferencesPath, backup, ec);
+            if (!ec) {
+                fs::rename(tmp, preferencesPath, ec);
+                if (ec) fs::rename(backup, preferencesPath, status);
+                else fs::remove(backup, status);
+            }
+        }
+    }
+#endif
     if (!file || ec) {
         report("settings", "applied for this session, unable to save preferences");
         fs::remove(tmp, ec);
@@ -816,6 +843,9 @@ fs::path modsDirectory()
     const DWORD n = GetModuleFileNameW(nullptr, exe, 32768);
     if (!n || n >= 32768) return {};
     return fs::path(exe).parent_path() / "native-mods";
+#elif defined(__SWITCH__)
+    // Horizon sets the working directory to the SD game directory before startup.
+    return "native-mods";
 #else
     std::error_code ec;
 #ifdef __APPLE__
@@ -833,6 +863,10 @@ fs::path modsDirectory()
 
 VibModInit entryPoint(Package& p, std::string& error, NativeLibrary& lease)
 {
+#ifdef __SWITCH__
+    error = "native libraries are unsupported on Switch";
+    return nullptr;
+#else
 #ifdef _WIN32
     const char* filename = "windows-x64.dll";
 #elif defined(__APPLE__) && defined(__aarch64__)
@@ -873,6 +907,7 @@ VibModInit entryPoint(Package& p, std::string& error, NativeLibrary& lease)
     if (p.managed || p.modifierOnly || !entry) lease.handle = module;
     if (!entry) error = "missing viblivion_mod_init_v1";
     return entry;
+#endif
 }
 
 void reject(Package& p, const std::string& reason)
@@ -1411,9 +1446,13 @@ std::string applyDownloads(const std::map<std::string, fs::path>& downloads, uns
 
 unsigned PollCatalog()
 {
+#ifdef __SWITCH__
+    return 0;
+#else
     if (std::this_thread::get_id() != mainThread || inEvent || inFrame) return 0;
     ModCatalog::Poll();
     return ModCatalog::ApplyPending(applyDownloads);
+#endif
 }
 
 namespace {
@@ -1534,7 +1573,8 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         const ServiceKey key{VIB_ACTORS_SERVICE_ID, 1};
         const uint32_t minor = scan ? 1 : 0;
         engine.exports.emplace(key, minor);
-        engine.services.emplace(key, Service{minor, &actors, scan ? sizeof(actors) : sizeof(VibActorService)});
+        const uint32_t bytes = scan ? sizeof(actors) : sizeof(VibActorService);
+        engine.services.emplace(key, Service{minor, &actors, bytes});
     }
     mainThread = std::this_thread::get_id();
     auto root = modsDirectory();
@@ -1544,8 +1584,12 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     readPreferences();
     const auto pref = preferences["@host"].find("prefer-mod-assets");
     preferMods = pref == preferences["@host"].end() || pref->second != 0;
+#ifdef __SWITCH__
+    const std::map<fs::path, std::string> managed;
+#else
     ModCatalog::Initialize(root.parent_path() / "mod-catalog");
     const auto managed = ModCatalog::InstalledPaths();
+#endif
     fs::directory_iterator it(root, ec), end;
     if (ec == std::errc::no_such_file_or_directory) {
         ec.clear();
@@ -2013,6 +2057,30 @@ void Frame(bool worldReady)
     sweepGeometry(false);
     if (!navigationUsed) navigation.clear();
     if (!requested) resetActivity();
+}
+
+static Package* scriptCommandPackage(const char* id)
+{
+    if (!id || std::this_thread::get_id() != mainThread) return nullptr;
+    const auto it = packages.find(id);
+    if (it == packages.end()) return nullptr;
+    auto& p = it->second;
+    return p.running() && p.runtime == LuauRuntime() && p.instance && LuauHasScriptCommand(p.instance.get()) ? &p : nullptr;
+}
+
+bool HasScriptCommands(const char* packageId) { return scriptCommandPackage(packageId) != nullptr; }
+
+bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCommandField* fields, size_t count, double& result)
+{
+    auto* p = scriptCommandPackage(packageId);
+    if (!p) return false;
+    ActivityScope measure(VIB_ACTIVITY_LUAU, p, 0, p->id.c_str());
+    struct EventScope {
+        bool previous = inEvent;
+        EventScope() { inEvent = true; }
+        ~EventScope() { inEvent = previous; }
+    } eventScope;
+    return LuauScriptCommand(p->instance.get(), opcode, fields, count, saveGeneration, result);
 }
 
 void Dispatch(const VibEvent& event)
