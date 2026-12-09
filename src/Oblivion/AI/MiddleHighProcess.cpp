@@ -65,10 +65,12 @@
 #include "TESShared/Magic/MagicItem.h"
 #include "TESShared/Magic/MagicSystem.h"
 #include "TESShared/MessageHandler.h"
+#include "TESShared/ModelLoader.h"
 #include "TESShared/Package.h"
 #include "TESShared/PackageLocation.h"
 #include "TESShared/PackageTarget.h"
 #include "TESShared/RagDollData.h"
+#include "TESShared/Renderer.h"
 #include "TESShared/Settings/Setting.h"
 #include "TESShared/TESClass.h"
 #include "TESShared/TESCombatStyle.h"
@@ -2908,11 +2910,35 @@ void MiddleHighProcess::ForceWeaponDrawnSheathed(bool abDrawn, BipedAnim* apBipe
                     pobj->SetTranslate(pos);
                 }
             }
-            else if (!abDrawn && pWeapon)
+            else if (!abDrawn)
             {
-                pweaponBone->DetachChildAt(0);
                 if (!pSaveLoadGame->GetLoading())
+                {
+                    // Unequipping removes the model through its owner and can be declined.
                     apActor->UnEquipObject(pWeapon->GetContainerObject(), 1, 0, false, false, false);
+                }
+                else if (apBiped)
+                {
+                    // Inventory retains the worn item. Clear the visual slot so the next
+                    // rebuild can load its model again when a sheath is available.
+                    BIPOBJECT* weapon = apBiped->GetBipObject(BO_WEAPON);
+                    if (weapon->pParent == pWeapon->GetContainerObject() && weapon->pPartClone
+                        && weapon->pPartClone->GetParent() == pweaponBone)
+                        apBiped->RemovePart(weapon, true, 0);
+                }
+                else if (bWeaponBow)
+                {
+                    if (NiAVObject* bow = BipedAnim::FindAttachedBow(pweaponBone))
+                    {
+                        SetDeviceThreadMode(3);
+                        BSShaderManager::GetShadowSceneNode(0)->RemoveObject(bow);
+                        pweaponBone->DetachChild(bow);
+                        SetDeviceThreadMode(2);
+                        pModelLoader->ReleaseFile(static_cast<TESObjectWEAP*>(pWeapon->GetContainerObject())->GetModel());
+                    }
+                }
+                else
+                    pweaponBone->DetachChildAt(0);
             }
         }
     }

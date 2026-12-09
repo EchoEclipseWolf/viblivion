@@ -1059,6 +1059,21 @@ NiNode* BipedAnim::GetBipedTorchClone()
     return 0;
 }
 
+// AttachWeapon names the bow clone on actors without biped slots.
+NiAVObject* BipedAnim::FindAttachedBow(NiNode* apBone)
+{
+    if (apBone)
+    {
+        for (UInt32 i = 0; i < apBone->GetArrayCount(); ++i)
+        {
+            NiAVObject* child = apBone->GetAt(i);
+            if (child && child->GetName() && !strcmp(child->GetName(), "Bow"))
+                return child;
+        }
+    }
+    return 0;
+}
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00478E80 XB1.2.1 ? PC1.2 0x00478CC0 PC1.1 0x00471D50 PC1.0 0x00471E10 XB1.0 ?.
 void BipedAnim::RemoveBipedRing(bool abLeft)

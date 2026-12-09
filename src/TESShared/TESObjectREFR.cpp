@@ -6781,22 +6781,7 @@ void TESObjectREFR::RemoveWeapon()
             else
             {
                 NiNode* pbone2 = pprocess->GetLeftWeaponBone(0);
-                bool bFound = false;
-                if (pbone2)
-                {
-                    UInt32 uiCount = pbone2->GetArrayCount();
-                    for (UInt32 i = 0; i < uiCount; i++)
-                    {
-                        NiAVObject* pobj = pbone2->GetAt(i);
-                        if (pobj && pobj->GetName() && !strcmp(pobj->GetName(), "Bow"))
-                        {
-                            if (pbone2->GetChildCount())
-                                bFound = true;
-                            break;
-                        }
-                    }
-                }
-                if (bFound)
+                if (BipedAnim::FindAttachedBow(pbone2))
                     bhas3D = true;
                 else
                 {
@@ -6820,7 +6805,9 @@ void TESObjectREFR::RemoveWeapon()
     }
     if (pprocess)
     {
-        NiNode* pTorch = pbiped ? pbiped->GetBipedTorchClone() : 0;
+        // The process caches the third-person bones independently of the active camera.
+        BipedAnim* processBiped = this == pPlayer ? pPlayer->GetBiped(false) : pbiped;
+        NiNode* pTorch = processBiped ? processBiped->GetBipedTorchClone() : 0;
         NiNode* pbone = pprocess->GetRightWeaponBone(0);
         if (pbone)
         {
@@ -6833,26 +6820,12 @@ void TESObjectREFR::RemoveWeapon()
             SetDeviceThreadMode(2);
         }
         NiNode* pbone2 = pprocess->GetLeftWeaponBone(0);
-        if (pbone2)
+        if (NiAVObject* bow = BipedAnim::FindAttachedBow(pbone2))
         {
-            UInt32 uiCount = pbone2->GetArrayCount();
-            for (UInt32 i = 0; i < uiCount; i++)
-            {
-                NiAVObject* pobj = pbone2->GetAt(i);
-                if (pobj && pobj->GetName() && !strcmp(pobj->GetName(), "Bow"))
-                {
-                    SetDeviceThreadMode(3);
-                    // (Original Oblivion Bug) The bow shares this bone with the equipped torch.
-                    // Keep the torch attached after weapon cleanup so its slot stays valid.
-                    NiPointer<NiAVObject> spTorch = pTorch ? pbone2->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
-                    BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pbone2);
-                    pbone2->m_kChildren.RemoveAll();
-                    if (spTorch)
-                        pbone2->AttachChild(spTorch, true);
-                    SetDeviceThreadMode(2);
-                    break;
-                }
-            }
+            SetDeviceThreadMode(3);
+            BSShaderManager::GetShadowSceneNode(0)->RemoveObject(bow);
+            pbone2->DetachChild(bow);
+            SetDeviceThreadMode(2);
         }
         NiNode* pSheath = pprocess->GetSheathedWeaponBone(0);
         if (pSheath)
