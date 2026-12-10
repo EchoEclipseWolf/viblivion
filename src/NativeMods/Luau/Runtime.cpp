@@ -2,7 +2,8 @@
 #include "../../../sdk/native/include/viblivion_activity.h"
 #include "../../../sdk/native/include/viblivion_actor_details.h"
 #include "Runtime.h"
-#include "../NativeMods.h"
+#include "../ScriptCommands.h"
+#include "../EspRecords.h"
 #include "Framework.h"
 #include "../../../sdk/native/include/viblivion_records.h"
 #include "../../../sdk/native/include/viblivion_mod_page.h"
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -58,9 +60,16 @@ struct SettingField {
 };
 
 struct Instance {
+    CommandReply* commandContext = nullptr;
+    double commandSequence = 0, currentCommand = 0;
     const VibHost* host;
     const VibActionsService* actions = nullptr;
     int actionRefs[VIB_ACTION_HOOK_COUNT]{};
+    bool magicNames[3]{}, magicActions = false;
+    const VibMagicQuery* currentQuery = nullptr;
+    const VibMagicEffectContext* currentMagic = nullptr;
+    double magicGeneration = 0, currentMagicGeneration = 0;
+    std::vector<VibEffectEdit> effectEdits;
     const VibActorService* actors;
     const VibActorService11* actorQueries;
     uint64_t sampleSequence = UINT64_MAX;
@@ -89,11 +98,13 @@ struct Instance {
     int callback = LUA_NOREF;
     int frameCallback = LUA_NOREF;
     int scriptCommand = LUA_NOREF;
+    const EspRecord* reading = nullptr;
+    double recordGeneration = 0;
     int disableCallback = LUA_NOREF;
     bool starting = true;
     bool timedOut = false;
     unsigned logs = 0;
-    Clock::time_point deadline;
+    Clock::time_point deadline, actionLimit;
     ~Instance() { if (vm) lua_close(vm); }
 };
 
@@ -477,10 +488,12 @@ const char* const actionNames[] = {"BeforeCast", "OnCast", "AfterCast", "BeforeD
     "BeforePickup", "OnPickup", "AfterPickup", "OnSpellCostCalculation",
     "OnCarryCapacityCalculation", "OnSkillUseGain", "OnFatigueRecovery",
     "BeforeEffect", "OnEffect", "AfterEffect", "BeforeEquip", "OnEquip", "AfterEquip",
-    "BeforeUnequip", "OnUnequip", "AfterUnequip", "OnBarterPriceCalculation", nullptr};
+    "BeforeUnequip", "OnUnequip", "AfterUnequip", "OnBarterPriceCalculation", "OnResolveMagicEffect", nullptr};
 static_assert(sizeof(actionNames) / sizeof(*actionNames) == VIB_ACTION_HOOK_COUNT + 1);
 template<class Call>
 bool runWithBudget(Instance& s, std::chrono::milliseconds budget, Call call);
+
+#include "MagicActions.inl"
 
 struct ActionCall { const VibAction& event; VibActionResult& result; bool handled; };
 
@@ -492,6 +505,15 @@ int callActionHandler(lua_State* L)
     lua_call(L, 1, 1);
     if (lua_isnil(L, -1)) return 0;
     luaL_checktype(L, -1, LUA_TTABLE);
+    if (e.hook == VIB_ON_RESOLVE_MAGIC_EFFECT) {
+        lua_getfield(L, -1, "value");
+        if (!lua_isnil(L, -1)) {
+            double n = luaL_checknumber(L, -1);
+            if (!(n >= INT32_MIN && n <= UINT32_MAX && n == std::floor(n))) luaL_error(L, "invalid effect property value");
+            result.effect_value = static_cast<int64_t>(n);
+        }
+        return 0;
+    }
     for (auto field : {"amount", "health"}) {
         lua_getfield(L, -1, field);
         if (!lua_isnil(L, -1)) {
@@ -505,6 +527,8 @@ int callActionHandler(lua_State* L)
         if (!lua_isnil(L, -1)) { luaL_checktype(L, -1, LUA_TNUMBER); result.duration = lua_tonumber(L, -1); }
         lua_pop(L, 1);
     }
+    if (e.hook == VIB_ON_EFFECT && instance(L).currentMagic)
+        readEffectResponse(L, result);
     lua_getfield(L, -1, "count");
     if (!lua_isnil(L, -1)) result.count = luaL_checkinteger(L, -1);
     lua_pop(L, 1);
@@ -525,49 +549,60 @@ int invokeAction(lua_State* L)
     lua_pushlightuserdata(L, &call);
     lua_getref(L, instance(L).actionRefs[e.hook]);
     lua_createtable(L, 0, 30);
-    textField(L, "kind", actionNames[e.hook]);
+    const bool effectPhase = e.hook >= VIB_BEFORE_EFFECT && e.hook <= VIB_AFTER_EFFECT;
+    textField(L, "kind", effectPhase && instance(L).magicNames[e.hook - VIB_BEFORE_EFFECT]
+        ? magicNames[e.hook - VIB_BEFORE_EFFECT] : actionNames[e.hook]);
     uintField(L, "selfId", e.self_id);
     uintField(L, "targetId", e.target_id);
     uintField(L, "sourceId", e.source_id);
     uintField(L, "itemId", e.item_id);
     uintField(L, "spellId", e.spell_id);
-    uintField(L, "skill", e.skill);
-    uintField(L, "spellType", e.spell_type);
-    static const char* const origins[] = {"unknown", "game", "magic", "script", "ground", "transfer", "buy", "sell", "takeAll"};
-    uintField(L, "origin", e.origin);
-    textField(L, "originName", e.origin < sizeof(origins) / sizeof(*origins) ? origins[e.origin] : "unknown");
-    uintField(L, "effectId", e.effect_id);
-    uintField(L, "delivery", e.delivery);
-    if (e.hook >= VIB_BEFORE_EFFECT && e.hook <= VIB_AFTER_EFFECT) {
-        const char* outcomes[] = {"pending", "applied", "canceled", "reflected", "absorbed", "resisted", "rejected"};
-        textField(L, "outcome", e.outcome <= VIB_EFFECT_REJECTED ? outcomes[e.outcome] : "unknown");
-        numberField(L, "duration", result.duration);
-        numberField(L, "baseDuration", e.base_duration);
-        numberField(L, "resistance", e.resistance);
+    if (e.hook == VIB_ON_RESOLVE_MAGIC_EFFECT) {
+        uintField(L, "effectId", e.effect_id);
+        uintField(L, "spellType", e.spell_type);
+        lua_pushboolean(L, e.self_is_player); lua_setfield(L, -2, "selfIsPlayer");
+        pushMagicQuery(L, *e.magic_query, result.effect_value);
+    } else {
+        uintField(L, "skill", e.skill);
+        uintField(L, "spellType", e.spell_type);
+        static const char* const origins[] = {"unknown", "game", "magic", "script", "ground", "transfer", "buy", "sell", "takeAll"};
+        uintField(L, "origin", e.origin);
+        textField(L, "originName", e.origin < sizeof(origins) / sizeof(*origins) ? origins[e.origin] : "unknown");
+        uintField(L, "effectId", e.effect_id);
+        uintField(L, "delivery", e.delivery);
+        if (e.hook >= VIB_BEFORE_EFFECT && e.hook <= VIB_AFTER_EFFECT) {
+            const char* outcomes[] = {"pending", "applied", "canceled", "reflected", "absorbed", "resisted", "rejected"};
+            textField(L, "outcome", e.outcome <= VIB_EFFECT_REJECTED ? outcomes[e.outcome] : "unknown");
+            numberField(L, "duration", result.duration);
+            numberField(L, "baseDuration", e.base_duration);
+            numberField(L, "resistance", e.resistance);
+            if (instance(L).currentMagic) pushMagicContext(L, result);
+        }
+        if (e.hook >= VIB_BEFORE_EQUIP && e.hook <= VIB_AFTER_UNEQUIP) {
+            uintField(L, "instanceId", e.instance_id);
+            uintField(L, "stackCount", e.stack_count);
+            numberField(L, "instanceHealth", e.instance_health);
+            numberField(L, "instanceCharge", e.instance_charge);
+            uintField(L, "instancePoison", e.instance_poison);
+            lua_pushboolean(L, e.has_instance); lua_setfield(L, -2, "hasInstance");
+            lua_pushboolean(L, e.worn_left); lua_setfield(L, -2, "wornLeft");
+            lua_pushboolean(L, e.forced); lua_setfield(L, -2, "forced");
+        }
+        numberField(L, "casterMagicka", e.caster_magicka);
+        numberField(L, "count", result.count);
+        numberField(L, "baseAmount", e.base_amount);
+        numberField(L, "amount", result.amount);
+        numberField(L, "skillValue", e.skill_value);
+        numberField(L, "healthBefore", e.health_before);
+        numberField(L, "healthAfter", e.health_after);
+        numberField(L, "health", result.health);
+        lua_pushboolean(L, e.self_is_player); lua_setfield(L, -2, "selfIsPlayer");
+        lua_pushboolean(L, result.cancel); lua_setfield(L, -2, "cancel");
     }
-    if (e.hook >= VIB_BEFORE_EQUIP && e.hook <= VIB_AFTER_UNEQUIP) {
-        uintField(L, "instanceId", e.instance_id);
-        uintField(L, "stackCount", e.stack_count);
-        numberField(L, "instanceHealth", e.instance_health);
-        numberField(L, "instanceCharge", e.instance_charge);
-        uintField(L, "instancePoison", e.instance_poison);
-        lua_pushboolean(L, e.has_instance); lua_setfield(L, -2, "hasInstance");
-        lua_pushboolean(L, e.worn_left); lua_setfield(L, -2, "wornLeft");
-        lua_pushboolean(L, e.forced); lua_setfield(L, -2, "forced");
-    }
-    numberField(L, "casterMagicka", e.caster_magicka);
-    numberField(L, "count", result.count);
-    numberField(L, "baseAmount", e.base_amount);
-    numberField(L, "amount", result.amount);
-    numberField(L, "skillValue", e.skill_value);
-    numberField(L, "healthBefore", e.health_before);
-    numberField(L, "healthAfter", e.health_after);
-    numberField(L, "health", result.health);
-    lua_pushboolean(L, e.self_is_player); lua_setfield(L, -2, "selfIsPlayer");
-    lua_pushboolean(L, result.cancel); lua_setfield(L, -2, "cancel");
     lua_setreadonly(L, -1, true);
     // Charge the 4 ms gameplay budget to the script and the host methods it calls.
     // Building an immutable event table on behalf of the engine can also trigger GC.
+    // Resolution is independently bounded even when triggered by an outer effect snapshot.
     call.handled = runWithBudget(instance(L), std::chrono::milliseconds(4), [&] {
         return lua_pcall(L, 3, 0, 0);
     });
@@ -579,7 +614,29 @@ int VIB_MOD_CALL actionCallback(void* user, const VibAction* e, VibActionResult*
     auto& s = *static_cast<Instance*>(user);
     ActionCall call{*e, *result, false};
     int top = lua_gettop(s.vm);
+    auto* previousQuery = s.currentQuery;
+    s.currentQuery = e->hook == VIB_ON_RESOLVE_MAGIC_EFFECT ? e->magic_query : nullptr;
+    auto* previousMagic = s.currentMagic;
+    double previousGeneration = s.currentMagicGeneration;
+    s.currentMagic = s.magicActions && e->hook >= VIB_BEFORE_EFFECT && e->hook <= VIB_AFTER_EFFECT ? e->magic : nullptr;
+    s.currentMagicGeneration = ++s.magicGeneration;
+    // Detach nested resolvers before entering runWithBudget. The inner 4 ms
+    // script limit is then capped only by this query's own 100 ms host limit.
+    const auto outerDeadline = s.deadline;
+    const auto outerLimit = s.actionLimit;
+    const auto start = Clock::now();
+    if (e->magic_query) s.deadline = {};
+    s.actionLimit = start + std::chrono::milliseconds(100);
     bool ok = run(s, invokeAction, &call, std::chrono::milliseconds(100)) && call.handled;
+    s.actionLimit = outerLimit;
+    s.deadline = outerDeadline;
+    // A resolver called while building an effect snapshot has its own budget.
+    // Exclude its time from the caller's script limit, retaining the outer wall limit.
+    if (e->magic_query && outerLimit != Clock::time_point{} && outerDeadline > start)
+        s.deadline = (std::min)(outerLimit, outerDeadline + (Clock::now() - start));
+    s.currentQuery = previousQuery;
+    s.currentMagic = previousMagic;
+    s.currentMagicGeneration = previousGeneration;
     if (!ok) s.host->log(s.host->context, actionNames[e->hook]);
     lua_settop(s.vm, top);
     return ok;
@@ -588,10 +645,14 @@ int VIB_MOD_CALL actionCallback(void* user, const VibAction* e, VibActionResult*
 int subscribe(lua_State* L)
 {
     auto& s = instance(L);
-    unsigned hook = luaL_checkoption(L, 1, nullptr, actionNames);
+    const char* name = luaL_checkstring(L, 1);
+    unsigned alias = 0;
+    while (alias < 3 && strcmp(name, magicNames[alias])) ++alias;
+    unsigned hook = alias < 3 ? VIB_BEFORE_EFFECT + alias : luaL_checkoption(L, 1, nullptr, actionNames);
     luaL_checktype(L, 2, LUA_TFUNCTION);
     if (!s.starting || !s.actions->subscribe(s.host->context, hook, actionCallback, &s))
         luaL_error(L, "register each gameplay hook once during initialization");
+    if (alias < 3) s.magicNames[alias] = true;
     s.actionRefs[hook] = lua_ref(L, 2);
     return 0;
 }
@@ -745,29 +806,111 @@ struct ScriptInvocation {
     const ScriptCommandField* fields;
     size_t count;
     uint32_t saveGeneration;
+    CommandReply* reply;
+    const std::vector<ScriptCommandField>* record;
     double result{};
     bool handled{};
 };
+
+void pushCommandFields(lua_State* L, const ScriptCommandField* fields, size_t count)
+{
+    lua_createtable(L, 0, static_cast<int>(count + 1));
+    for (size_t i = 0; i < count; ++i) {
+        const auto& field = fields[i];
+        if (field.type == ScriptCommandField::Type::Number) lua_pushnumber(L, field.number);
+        else if (field.text) lua_pushstring(L, field.text);
+        else continue;
+        lua_setfield(L, -2, field.name);
+    }
+}
+
+int callGame(lua_State* L)
+{
+    auto& s = instance(L);
+    auto* ctx = s.commandContext;
+    if (!ctx || !ctx->invoke || lua_tonumber(L, lua_upvalueindex(1)) != s.currentCommand ||
+        lua_gettop(L) > 17 || lua_type(L, 1) != LUA_TSTRING) return 0;
+    GameCall call;
+    call.name = textArg(L, 1, 63);
+    call.owner = ctx->owner;
+    for (int i = 2; i <= lua_gettop(L); ++i) {
+        if (lua_type(L, i) == LUA_TNUMBER && std::isfinite(lua_tonumber(L, i)) &&
+            std::abs(lua_tonumber(L, i)) <= 3.4028234e38) call.input.emplace_back(double(lua_tonumber(L, i)));
+        else if (lua_type(L, i) == LUA_TSTRING) call.input.emplace_back(std::string(textArg(L, i, 16384)));
+        else return 0;
+    }
+    ctx->invoke(call);
+    if (call.table) {
+        lua_createtable(L, int(call.rows.size()), 0);
+        int i = 0;
+        for (const auto& row : call.rows) {
+            lua_createtable(L, 0, int(row.size()));
+            for (auto& [key, value] : row) uintField(L, key.c_str(), value);
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
+    }
+    for (auto& value : call.output) {
+        if (auto* text = std::get_if<std::string>(&value)) lua_pushlstring(L, text->data(), text->size());
+        else lua_pushnumber(L, std::get<double>(value));
+    }
+    return int(call.output.size());
+}
 
 int invokeScriptCommand(lua_State* L)
 {
     auto& call = *static_cast<ScriptInvocation*>(lua_touserdata(L, 1));
     lua_getref(L, instance(L).scriptCommand);
     lua_pushunsigned(L, call.opcode);
-    lua_createtable(L, 0, static_cast<int>(call.count + 1));
+    pushCommandFields(L, call.fields, call.count);
     uintField(L, "saveGeneration", call.saveGeneration);
-    for (size_t i = 0; i < call.count; ++i) {
-        const auto& field = call.fields[i];
-        if (field.type == ScriptCommandField::Type::Number) lua_pushnumber(L, field.number);
-        else if (field.text) lua_pushstring(L, field.text);
-        else continue;
-        lua_setfield(L, -2, field.name);
+    if (call.reply && call.reply->invoke) {
+        lua_pushnumber(L, instance(L).currentCommand);
+        lua_pushcclosure(L, callGame, "command.call", 1);
+        lua_setfield(L, -2, "call");
     }
-    lua_call(L, 2, 1);
-    if (lua_type(L, -1) == LUA_TNUMBER) {
-        call.result = lua_tonumber(L, -1);
-        call.handled = std::isfinite(call.result);
+    if (call.record) pushCommandFields(L, call.record->data(), call.record->size());
+    lua_call(L, call.record ? 3 : 2, call.reply ? 2 : 1);
+    const int value = call.reply ? -2 : -1;
+    if (call.reply && call.reply->formArray) {
+        if (!lua_istable(L, value)) return 0;
+        const int size = lua_objlen(L, value);
+        if (size > 16384) return 0;
+        for (int i = 1; i <= size; ++i) {
+            lua_rawgeti(L, value, i);
+            if (lua_type(L,-1) == LUA_TNUMBER) call.reply->forms.emplace_back(integer(L,-1));
+            else if (lua_istable(L,-1)) {
+                auto& row = std::get<GameCall::Row>(call.reply->forms.emplace_back(GameCall::Row{}));
+                lua_pushnil(L);
+                while (lua_next(L,-2)) {
+                    if (row.size() >= 16 || lua_type(L,-2) != LUA_TSTRING) return 0;
+                    row[textArg(L,-2,63)] = integer(L,-1);
+                    lua_pop(L,1);
+                }
+            } else return 0;
+            lua_pop(L,1);
+        }
+    } else if (call.reply && call.reply->stringResult) {
+        if (lua_type(L, value) != LUA_TSTRING) return 0;
+        call.reply->text = textArg(L, value, 4096);
+    } else {
+        if (lua_type(L, value) != LUA_TNUMBER) return 0;
+        call.result = lua_tonumber(L, value);
+        if (!std::isfinite(call.result)) return 0;
     }
+    if (call.reply && !lua_isnil(L, -1)) {
+        if (!call.record || !lua_istable(L, -1)) return 0;
+        lua_pushnil(L);
+        while (lua_next(L, -2)) {
+            if (lua_type(L, -2) != LUA_TSTRING || call.reply->edit.size() >= 16) return 0;
+            const char* key = textArg(L, -2, 63);
+            if (lua_type(L, -1) == LUA_TNUMBER) call.reply->edit[key] = integer(L, -1);
+            else if (lua_type(L, -1) == LUA_TSTRING) call.reply->edit[key] = std::string(textArg(L, -1, 4096));
+            else return 0;
+            lua_pop(L, 1);
+        }
+    }
+    call.handled = true;
     return 0;
 }
 
@@ -826,6 +969,7 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
         auto s = std::make_unique<Instance>();
         s->host = host;
         s->actions = static_cast<const VibActionsService*>(host->import_service(host->context, VIB_ACTIONS_SERVICE_ID, 1, 0, sizeof(VibActionsService)));
+        s->magicActions = host->import_service(host->context, VIB_ACTIONS_SERVICE_ID, 1, 2, sizeof(VibActionsService)) != nullptr;
         s->records = static_cast<const VibRecordsService*>(host->import_service(host->context, VIB_RECORDS_SERVICE_ID, 1, 0, sizeof(VibRecordsService)));
         s->page = static_cast<const VibModPageService*>(host->import_service(host->context, VIB_MOD_PAGE_SERVICE_ID, 1, 0, sizeof(VibModPageService)));
         s->page12 = static_cast<const VibModPageService12*>(host->import_service(host->context, VIB_MOD_PAGE_SERVICE_ID, 1, 2, sizeof(VibModPageService12)));
@@ -890,9 +1034,11 @@ bool LuauHandles(void* context, const VibEvent& event)
 
 bool LuauHasFrame(void* context) { return static_cast<Instance*>(context)->frameCallback != LUA_NOREF; }
 
+#include "EspReader.inl"
+
 bool LuauHasScriptCommand(void* context) { return static_cast<Instance*>(context)->scriptCommand != LUA_NOREF; }
 
-bool LuauScriptCommand(void* context, uint32_t opcode, const ScriptCommandField* fields, size_t count, uint32_t saveGeneration, double& result)
+bool LuauScriptCommand(void* context, uint32_t opcode, const ScriptCommandField* fields, size_t count, uint32_t saveGeneration, double& result, CommandReply* reply, const std::vector<ScriptCommandField>* record)
 {
     if (!context || count > 32 || (count && !fields)) return false;
     for (size_t i = 0; i < count; ++i) {
@@ -902,14 +1048,20 @@ bool LuauScriptCommand(void* context, uint32_t opcode, const ScriptCommandField*
             if (std::strcmp(fields[j].name, f.name) == 0) return false;
         if (f.type == ScriptCommandField::Type::Number) {
             if (!std::isfinite(f.number)) return false;
-        } else if (f.type != ScriptCommandField::Type::Text || (f.text && std::strlen(f.text) > 4096)) return false;
+        } else if (f.type != ScriptCommandField::Type::Text || (f.text && std::strlen(f.text) > 16384)) return false;
     }
     auto& s = *static_cast<Instance*>(context);
     if (s.scriptCommand == LUA_NOREF) return false;
-    ScriptInvocation call{opcode, fields, count, saveGeneration};
+    ScriptInvocation call{opcode, fields, count, saveGeneration, reply, record};
     const int top = lua_gettop(s.vm);
+    auto* previous = s.commandContext;
+    double previousId = s.currentCommand;
+    s.commandContext = reply;
+    s.currentCommand = ++s.commandSequence;
     const bool ok = run(s, invokeScriptCommand, &call, std::chrono::milliseconds(100));
     lua_settop(s.vm, top);
+    s.commandContext = previous;
+    s.currentCommand = previousId;
     if (!ok || !call.handled) return false;
     result = call.result;
     return true;

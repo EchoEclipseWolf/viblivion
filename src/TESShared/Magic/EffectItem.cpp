@@ -1,5 +1,9 @@
+#include "NativeMods/GameActions.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/EffectItem.cpp).
 #include "BSShared/BSAssert.h"
+#ifdef TES4_OBSE
+#include "TESShared/Magic/MagicExtensions.h"
+#endif
 #include "BSShared/BSUtilities.h"
 #include <float.h>
 #include <fstream>
@@ -205,6 +209,10 @@ bool EffectItem::SetMagnitude(SInt32 aiMagnitude)
 // FUNCTION PC1.2.1 0x00412CB0 XB1.2.1 ? PC1.2 0x00412D40 PC1.1 0x00412600 PC1.0 0x00412800 XB1.0 ?.
 UInt32 EffectItem::GetScriptVisualEffectCode()
 {
+#ifdef TES4_OBSE
+    auto e = MagicExtensions::Find(this);
+    if (e && (e->mask & MagicExtensions::Visual)) return e->visual;
+#endif
     if (pScriptEffectData)
         return pScriptEffectData->iVisualsEffectID;
     return 0;
@@ -283,10 +291,9 @@ const char* MagicSystem::GetMagicRangeName(MagicSystem::Range aiIndex)
 // FUNCTION PC1.2.1 0x00412CC0 XB1.2.1 0x82126400 PC1.2 0x00412D50 PC1.1 0x00412610 PC1.0 0x00412810 XB1.0 ?.
 Script* EffectItem::GetScript()
 {
-    Script* pscript = 0;
-    if (pScriptEffectData && pScriptEffectData->iScriptID)
-        pscript = dynamic_cast<Script*>(TESForm::GetFormByNumericID(pScriptEffectData->iScriptID));
-    return pscript;
+    UInt32 id = pScriptEffectData ? pScriptEffectData->iScriptID : 0;
+    id = UInt32(NativeMods::MagicEffectValue(VIB_MAGIC_SCRIPT_ID, id, pEffectSetting, this));
+    return id ? dynamic_cast<Script*>(TESForm::GetFormByNumericID(id)) : nullptr;
 }
 
 // Game settings defined in this file.
@@ -365,8 +372,15 @@ SettingT<GameSettingCollection> sMagicRangeStrike("sMagicRangeStrike", "Strike")
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00413A90 XB1.2.1 0x82126518 PC1.2 0x00413A90 PC1.1 0x004130D0 PC1.0 0x004132F0 XB1.0 ?.
-void EffectItem::GetEffectName(char* apString)
+void EffectItem::GetEffectName(char* apString, size_t capacity)
 {
+#ifdef TES4_OBSE
+    auto item = MagicExtensions::Find(this);
+    if (item && (item->mask & MagicExtensions::Name)) {
+        snprintf(apString, capacity, "%s", item->name.c_str());
+        return;
+    }
+#endif
     switch ((SInt32)data.iEffectID)
     {
     case MagicSystem::FORTIFY_SKILL:
@@ -374,14 +388,14 @@ void EffectItem::GetEffectName(char* apString)
         {
             UInt32 uiAV = data.iActorValue;
             const char* pPrefix = sMagicEffectItemFortify.uValue.str;
-            sprintf(apString, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
+            snprintf(apString, capacity, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
         }
         break;
     case MagicSystem::RESTORE_ATTRIBUTE:
         {
             UInt32 uiAV = data.iActorValue;
             const char* pPrefix = sMagicEffectItemRestore.uValue.str;
-            sprintf(apString, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
+            snprintf(apString, capacity, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
         }
         break;
     case MagicSystem::DRAIN_SKILL:
@@ -389,7 +403,7 @@ void EffectItem::GetEffectName(char* apString)
         {
             UInt32 uiAV = data.iActorValue;
             const char* pPrefix = sMagicEffectItemDrain.uValue.str;
-            sprintf(apString, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
+            snprintf(apString, capacity, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
         }
         break;
     case MagicSystem::ABSORB_SKILL:
@@ -397,18 +411,18 @@ void EffectItem::GetEffectName(char* apString)
         {
             UInt32 uiAV = data.iActorValue;
             const char* pPrefix = sMagicEffectItemAbsorb.uValue.str;
-            sprintf(apString, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
+            snprintf(apString, capacity, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
         }
         break;
     case MagicSystem::DAMAGE_ATTRIBUTE:
         {
             UInt32 uiAV = data.iActorValue;
             const char* pPrefix = sMagicEffectItemDamage.uValue.str;
-            sprintf(apString, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
+            snprintf(apString, capacity, "%s %s", pPrefix, ActorValue::GetActorValueName((ActorValue::Index)uiAV));
         }
         break;
     default:
-        strcpy(apString, GetEffectName().m_data);
+        snprintf(apString, capacity, "%s", GetEffectName().String());
         break;
     }
 }
@@ -486,6 +500,29 @@ inline void EffectItem::SetEffectID(MagicSystem::EffectID aeEffectID)
     EffectItem::SetEffect(this->pEffectSetting);
 }
 
+const char* EffectItem::GetIconPath()
+{
+#ifdef TES4_OBSE
+    auto e = MagicExtensions::Find(this);
+    if (e && (e->mask & MagicExtensions::Icon)) {
+        static thread_local std::shared_ptr<const MagicExtensions::Item> snapshot;
+        snapshot = std::move(e);
+        return snapshot->icon.c_str();
+    }
+#endif
+    const char* path = pEffectSetting->GetTextureName();
+    return path ? path : "";
+}
+
+ActorValue::Index EffectItem::GetResistanceActorValue()
+{
+#ifdef TES4_OBSE
+    auto e = MagicExtensions::Find(this);
+    if (e && (e->mask & MagicExtensions::Resist)) return static_cast<ActorValue::Index>(e->resist);
+#endif
+    return static_cast<ActorValue::Index>(pEffectSetting->GetResistanceVariable());
+}
+
 // Caches the base cost on first use.
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00413810 XB1.2.1 0x82125750 PC1.2 0x00413810 PC1.1 0x00412980 PC1.0 0x00412BA0 XB1.0 ?.
@@ -509,7 +546,11 @@ float EffectItem::GetRawCost()
             iArea = 0;
         else
             iArea = data.iArea;
-        float fBaseCost = this->pEffectSetting->GetBaseCost();
+#ifdef TES4_OBSE
+        float fBaseCost = MagicExtensions::BaseCost(this);
+#else
+        float fBaseCost = pEffectSetting->GetBaseCost();
+#endif
         this->fRawCost = MagicFormulas::GetMagicEffectCost(fBaseCost, iArea, iDuration, iMagnitude, eRange == MagicSystem::TARGET);
     }
     return fRawCost;
@@ -519,6 +560,14 @@ float EffectItem::GetRawCost()
 // FUNCTION PC1.2.1 0x004139F0 XB1.2.1 0x82126478 PC1.2 0x004139F0 PC1.1 0x00413030 PC1.0 0x00413250 XB1.0 ?.
 BSStringT<char> EffectItem::GetEffectName() const
 {
+#ifdef TES4_OBSE
+    auto e = MagicExtensions::Find(this);
+    if (e && (e->mask & MagicExtensions::Name)) {
+        static thread_local std::shared_ptr<const MagicExtensions::Item> snapshot;
+        snapshot = std::move(e);
+        return snapshot->name.c_str();
+    }
+#endif
     return pScriptEffectData ? pScriptEffectData->cEffectName : pEffectSetting->GetEffectName();
 }
 
@@ -532,6 +581,9 @@ bool EffectItem::Load(TESFile* apFile, const char* apSpellName)
     {
         memset(&data, 0, sizeof(data));
         apFile->GetChunkData(&data, sizeof(data));
+#ifdef TES4_OBSE
+        data.iEffectID = static_cast<MagicSystem::EffectID>(MagicExtensions::EffectCode(apFile, data.iEffectID));
+#endif
         pEffectSetting = EffectSettingCollection::GetEffectSetting(GetEffectID());
         if (!this->pEffectSetting)
         {
@@ -596,6 +648,9 @@ void EffectItem::SetEffectName(BSStringT<char> asName)
 // FUNCTION PC1.2.1 0x00413FC0 XB1.2.1 0x82125D10 PC1.2 0x00413FC0 PC1.1 0x00413B70 PC1.0 0x00413D80 XB1.0 ?.
 void EffectItem::Copy(EffectItem* apCopy)
 {
+#ifdef TES4_OBSE
+    MagicExtensions::Copy(this, apCopy);
+#endif
     pEffectSetting = apCopy->pEffectSetting;
     SetEffectID(apCopy->data.iEffectID);
     SetRange(apCopy->data.iRange);
@@ -669,6 +724,10 @@ bool EffectItem::Compare(EffectItem* apCompare)
 // FUNCTION PC1.2.1 0x00413470 XB1.2.1 ? PC1.2 0x00413470 PC1.1 0x00412840 PC1.0 0x00412A60 XB1.0 ?.
 bool EffectItem::IsHostile()
 {
+#ifdef TES4_OBSE
+    auto e = MagicExtensions::Find(this);
+    if (e && (e->mask & MagicExtensions::Hostile)) return e->hostile;
+#endif
     if (pScriptEffectData)
         return pScriptEffectData->bHostile;
     return pEffectSetting->IsFlagSet(EffectSetting::HOSTILE);
@@ -694,7 +753,7 @@ BSStringT<char> EffectItem::GetEffectString(MagicSystem::SpellType aeSpellType, 
         }
         else
         {
-            GetEffectName(tempString);
+            GetEffectName(tempString, sizeof(tempString));
             resultString.Set(tempString, 0);
         }
     }
@@ -766,6 +825,10 @@ float EffectItem::GetCost(Actor* apActor)
 // FUNCTION PC1.2.1 0x00412F20 XB1.2.1 ? PC1.2 0x00412F20 PC1.1 0x00412640 PC1.0 0x00412840 XB1.0 ?.
 MagicSystem::School EffectItem::GetMagicSchool()
 {
+#ifdef TES4_OBSE
+    auto e = MagicExtensions::Find(this);
+    if (e && (e->mask & MagicExtensions::School)) return static_cast<MagicSystem::School>(e->school);
+#endif
     if (pScriptEffectData)
         return (MagicSystem::School)pScriptEffectData->iMagicSchool;
     return (MagicSystem::School)pEffectSetting->GetMagicSchool();
@@ -879,5 +942,8 @@ void EffectItem::SetHostile(bool abHostile)
 // FUNCTION PC1.2.1 0x00413BB0 XB1.2.1 ? PC1.2 0x00413BB0 PC1.1 0x00413AB0 PC1.0 0x00413CC0 XB1.0 ?.
 EffectItem::~EffectItem()
 {
+#ifdef TES4_OBSE
+    MagicExtensions::Forget(this);
+#endif
     delete pScriptEffectData;
 }

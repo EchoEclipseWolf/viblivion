@@ -41,6 +41,7 @@ bool	ResolveRefID(UInt32 refID, UInt32 * outRefID);
 
 // internal event handlers
 void	HandleSaveGame(const char * path);
+void    AbortSave();
 void	HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback PluginCallbacks::* callback = &PluginCallbacks::load);
 void	HandleDeleteGame(const char * path);
 void	HandleRenameGame(const char * oldPath, const char * newPath);

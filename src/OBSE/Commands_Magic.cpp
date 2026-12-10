@@ -25,6 +25,7 @@
 #include "TESShared/TESLevSpell.h"
 #include "TESShared/BirthSigns.h"
 #include "OBSE/Access.h"
+#include "TESShared/Magic/MagicExtensions.h"
 
 enum {
 	kMagic_ItemType = 0,
@@ -157,7 +158,7 @@ static void EISetSchool(ScriptEffectItemData* info, UInt32 school)
 static float EIMagickaCost(EffectItem* e)
 {
 	EffectItemData& d = EIData(e);
-	return MagicFormulas::GetMagicEffectCost(e->GetEffectSetting()->GetBaseCost(), d.iArea, d.iDuration, d.iMagnitude, d.iRange == MagicSystem::TARGET);
+	return MagicFormulas::GetMagicEffectCost(MagicExtensions::BaseCost(e), d.iArea, d.iDuration, d.iMagnitude, d.iRange == MagicSystem::TARGET);
 }
 
 static UInt32 EffectListMagickaCost(EffectItemList* list)
@@ -1037,7 +1038,7 @@ static bool Cmd_GetNthEffectItemName_Execute(COMMAND_ARGS)
 		{
 			EffectItem* item = NthEffect(list, idx);
 			if (item)
-				item->GetEffectName(effName);
+				item->GetEffectName(effName, sizeof(effName));
 		}
 	}
 
@@ -1311,7 +1312,7 @@ static bool Cmd_RemoveAllEffectItems_Execute(COMMAND_ARGS)
 static void AddEffectItem(EffectItemList* list, UInt32 magicEffectCode, double& result)
 {
 	const EffectProxy* proxy = ProxyFor(magicEffectCode);
-	// not a vanilla effect code (added by OBME plugin?): construct default
+	// Construct a default for an unknown effect code.
 	EffectItem* effectItem = proxy ? CloneProxy(proxy) : CreateEffectItem(magicEffectCode);
 	if (effectItem)
 		result = AddEffect(list, effectItem);
@@ -1371,18 +1372,16 @@ static bool AddFullEffectItem_Execute(COMMAND_ARGS, bool bUsingCode)
 	if (!list) return true;
 
 	const EffectProxy* proxy = ProxyFor(effectCode);
-	if (proxy) {
-		EffectItem* effectItem = CloneProxy(proxy);
-		if (effectItem) {
-			EffectItemData& data = EIData(effectItem);
-			data.iMagnitude = magnitude;
-			data.iArea = area;
-			data.iDuration = duration;
-			if (range <= MagicSystem::TARGET)
-				data.iRange = (MagicSystem::Range)range;
-			result = AddEffect(list, effectItem);
-		}
-	}
+    EffectItem* item = proxy ? CloneProxy(proxy) : CreateEffectItem(effectCode);
+    if (item) {
+        EffectItemData& data = EIData(item);
+        data.iMagnitude = magnitude;
+        data.iArea = area;
+        data.iDuration = duration;
+        if (range <= MagicSystem::TARGET)
+            data.iRange = static_cast<MagicSystem::Range>(range);
+        result = AddEffect(list, item);
+    }
 
 	return true;
 }
@@ -1641,7 +1640,7 @@ static bool Cmd_GetNthEffectItem_Execute(COMMAND_ARGS)
 				}
 
 				char buf[0x100] = { 0 };
-				item->GetEffectName(buf);
+				item->GetEffectName(buf, sizeof(buf));
 				g_ArrayMap.SetElementString(arr, "name", buf);
 
 				ScriptEffectItemData* seff = EIScript(item);
@@ -1661,6 +1660,9 @@ static bool Cmd_GetNthEffectItem_Execute(COMMAND_ARGS)
 	return true;
 }
 
+#include "OBSE/sdk/MagicRecordStorage.inl"
+#include "OBSE/sdk/EspRecordScope.inl"
+#include "OBSE/sdk/ScriptMagicRecord.inl"
 #endif // OBLIVION
 
 static ParamInfo kParams_GetMagicItemValue[3] =

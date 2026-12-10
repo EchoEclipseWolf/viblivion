@@ -118,7 +118,7 @@ class Unit:
         return all(os.path.exists(p) and os.path.getmtime(p) <= t for p in files)
 
 
-def collect(selected, file_filter, debug=False):
+def collect(selected, file_filter, debug=False, legacy_guest=False):
     units = []
     for name, vcproj, cfgname in projects():
         rhi = name == 'Oblivion' and (not selected or 'RHI' in selected)
@@ -152,6 +152,10 @@ def collect(selected, file_filter, debug=False):
                 flags.append('/DTES4_FFMPEG')
                 finc = inc + [os.path.join(FFMPEG, 'include')]
             units.append(Unit(name, pdir, src, flags, finc))
+        if legacy_guest and name == 'Oblivion' and (not selected or name in selected):
+            bridge = os.path.join(ROOT, 'toolchain', 'obse-compat', 'LegacyGuest.cpp')
+            if not file_filter or file_filter.lower() in bridge.lower():
+                units.append(Unit(name, pdir, bridge, cl_flags(dict(tool.attrib), debug) + ['/std:c++20', '/permissive'], inc))
         if rhi:
             units += rhi_units(flags_base=cl_flags(dict(tool.attrib), debug), inc=inc, file_filter=file_filter)
     return units
@@ -249,6 +253,7 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--link', action='store_true')
     mode.add_argument('--compile-only', action='store_true')
+    ap.add_argument('--legacy-obse-guest', action='store_true', help='Link the optional Windows x86 guest extension')
     ap.add_argument('--clean', action='store_true')
     ap.add_argument('--clean-only', action='store_true')
     a = ap.parse_args()
@@ -265,7 +270,7 @@ def main():
     if not os.path.isdir(os.path.join(FFMPEG, 'include')):
         sys.exit('no FFmpeg in toolchain/ffmpeg: run python -I toolchain/tools/build_ffmpeg.py')
     cl = os.path.join(env['VCToolsInstallDir'], 'bin', 'Hostx64', 'x64', 'cl.exe')
-    units = collect(set(filter(None, a.projects.split(','))), a.files, debug)
+    units = collect(set(filter(None, a.projects.split(','))), a.files, debug, a.legacy_obse_guest)
     todo = [u for u in units if not u.up_to_date()]
     print(f'{len(units)} units, {len(todo)} to compile ({a.jobs} jobs)', flush=True)
     t0 = time.time()

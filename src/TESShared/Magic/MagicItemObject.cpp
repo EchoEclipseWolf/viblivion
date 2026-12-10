@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/MagicItemObject.cpp).
 #include <malloc.h>
+#ifdef TES4_OBSE
+#include "TESShared/Magic/MagicExtensions.h"
+#endif
 #include "TESShared/MessageHandler.h"
 #include <string.h>
 #include "TESShared/Magic/MagicItemObject.h"
@@ -54,6 +57,13 @@ bool MagicItemObject::Load(TESFile* apFile)
     LoadForm(apFile);
     for (SInt32 echunkid = apFile->GetTESChunk(); echunkid; echunkid = apFile->GetTESChunk())
     {
+#ifdef TES4_OBSE
+        bool more;
+        if (MagicExtensions::ApplyEffectEntry(this, apFile, more)) {
+            if (more) continue;
+            break;
+        }
+#endif
         switch (echunkid)
         {
         case 'DIDE':

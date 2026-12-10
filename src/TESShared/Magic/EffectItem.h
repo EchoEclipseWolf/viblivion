@@ -140,6 +140,8 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00413810 XB1.2.1 0x82125750 PC1.2 0x00413810 PC1.1 0x00412980 PC1.0 0x00412BA0 XB1.0 ?.
     float GetRawCost();
+    const char* GetIconPath();
+    ActorValue::Index GetResistanceActorValue();
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     EffectSetting* GetEffectSetting() { return pEffectSetting; }
@@ -233,7 +235,7 @@ public:
     // Writes the effect name qualified with its skill or attribute.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x00413A90 XB1.2.1 0x82126518 PC1.2 0x00413A90 PC1.1 0x004130D0 PC1.0 0x004132F0 XB1.0 ?.
-    void GetEffectName(char* apOut);
+    void GetEffectName(char* apOut, size_t capacity);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00412EF0 XB1.2.1 ? PC1.2 0x00412EF0 PC1.1 0x004125D0 PC1.0 0x004127D0 XB1.0 ?.
     bool MatchesEffect(EffectItem* apOther);

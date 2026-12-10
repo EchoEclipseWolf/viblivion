@@ -7,11 +7,15 @@ class MagicItem;
 class MagicCaster;
 class MagicTarget;
 class ActiveEffect;
+class EffectItem;
+class EffectSetting;
 class ExtraDataList;
 class TESBoundObject;
 class BaseExtraList;
 
 namespace NativeMods {
+int64_t MagicEffectValue(VibMagicProperty, int64_t fallback, EffectSetting*, EffectItem* = nullptr,
+                         MagicItem* = nullptr, Actor* target = nullptr, bool* resolved = nullptr);
 float ActorCalculation(unsigned hook, Actor* actor, unsigned attribute, float attributeValue, float amount);
 void DescribeSpell(VibAction&, MagicCaster*, MagicItem*, TESForm*, MagicTarget* = nullptr);
 void DescribeActor(VibAction&, Actor* subject, Actor* attacker);

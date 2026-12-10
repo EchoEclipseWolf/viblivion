@@ -1,5 +1,6 @@
 #include "OBSE/obse_prefix.h"
 #include "OBSE/ScriptUtils.h"
+#include "NativeMods/EspRecords.h"
 #include "OBSE/CommandTable.h"
 #include "OBSE/GameForms.h"
 #include "OBSE/GameObjects.h"
@@ -50,10 +51,9 @@ static void ShowError(const char* msg, void* userData)
 	ASSERT(userData != nullptr);
 	auto scriptBuffer = reinterpret_cast<ScriptBuffer*>(userData);
 
-	if (scriptBuffer->bIsPartialScript == 0 && IsCseLoaded())
+	if (scriptBuffer->bIsPartialScript == 0 && HasDiagnosticProvider())
 	{
 		// route all errors throw the editor's ShowCompilerError() function
-		// so that CSE's script editor can intercept and parse them
 		ShowCompilerError(scriptBuffer, "%s", msg);
 	}
 	else
@@ -71,9 +71,8 @@ static bool ShowWarning(const char* msg, void* userData, bool canDisable)
 	ASSERT(userData != nullptr);
 	auto scriptBuffer = reinterpret_cast<ScriptBuffer*>(userData);
 
-	if (scriptBuffer->bIsPartialScript == 0 && IsCseLoaded() && DoesCseSupportCompilerWarnings())
+	if (scriptBuffer->bIsPartialScript == 0 && HasDiagnosticProvider() && SupportsCompilerWarnings())
 	{
-		// route all warnings throw the editor's ShowCompilerError() function (hooked by the CSE)
 		// at this point, the message should have a prefix to denote that it's a warning and have its corresponding message code
 		ShowCompilerError(scriptBuffer, "%s", msg);
 		return false;
@@ -92,19 +91,24 @@ static bool ShowWarning(const char* msg, void* userData, bool canDisable)
 
 #endif
 
-bool IsCseLoaded()
+static UInt32 CompilerDiagnostics()
 {
-	return g_pluginManager.LookupHandleFromName("CSE");
+    if (!NativeMods::HasEspReaders(UInt32(NativeMods::FileQuery::Compiler))) return 0;
+    static UInt32 previousCount = UINT32_MAX, cached = 0;
+    const UInt32 count = g_pluginManager.GetNumPlugins();
+    if (count == previousCount) return cached;
+    UInt32 features = 0;
+    for (UInt32 i = 1; i <= count; ++i) {
+        const auto* plugin = g_pluginManager.GetInfoFromHandle(i);
+        if (plugin && plugin->name)
+            features |= NativeMods::QueryFile(NativeMods::FileQuery::Compiler, plugin->name, nullptr, 0, 0, plugin->version).diagnostics;
+    }
+    previousCount = count;
+    cached = features;
+    return features;
 }
-
-bool DoesCseSupportCompilerWarnings()
-{
-	auto cseVersion = g_pluginManager.GetPluginVersion("CSE");
-
-	// support for suppressible warnings was added in major version 11
-	auto major = (cseVersion >> 24) & 0xFF;
-	return major >= 11;
-}
+bool HasDiagnosticProvider() { return (CompilerDiagnostics() & NativeMods::DiagnosticSupport::Errors) != 0; }
+bool SupportsCompilerWarnings() { return (CompilerDiagnostics() & NativeMods::DiagnosticSupport::Warnings) != 0; }
 
 ErrOutput g_ErrOut(ShowError, ShowWarning);
 
@@ -2226,14 +2230,11 @@ void CompilerMessages::Show(UInt32 messageCode, ScriptBuffer* scriptBuffer, ...)
 
 	if (!messageDisabled)
 	{
-		// if the CSE is not loaded or if the message is an error, use our dispatch machinery as-is
-		if (!msg->IsTreatAsWarning() || !IsCseLoaded() || !DoesCseSupportCompilerWarnings())
+		if (!msg->IsTreatAsWarning() || !HasDiagnosticProvider() || !SupportsCompilerWarnings())
 			g_ErrOut.vShow(*msg, scriptBuffer, args);
 		else if (scriptBuffer->bIsPartialScript == 0)
 		{
-			// warning whilst compiling a regular script with the CSE
 			// prefix the message with the warning flag and the message code
-			// the CSE's script editor will automatically parse it on its end
 			char warningText[0x1000];
 			sprintf_s(warningText, sizeof(warningText), "[WARNING %d] %s", messageCode, msg->fmt.c_str());
 			ErrOutput::Message tempMsg(warningText, true, true);
@@ -2242,8 +2243,6 @@ void CompilerMessages::Show(UInt32 messageCode, ScriptBuffer* scriptBuffer, ...)
 		}
 		else if (scriptBuffer->bIsPartialScript)
 		{
-			// warning whilst compiling a script fragment with the CSE
-			// we need to handle this ourselves as the CSE's script editor is not in-use here
 			ErrOutput::Message tempMsg(msg->fmt.c_str(), false, true);
 			g_ErrOut.vShow(tempMsg, scriptBuffer, args);
 		}

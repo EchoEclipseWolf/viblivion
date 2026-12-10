@@ -304,8 +304,8 @@ void MagicPopupMenu::Show(MagicItem* apTarget, float afX, float afY, float afBot
         {
             EffectItem* peffect = ppoison->m_item;
             peffectTile->Set(Tile::eUser0, peffect->GetEffectString(apTarget, pPlayer->GetMagicEffectivenessModifier(false, 0.0f)));
-            const char* sText = ppoison->m_item->GetEffectSetting()->GetTextureName();
-            sprintf(picon, "%s\\%s", "Icons", sText);
+            const char* sText = ppoison->m_item->GetIconPath();
+            snprintf(picon, sizeof(picon), "%s\\%s", "Icons", sText);
         }
         else
         {
@@ -536,8 +536,8 @@ void MagicPopupMenu::Show(ItemChange* apItem, float afX, float afY, float afBotB
         {
             Tile* peffectTile = pme->pEffects[i];
             EffectItem* peffect = plist->m_item;
-            const char* sText = peffect->GetEffectSetting()->GetTextureName();
-            sprintf(picon, "%s\\%s", "Icons", sText);
+            const char* sText = peffect->GetIconPath();
+            snprintf(picon, sizeof(picon), "%s\\%s", "Icons", sText);
             peffectTile->Set(Tile::eUser1, picon);
             peffectTile->Set(Tile::eUser2, -1.0f);
             BSStringT<char> strtmp;
@@ -606,8 +606,8 @@ void MagicPopupMenu::Show(ItemChange* apItem, float afX, float afY, float afBotB
                 if (iCount >= 8)
                     break;
                 Tile* peffectTile = pme->pEffects[iCount];
-                const char* sText = plist->m_item->GetEffectSetting()->GetTextureName();
-                sprintf(picon, "%s\\%s", "Icons", sText);
+                const char* sText = plist->m_item->GetIconPath();
+                snprintf(picon, sizeof(picon), "%s\\%s", "Icons", sText);
                 peffectTile->Set(Tile::eVisible, 2.0f);
                 peffectTile->Set(Tile::eUser1, picon);
                 AlchemyItem* pItem = apItem->GetPoison();

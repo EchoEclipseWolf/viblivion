@@ -13,7 +13,7 @@
 #include "OBSE/ScriptUtils.h"
 #include "OBSE/Access.h"
 #include "OBSE/FunctionScripts.h"
-#include "OBSE/LuauActorValues.h"
+#include "OBSE/sdk/ActorValueOperations.h"
 #include "OBSE/Serialization.h"
 #include <chrono>
 #include "NativeMods/NativeMods.h"
@@ -190,8 +190,7 @@ static eAVModifier GetAVModifierForString(const char* str)
 		return kAVModifier_Invalid;
 }
 
-#include "OBSE/LuauActorValuesSave.inl"
-#include "OBSE/LuauActorValues.inl"
+#include "OBSE/sdk/ActorValueOperations.inl"
 
 static bool Cmd_GetAVMod_Execute(COMMAND_ARGS)
 {
@@ -210,23 +209,14 @@ static bool Cmd_GetAVMod_Execute(COMMAND_ARGS)
 			eAVModifier mod = GetAVModifierForString(buf);
 			result = GetAVModifier(actor, mod, avCode);
 			if (mod == kAVModifier_Invalid && paramInfo[0].eParamType == kParamType_Integer)
-				LuauActorValues::Execute(actor, LuauActorValues::GetModC, avCode, buf, 0, result);
+				ActorValueOperations::Execute(actor, "read", avCode, buf, 0, result);
 		} else if (paramInfo[0].eParamType == kParamType_Integer) {
-			LuauActorValues::Execute(actor, LuauActorValues::GetModC, avCode, buf, 0, result);
+			ActorValueOperations::Execute(actor, "read", avCode, buf, 0, result);
 		}
 	}
 
 	return true;
 }
-
-#if defined(_WIN64)
-static LegacyAVModifierHandler s_legacyAVModifier;
-
-void SetLegacyAVModifierHandler(LegacyAVModifierHandler handler)
-{
-	s_legacyAVModifier = handler;
-}
-#endif
 
 static bool ModAVMod_Execute(COMMAND_ARGS, bool bSet)
 {
@@ -260,14 +250,10 @@ static bool ModAVMod_Execute(COMMAND_ARGS, bool bSet)
 				// return the new value of the modifier
 				result = GetAVModifier(actor, mod, avCode);
 			} else if (paramInfo[0].eParamType == kParamType_Integer) {
-				LuauActorValues::Execute(actor, bSet ? LuauActorValues::SetC : LuauActorValues::ModC, avCode, buf, amt, result);
+				ActorValueOperations::Execute(actor, bSet ? "set" : "add", avCode, buf, amt, result);
 			}
-#if defined(_WIN64)
-		} else if (!bSet && paramInfo[0].eParamType == kParamType_Integer && s_legacyAVModifier) {
-			return s_legacyAVModifier(thisObj, avCode, buf, amt, result);
-#endif
 		} else if (paramInfo[0].eParamType == kParamType_Integer) {
-			LuauActorValues::Execute(actor, bSet ? LuauActorValues::SetC : LuauActorValues::ModC, avCode, buf, amt, result);
+			ActorValueOperations::Execute(actor, bSet ? "set" : "add", avCode, buf, amt, result);
 		}
 	}
 
@@ -294,7 +280,7 @@ static bool Cmd_GetMaxAV_Execute(COMMAND_ARGS)
 		if (avCode < kActorVal_OblivionMax) {
 			result = actor->GetBaseActorFloatValue((ActorValue::Index)avCode) + GetAVModifier(actor, kAVModifier_Max, avCode);
 		} else if (paramInfo[0].eParamType == kParamType_Integer) {
-			LuauActorValues::Execute(actor, LuauActorValues::MaxC, avCode, "", 0, result);
+			ActorValueOperations::Execute(actor, "maximum", avCode, "", 0, result);
 		}
 	}
 

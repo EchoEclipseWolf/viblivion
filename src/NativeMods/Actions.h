@@ -1,13 +1,14 @@
 #pragma once
+#include <vector>
 #include "../../sdk/native/include/viblivion_actions.h"
 
 namespace NativeMods {
 #if defined(TES4_PTR64)
 bool HasActions(unsigned first, unsigned last);
-void RunAction(const VibAction& event, VibActionResult& result);
+bool RunAction(const VibAction& event, VibActionResult& result, std::vector<VibEffectEdit>* changes = nullptr);
 #else
 inline bool HasActions(unsigned, unsigned) { return false; }
-inline void RunAction(const VibAction&, VibActionResult&) {}
+inline bool RunAction(const VibAction&, VibActionResult&, std::vector<VibEffectEdit>* = nullptr) { return true; }
 #endif
 
 struct Action {
@@ -23,10 +24,10 @@ struct Action {
         if (interested) RunAction(event, result);
         return !result.cancel;
     }
-    bool on() {
+    bool on(std::vector<VibEffectEdit>* changes = nullptr) {
         if (interested) {
             ++event.hook;
-            RunAction(event, result);
+            RunAction(event, result, changes);
         }
         return !result.cancel;
     }

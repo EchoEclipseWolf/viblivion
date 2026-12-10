@@ -366,8 +366,7 @@ static bool Cmd_MessageEX_Execute(COMMAND_ARGS)
 {
 	result = 0;
 	char buffer[kMaxMessageLength];
-	// updated 0021: kyoma's MenuQue plugin causes UI messages to take duration into account
-	// so we accept a duration now
+	// Preserve the duration parameter for UI message handlers.
 	float duration = 2.0;
 	if (ExtractFormatStringArgs(0, buffer, paramInfo, arg1, opcodeOffset, scriptObj, eventList, kCommandInfo_MessageEX.numParams, &duration))
 	{

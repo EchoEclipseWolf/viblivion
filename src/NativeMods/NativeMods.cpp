@@ -58,6 +58,8 @@ void FinishLoad(bool success)
 
 #if defined(TES4_PTR64)
 #include "Luau/Runtime.h"
+#include "ScriptCommands.h"
+#include "EspRecords.h"
 #include "Luau/Framework.h"
 #include "Records.h"
 #include "ActorQueries.h"
@@ -73,6 +75,7 @@ void FinishLoad(bool success)
 #include <deque>
 #include <mutex>
 #include <charconv>
+#include <sstream>
 #include <chrono>
 #include <cstring>
 #include <algorithm>
@@ -189,6 +192,11 @@ struct Package {
     ModPage page;
     std::map<ServiceKey, FrameworkMethods> methods;
     std::map<unsigned, ActionSubscription> actions;
+    CommandPlugin scriptPlugin;
+    std::string readerModule;
+    std::set<uint32_t> readerTypes;
+    std::set<std::pair<uint32_t, uint32_t>> conditions;
+    std::shared_ptr<std::atomic<bool>> readerActive;
     fs::path directory;
     std::string id;
     Version version;
@@ -198,6 +206,8 @@ struct Package {
     std::unique_ptr<NativeLibrary> library;
     bool modifierOnly = false, assetsOnly = false, suspendCallbacks = false, enabled = true;
     bool unloadOnDisable = false;
+    // These packages participate in form loading or publish opcodes retained by compiled scripts.
+    bool startupBindings() const { return !readerModule.empty() || !scriptPlugin.name.empty(); }
     bool liveToggle() const { return assetsOnly || modifierOnly || suspendCallbacks; }
     bool running() const { return state == State::Active && (enabled || !liveToggle()); }
     std::map<std::string, std::string> assets;
@@ -535,6 +545,8 @@ bool version(const std::string& text, Version& out)
     return dot != std::string::npos && number(text.substr(0, dot), out.major) && number(text.substr(dot + 1), out.minor);
 }
 
+#include "ScriptCommandManifest.inl"
+
 bool readManifest(Package& p, std::string& error)
 {
     std::ifstream file(p.directory / "mod.ini", std::ios::binary);
@@ -550,6 +562,44 @@ bool readManifest(Package& p, std::string& error)
         if (split != std::string::npos) {
             const auto key = trim(line.substr(0, split));
             const auto value = trim(line.substr(split + 1));
+            if (key == "esp_reader" && p.readerModule.empty()) {
+                std::istringstream words(value);
+                std::string tag;
+                if (!(words >> p.readerModule) || !validId(p.readerModule) || p.readerModule.find('.') != std::string::npos) {
+                    error = "invalid ESP reader module"; return false;
+                }
+                while (words >> tag) {
+                    static const std::map<std::string, FileQuery> queries = {
+                        {"@condition", FileQuery::Condition}, {"@asset", FileQuery::Asset},
+                        {"@model", FileQuery::Model}, {"@alias", FileQuery::Alias}, {"@compiler", FileQuery::Compiler}
+                    };
+                    if (auto q = queries.find(tag); q != queries.end()) {
+                        p.readerTypes.insert(uint32_t(q->second));
+                        continue;
+                    }
+                    auto colon = tag.find(':');
+                    if (colon != std::string::npos && p.readerTypes.count(uint32_t(FileQuery::Condition))) {
+                        uint32_t fn = 0, arg = 0;
+                        if (!commandNumber(tag.substr(0,colon),fn) || !commandNumber(tag.substr(colon+1),arg) || arg > 1) {
+                            error = "invalid condition filter"; return false;
+                        }
+                        p.conditions.emplace(fn, arg);
+                        continue;
+                    }
+                    if (tag == "GRUP" || tag == "TES4" || tag.size() != 4 || tag.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") != std::string::npos) {
+                        error = "expected a four-byte ESP record type"; return false;
+                    }
+                    uint32_t type;
+                    std::memcpy(&type,tag.data(),4);
+                    p.readerTypes.insert(type);
+                }
+                if (p.readerTypes.empty()) { error = "ESP reader needs record types"; return false; }
+                continue;
+            }
+            if (key == "obse_plugin" && readCommandPlugin(p.scriptPlugin, value)) continue;
+            if (key == "obse_hook" && readCommandHook(p.scriptPlugin, value)) continue;
+            if (key == "obse_preserve" && value == "true" && !p.scriptPlugin.preserve) { p.scriptPlugin.preserve = true; continue; }
+            if (key == "obse_command" && readCommand(p.scriptPlugin, value)) continue;
             if (key == "name" && p.name.empty() && !value.empty() && value.size() <= 96) {
                 p.name = value;
                 continue;
@@ -611,6 +661,16 @@ bool readManifest(Package& p, std::string& error)
         return false;
     }
     if (file.bad() || p.id.empty() || !hasVersion) { error = "mod.ini needs a readable id and version"; return false; }
+    if ((!p.scriptPlugin.name.empty() || !p.scriptPlugin.commands.empty() || !p.scriptPlugin.hooks.empty() || p.scriptPlugin.preserve) &&
+        (p.runtimeImport.first != "viblivion.luau" || p.scriptPlugin.name.empty() || p.scriptPlugin.commands.empty() || p.liveToggle())) {
+        error = "OBSE commands require a startup Luau package with obse_plugin and obse_command entries";
+        return false;
+    }
+    if (!p.readerModule.empty() && (p.runtimeImport.first != "viblivion.luau" || p.liveToggle())) {
+        error = "ESP readers require a startup Luau package";
+        return false;
+    }
+    p.scriptPlugin.package = p.id;
     if (p.unloadOnDisable && p.runtimeImport.first != "viblivion.luau") {
         error = "suspend=unload requires the Luau runtime"; return false;
     }
@@ -930,6 +990,7 @@ void reject(Package& p, const std::string& reason)
     p.instance.reset();
     p.options.clear();
     p.settings.clear();
+    if (p.readerActive) p.readerActive->store(false);
     p.state = State::Rejected;
     p.services.clear();
     report(p.id, reason);
@@ -1054,6 +1115,7 @@ std::vector<Package*> frameworkGroup(const Package& root)
 
 bool canReload(const Package& p)
 {
+    if (p.startupBindings()) return false;
     if (p.managed) return !frameworkGroup(p).empty();
     return p.state == State::Active && (p.assetsOnly || p.modifierOnly || p.runtimeImport.first == "viblivion.luau");
 }
@@ -1321,7 +1383,7 @@ void activateDependencies(Package& p)
     }
 }
 
-void resolve(std::set<std::string>* retryDependencies = nullptr)
+void resolve(std::set<std::string>* retryDependencies = nullptr, bool prepareOnly = false)
 {
     std::vector<Package*> waiting;
     if (retryDependencies)
@@ -1346,7 +1408,7 @@ void resolve(std::set<std::string>* retryDependencies = nullptr)
     if (retryDependencies)
         for (auto* p : waiting)
             if (p->state == State::Rejected) retryDependencies->insert(p->id);
-    for (auto& entry : packages) activateDependencies(entry.second);
+    if (!prepareOnly) for (auto& entry : packages) activateDependencies(entry.second);
 }
 
 unsigned menuTargets(const Package& p)
@@ -1409,6 +1471,10 @@ std::string applyDownloads(const std::map<std::string, fs::path>& downloads, uns
         if (!readManifest(p, error) || p.id != id) {
             note(id, error.empty() ? "Installed package ID mismatch" : error);
             if (downloads.count(id)) failedReplacements.insert(id);
+            continue;
+        }
+        if (p.startupBindings()) {
+            note(id, "Installed. Restart to register commands and ESP readers.");
             continue;
         }
         auto it = packages.find(id);
@@ -1535,9 +1601,37 @@ const FrameworkMethods* ImportedMethods(void* context, const char* service, uint
     return it == methods.end() ? nullptr : &it->second;
 }
 
-void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors scan, ScanWorld worldScan, IsEnemy enemy, const DisplayHooks* hooks, const RecordHooks* records)
+#include "EspReaderHost.inl"
+
+static bool startupDeferred = false;
+static void finishStartup()
 {
-    if (writeLog) return;
+    mainThread = std::this_thread::get_id();
+    for (auto& entry : packages) activateDependencies(entry.second);
+    for (auto& entry : packages)
+        if (entry.second.state == State::Active) scanAssets(entry.second);
+    publishAssets({});
+    updateScales();
+    // Release script instances while their subject and provider contexts are still alive.
+    std::atexit([] {
+        hasListeners.store(false, std::memory_order_release);
+        for (auto it = activationOrder.rbegin(); it != activationOrder.rend(); ++it) {
+            auto& p = **it;
+            p.instance.reset();
+            if (p.library && p.callbacks.on_unload) p.callbacks.on_unload();
+            p.library.reset();
+        }
+    });
+    hasListeners.store(!listeners.empty(), std::memory_order_release);
+    updateFrameListeners();
+}
+
+void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors scan, ScanWorld worldScan, IsEnemy enemy, const DisplayHooks* hooks, const RecordHooks* records, bool beforeRecords)
+{
+    if (writeLog) {
+        if (startupDeferred && !beforeRecords) { startupDeferred = false; finishStartup(); }
+        return;
+    }
     writeLog = log;
     display = hooks;
     auto provide = [](const char* id, const auto& table, unsigned minor = 0) {
@@ -1597,8 +1691,8 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     provide(VIB_SETTINGS_SERVICE_ID, settings, 2);
     static const VibActionsService actions{subscribeAction};
     const ServiceKey actionsKey{VIB_ACTIONS_SERVICE_ID, 1};
-    engine.exports.emplace(actionsKey, 1);
-    engine.services.emplace(actionsKey, Service{1, &actions, sizeof(actions)});
+    engine.exports.emplace(actionsKey, 3);
+    engine.services.emplace(actionsKey, Service{3, &actions, sizeof(actions)});
     static const VibGameplayService gameplay{addScale};
     const ServiceKey gameplayKey{VIB_GAMEPLAY_SERVICE_ID, 1};
     engine.exports.emplace(gameplayKey, 0);
@@ -1679,23 +1773,10 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         auto& p = entry.second;
         if (p.state == State::Waiting && !p.enabled && !p.liveToggle()) p.state = State::Disabled;
     }
-    resolve();
-    for (auto& entry : packages)
-        if (entry.second.state == State::Active) scanAssets(entry.second);
-    publishAssets({});
-    updateScales();
-    // Release script instances while their subject and provider contexts are still alive.
-    std::atexit([] {
-        hasListeners.store(false, std::memory_order_release);
-        for (auto it = activationOrder.rbegin(); it != activationOrder.rend(); ++it) {
-            auto& p = **it;
-            p.instance.reset();
-            if (p.library && p.callbacks.on_unload) p.callbacks.on_unload();
-            p.library.reset();
-        }
-    });
-    hasListeners.store(!listeners.empty(), std::memory_order_release);
-    updateFrameListeners();
+    resolve(nullptr, true);
+    prepareEspReaders();
+    if (beforeRecords) startupDeferred = true;
+    else finishStartup();
 }
 
 std::string AssetKey(const char* logicalPath)
@@ -1925,7 +2006,8 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
             }
             p.enabled = row.enabled;
             prefs["enabled"] = p.enabled;
-            report(p.id, p.enabled ? "enabled by user" : "disabled by user");
+            if (!p.liveToggle()) report(p.id, p.enabled ? "enabled for next startup" : "disabled for next startup");
+            else report(p.id, p.enabled ? "enabled by user" : "disabled by user");
             dirty = true;
         }
         for (const auto& m : row.options) {
@@ -2008,12 +2090,39 @@ bool HasActions(unsigned first, unsigned last)
     return (actionMask.load(std::memory_order_acquire) & bits) && std::this_thread::get_id() == mainThread;
 }
 
-void RunAction(const VibAction& event, VibActionResult& result)
+static bool validMagicValue(unsigned property, int64_t value)
 {
-    if (event.hook >= VIB_ACTION_HOOK_COUNT || !HasActions(event.hook, event.hook)) return;
+    switch (property) {
+    case VIB_MAGIC_BENEFICIAL: return value == 0 || value == 1;
+    case VIB_MAGIC_FACTORY: return value >= VIB_FACTORY_BOUND && value <= int64_t(UINT32_MAX);
+    case VIB_MAGIC_MODIFIER_PART: return value >= VIB_PART_DEFAULT && value <= VIB_PART_BASE;
+    case VIB_MAGIC_LIMIT: return (value >= INT32_MIN && value <= INT32_MAX) || value == int64_t(UINT32_MAX);
+    default: return value >= 0 && value <= int64_t(UINT32_MAX);
+    }
+}
+
+static bool validEffectEdits(const VibMagicEffectContext* context, const VibActionResult& edit)
+{
+    if (!edit.edit_count) return true;
+    if (!context || !edit.edits) return false;
+    uint32_t count = 0;
+    context->active_effects(context->context, &count);
+    if (edit.edit_count > count) return false;
+    for (unsigned i = 0; i < edit.edit_count; ++i) {
+        const auto& change = edit.edits[i];
+        if (!change.handle || change.handle > count || change.kind > VIB_SET_EFFECT_MAGNITUDE ||
+            !(change.value >= 0 && change.value <= 2147483647.0)) return false;
+    }
+    return true;
+}
+
+bool RunAction(const VibAction& event, VibActionResult& result, std::vector<VibEffectEdit>* changes)
+{
+    if (event.hook >= VIB_ACTION_HOOK_COUNT || !HasActions(event.hook, event.hook)) return true;
     static thread_local unsigned active = 0;
     const unsigned bit = 1u << event.hook;
-    if (active & bit) return;
+    if (active & bit) return false;
+    bool success = true;
     active |= bit;
     const bool outer = inEvent;
     inEvent = true;
@@ -2030,14 +2139,29 @@ void RunAction(const VibAction& event, VibActionResult& result)
         bool accepted = false;
         try { accepted = it->second.call(it->second.user, &event, &edit) != 0; }
         catch (...) { /* Discard partial edits from an unwinding native callback. */ }
-        if (!accepted || (effect && !(edit.duration >= 0 && edit.duration <= 2147483647.0)) ||
+        if (!accepted || (event.magic_query && !validMagicValue(event.magic_query->property, edit.effect_value)) ||
+            (changes && !validEffectEdits(event.magic, edit)) || (effect && !(edit.duration >= 0 && edit.duration <= 2147483647.0)) ||
             !std::isfinite(edit.amount) || !std::isfinite(edit.health) ||
             edit.amount < 0 || edit.amount > 2147483647.0 || edit.health < 0 || edit.health > 2147483647.0) {
+            success = false;
+            if (event.magic_query) {
+                report(p->id, "skipped a failed magic query");
+                continue;
+            }
             report(p->id, "disabled a failed gameplay callback");
             p->actions.erase(it);
             continue;
         }
+        if (event.magic_query) {
+            result.effect_value = edit.effect_value;
+            continue;
+        }
         if (observation) continue;
+        if (changes) {
+            if (edit.handled) result.handled = 1;
+            if (edit.edit_count)
+                changes->insert(changes->end(), edit.edits, edit.edits + edit.edit_count);
+        }
         if (effect) result.duration = edit.duration;
         if (calculation || effect || event.hook <= VIB_ON_DAMAGE ||
             event.hook == VIB_BEFORE_CONSUME || event.hook == VIB_ON_CONSUME) result.amount = edit.amount;
@@ -2049,6 +2173,7 @@ void RunAction(const VibAction& event, VibActionResult& result)
     }
     inEvent = outer;
     active &= ~bit;
+    return success;
 }
 
 void PollShortcuts()
@@ -2164,12 +2289,33 @@ static Package* scriptCommandPackage(const char* id)
     const auto it = packages.find(id);
     if (it == packages.end()) return nullptr;
     auto& p = it->second;
-    return p.running() && p.runtime == LuauRuntime() && p.instance && LuauHasScriptCommand(p.instance.get()) ? &p : nullptr;
+    return p.running() && p.runtime == LuauRuntime() && p.instance ? &p : nullptr;
 }
 
-bool HasScriptCommands(const char* packageId) { return scriptCommandPackage(packageId) != nullptr; }
+std::vector<CommandPlugin> DeclaredCommandPlugins()
+{
+    std::vector<CommandPlugin> result;
+    for (const auto* p : activationOrder) {
+        const auto& commands = p->scriptPlugin.commands;
+        if (commands.empty() || !scriptCommandPackage(p->id.c_str())) continue;
+        if (!LuauHasScriptCommand(p->instance.get()) && std::any_of(commands.begin(), commands.end(),
+            [](const DeclaredCommand& c) { return c.forward.empty(); })) {
+            report(p->id, "OBSE command declaration requires onScriptCommand");
+            continue;
+        }
+        result.push_back(p->scriptPlugin);
+    }
+    return result;
+}
+
+bool IsCommandProviderActive(const char* packageId) { return scriptCommandPackage(packageId) != nullptr; }
 
 bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCommandField* fields, size_t count, double& result)
+{
+    return InvokeScriptCommand(packageId, opcode, fields, count, result, nullptr, nullptr);
+}
+
+bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCommandField* fields, size_t count, double& result, CommandReply* reply, const std::vector<ScriptCommandField>* record)
 {
     auto* p = scriptCommandPackage(packageId);
     if (!p) return false;
@@ -2179,7 +2325,7 @@ bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCom
         EventScope() { inEvent = true; }
         ~EventScope() { inEvent = previous; }
     } eventScope;
-    return LuauScriptCommand(p->instance.get(), opcode, fields, count, saveGeneration, result);
+    return LuauScriptCommand(p->instance.get(), opcode, fields, count, saveGeneration, result, reply, record);
 }
 
 void Dispatch(const VibEvent& event)

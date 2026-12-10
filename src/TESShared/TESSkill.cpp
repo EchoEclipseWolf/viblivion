@@ -3,7 +3,7 @@
 #include <malloc.h>
 #ifdef TES4_OBSE
 #include "OBSE/PortableSkills.h"
-#include "TESShared/TESObjectMISC.h"
+#include "OBSE/sdk/EspRecordScope.h"
 #endif
 #include "Oblivion/Interface/Tile.h"
 #include <string.h>
@@ -128,14 +128,10 @@ bool TESSkill::Load(TESFile* apFile)
             break;
     }
 #ifdef TES4_OBSE
-    // MenuQue's extended SKIL encodes a MISC token FormID in DATA.eIndex.
-    UInt32 tokenId = UInt32(data.eIndex);
-    if (tokenId >= 0x800 && tokenId != 0xffffffff) {
-        TESForm::AddCompileIndex(tokenId, apFile);
-        data.eIndex = ActorValue::Index(PortableSkills::Bind(this, tokenId));
-    } else {
-        PortableSkills::Forget(this);
-    }
+    const auto* edits = EspRecordScope::Current(apFile);
+    if (edits && edits->skill.first) {
+        data.eIndex = ActorValue::Index(PortableSkills::Bind(this, *edits));
+    } else PortableSkills::Forget(this);
 #endif
     return true;
 }
@@ -193,7 +189,7 @@ TESSkill::TESSkill()
 const char* TESSkill::GetSkillName()
 {
 #ifdef TES4_OBSE
-    if (auto* token = PortableSkills::Token(this)) return TESFullName::GetFullName(token);
+    if (auto* name = PortableSkills::Name(this)) return name;
 #endif
     return GSSkillNames::GetSkillName((ActorValue::Index)data.eIndex);
 }

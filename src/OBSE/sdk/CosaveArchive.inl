@@ -1,7 +1,7 @@
 // Historical DLL records and the Luau package's native-mod record have different
 // formats. Keep the former intact when a user resumes a legacy save with Luau.
-namespace LuauActorValues {
-namespace {
+namespace Serialization { extern PluginHandle s_currentPlugin; }
+namespace CosaveArchive {
 struct LegacyBlock {
     std::vector<char> bytes;
     std::FILE* file = nullptr;
@@ -27,7 +27,7 @@ struct LegacyBlock {
             // another instance's archive.
             for (int i = 0; !file && savePath && i < 16; ++i) {
                 auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
-                std::string candidate = std::string(savePath) + ".aav-" + std::to_string(unique) + "-" + std::to_string(i) + ".tmp";
+                std::string candidate = std::string(savePath) + ".cosave-" + std::to_string(unique) + "-" + std::to_string(i) + ".tmp";
                 file = std::fopen(candidate.c_str(), "w+bx");
                 if (file) path = std::move(candidate);
             }
@@ -46,37 +46,56 @@ struct LegacyBlock {
     }
 };
 
-std::unique_ptr<LegacyBlock> currentLegacy, pendingLegacy;
-PluginHandle legacyHandle = kPluginHandle_Invalid;
+struct Archive {
+    std::unique_ptr<LegacyBlock> current, pending;
+    bool failed = false, pendingFailed = false;
+};
+std::map<PluginHandle, Archive> archives;
 
 void LoadLegacy(void* path) {
+    auto& archive = archives.at(Serialization::s_currentPlugin);
+    auto& pendingLegacy = archive.pending;
+    archive.pendingFailed = true;
     pendingLegacy.reset();
     UInt32 header[3];
     auto pending = std::make_unique<LegacyBlock>();
     char buffer[32 * 1024];
     while (Serialization::GetNextRecordInfo(&header[0], &header[1], &header[2])) {
         if (!pending->Append(header, sizeof(header), static_cast<const char*>(path))) {
-            _ERROR("AAV could not archive a legacy co-save record");
+            _ERROR("Could not archive a legacy co-save record");
             return;
         }
         for (UInt32 left = header[2]; left;) {
             UInt32 count = (std::min)(left, static_cast<UInt32>(sizeof(buffer)));
             if (Serialization::ReadRecordData(buffer, count) != count ||
                 !pending->Append(buffer, count, static_cast<const char*>(path))) {
-                _ERROR("AAV could not read or retain legacy co-save data");
+                _ERROR("Could not read or retain legacy co-save data");
                 return;
             }
             left -= count;
         }
         ++pending->records;
     }
+    if (pending->file && std::fflush(pending->file)) {
+        _ERROR("Could not flush retained co-save data");
+        return;
+    }
     if (pending->records) pendingLegacy = std::move(pending);
+    archive.pendingFailed = false;
 }
 
 void SaveLegacy(void*) {
+    auto& archive = archives.at(Serialization::s_currentPlugin);
+    if (archive.failed) {
+        _ERROR("Cannot safely save after a co-save archive failure");
+        Serialization::AbortSave();
+        return;
+    }
+    auto& currentLegacy = archive.current;
     if (!currentLegacy) return;
     if (currentLegacy->file && std::fseek(currentLegacy->file, 0, SEEK_SET)) {
-        _ERROR("AAV could not rewind retained legacy co-save data");
+        Serialization::AbortSave();
+        _ERROR("Could not rewind retained legacy co-save data");
         return;
     }
     size_t pos = 0;
@@ -84,13 +103,15 @@ void SaveLegacy(void*) {
     for (UInt32 i = 0; i < currentLegacy->records; ++i) {
         UInt32 header[3];
         if (!currentLegacy->Read(header, sizeof(header), pos) || !Serialization::OpenRecord(header[0], header[1])) {
-            _ERROR("AAV could not write the retained legacy co-save header");
+            Serialization::AbortSave();
+            _ERROR("Could not write the retained legacy co-save header");
             return;
         }
         for (UInt32 left = header[2]; left;) {
             UInt32 count = (std::min)(left, static_cast<UInt32>(sizeof(buffer)));
             if (!currentLegacy->Read(buffer, count, pos) || !Serialization::WriteRecordData(buffer, count)) {
-                _ERROR("AAV could not write the retained legacy co-save record");
+                Serialization::AbortSave();
+                _ERROR("Could not write the retained legacy co-save record");
                 return;
             }
             left -= count;
@@ -98,26 +119,26 @@ void SaveLegacy(void*) {
     }
 }
 
-void RegisterLegacy(PluginHandle handle) {
-    legacyHandle = handle;
+void Register(PluginHandle handle) {
+    archives.try_emplace(handle);
     Serialization::SetLoadCallback(handle, LoadLegacy);
     Serialization::SetSaveCallback(handle, SaveLegacy);
 }
-
-void UnregisterLegacy() {
-    if (legacyHandle != kPluginHandle_Invalid) {
-        Serialization::SetLoadCallback(legacyHandle, nullptr);
-        Serialization::SetSaveCallback(legacyHandle, nullptr);
-        legacyHandle = kPluginHandle_Invalid;
+void Reset() {
+    for (auto& entry : archives) {
+        Serialization::SetLoadCallback(entry.first, nullptr);
+        Serialization::SetSaveCallback(entry.first, nullptr);
     }
-    pendingLegacy.reset();
-    currentLegacy.reset();
+    archives.clear();
 }
-}
-
-void BeginLoad() { pendingLegacy.reset(); }
-void FinishLoad(bool success) {
-    if (success) currentLegacy = std::move(pendingLegacy);
-    pendingLegacy.reset();
+void Notify(OperationEvent event) {
+    for (auto& [handle, archive] : archives) {
+        if (event == OperationEvent::LoadSucceeded) {
+            archive.current = std::move(archive.pending);
+            archive.failed = archive.pendingFailed;
+        }
+        if (event == OperationEvent::BeginLoad) archive.pendingFailed = false;
+        if (event == OperationEvent::BeginLoad || event == OperationEvent::LoadFailed) archive.pending.reset();
+    }
 }
 }

@@ -830,8 +830,8 @@ void EnchantmentMenu::UpdateAddedEffects()
                 pnew->Set(Tile::eID, i + 0xBB8);
                 pnew->Set(Tile::eUser2, peffect->GetEffectString(pEnchantment, 1.0f));
                 pnew->SetName(peffect->GetEffectName());
-                const char* pIcon = peffect->GetEffectSetting()->GetTextureName();
-                sprintf(tempString, "%s\\%s", "Icons", pIcon);
+                const char* pIcon = peffect->GetIconPath();
+                snprintf(tempString, sizeof(tempString), "%s\\%s", "Icons", pIcon);
                 pnew->Set(Tile::eUser1, tempString);
                 pnew->Set(Tile::eUser4, peffect->GetEffectID());
                 pnew->Set(Tile::eUser6, 11.0f);

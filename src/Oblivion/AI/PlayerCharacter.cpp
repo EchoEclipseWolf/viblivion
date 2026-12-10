@@ -3408,12 +3408,12 @@ void PlayerCharacter::SetSelectedSpell(MagicItem* apSelectedSpell)
     pSelectedSpell = apSelectedSpell;
     char picon[MAX_PATH];
     if (pSelectedSpell)
-        sprintf(picon, "%s\\%s", "Icons", pSelectedSpell->GetCostliestEffect((MagicSystem::Range)3, false)->GetEffectSetting()->GetTextureName());
+        snprintf(picon, sizeof(picon), "%s\\%s", "Icons", pSelectedSpell->GetCostliestEffect((MagicSystem::Range)3, false)->GetIconPath());
     else if (MagicSystem::GetDefaultPlayerSpell())
-        sprintf(picon, "%s\\%s", "Icons",
-            MagicSystem::GetDefaultPlayerSpell()->GetCostliestEffect((MagicSystem::Range)3, false)->GetEffectSetting()->GetTextureName());
+        snprintf(picon, sizeof(picon), "%s\\%s", "Icons",
+            MagicSystem::GetDefaultPlayerSpell()->GetCostliestEffect((MagicSystem::Range)3, false)->GetIconPath());
     else
-        sprintf(picon, "%s\\icon_hud_default_magic.dds", "Icons");
+        snprintf(picon, sizeof(picon), "%s\\icon_hud_default_magic.dds", "Icons");
     Interface::SetHUDMagicIcon(picon);
     if (pSelectedSpell)
         pSelectedSpell->Preload(0);

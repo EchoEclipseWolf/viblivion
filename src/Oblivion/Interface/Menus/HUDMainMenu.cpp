@@ -1011,9 +1011,9 @@ void HUDMainMenu::UpdateActiveEffectIconList(ActiveEffect* apEffect, bool abDele
         HUDEffectIcon* pNewIcon = new HUDEffectIcon;
         pNewIcon->pFXList = new BSSimpleList<ActiveEffect*>;
         pNewIcon->pTile = RenderTemplate(pActiveFXIcons, "icon_template", 0);
-        const char* pcIcon = apEffect->GetEffectItem()->GetEffectSetting()->TESIcon::GetTextureName();
+        const char* pcIcon = apEffect->GetEffectItem()->GetIconPath();
         char picon[260];
-        sprintf(picon, "%s\\%s", "Icons", pcIcon);
+        snprintf(picon, sizeof(picon), "%s\\%s", "Icons", pcIcon);
         pNewIcon->pTile->Set(Tile::eFilename, picon);
         pNewIcon->pTile->Set(Tile::eUser0, (float)uiIndex);
         uiIndex = activeFX.Add(pNewIcon);

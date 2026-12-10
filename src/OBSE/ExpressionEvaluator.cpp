@@ -259,6 +259,7 @@ ExpressionEvaluator::~ExpressionEvaluator()
 bool ExpressionEvaluator::ExtractArgs()
 {
 	UInt32 numArgs = ReadByte();
+	if (numArgs > kMaxArgs) return false;
 	UInt32 curArg = 0;
 
 	while (curArg < numArgs)
@@ -287,15 +288,15 @@ struct VaListCopy
 	~VaListCopy() { va_end(list); }
 };
 
-bool ExpressionEvaluator::ExtractDefaultArgs(va_list varArgsIn, bool bConvertTESForms)
+bool ExpressionEvaluator::ExtractDefaultArgs(va_list varArgsIn, bool bConvertTESForms, int expected, size_t textCapacity)
 {
 	VaListCopy kArgs(varArgsIn);
 	va_list& varArgs = kArgs.list;
-	if (ExtractArgs()) {
+	if (ExtractArgs() && (expected < 0 || NumArgs() == expected || (NumArgs() < expected && m_params[NumArgs()].bOptional))) {
 		for (UInt32 i = 0; i < NumArgs(); i++) {
 			ScriptToken* arg = Arg(i);
 			const ParamInfo* info = &m_params[i];
-			if (!ConvertDefaultArg(arg, info, bConvertTESForms, varArgs)) {
+			if (!ConvertDefaultArg(arg, info, bConvertTESForms, varArgs, textCapacity)) {
 				return false;
 			}
 		}
@@ -315,7 +316,7 @@ bool ExpressionEvaluator::ExtractFormatStringArgs(va_list varArgsIn, UInt32 fmtS
 	va_list& varArgs = kArgs.list;
 	// first simply evaluate all arguments, whether intended for fmt string or cmd args
 	if (ExtractArgs()) {
-		if (NumArgs() < fmtStringPos) {
+		if (NumArgs() <= fmtStringPos) {
 			// uh-oh.
 			return false;
 		}
@@ -339,9 +340,12 @@ bool ExpressionEvaluator::ExtractFormatStringArgs(va_list varArgsIn, UInt32 fmtS
 			// convert and store any remaining cmd args
 			UInt32 trailingArgsOffset = fmtArgs.GetCurArgIndex();
 			if (trailingArgsOffset < NumArgs()) {
+				const UInt32 firstParam = fmtStringPos + SIZEOF_FMT_STRING_PARAMS;
+				if (firstParam > maxParams || NumArgs() - trailingArgsOffset > maxParams - firstParam)
+					return false;
 				for (UInt32 i = trailingArgsOffset; i < NumArgs(); i++) {
 					// adjust index into params to account for 20 'variable' args to format string.
-					if (!ConvertDefaultArg(Arg(i), &m_params[fmtStringPos + SIZEOF_FMT_STRING_PARAMS + (i - trailingArgsOffset)], false, varArgs)) {
+					if (!ConvertDefaultArg(Arg(i), &m_params[firstParam + (i - trailingArgsOffset)], false, varArgs)) {
 						return false;
 					}
 				}
@@ -355,7 +359,7 @@ bool ExpressionEvaluator::ExtractFormatStringArgs(va_list varArgsIn, UInt32 fmtS
 	return false;
 }
 
-bool ExpressionEvaluator::ConvertDefaultArg(ScriptToken* arg, const ParamInfo* info, bool bConvertTESForms, va_list& varArgs)
+bool ExpressionEvaluator::ConvertDefaultArg(ScriptToken* arg, const ParamInfo* info, bool bConvertTESForms, va_list& varArgs, size_t textCapacity)
 {
 	// hooray humongous switch statements
 	switch (info->eParamType)
@@ -399,6 +403,7 @@ bool ExpressionEvaluator::ConvertDefaultArg(ScriptToken* arg, const ParamInfo* i
 	{
 		const char* str = arg->GetString();
 		if (str) {
+			if (textCapacity != SIZE_MAX && strlen(str) >= textCapacity) return false;
 			char* out = va_arg(varArgs, char*);
 #pragma warning(push)
 #pragma warning(disable: 4996)

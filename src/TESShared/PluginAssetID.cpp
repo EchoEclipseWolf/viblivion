@@ -1,3 +1,4 @@
+#include "NativeMods/EspRecords.h"
 #include "TESShared/PluginAssetID.h"
 #include "Port/Platform.h"
 #include "TESShared/TerrainLODFallback.h"
@@ -43,8 +44,8 @@ namespace
     struct Assets
     {
         uint32_t primary = PluginFormID::Invalid;
-        uint32_t mergedSlot = PluginFormID::Invalid;
-        uint32_t mergedBakedSlot = PluginFormID::Invalid;
+        struct ModelSource { uint32_t slot; std::string filename; };
+        std::map<uint32_t, ModelSource> modelSources;
         std::map<Cell, std::vector<Placement>> cells;
         std::array<std::map<TerrainKey, std::set<uint32_t>>, 3> tiles;
         std::map<uint32_t, std::vector<uint32_t>> worldsPerLocal;
@@ -325,35 +326,30 @@ namespace
         return it == index.cells.end() ? empty : it->second;
     }
 
-    // slowLODGen records the original two-digit mod index in the TES4 description.
-    uint32_t mergedBakedSlot(const TESFile& plugin)
-    {
-        const char marker[] = "load order position ";
-        const char* slot = strstr(plugin.GetDescription(), marker);
-        if (!slot)
-            return PluginFormID::Invalid;
-        slot += sizeof(marker) - 1;
-        if (strspn(slot, "0123456789ABCDEFabcdef") != 2 || slot[2] != ' ')
-            return PluginFormID::Invalid;
-        const auto value = static_cast<uint32_t>(strtoul(slot, nullptr, 16));
-        return value && value < 0xff ? value : PluginFormID::Invalid;
-    }
-
     TESObjectSTAT* mergedCellModel(const Assets& index, uint32_t id, const DISTANT_LOD_DATA& cell)
     {
-        if ((id >> 24) != index.mergedBakedSlot || !cell.pWorld)
+        auto source = index.modelSources.find(id >> 24);
+        if (source == index.modelSources.end() || !cell.pWorld)
             return nullptr;
-        const auto form = PluginFormID::Find(index.mergedSlot, id & PluginFormID::LocalMask);
+        const auto form = PluginFormID::Find(source->second.slot, id & PluginFormID::LocalMask);
         auto* object = dynamic_cast<TESObjectSTAT*>(TESForm::GetFormByNumericID(form));
         if (!object || object->GetDeleted())
             return nullptr;
-        // The queued .lod is named for the LOD world, including in child worldspaces.
+        return object;
+    }
+
+    bool acceptsPlacement(const Assets& index, uint32_t id, const DISTANT_LOD_DATA& cell,
+                          TESObjectSTAT* object, const NiPoint3& pos, const NiPoint3& rot, float scale, uint32_t count)
+    {
         auto* parent = cell.pWorld->GetParent();
         auto* world = parent ? parent : cell.pWorld;
-        char model[MAX_PATH];
-        const int length = snprintf(model, sizeof(model), "MergedLOD\\%s_%d_%d.nif",
-                                    world->GetFormEditorID(), cell.iX, cell.iY);
-        return length > 0 && size_t(length) < sizeof(model) && !_stricmp(model, object->GetModel()) ? object : nullptr;
+        const char* name = world->GetFormEditorID();
+        const char* path = object->GetModel();
+        if (!name || !path) return false;
+        NativeMods::ModelPlacement row{name, path, cell.iX, cell.iY, count,
+            {pos.x, pos.y, pos.z}, {rot.x, rot.y, rot.z}, scale};
+        return NativeMods::QueryFile(NativeMods::FileQuery::Model, index.modelSources.at(id >> 24).filename.c_str(),
+                                     nullptr, 0, 0, 0, &row).acceptModel;
     }
 
     bool readRows(BSFile& file, DISTANT_LOD_DATA& out, const std::vector<Placement>& refs, const Assets& index,
@@ -380,7 +376,7 @@ namespace
             if (!count)
                 continue;
             const bool fromPrimary = (id >> 24) == 0 && index.primary != PluginFormID::Invalid;
-            auto* merged = count == 1 ? mergedCellModel(index, id, out) : nullptr;
+            auto* merged = mergedCellModel(index, id, out);
             auto* base =
                 fromPrimary && id
                     ? dynamic_cast<TESBoundObject*>(TESForm::GetFormByNumericID(PluginFormID::Find(index.primary, id)))
@@ -408,11 +404,7 @@ namespace
                 return false;
             for (uint32_t j = 0; j < count; ++j)
             {
-                // The generated STAT has no REFR. The cell file places it once at
-                // the center, with ground-normal/color fractions packed into XYZ and scale.
-                if (merged && std::abs(positions[j].x - (out.iX + 0.5f) * 4096.f) <= 1.f &&
-                    std::abs(positions[j].y - (out.iY + 0.5f) * 4096.f) <= 1.f && std::isfinite(positions[j].z) &&
-                    rotations[j] == NiPoint3::ZERO && std::floor(scales[j]) == 100.f)
+                if (merged && acceptsPlacement(index, id, out, merged, positions[j], rotations[j], scales[j], count))
                 {
                     if (!placedMergedModel)
                         append(out, merged, positions[j], rotations[j], scales[j]);
@@ -447,18 +439,19 @@ void PluginAssetID::IndexAssets(TESDataHandler& data)
     auto next = std::make_shared<Assets>();
     auto* master = data.GetListFile((char*)"Oblivion.esm");
     if (!master || master->GetCompileIndex() == PluginFormID::Invalid)
-        master = data.GetListFile((char*)"OblivionSE.esm");
+    {
+        auto alias = NativeMods::QueryFile(NativeMods::FileQuery::Alias, "Oblivion.esm").alias;
+        if (!alias.empty()) master = data.GetListFile(&alias[0]);
+    }
     if (master)
         next->primary = master->GetCompileIndex();
     std::unordered_map<uint32_t, Placement> winners;
     for (uint32_t i = 0; i < data.CountCompiled(); ++i)
     {
         TESFile* f = data.GetCompiledFile(i);
-        if (!_stricmp(f->GetFilename(), "MergedLOD.esm"))
-        {
-            next->mergedSlot = f->GetCompileIndex();
-            next->mergedBakedSlot = mergedBakedSlot(*f);
-        }
+        auto rule = NativeMods::QueryFile(NativeMods::FileQuery::Asset, f->GetFilename(), f->GetDescription());
+        if (rule.assetSlot != UINT32_MAX)
+            next->modelSources[rule.assetSlot] = {f->GetCompileIndex(), f->GetFilename()};
         if (f->GetCompileIndex() != next->primary)
             indexReferences(*f, data, *next, winners);
     }

@@ -607,9 +607,9 @@ Tile* EffectSettingMenu::Create(EffectItem* apEffect, bool abNew)
     }
     else
         pmenu->pDurationSlider->Set(Tile::eVisible, 1.0f);
-    const char* icon = apEffect->GetEffectSetting()->GetTextureName();
+    const char* icon = apEffect->GetIconPath();
     char path[0x104];
-    sprintf(path, "%s\\%s", "Icons", icon);
+    snprintf(path, sizeof(path), "%s\\%s", "Icons", icon);
     pmenu->pEffectIcon->Set(Tile::eFilename, path);
     pmenu->pEffectName->Set(Tile::eString, apEffect->GetEffectName());
     pmenu->PrepForVisibility(0);

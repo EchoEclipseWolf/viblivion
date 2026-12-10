@@ -1,7 +1,7 @@
 #include "OBSE/obse_prefix.h"
 #include "OBSE/Commands_Actor.h"
 #include "OBSE/Hooks.h"
-#include "OBSE/LuauActorValues.h"
+#include "OBSE/sdk/ActorValueOperations.h"
 #include "OBSE/ParamInfos.h"
 #include "OBSE/Script.h"
 
@@ -258,7 +258,7 @@ static bool Cmd_SetActorValueC_Execute(COMMAND_ARGS)
 		if (type < kActorVal_OblivionMax) actor->SetActorValue((ActorValue::Index)type, (SInt32)amount);
 		else {
 			double ignored;
-			LuauActorValues::Execute(actor, LuauActorValues::SetC, type, "base", float(amount), ignored);
+			ActorValueOperations::Execute(actor, "set", type, "base", float(amount), ignored);
 		}
 	}
 
@@ -278,7 +278,7 @@ static bool Cmd_ModActorValue2_Execute(COMMAND_ARGS)
 		if (type < kActorVal_OblivionMax) actor->GameModActorValue((ActorValue::Index)type, (SInt32)amount, NULL);
 		else if (paramInfo[0].eParamType == kParamType_Integer) {
 			double ignored;
-			LuauActorValues::Execute(actor, LuauActorValues::ModC, type, "damage", float(amount), ignored);
+			ActorValueOperations::Execute(actor, "add", type, "damage", float(amount), ignored);
 		}
 	}
 

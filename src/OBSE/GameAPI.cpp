@@ -343,12 +343,12 @@ void OBSEHooks::ResolveStringArg(char* dest, UInt32 dataLen, ScriptLocals* event
 		dest[0] = 0;
 }
 
-static bool v_ExtractArgsEx(SInt16 numArgs, const ParamInfo * paramInfo, UInt8* &scriptData, Script * scriptObj, ScriptEventList * eventList, va_list args)
+static bool v_ExtractArgsEx(SInt16 numArgs, const ParamInfo * paramInfo, UInt8* &scriptData, Script * scriptObj, ScriptEventList * eventList, va_list args, int expected = -1, size_t textCapacity = SIZE_MAX)
 {
 #if OBSE_CORE
 	if (numArgs < 0) {
 		UInt32 opcodeOffset = 0;
-		if (ExtractArgsOverride::ExtractArgs(paramInfo, scriptData, scriptObj, eventList, opcodeOffset, args, false, numArgs)) {
+		if (ExtractArgsOverride::ExtractArgs(paramInfo, scriptData, scriptObj, eventList, opcodeOffset, args, false, numArgs, expected, textCapacity)) {
 			scriptData += opcodeOffset;
 			return true;
 		}
@@ -359,6 +359,7 @@ static bool v_ExtractArgsEx(SInt16 numArgs, const ParamInfo * paramInfo, UInt8* 
 	}
 #endif
 
+	if (expected >= 0 && (numArgs > expected || (numArgs < expected && !paramInfo[numArgs].bOptional))) return false;
 	for(UInt32 i = 0; i < numArgs; i++)
 	{
 		const ParamInfo	* info = &paramInfo[i];
@@ -374,6 +375,7 @@ static bool v_ExtractArgsEx(SInt16 numArgs, const ParamInfo * paramInfo, UInt8* 
 				UInt16	len = *((UInt16 *)scriptData);
 				scriptData += 2;
 
+				if (len >= textCapacity) return false;
 				memcpy(out, scriptData, len);
 				scriptData += len;
 
@@ -383,6 +385,7 @@ static bool v_ExtractArgsEx(SInt16 numArgs, const ParamInfo * paramInfo, UInt8* 
 				if (resolved != out)
 				{
 					UInt32 resolvedLen = strlen(resolved);
+					if (resolvedLen >= textCapacity) return false;
 					memcpy(out, resolved, resolvedLen);
 					out[resolvedLen] = 0;
 				}
@@ -933,6 +936,21 @@ bool ExtractFormattedString(FormatStringArgs& args, char* buffer)
 	else
 		return false;
 #pragma warning(pop)
+}
+
+bool ExtractDeclaredArgs(const ParamInfo* params, const char* data, UInt32& offset, Script* script,
+    ScriptEventList* events, int expected, size_t textCapacity, ...)
+{
+    UInt8* start = reinterpret_cast<UInt8*>(const_cast<char*>(data)) + offset;
+    SInt16 count;
+    memcpy(&count, start, sizeof(count));
+    UInt8* cursor = start + sizeof(count);
+    va_list args;
+    va_start(args, textCapacity);
+    bool ok = v_ExtractArgsEx(count, params, cursor, script, events, args, expected, textCapacity);
+    va_end(args);
+    if (ok) offset += UInt32(cursor - start);
+    return ok;
 }
 
 bool ExtractArgsEx(const ParamInfo * paramInfo, const char * scriptDataIn, UInt32& scriptDataOffset, Script * scriptObj, ScriptEventList * eventList, ...)

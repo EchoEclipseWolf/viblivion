@@ -14,7 +14,7 @@ static std::string s_arrayErrorCodeStr = "";		// indicating invalid/non-existent
 
 #include "OBSE/GameObjects.h"
 
-// xOBSE's experimental nifScript file hooks are not ported; the command keeps its opcode
+// Experimental file hooks are not ported; the command keeps its opcode
 static bool Cmd_InstallModelMapHook_Execute(COMMAND_ARGS)
 {
 	return true;

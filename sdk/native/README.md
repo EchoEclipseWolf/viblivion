@@ -53,7 +53,7 @@ The Luau discount registers an ordinary package setting and changes the running 
 
 ## Ordered gameplay callbacks
 
-Declare `requires_service = viblivion.actions@1.0`. A C++ package imports the service and registers a function and its own context with `subscribe`. A Luau package registers a function with `require("viblivion.actions").on` at startup. The host allows one subscription per hook per package. Main-thread dispatch follows the activation order shown in F11, with dependencies first. An edit from one package becomes the input to the next. The host discards an invalid or failed callback's edits, logs the error, and retires that subscription. [Public ABI](include/viblivion_actions.h)
+Declare `requires_service = viblivion.actions@1.0`. A C++ package imports the service and registers a function and its own context with `subscribe`. A Luau package registers a function with `require("viblivion.actions").on` at startup. The host allows one subscription per hook per package. Main-thread dispatch follows the activation order shown in F11, with dependencies first. An edit from one package becomes the input to the next. If a callback fails or returns an invalid edit, the host logs the error and discards the edit. `OnResolveMagicEffect` stays subscribed for future queries. The host disables any other failed subscription. [Public ABI](include/viblivion_actions.h)
 
 | Hook family | Editable inputs and commit point |
 | --- | --- |
@@ -80,6 +80,27 @@ Declare `requires_service = viblivion.actions@1.1` for these hooks. Calculations
 | `BeforeEffect`, `OnEffect`, `AfterEffect` | One effect on one recipient. Before may veto or edit magnitude and duration in seconds. On sees the result after vanilla defenses and effectiveness and may edit or veto it. After reports applied, canceled, reflected, absorbed, resisted or rejected. A reflected application on the caster gets its own target context. The engine still honors intrinsic effect flags such as no duration and the lifetime rules for abilities and worn enchantments. |
 | `BeforeEquip`, `OnEquip`, `AfterEquip` and unequip equivalents | A wearable item, actor and count. Before and On can veto the normal transaction. After reports the committed stack. An uninstanced item can acquire its stack ID only when equipped. A compulsory inventory removal reaching the worn-stack removal path can produce an After notification. Save reconstruction skips these transactions. |
 | `OnBarterPriceCalculation` | Gold per unit for a purchase or sale. Self is the player, target is the merchant and origin indicates buy or sell. The game rounds down to whole gold, snapshots the unit quote for confirmation and multiplies by the accepted quantity during payment. |
+
+### Magic effect applications in actions@1.2
+
+Luau accepts `BeforeMagicEffect`, `OnMagicEffect` and `AfterMagicEffect` as aliases for the three effect hooks. Either spelling registers on the same ordered list. The callback's `kind` uses the spelling the package registered. Before runs once per incoming effect and recipient. On runs after resistance and target checks. After reports the outcome, including a veto from either phase.
+
+`event.effect` describes the incoming effect. It includes the effect and spell IDs, spell and enchantment types, setting flags, associated item and package metadata, hostility (1 neutral, 2 hostile, 4 beneficial), base cost, and support for duration and magnitude. Use `event.amount` and `event.duration` for the running values edited by earlier subscribers. Call `event.activeEffects()` to inspect the current recipient's effects. The returned rows include elapsed seconds and whether the source is worn. Their one-based indices are handles for that phase. `event.effectCost(baseCost, area, seconds, magnitude, ranged)` uses the game's formula. `event.floatSetting(name)` reads a floating-point game setting. These methods expire when the callback returns.
+
+On may return `edits`, an array of up to one entry per active effect. Each entry specifies `handle` and `kind` (`"remove"`, `"duration"` or `"magnitude"`). Duration and magnitude edits also supply a nonnegative `value`. Duration is total lifetime in seconds. Magnitude edits preserve the sign of a current modifier. The host validates each batch and applies accepted edits in subscription order once the application succeeds. A later veto discards all pending edits. Returning `handled = true` replaces the incoming effect's gameplay with an immediate application and retains its standard impact presentation. Later subscribers see `handled` and After reports `outcome`. Returning nil allows ordinary processing.
+
+### Magic effect properties in actions@1.3
+
+`OnResolveMagicEffect` lets a package supply a property when the game needs it, including during effect construction and save loading. Return `{value = integer}` to override `event.value`, or return nil to pass it on. Subscribers run in activation order. The event includes the property name, effect and spell IDs, spell type, target ID, player flag, setting flags, and raw extension fields (`extended`, `metadata`, `associatedItem`, `itemActorValue`, and optional `itemScriptId`). An unavailable spell type or item actor value is `0xffffffff`. A missing target ID is zero. During the callback, `event.globalValue(formId)` reads a GLOB's current value and returns nil for other form types or an unknown ID.
+
+| Property | Accepted value and use |
+| --- | --- |
+| `beneficial` | Beneficial classification (0 or 1) for definitions without authored overrides. |
+| `factory` | Native effect code, or primitive selector -1 for a base active effect, -2 for a value modifier, -3 for a creature summon, or -4 for a bound item. The incoming effect keeps its own data. |
+| `scriptId`, `actorValue` | Runtime script form ID or actor-value index/token. |
+| `modifierPart` | -1 for the normal modifier path, 0 for maximum, 1 for offset, 2 for damage, or 3 for base. The effect retains this decision for subsequent ticks, edits, expiration, and save/load. |
+| `limitGroup`, `limit` | Group ID and signed count for an existing effect cap. The player summon cap compares members of the same group and removes the oldest excess summon. A count of `0xffffffff` disables that cap. |
+
 
 A stack ID is an opaque session identifier. Capture its health, remaining charge, poison form ID, count, worn side and forced flag from the event. Zero denotes no instance ID. Read the final context in After callbacks. [Action ABI](include/viblivion_actions.h)
 
@@ -136,7 +157,7 @@ Import `viblivion.settings@1.0` and register each switch or stepped number durin
 For mod-owned state, import `VibSettingsService12` at version 1.2 and call `bind` after registering the option. Supply `vib_setting_integer` and the address of a package-lifetime `int32_t`, or provide your own accessor. Binding restores the saved value or default. The menu queries the accessor on refresh and applies edits immediately. In a frame callback, `toggle` flips a bound switch and persists it. [Actor Inspector](../luau/examples/actor-inspector/res/main.luau)
 
 
-Each card's toolbar provides Reload, Disable or Enable, and Logs. Built-in Luau packages can reload their source and configuration. A declaration-only C++ modifier may reload its binary because initialization copies its declarations and then releases the DLL. Such an initializer must finish all native work before returning and leave no background tasks, pointers or hooks into its code. Changes to a manifest or the dependency graph require a restart. A failed reload reports the error in the package log and keeps the previous working state. Ordinary native frameworks and native event handlers activate at launch. The in-game log retains the most recent 100 messages per package.
+Each card's toolbar provides Reload, Disable or Enable, and Logs. Luau packages can reload their source and configuration unless they register OBSE commands or ESP readers at startup. Changes to these packages take effect on restart. A declaration-only C++ modifier may reload its binary because initialization copies its declarations and then releases the DLL. Such an initializer must finish all native work before returning and leave no background tasks, pointers or hooks into its code. Changes to a manifest or the dependency graph require a restart. A failed reload reports the error in the package log and keeps the previous working state. Ordinary native frameworks and native event handlers activate at launch. The in-game log retains the most recent 100 messages per package.
 
 ### Immediate package toggles
 

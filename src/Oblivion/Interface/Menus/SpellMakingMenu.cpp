@@ -558,9 +558,9 @@ void SpellMakingMenu::UpdateAddedEffects()
         if (!pnew)
             continue;
         pnew->SetName(peffectitem->GetEffectName());
-        const char* pIcon = peffectitem->GetEffectSetting()->GetTextureName();
+        const char* pIcon = peffectitem->GetIconPath();
         char picon[0x104];
-        sprintf(picon, "%s\\%s", "Icons", pIcon);
+        snprintf(picon, sizeof(picon), "%s\\%s", "Icons", pIcon);
         pnew->Set(Tile::eID, 3000.0f);
         pnew->Set(Tile::eUser0, (float)iline_num);
         iline_num++;

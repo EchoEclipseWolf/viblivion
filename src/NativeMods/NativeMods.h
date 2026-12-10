@@ -75,7 +75,7 @@ struct ScriptCommandField {
 };
 
 #if defined(TES4_PTR64)
-bool HasScriptCommands(const char* packageId);
+bool IsCommandProviderActive(const char* packageId);
 bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCommandField* fields, size_t count, double& result);
 struct EffectInput { const char* slot; float intensity; };
 bool HasEffectHandlers();
@@ -84,15 +84,15 @@ uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffec
 void ClearEffectVisuals();
 void Start(Log log, LookupForm lookup, ReadActor readActor, ScanActors scan = nullptr,
            ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr, const DisplayHooks* display = nullptr,
-           const RecordHooks* records = nullptr);
+           const RecordHooks* records = nullptr, bool beforeRecords = false);
 void Frame(bool worldReady);
 void PollShortcuts();
 void InvalidateActorViews();
 void Dispatch(const VibEvent& event);
 #else
-inline bool HasScriptCommands(const char*) { return false; }
+inline bool IsCommandProviderActive(const char*) { return false; }
 inline bool InvokeScriptCommand(const char*, uint32_t, const ScriptCommandField*, size_t, double&) { return false; }
-inline void Start(Log, LookupForm, ReadActor, ScanActors = nullptr, ScanWorld = nullptr, IsEnemy = nullptr, const DisplayHooks* = nullptr, const RecordHooks* = nullptr) {}
+inline void Start(Log, LookupForm, ReadActor, ScanActors = nullptr, ScanWorld = nullptr, IsEnemy = nullptr, const DisplayHooks* = nullptr, const RecordHooks* = nullptr, bool = false) {}
 inline void Frame(bool) {}
 inline void PollShortcuts() {}
 inline void InvalidateActorViews() {}

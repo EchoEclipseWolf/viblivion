@@ -35,6 +35,7 @@ namespace OBSEHooks
     void MenuTileMouseover(UInt32 menu, Tile* tile, SInt32 id);
 
     // Queries an installed actor-value provider for a non-vanilla code.
+    bool ModifyCustomActorValue(Actor* actor, UInt32 code, const char* component, float amount);
     bool ReadCustomActorValue(Actor* actor, UInt32 code, bool calculatedBase, double& value);
 
     // ScriptCompiler::GetFunctionDef and GetFunction: OBSE's table (script functions and commands from 0x1400).

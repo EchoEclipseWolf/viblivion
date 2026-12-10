@@ -1,3 +1,4 @@
+#include <stdexcept>
 #include "IPrefix.h"  // altered: the decomp build has no forced include; Browse dialogs removed
 #include "IFileStream.h"
 #include "IDebugLog.h"
@@ -94,7 +95,8 @@ void IFileStream::WriteBuf(const void * buf, UInt32 inLength)
 	if(streamOffset > streamLength)
 		SetEndOfFile(theFile);
 
-	WriteFile(theFile, buf, inLength, &bytesWritten, NULL);
+	if (!WriteFile(theFile, buf, inLength, &bytesWritten, NULL) || bytesWritten != inLength)
+        throw std::runtime_error("incomplete file write");
 
 	streamOffset += bytesWritten;
 

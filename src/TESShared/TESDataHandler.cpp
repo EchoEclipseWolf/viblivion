@@ -1,4 +1,7 @@
 #include "NativeMods/GameActions.h"
+#ifdef TES4_OBSE
+#include "OBSE/sdk/EspRecordScope.h"
+#endif
 #include "Port/Platform.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESDataHandler.cpp).
 #include "BSShared/BSAssert.h"
@@ -1294,6 +1297,9 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
 // FUNCTION PC1.2.1 0x0044DCF0 XB1.2.1 0x8216A270 PC1.2 0x0044DED0 PC1.1 0x004491E0 PC1.0 0x00449350 XB1.0 ?.
 SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
 {
+#ifdef TES4_OBSE
+    EspRecordScope recordScope(pFile);
+#endif
     TESFile* file = pFile;
     char typeName[0x104];
     bool isNew = true;
@@ -1532,14 +1538,32 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
     {
         if (file->GetTESChunk() == 'DIDE')
         {
-            char* pMessage = (char*)_alloca(file->GetChunkSize());
-            file->GetChunkData(pMessage, 0);
-            if (EffectSetting* pSetting = EffectSettingCollection::GetEffectSetting(pMessage))
+            char pMessage[5]{};
+            file->GetChunkData(pMessage, sizeof(pMessage));
+            EffectSetting* pSetting = nullptr;
+#ifdef TES4_OBSE
+            const auto* edits = EspRecordScope::Current(file);
+            if (edits && edits->setting.code) {
+                auto id = static_cast<MagicSystem::EffectID>(edits->setting.code);
+                pSetting = EffectSettingCollection::GetEffectSetting(id);
+                if (!pSetting) {
+                    pSetting = new EffectSetting;
+                    pSetting->SetEffectID(id);
+                    EffectSettingCollection::GetInstance()->SetAt(id, pSetting);
+                }
+            }
+#endif
+            if (!pSetting && file->GetChunkSize() >= 4) {
+                UInt32 code;
+                memcpy(&code, pMessage, sizeof(code));
+                pSetting = EffectSettingCollection::GetEffectSetting(static_cast<MagicSystem::EffectID>(code));
+            }
+            if (pSetting)
             {
                 TESDataHandler::LoadForm(pSetting, file);
                 return 1;
             }
-            EffectSetting* pSetting = new EffectSetting;
+            pSetting = new EffectSetting;
             file->LoadForm(pSetting);
             listBadForms.AddHead(pSetting);
         }

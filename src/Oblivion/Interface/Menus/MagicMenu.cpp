@@ -1041,8 +1041,8 @@ void MagicMenu::UpdateList()
             iheader_type += pSpell->GetSpellType() == MagicSystem::LESSER_POWER ? 2 : 0;
             iheader_type += !pSpell->GetSpellType() ? 4 : 0;
             iheader_type += pSpell->GetSpellType() == MagicSystem::POISON ? 4 : 0;
-            const char* pPath = pSpell->GetCostliestEffect((MagicSystem::Range)3, false)->GetEffectSetting()->GetTextureName();
-            sprintf(picon, "%s\\%s", "Icons", pPath);
+            const char* pPath = pSpell->GetCostliestEffect((MagicSystem::Range)3, false)->GetIconPath();
+            snprintf(picon, sizeof(picon), "%s\\%s", "Icons", pPath);
             const char* pSpellName = pSpell->GetFullName();
             xname.Set(pSpellName, 0);
             icost = (SInt32)pPlayer->GetSpellCost(pSpell);
@@ -1077,11 +1077,11 @@ void MagicMenu::UpdateList()
                 if (pEffectIter == &pme->xPg5List)
                     pme->iBeginActive = iSpellRows;
                 EffectItem* peffect = pActive->GetEffectItem();
-                const char* pPath = peffect->GetEffectSetting()->TextureName.m_data;
+                const char* pPath = peffect->GetIconPath();
                 itab_type = 8;
                 iheader_type = 0x10;
-                sprintf(picon, "%s\\%s", "Icons", pPath ? pPath : "");
-                peffect->GetEffectName(uniname);
+                snprintf(picon, sizeof(picon), "%s\\%s", "Icons", pPath ? pPath : "");
+                peffect->GetEffectName(uniname, sizeof(uniname));
                 xname.Set(uniname, 0);
                 icost = pEffectIter->GetItem()->GetMagnitude();
                 bis_equiped = false;

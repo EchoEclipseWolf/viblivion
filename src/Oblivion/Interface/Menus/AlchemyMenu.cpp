@@ -757,7 +757,7 @@ void AlchemyMenu::UpdateListofEffects()
             else if (!iEffectIndex)
             {
                 char strName[0x40];
-                pEffect->GetEffectName(strName);
+                pEffect->GetEffectName(strName, sizeof(strName));
                 pNameTextField->SetText(strName);
                 cNameEntry = 1;
                 UpdateName();

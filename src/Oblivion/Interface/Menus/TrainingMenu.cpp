@@ -178,7 +178,7 @@ Tile* TrainingMenu::Create(Actor* apActor)
     }
 #ifdef TES4_OBSE
     else if ((skill = PortableSkills::Find(trainingSkill))) {
-        skillName = TESFullName::GetFullName(PortableSkills::Token(skill));
+        skillName = skill->GetSkillName();
         level = PortableSkills::Level(skill);
         double current = level;
         if (OBSEHooks::ReadCustomActorValue(pPlayer, trainingSkill, false, current))

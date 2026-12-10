@@ -1,10 +1,10 @@
 # MenuQue for Viblivion
 
-This package implements a selection of Kyoma's MenuQue v16b script commands for portable Viblivion builds. Compiled ESPs use their original OBSE opcode numbers. The game resolves their arguments against the current menu tree. The Luau package handles command rules, and the adapter reads or changes the selected tile through the engine.
+This package implements a selection of Kyoma's MenuQue v16b script commands for portable Viblivion builds. Compiled ESPs use their original OBSE opcode numbers. The package resolves paths and argument conventions in Luau. It uses the shared tile, trait and event functions. Extended skill levels use the actor-value provider through a callback. Install AddActorValues for those skills.
 
 ## Install
 
-1. Use a Viblivion build that includes the MenuQue adapter. Copy this folder to `native-mods/menuque/` beside the executable. Keep `mod.ini` and the complete `res/` directory together. On Switch the folder is `sdmc:/switch/oblivion/native-mods/menuque/`.
+1. Use a Viblivion build that supports declared Luau commands and ESP readers. Copy this folder to `native-mods/menuque/` beside the executable. Keep `mod.ini` and the complete `res/` directory together. On Switch the folder is `sdmc:/switch/oblivion/native-mods/menuque/`.
 2. For Maskar's LINK 1.4, install the author's `LINK.esp`, `LINK.bsa`, `LINK.ini`, and `LINK.cfg` in `Data/`. Enable `LINK.esp` in `Plugins.txt` and restart the game. The archive contains the menu layouts, templates, and textures used by the ESP.
 3. Load a game and open Options. LINK relabels the Downloads button **Mods**. Clicking it requests a list of installed mods. LINK supplies its own configuration, so selecting its entry should open the list of settings defined by `LINK.cfg`.
 

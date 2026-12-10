@@ -1,3 +1,4 @@
+#include "NativeMods/GameActions.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/ValueModifierEffect.cpp).
 #include "Oblivion/AI/Actor.h"
 #include "Oblivion/AI/PlayerCharacter.h"
@@ -5,6 +6,9 @@
 #include "Oblivion/Magic/MagicTarget.h"
 #include "Oblivion/Magic/ValueModifierEffect.h"
 #include <stdio.h>
+#ifdef TES4_OBSE
+#include "OBSE/Hooks.h"
+#endif
 #include "TESShared/ActorValue.h"
 #include "TESShared/Magic/EffectSetting.h"
 #include "TESShared/Magic/MagicItem.h"
@@ -24,10 +28,11 @@ extern SettingT<GameSettingCollection> sAttributeDrained;
 ValueModifierEffect::ValueModifierEffect(MagicCaster* apCaster, MagicItem* apSpell, EffectItem* apEffect)
     : ActiveEffect(apCaster, apSpell, apEffect)
 {
-    if (apEffect->GetEffectSetting()->IsFlagSet(EffectSetting::FIXED_ACTOR_VALUE))
-        eWhichActorValue = (ActorValue::Index)apEffect->GetEffectSetting()->GetAssociatedItemID();
-    else
-        this->eWhichActorValue = (ActorValue::Index)apEffect->data.iActorValue;
+    auto* setting = apEffect->GetEffectSetting();
+    UInt32 av = setting->IsFlagSet(EffectSetting::FIXED_ACTOR_VALUE)
+        ? setting->GetAssociatedItemID() : UInt32(apEffect->GetActorValueIndex());
+    eWhichActorValue = static_cast<ActorValue::Index>(
+        NativeMods::MagicEffectValue(VIB_MAGIC_ACTOR_VALUE, av, setting, apEffect, apSpell));
     if (apEffect->GetEffectSetting()->IsFlagSet(EffectSetting::NO_MAGNITUDE))
         fMagnitude = 1.0f;
 }
@@ -47,8 +52,10 @@ void ValueModifierEffect::CopyData(ActiveEffect* apDestination)
 {
     ActiveEffect::CopyData(apDestination);
     ValueModifierEffect* pvme = dynamic_cast<ValueModifierEffect*>(apDestination);
-    if (pvme)
+    if (pvme) {
         pvme->eWhichActorValue = eWhichActorValue;
+        pvme->defaultPartResolved = defaultPartResolved;
+    }
 }
 
 // Name & args & locals src: OR PDB.
@@ -95,6 +102,7 @@ void ValueModifierEffect::ShowAttributeReductionMessage()
 void ValueModifierEffect::SetActorValue(ActorValue::Index aeWhichActorValue)
 {
     this->eWhichActorValue = aeWhichActorValue;
+    defaultPartResolved = false;
 }
 
 // Name src: OR PDB.
@@ -158,6 +166,11 @@ void ValueModifierEffect::Finish()
     if (!(pEffect->GetEffectSetting()->IsFlagSet(EffectSetting::RECOVER)))
         return;
     Actor* pActor = GetTarget() ? pTarget->GetTargetAsActor() : 0;
+    if (!pActor) return;
+    if (ModifierPart(pActor) != VIB_PART_DEFAULT || UInt32(eWhichActorValue) >= ActorValue::ACTOR_VALUE_COUNT) {
+        ModifyActorValue(pActor, -fMagnitude);
+        return;
+    }
     if (fMagnitude > 0.0f)
     {
         float adjust = CheckAdjustNoNegativeMagnitude(-this->fMagnitude) + this->fMagnitude;
@@ -186,6 +199,25 @@ void ValueModifierEffect::ModifyActorValue(Actor* apActor, float afModifier)
 {
     if (!apActor)
         return;
+    int part = ModifierPart(apActor);
+    if (UInt32(eWhichActorValue) >= ActorValue::ACTOR_VALUE_COUNT) {
+#ifdef TES4_OBSE
+        if (part == VIB_PART_DEFAULT) {
+            bool recover = GetEffectSetting()->IsFlagSet(EffectSetting::RECOVER);
+            part = recover ? VIB_PART_MAX : VIB_PART_DAMAGE;
+            if (recover && apActor->IsPc() && eSpellType == MagicSystem::ABILITY) part = VIB_PART_BASE;
+        }
+        static const char* const components[] = {"max", "offset", "damage", "base"};
+        OBSEHooks::ModifyCustomActorValue(apActor, eWhichActorValue, components[part], afModifier);
+#endif
+        return;
+    }
+    switch (part) {
+    case VIB_PART_MAX: apActor->MagicModActorValue(eWhichActorValue, afModifier, nullptr); return;
+    case VIB_PART_OFFSET: apActor->ScriptModActorValue(eWhichActorValue, afModifier, nullptr); return;
+    case VIB_PART_DAMAGE: apActor->GameModActorValue(eWhichActorValue, afModifier, nullptr); return;
+    case VIB_PART_BASE: apActor->ModActorBaseValue(eWhichActorValue, afModifier); return;
+    }
     if (apActor->IsPc() && eSpellType == 4 && pEffect->GetEffectSetting()->IsFlagSet(EffectSetting::RECOVER))
     {
         apActor->ModActorBaseValue((ActorValue::Index)eWhichActorValue, afModifier);
@@ -265,3 +297,30 @@ float ValueModifierEffect::CheckAdjustNoNegativeMagnitude(float afMagnitude)
     return fresult;
 }
 
+
+// Keep the original component for ticks, magnitude edits, and reversal after a save/load.
+// ActiveEffect already copies and serializes iFlags. Older saves resolve on first use.
+int ValueModifierEffect::ModifierPart(Actor* actor)
+{
+    constexpr unsigned shift = 16, mask = 7u << shift;
+    unsigned saved = (UInt32(iFlags) & mask) >> shift;
+    if (saved >= 1 && saved <= 5) return int(saved) - 2;
+    if (defaultPartResolved) return VIB_PART_DEFAULT;
+    bool resolved = false;
+    int part = int(NativeMods::MagicEffectValue(VIB_MAGIC_MODIFIER_PART, VIB_PART_DEFAULT,
+        GetEffectSetting(), pEffect, pSpell, actor, &resolved));
+    // If a provider failed, persist the actual choice, even the fallback. A later
+    // retry (including after reload) must never reverse a different component.
+    defaultPartResolved = resolved && part == VIB_PART_DEFAULT;
+    if (!defaultPartResolved)
+        iFlags = (UInt32(iFlags) & ~mask) | (UInt32(part + 2) << shift);
+    return part;
+}
+
+void ValueModifierEffect::SetAppliedMagnitude(float value)
+{
+    float delta = value - GetMagnitude();
+    SetMagnitude(value);
+    if (IsStarted() && GetEffectSetting()->IsFlagSet(EffectSetting::RECOVER))
+        ModifyActorValue(GetTarget()->GetTargetAsActor(), delta);
+}

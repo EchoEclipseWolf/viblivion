@@ -546,9 +546,9 @@ void StatsMenu::AddSkills()
         UpdateActorValue((ActorValue::Index)eactorvalue);
     }
 #ifdef TES4_OBSE
-    for (UInt32 code = PortableSkills::firstCode; code <= PortableSkills::lastCode; ++code) {
+    for (UInt32 code = 0; code < UINT8_MAX; ++code) {
         auto* skill = PortableSkills::Find(code);
-        if (!skill || !PortableSkills::Token(skill)) continue;
+        if (!skill) continue;
         Tile* row = RenderTemplate(pPage3Pane, "stat_skill_template", 0);
         if (!row) break;
         const char* name = skill->GetSkillName();

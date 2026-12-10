@@ -28,6 +28,7 @@
 #include "TESShared/TESObjectCELL.h"
 #include "TESShared/TESSaveLoadGame.h"
 #include <time.h>
+#include "NativeMods/MagicEffectApplication.inl"
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x006A1DD0 XB1.2.1 ? PC1.2 0x006A19B0 PC1.1 0x0068A180 PC1.0 0x0068A4B0 XB1.0 ?.
@@ -554,7 +555,10 @@ bool MagicTarget::ResolveEffect(MagicCaster* apCaster, MagicItem* apSpell, Activ
 {
     TESObjectREFR* ptargetRefr = GetTargetStatsObject();
     NativeMods::Action effect(VIB_BEFORE_EFFECT);
+    MagicEffectApplication application(this);
     if (effect.interested) {
+        application.describe(apActiveEffect);
+        effect.event.magic = &application.view;
         auto& e = effect.event;
         auto* caster = apCaster ? apCaster->GetCasterStatsObject() : nullptr;
         e.self_id = e.source_id = caster ? caster->GetFormID() : 0;
@@ -579,6 +583,7 @@ bool MagicTarget::ResolveEffect(MagicCaster* apCaster, MagicItem* apSpell, Activ
     }
     auto finish = [&](unsigned outcome) {
         if (effect.interested) {
+            application.sampled = false;
             effect.event.hook = VIB_AFTER_EFFECT;
             effect.event.outcome = outcome;
             NativeMods::RunAction(effect.event, effect.result);
@@ -668,7 +673,8 @@ bool MagicTarget::ResolveEffect(MagicCaster* apCaster, MagicItem* apSpell, Activ
     if (effect.interested) {
         effect.result.amount = pactiveEffect->GetMagnitude();
         effect.result.duration = pactiveEffect->GetDuration();
-        if (!effect.on()) {
+        application.describe(pactiveEffect);
+        if (!effect.on(&application.edits)) {
             delete pactiveEffect;
             return finish(VIB_EFFECT_CANCELED);
         }
@@ -677,6 +683,7 @@ bool MagicTarget::ResolveEffect(MagicCaster* apCaster, MagicItem* apSpell, Activ
     }
     if (GetActiveEffectList())
     {
+        application.commit();
         if (apActiveEffect->FromWornEnchantment())
         {
             if (apActiveEffect->GetEffectSetting()->IsFlagSetAny(0x30000))
@@ -710,7 +717,9 @@ bool MagicTarget::ResolveEffect(MagicCaster* apCaster, MagicItem* apSpell, Activ
         }
         GetActiveEffectList()->Insert(pactiveEffect, MagicTarget::ActiveEffectListCompareFn);
         EffectAdded(pactiveEffect);
-        if (pactiveEffect->GetEffectItem()->GetEffectSetting()->GetEffectID() == 'PMAV')
+        if (effect.result.handled)
+            pactiveEffect->UpdateEffect(0.0f, true);
+        else if (pactiveEffect->GetEffectItem()->GetEffectSetting()->GetEffectID() == 'PMAV')
             pactiveEffect->UpdateEffect(0.0f);
         if (MagicSystem::GetShowMagicStats())
         {
@@ -718,6 +727,7 @@ bool MagicTarget::ResolveEffect(MagicCaster* apCaster, MagicItem* apSpell, Activ
                 ptargetRefr ? ptargetRefr->GetFullName() : "{NULL}", (double)pactiveEffect->GetMagnitude(), pactiveEffect->GetEffectItem()->GetMagnitude(), (double)pactiveEffect->GetDuration(),
                 pactiveEffect->GetEffectItem()->GetDuration());
         }
+        if (effect.result.handled) RemoveEffect(pactiveEffect);
 #ifdef TES4_OBSE
         OBSEHooks::MagicApply(this, apCaster, apSpell);
 #endif

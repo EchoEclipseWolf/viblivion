@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/MagicItem.cpp).
 #include "TESShared/Magic/MagicSystem.h"
+#ifdef TES4_OBSE
+#include "TESShared/Magic/MagicExtensions.h"
+#endif
 #include <float.h>
 #include <intrin.h>
 #include "Oblivion/AI/PlayerCharacter.h"
@@ -344,7 +347,7 @@ void MagicSystem::DisplayDebugText(TESObjectREFR* apRef, SInt32 aiStep, SInt32* 
                         sprintf(acDuration, "");
                     else
                         sprintf(acDuration, ", %0.f/%0.fsec", pEffect->GetElapsedTime(), pEffect->GetDuration());
-                    pEffect->GetEffectItem()->GetEffectName(acEffect);
+                    pEffect->GetEffectItem()->GetEffectName(acEffect, sizeof(acEffect));
                     if (pEffect->GetSpell()->GetSpellType() == MagicSystem::ENCHANTMENT)
                     {
                         TESFullName* pName = dynamic_cast<TESFullName*>((TESBoundObject*)pEffect->GetEnchantmentSource());
@@ -414,11 +417,14 @@ EffectSetting* MagicItem::GetAVEffect(MagicSystem::Range aeRange)
     }
     if (pavEffect)
     {
-        if (pavEffect->data.iEffectID == 'FFES')
-        {
+        bool useVisual = pavEffect->data.iEffectID == 'FFES';
+#ifdef TES4_OBSE
+        auto ext = MagicExtensions::Find(pavEffect);
+        if (ext && (ext->mask & MagicExtensions::Visual)) useVisual = true;
+#endif
+        if (useVisual) {
             UInt32 uiCode = pavEffect->GetScriptVisualEffectCode();
-            if (uiCode)
-                return EffectSettingCollection::GetEffectSetting((MagicSystem::EffectID)uiCode);
+            if (uiCode) return EffectSettingCollection::GetEffectSetting((MagicSystem::EffectID)uiCode);
         }
         return pavEffect->GetEffectSetting();
     }

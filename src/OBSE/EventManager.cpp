@@ -683,7 +683,7 @@ void __stdcall HandleGameEvent(UInt32 eventMask, TESObjectREFR* source, TESForm*
 		if (eventID == kEventID_OnMagicEffectHit) {
 			EffectSetting* setting = OBLIVION_CAST(object, TESForm, EffectSetting);
 			HandleEvent(eventID, source, setting ? (void*)(uintptr_t)setting->GetEffectID() : 0);
-			// also send OnMagicEffectHit2, for OBME plugin support
+			// Also send the form-based event.
 			HandleEvent(kEventID_OnMagicEffectHit2, source, setting);
 		}
 		else if (eventID == kEventID_OnHitWith) {

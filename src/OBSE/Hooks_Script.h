@@ -75,7 +75,7 @@ namespace ExtractArgsOverride
 	// bConvertTESForms is true if called from ExtractArgs(), false from ExtractArgsEx()
 	// numArgs are the # of args as extracted from script data, will be negative 16-bit value, one of CompilerOverride::Mode
 	bool ExtractArgs(const ParamInfo* paramInfo, UInt8* scriptData, Script* scriptObj, ScriptEventList* eventList, UInt32& opcodeOffset,
-		va_list varArgs, bool bConvertTESForms, UInt16 numArgs);
+		va_list varArgs, bool bConvertTESForms, UInt16 numArgs, int expected = -1, size_t textCapacity = SIZE_MAX);
 
 	bool ExtractFormattedString(const ParamInfo* paramInfo, UInt8* scriptData, Script* scriptObj, ScriptEventList* eventList,
 		UInt32& opcodeOffset, va_list varArgs, UInt32 fmtStringPos, char* fmtStringOut, UInt32 maxParams);

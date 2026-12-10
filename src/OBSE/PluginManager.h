@@ -6,6 +6,8 @@
 #include <deque>
 #include <vector>
 
+enum class OperationEvent;
+
 class PluginManager
 {
 public:
@@ -15,6 +17,7 @@ public:
 	bool	Init(void);
 	void	DeInit(void);
 	void    LoadPortablePlugins();
+    void NotifyOperations(OperationEvent event);
 
 	PluginInfo *	GetInfoByName(const char * name);
 	PluginInfo *	GetInfoFromHandle(PluginHandle handle);
@@ -45,7 +48,6 @@ private:
 		PluginInfo		info;
 		UInt32			baseOpcode;
 		std::vector<UInt32> commands;
-		void (*reset)() = nullptr;
 	};
 
 	// PluginInfo pointers returned to extensions must survive later registrations.

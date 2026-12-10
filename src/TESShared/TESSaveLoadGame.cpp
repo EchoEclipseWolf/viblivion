@@ -1,3 +1,4 @@
+#include "NativeMods/EspRecords.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESSaveLoadGame.cpp).
 #include "BSHavok/bhkBlendController.h"
 #include "Oblivion/Misc/XGamerProfile.h"
@@ -5726,8 +5727,10 @@ bool TESSaveLoadGame::LoadPluginList(BSFile* apFile, PluginSaveMap& next)
     [&](const char* name) -> UInt32 {
         auto file = loaded.find(name);
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214
-        if (file == loaded.end() && !_stricmp(name, "Oblivion.esm")) file = loaded.find("OblivionSE.esm");
-        if (file == loaded.end() && !_stricmp(name, "OblivionSE.esm")) file = loaded.find("Oblivion.esm");
+        if (file == loaded.end()) {
+            auto alias = NativeMods::QueryFile(NativeMods::FileQuery::Alias, name).alias;
+            if (!alias.empty()) file = loaded.find(alias.c_str());
+        }
 #endif
         if (file == loaded.end())
         {

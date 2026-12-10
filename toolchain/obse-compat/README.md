@@ -4,7 +4,7 @@ This development bridge runs one original x86 OBSE game DLL in a persistent emul
 
 ## Run it
 
-From this directory, use a 64-bit Windows Python environment. Testing used Python 3.13, the pinned Speakeasy package, the project's x64 game build, and the original AddActorValues **game** DLL.
+Build the optional bridge from the repository root with `python toolchain/build_x64.py --legacy-obse-guest --link`. Normal builds omit the bridge. Then use a 64-bit Windows Python environment in this directory. Testing used Python 3.13, the pinned Speakeasy package, the project's x64 game build, and the original AddActorValues **game** DLL.
 
 ```powershell
 python -m venv "$env:TEMP\obse-compat-env"
@@ -31,7 +31,7 @@ Start the worktree's x64 executable from a prepared game directory in this Power
 
 The generic live profile accepts reference-free, zero-argument numeric commands with standard metadata. The AAV profile publishes two of its 14 commands under their original opcodes, `ModActorValueModC` at `0x4003` and `ModActorValueModF` at `0x4006`. It also routes the stock `ModAVModC` opcode `0x196E` for custom values. It handles the player's `max` modifier for static codes 256 through 2047. For the F command, the host validates the real file-backed MISC token, and the original DLL reads the corresponding guest object. The built-in numeric IDs continue through the engine's existing modifier implementation. NPCs, dynamic codes, calculated current values, conditions, UI hooks and the Construction Set require additional integration. Only Windows x64 has a live host.
 
-The port supplies the player form ID and parsed arguments over pipes. The DLL runs its original handler and manages its own emulated state. Its save callback produces records for the port's co-save writer. For an existing AAV block outside the supported profile, the host disables guest mutations for that load and retains the original records for the next save. Larger or unsupported record shapes are streamed through a temporary file. [Host registration](../../src/OBSE/LegacyGuest.inl) · [Player and co-save adapter](../../src/OBSE/LegacyGuestAAV.inl) · [Worker](worker.py)
+The port supplies the player form ID and parsed arguments over pipes. The DLL runs its original handler and manages its own emulated state. Its save callback produces records for the port's co-save writer. For an existing AAV block outside the supported profile, the host disables guest mutations for that load and retains the original records for the next save. Larger or unsupported record shapes are streamed through a temporary file. [Host registration](LegacyGuest.cpp) · [Player and co-save adapter](LegacyGuestAAV.inl) · [Worker](worker.py)
 
 ## Reproduce the tests
 

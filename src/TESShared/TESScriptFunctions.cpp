@@ -8717,10 +8717,10 @@ bool Script::AddSpellFunction(SCRIPT_FUNCTION_ARGS)
         BSStringT<char> kMessage;
         const char* pAdded = sAddItemtoSpellList.uValue.str;
         kMessage.SPrintF("%s %s", pSpellItem->GetFullName(), pAdded);
-        BSStringT<char> xicon;
+        char xicon[MAX_PATH] = {};
         EffectItem* pEffect = pSpellItem->GetCostliestEffect((MagicSystem::Range)3, false);
-        xicon.SPrintF("%s\\%s", "Icons", pEffect->GetEffectSetting()->GetTextureName());
-        Interface::ShowNotify(kMessage.m_data, 2.0f, xicon.m_data, 0);
+        if (pEffect) snprintf(xicon, sizeof(xicon), "%s\\%s", "Icons", pEffect->GetIconPath());
+        Interface::ShowNotify(kMessage.m_data, 2.0f, xicon, 0);
         return true;
     }
     Interface::PrintLine("Spell '%s' not added to %s", pSpellItem->GetFullName(), pActor->GetFullName());

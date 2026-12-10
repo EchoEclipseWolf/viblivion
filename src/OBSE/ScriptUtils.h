@@ -20,8 +20,8 @@ class FunctionCaller;
 
 #include "OBSE/ScriptTokens.h"
 
-bool IsCseLoaded();
-bool DoesCseSupportCompilerWarnings();
+bool HasDiagnosticProvider();
+bool SupportsCompilerWarnings();
 
 extern ErrOutput g_ErrOut;
 
@@ -74,7 +74,7 @@ bool BasicTokenToElem(ScriptToken* token, ArrayElement& elem, ExpressionEvaluato
 struct CompilerMessages
 {
 	// NOTE: new messages MUST be added just before kMessageCode_Max
-	// as the CSE plugin depends on the order of the ordinals
+	// because external editors depend on the order of the ordinals
 	enum MessageCode : UInt32			// varargs
 	{
 		kError_CantParse,

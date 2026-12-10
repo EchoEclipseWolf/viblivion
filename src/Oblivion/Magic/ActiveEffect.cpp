@@ -766,17 +766,23 @@ ActiveEffect* ActiveEffect::Activate(MagicCaster* apCaster, MagicItem* apSpell, 
 {
     MagicItem* pSpell = apSpell;
     EffectItem* pEffect = apEffectItem;
-    if (pEffect->GetEffectSetting()->GetEffectID() == 'FFES')
+    const auto dispatchID = NativeMods::MagicEffectValue(VIB_MAGIC_FACTORY, UInt32(pEffect->GetEffectID()),
+        pEffect->GetEffectSetting(), pEffect, apSpell);
+    if (dispatchID == 'FFES')
         return new ScriptEffect(apCaster, pSpell, pEffect);
     ActiveEffect* presult;
     ActiveEffectCreateFn pInstantiateFunction = 0;
-    if (ActiveEffect::pActivationMap.GetAt(pEffect->GetEffectID(), pInstantiateFunction) && pInstantiateFunction)
+    if (dispatchID >= 0 && ActiveEffect::pActivationMap.GetAt(static_cast<MagicSystem::EffectID>(dispatchID), pInstantiateFunction) && pInstantiateFunction)
         presult = pInstantiateFunction(apCaster, pSpell, pEffect);
     else
     {
         EffectSetting* pSetting = pEffect->GetEffectSetting();
-        switch ((SInt32)pSetting->GetEffectID())
+        switch (dispatchID)
         {
+        case VIB_FACTORY_VALUE: presult = new ValueModifierEffect(apCaster, apSpell, pEffect); break;
+        case VIB_FACTORY_SUMMON: presult = new SummonCreatureEffect(apCaster, apSpell, pEffect); break;
+        case VIB_FACTORY_BOUND: presult = new BoundItemEffect(apCaster, apSpell, pEffect); break;
+        case VIB_FACTORY_BASE: presult = new ActiveEffect(apCaster, apSpell, pEffect); break;
         case 'EHBA':
         case 'AFBA':
         case 'PSBA':
@@ -896,10 +902,10 @@ void ActiveEffect::StartSound()
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0068E670 XB1.2.1 0x82445488 PC1.2 0x0068E060 PC1.1 0x00677AE0 PC1.0 0x00677D70 XB1.0 ?.
-void ActiveEffect::UpdateEffect(float afSecondsElapsed)
+void ActiveEffect::UpdateEffect(float afSecondsElapsed, bool instantReplacement)
 {
     NativeMods::EffectSource source(this);
-    if (afSecondsElapsed > 0.0f && !bFinished)
+    if ((afSecondsElapsed > 0.0f || instantReplacement) && !bFinished)
     {
         if (!bStarted)
         {
@@ -907,7 +913,7 @@ void ActiveEffect::UpdateEffect(float afSecondsElapsed)
                 SetFlag(DEFERRED_SOUND);
             else
                 StartSound();
-            Start();
+            if (!instantReplacement) Start();
             if (!(this->bFinished || bDone))
             {
                 if (!(iFlags & NO_HITEFFECT_FORCED) && !pEffect->GetEffectSetting()->IsFlagSet(EffectSetting::NO_HIT_EFFECT)
@@ -1008,7 +1014,8 @@ void ActiveEffect::UpdateEffect(float afSecondsElapsed)
                     ClearFlag(DEFERRED_SOUND);
                 }
             }
-            Update(fupdateTime);
+            if (instantReplacement) bFinished = true;
+            else Update(fupdateTime);
             if (!bFinished && !bDone && pTarget->GetTargetStatsObject() == (TESObjectREFR*)pPlayer)
             {
                 HUDMainMenu* pme = (HUDMainMenu*)Tile::GetMenuByClass(Interface::eHUDMainMenu)->GetMenu();
@@ -1034,7 +1041,7 @@ void ActiveEffect::UpdateEffect(float afSecondsElapsed)
             HUDMainMenu* pme = (HUDMainMenu*)Tile::GetMenuByClass(Interface::eHUDMainMenu)->GetMenu();
             pme->UpdateActiveEffectIconList(this, true);
         }
-        Finish();
+        if (!instantReplacement) Finish();
         bDone = 1;
 #ifndef XENON  // Xbox leaves the persistent sound playing here
         if (pPersistentSound)

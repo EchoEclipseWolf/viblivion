@@ -550,11 +550,11 @@ void SigilStoneMenu::UpdateKnownEffects()
         pnew->Set(Tile::eUser2, peffect->GetEffectString(MagicSystem::ENCHANTMENT, 1.0f, peffect->data.iRange == 0, false, peffect->data.iRange == 1).String());
         pnew->SetName(peffect->GetEffectName());
         pnew->Set(Tile::eUser3, pKnownEffectScroll->GetFloat(Tile::eUser7));
-        const char* pIcon = peffect->GetEffectSetting()->TextureName.m_data;
+        const char* pIcon = peffect->GetIconPath();
         if (!pIcon)
             pIcon = "";
         char picon[0x104];
-        sprintf(picon, "%s\\%s", "Icons", pIcon);
+        snprintf(picon, sizeof(picon), "%s\\%s", "Icons", pIcon);
         pnew->Set(Tile::eUser1, picon);
         pnew->Set(Tile::eUser4, (float)peffect->GetEffectID());
         pnew->Set(Tile::eUser6, 10.0f);
@@ -672,9 +672,9 @@ void SigilStoneMenu::UpdateItemsList()
                     index++;
                     pTile->Set(Tile::eUser2, pEffectItem->GetEffectString(MagicSystem::ENCHANTMENT, 1.0f, pEffectItem->data.iRange == 0, false, pEffectItem->data.iRange == 1).String());
                     pTile->SetName(pEffectItem->GetEffectName());
-                    const char* pIcon = pEffectItem->GetEffectSetting()->GetTextureName();
+                    const char* pIcon = pEffectItem->GetIconPath();
                     char picon[0x104];
-                    sprintf(picon, "%s\\%s", "Icons", pIcon);
+                    snprintf(picon, sizeof(picon), "%s\\%s", "Icons", pIcon);
                     pTile->Set(Tile::eUser1, picon);
                     pTile->Set(Tile::eUser4, (float)(SInt32)pEffectItem->data.iEffectID);
                     pTile->Set(Tile::eUser6, 11.0f);

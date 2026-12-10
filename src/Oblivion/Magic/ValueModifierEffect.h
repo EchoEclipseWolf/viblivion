@@ -66,9 +66,12 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x006A83D0 XB1.2.1 0x824666E8 PC1.2 0x006A7F80 PC1.1 0x0068FC80 PC1.0 0x0068FEB0 XB1.0 ?.
     void ShowAttributeReductionMessage();
+    void SetAppliedMagnitude(float value);
 private:
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x006A84D0 XB1.2.1 0x82466D88 PC1.2 0x006A8080 PC1.1 0x0068FD70 PC1.0 0x0068FFA0 XB1.0 ?.
+    bool defaultPartResolved = false;
+    int ModifierPart(Actor* actor);
     void ModifyActorValue(Actor* actor, float amount);
 
 protected:

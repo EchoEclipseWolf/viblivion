@@ -51,9 +51,24 @@ static bool CallAAVModifier(TESObjectREFR* ref, UInt32 id, const char* modifier,
     return true;
 }
 
-static bool GuestPlayerModifier(TESObjectREFR* ref, UInt32 id, const char* modifier, float delta, double& result)
+static bool GuestPlayerModifier(std::initializer_list<NativeMods::ScriptCommandField> args, double& result)
 {
-    return CallAAVModifier(ref, id, modifier, delta, 0, result);
+    using Field = NativeMods::ScriptCommandField;
+    UInt32 id = 0, ref = 0;
+    float delta = 0;
+    const char* modifier = nullptr;
+    bool add = false;
+    for (const auto& field : args) {
+        const std::string_view name(field.name);
+        if (field.type == Field::Type::Text) {
+            if (name == "action") add = field.text && !std::strcmp(field.text, "add");
+            if (name == "modifier") modifier = field.text;
+        } else if (name == "code") id = UInt32(field.number);
+        else if (name == "refId") ref = UInt32(field.number);
+        else if (name == "value") delta = float(field.number);
+    }
+    return add && modifier && pPlayer && ref == pPlayer->GetFormID() &&
+        CallAAVModifier(pPlayer, id, modifier, delta, 0, result);
 }
 
 static bool GuestModAV(COMMAND_ARGS)
@@ -294,10 +309,10 @@ static void GuestRegisterSerialization(const OBSEInterface* obse, PluginHandle h
     aavSerialization->SetLoadCallback(handle, GuestLoadAAV);
     aavSerialization->SetNewGameCallback(handle, GuestNewGameAAV);
     aavStateAvailable = true;
-    SetLegacyAVModifierHandler(GuestPlayerModifier);
+    RegisterProviderHook("actor.value", GuestPlayerModifier);
 }
 
-static void GuestUnregisterAAV()
+static void UnregisterCallbacks()
 {
     if (!aavSerialization) return;
     aavSerialization->SetSaveCallback(aavHandle, nullptr);
@@ -307,7 +322,6 @@ static void GuestUnregisterAAV()
 
 static void GuestResetAAV()
 {
-    SetLegacyAVModifierHandler(nullptr);
     aavSerialization = nullptr;
     aavHandle = kPluginHandle_Invalid;
     aavStateAvailable = false;

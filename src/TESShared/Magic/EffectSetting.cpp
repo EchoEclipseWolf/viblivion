@@ -1,5 +1,9 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/EffectSetting.cpp).
 #include <float.h>
+#ifdef TES4_OBSE
+#include "TESShared/Magic/MagicExtensions.h"
+#include "OBSE/sdk/EspRecordScope.h"
+#endif
 #include <malloc.h>
 #include <math.h>
 #include "Oblivion/AI/Creature.h"
@@ -108,6 +112,9 @@ SInt32 EffectSetting::QueueEffect()
 // FUNCTION PC1.2.1 0x00415F10 XB1.2.1 ? PC1.2 0x00415EE0 PC1.1 0x00415A60 PC1.0 0x00415CA0 XB1.0 ?.
 EffectSetting::~EffectSetting()
 {
+#ifdef TES4_OBSE
+    MagicExtensions::Forget(this);
+#endif
     if (pCounterEffects)
         g_formHeap.FreeIfNotNull(pCounterEffects);
     TESForm::ClearData();
@@ -263,6 +270,12 @@ bool EffectSetting::Load(TESFile* apFile)
     if (apFile->GetTESForm() != MGEF_ID)
         return false;
     LoadForm(apFile);
+#ifdef TES4_OBSE
+    const auto* edits = EspRecordScope::Current(apFile);
+    const auto* setting = edits && edits->setting.code ? &edits->setting : nullptr;
+    MagicExtensions::Forget(this);
+    if (setting) MagicExtensions::Store(this, setting->properties);
+#endif
     for (CHUNK_ID echunkid = apFile->GetTESChunk(); echunkid; echunkid = apFile->GetTESChunk())
     {
         switch (echunkid)
@@ -311,6 +324,14 @@ bool EffectSetting::Load(TESFile* apFile)
                     data.iAssociatedItem = isaveAssociatedItem;
                 }
                 rFlags &= ~PLAYER_KNOWS;
+#ifdef TES4_OBSE
+                // The reader may replace individual fields after the stock merge.
+                if (setting) {
+                    if (setting->hasFlags) rFlags = setting->flags;
+                    if (setting->properties.resolvedAssociated) data.iAssociatedItem = setting->associated;
+                    if (setting->hasResistance) data.iResistVariable = static_cast<ActorValue::Index>(setting->resistance);
+                }
+#endif
             }
             break;
         case 'CSED':
@@ -318,21 +339,28 @@ bool EffectSetting::Load(TESFile* apFile)
             break;
         case 'DIDE':
             {
-                char* pMessage = (char*)_alloca(apFile->GetChunkSize());
-                apFile->GetChunkData(pMessage, 0x200);
+                char pMessage[513]{};
+                apFile->GetChunkData(pMessage, sizeof(pMessage) - 1);
                 SetFormEditorID(pMessage);
             }
             break;
         case 'ECSE':
             if (pCounterEffects)
                 g_formHeap.FreeIfNotNull(pCounterEffects);
-            if (data.iNumCounterEffects)
+            pCounterEffects = nullptr;
+            if (data.iNumCounterEffects > 0 && UInt32(data.iNumCounterEffects) <= apFile->GetChunkSize() / 4)
             {
                 UInt32 size = (SInt16)data.iNumCounterEffects * 4;
                 pCounterEffects = (MagicSystem::EffectID*)g_formHeap.AllocateMemory(size, 1);
-                if (pCounterEffects)
+                if (pCounterEffects) {
                     apFile->GetChunkData(pCounterEffects, size);
+#ifdef TES4_OBSE
+                    for (int i = 0; i < data.iNumCounterEffects; ++i)
+                        pCounterEffects[i] = static_cast<MagicSystem::EffectID>(MagicExtensions::EffectCode(apFile, pCounterEffects[i]));
+#endif
+                }
             }
+            else data.iNumCounterEffects = 0;
             break;
         case 'LLUF':
             TESFullName::LoadFullNameChunk(this, apFile);
@@ -349,6 +377,9 @@ bool EffectSetting::Load(TESFile* apFile)
         if (!apFile->NextChunk())
             break;
     }
+#ifdef TES4_OBSE
+    if (setting && setting->hasEditorId) SetFormEditorID(setting->editorId.c_str());
+#endif
     return true;
 }
 
@@ -358,7 +389,12 @@ void EffectSetting::InitItem()
 {
     if (GetInitialized())
         return;
-    if (IsAssociatedItemUsed() && !IsFlagSetAny(0x180000))
+    bool resolveAssociated = IsAssociatedItemUsed() && !IsFlagSetAny(0x180000);
+#ifdef TES4_OBSE
+    auto ext = MagicExtensions::Find(this);
+    if (ext && ext->resolvedAssociated) resolveAssociated = false;
+#endif
+    if (resolveAssociated)
         AddCompileIndex(data.iAssociatedItem, GetFile(-1));
     UInt32 itempInt;
     if (itempInt = (UInt32)(uintptr_t)data.pLight)

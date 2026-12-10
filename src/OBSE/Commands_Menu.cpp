@@ -17,9 +17,8 @@
 #include "OBSE/Hooks_Gameplay.h"
 #include "OBSE/GameData.h"
 #include "OBSE/Utilities.h"
-#include "OBSE/LuauMenuQue.h"
-#include "OBSE/LuauMenuQueQuest.h"
-#include "OBSE/LuauMenuQueEvents.h"
+#include "OBSE/PortableCommands.h"
+#include "OBSE/sdk/MenuEventOperations.h"
 #include "NativeMods/NativeMods.h"
 #include "Oblivion/Interface/Menus/GenericMenu.h"
 #include "TESShared/FileIO/FileFinder.h"
@@ -137,7 +136,7 @@ static const TESForm* MenuSource(Menu* menu)
     }
 }
 
-UInt32 LuauMenuQueEvents::MenuSourceID(UInt32 menu)
+UInt32 MenuEventOperations::MenuSourceID(UInt32 menu)
 {
     const auto* source = MenuSource(GetMenuByType(menu));
     return source ? source->GetFormID() : 0;
@@ -175,7 +174,7 @@ static bool GetActiveMenuElement(COMMAND_ARGS, eMenuValue whichValue, MenuInfo* 
 
     if (whichValue == kMenu_Ref) {
         UInt32 sourceID = 0;
-        if (LuauMenuQueEvents::CurrentMenuSource(intArg, sourceID))
+        if (MenuEventOperations::CurrentMenuSource(intArg, sourceID))
             out->form = sourceID ? LookupFormByID(sourceID) : nullptr;
         else
             out->form = MenuSource(activeMenu);
@@ -676,7 +675,7 @@ static bool Cmd_SetButtonPressed_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentName_Execute(COMMAND_ARGS)
 {
-	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+	if (const auto* clicked = MenuEventOperations::CurrentTile()) {
 		AssignToStringVar(PASS_COMMAND_ARGS, clicked->name.c_str());
 		return true;
 	}
@@ -692,7 +691,7 @@ static bool Cmd_GetActiveUIComponentName_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentFullName_Execute(COMMAND_ARGS)
 {
-	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+	if (const auto* clicked = MenuEventOperations::CurrentTile()) {
 		AssignToStringVar(PASS_COMMAND_ARGS, clicked->path.c_str());
 		return true;
 	}
@@ -711,7 +710,7 @@ static bool Cmd_GetActiveUIComponentFullName_Execute(COMMAND_ARGS)
 
 static bool Cmd_GetActiveUIComponentID_Execute(COMMAND_ARGS)
 {
-	if (const auto* clicked = LuauMenuQueEvents::CurrentTile()) {
+	if (const auto* clicked = MenuEventOperations::CurrentTile()) {
 		result = clicked->id;
 		return true;
 	}
@@ -1629,5 +1628,5 @@ DEFINE_COMMAND(UpdateContainerMenu, updates list of items displayed in the conta
 DEFINE_COMMAND(UpdateSpellPurchaseMenu, updates list of spells displayed in spell purchase menu, 0, 0, NULL);
 
 #if OBLIVION
-#include "OBSE/LuauMenuQue.inl"
+#include "OBSE/sdk/MenuOperations.inl"
 #endif

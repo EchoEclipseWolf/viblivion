@@ -54,10 +54,10 @@ public:
 
 	// extract args to function which normally uses Cmd_Default_Parse but has been compiled instead by ExpressionParser
 	// bConvertTESForms will be true if invoked from ExtractArgs(), false if from ExtractArgsEx()
-	bool			ExtractDefaultArgs(va_list varArgs, bool bConvertTESForms);
+	bool			ExtractDefaultArgs(va_list varArgs, bool bConvertTESForms, int expected = -1, size_t textCapacity = SIZE_MAX);
 
 	// convert an extracted argument to type expected by ExtractArgs/Ex() and store in varArgs
-	bool			ConvertDefaultArg(ScriptToken* arg, const ParamInfo* info, bool bConvertTESForms, va_list& varArgs);
+	bool			ConvertDefaultArg(ScriptToken* arg, const ParamInfo* info, bool bConvertTESForms, va_list& varArgs, size_t textCapacity = SIZE_MAX);
 
 	// extract formatted string args compiled with compiler override
 	bool ExtractFormatStringArgs(va_list varArgs, UInt32 fmtStringPos, char* fmtStringOut, UInt32 maxParams);

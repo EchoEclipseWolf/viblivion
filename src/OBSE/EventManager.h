@@ -35,7 +35,7 @@ namespace EventManager
 		kEventID_OnPackageStart,
 		kEventID_OnPackageDone,
 		kEventID_OnStartCombat,
-		kEventID_OnMagicEffectHit2,		// takes a ref as the mgef instead of a 4-letter effect code, for OBME support
+		kEventID_OnMagicEffectHit2,		// takes a ref as the mgef instead of a 4-letter effect code
 
 		kEventID_ScriptEventListMAX,
 

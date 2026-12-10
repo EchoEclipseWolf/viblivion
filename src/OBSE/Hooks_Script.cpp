@@ -211,7 +211,7 @@ namespace ExtractArgsOverride {
 	}
 
 	bool ExtractArgs(const ParamInfo* paramInfo, UInt8* scriptData, Script* scriptObj, ScriptEventList* eventList, UInt32& opcodeOffset,
-		va_list varArgs, bool bConvertTESForms, UInt16 numArgs)
+		va_list varArgs, bool bConvertTESForms, UInt16 numArgs, int expected, size_t textCapacity)
 	{
 		// get thisObj and containerObj from currently executing script context, if available
 		TESObjectREFR* thisObj = NULL;
@@ -231,7 +231,7 @@ namespace ExtractArgsOverride {
 
 		double dummyResult = 0;
 		ExpressionEvaluator eval(paramInfo, (const char*)scriptData, thisObj, containingObj, scriptObj, eventList, dummyResult, opcodeOffset);
-		return eval.ExtractDefaultArgs(varArgs, bConvertTESForms);
+		return eval.ExtractDefaultArgs(varArgs, bConvertTESForms, expected, textCapacity);
 	}
 
 	bool ExtractFormattedString(const ParamInfo* paramInfo, UInt8* scriptData, Script* scriptObj, ScriptEventList* eventList,

@@ -194,7 +194,7 @@ static bool GuestRequest(const std::string& request, std::string& response)
     return false;
 }
 
-#include "OBSE/LegacyGuestAAV.inl"
+#include "LegacyGuestAAV.inl"
 
 static const AAVBinding aavBindings[] = {
     {"AAV_MOD", 0x4003, "ModActorValueModC", "ModAVModC", GuestAAVParams, GuestModAV},
@@ -355,12 +355,15 @@ static bool Load(const OBSEInterface* api)
     return true;
 }
 
+static void Unload();
+
 static void RegisterIfConfigured()
 {
     if (Environment(L"VIBLIVION_OBSE_GUEST_DLL").empty()) return;
     static bool registered = false;
     if (registered) return;
     static OBSEExtension extension(Query, Load);
+    extension.unload = Unload;
     // OBSEExtension prepends itself. Run the guest last so collision checks
     // see the command tables, identities and bases of all linked extensions.
     if (extension.next) {

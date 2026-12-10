@@ -74,6 +74,8 @@ class TESFile
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
+    UInt32 GetChunkRecordOffset() const { return m_formoffset; }
+    UInt32 GetRecordPayloadSize() { return IsCurrentFormCompressed() ? iDecompressedFormBufferSize : m_currentform.length; }
     UInt32 GetChunkSize() { return m_actualChunkSize; }
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.

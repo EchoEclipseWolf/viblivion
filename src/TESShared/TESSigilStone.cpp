@@ -1,5 +1,8 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESSigilStone.cpp).
 #include <malloc.h>
+#ifdef TES4_OBSE
+#include "TESShared/Magic/MagicExtensions.h"
+#endif
 #include "TESShared/TESFile.h"
 #include "TESShared/TESObjectMISC.h"
 #include "TESShared/TESScript.h"
@@ -43,6 +46,13 @@ bool TESSigilStone::Load(TESFile* apFile)
     SetInitialized(0);
     for (SInt32 chunkid = apFile->GetTESChunk(); chunkid; chunkid = apFile->GetTESChunk())
     {
+#ifdef TES4_OBSE
+        bool more;
+        if (MagicExtensions::ApplyEffectEntry(this, apFile, more)) {
+            if (more) continue;
+            break;
+        }
+#endif
         switch (chunkid)
         {
         case 'ATAD':

@@ -464,8 +464,8 @@ void SpellPurchaseMenu::UpdateSpellList()
             pnew->Set(Tile::eID, (float)(i + 0x3E8));
 
             char picon[0x104];
-            const char* pIcon = pspell->GetCostliestEffect((MagicSystem::Range)3, false)->GetEffectSetting()->GetTextureName();
-            sprintf(picon, "%s\\%s", "Icons", pIcon);
+            const char* pIcon = pspell->GetCostliestEffect((MagicSystem::Range)3, false)->GetIconPath();
+            snprintf(picon, sizeof(picon), "%s\\%s", "Icons", pIcon);
             pnew->Set(Tile::eUser1, picon);
             sprintf(picon, "%s_%d", pspell->GetFullName(), i);
             pnew->SetName(picon);

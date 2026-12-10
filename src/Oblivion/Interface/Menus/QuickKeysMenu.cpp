@@ -804,9 +804,9 @@ void QuickKeysMenu::DisplaySelectionMenu(SInt32 iQuickKey)
             TESForm* pitem = (QuickKeyList[i].m_pkHead)->m_element;
             SpellItem* pspell = dynamic_cast<SpellItem*>(pitem);
             if (pspell)
-                sprintf(picon, "%s\\%s\\%s", "Menus", "Icons", pspell->GetCostliestEffect((MagicSystem::Range)3, false)->GetEffectSetting()->GetTextureName());
+                snprintf(picon, sizeof(picon), "%s\\%s\\%s", "Menus", "Icons", pspell->GetCostliestEffect((MagicSystem::Range)3, false)->GetIconPath());
             else
-                sprintf(picon, "%s\\%s\\%s", "Menus", "Icons", GetIconOne(pitem));
+                snprintf(picon, sizeof(picon), "%s\\%s\\%s", "Menus", "Icons", GetIconOne(pitem));
             pme->pQuickKey[i]->Set(Tile::eFilename, picon);
             if (i == iQuickKey)
                 UpdateQuickKeyText(pitem, false, 1);

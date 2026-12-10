@@ -95,6 +95,7 @@ public:
 
     // FUNCTION PC1.2.1 0x00418F50 XB1.2.1 ? PC1.2 0x00418DF0 PC1.1 0x00417F20 PC1.0 0x00418130 XB1.0 ?.
     virtual ~EnchantmentItem();
+    MagicSystem::CastingType GetEnchantmentType() const { return data.eCastingType; }
     MAGICITEM_OVERRIDES
 private:
 

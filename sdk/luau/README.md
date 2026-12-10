@@ -4,7 +4,7 @@ Copy the [combat journal](examples/combat-journal) directory to `native-mods/com
 
 ## Installing the three portable mods
 
-Copy the package folders you want into `native-mods/` beside the Linux executable or into `sdmc:/switch/oblivion/native-mods/` on Switch. Use a Switch NRO built with the Luau runtime. Each folder contains its own `mod.ini` and `res/main.luau`. For a manual upgrade, replace the old package folder as a unit. The loader rejects a script package containing an old platform library. Preferences are stored separately by package ID, so existing settings and keyboard bindings carry over.
+Install [file-compat](core/file-compat) in `native-mods/file-compat` for the standard master aliases, LOD models and editor diagnostics shipped with the 64-bit packages. Copy the package folders you want into `native-mods/` beside the Linux executable or into `sdmc:/switch/oblivion/native-mods/` on Switch. Use a Switch NRO built with the Luau runtime. Each folder contains its own `mod.ini` and `res/main.luau`. For a manual upgrade, replace the old package folder as a unit. The loader rejects a script package containing an old platform library. Preferences are stored separately by package ID, so existing settings and keyboard bindings carry over.
 
 | Package | Controls |
 | --- | --- |
@@ -15,6 +15,70 @@ Copy the package folders you want into `native-mods/` beside the Linux executabl
 ## ESP commands
 
 The AddActorValues package provides the original C and F script commands to existing ESPs. The port dispatches their original opcodes to Luau and can call an ESP function to calculate an actor value. [Addon and installation instructions](examples/add-actor-values/README.md)
+
+### Registering ESP script commands
+
+A Luau package can publish its own OBSE command table at startup. Declare the plugin name, reported version, and ordered inclusive opcode ranges in `mod.ini`. Use the original IDs when porting commands that are already compiled into ESPs. For example, a package with its own allocated opcode range could declare
+
+```ini
+obse_plugin = ExampleMagic 1 0x6000-0x6001
+obse_command = 0x6000 ExampleDouble number amount:float
+obse_command = 0x6001 ExampleIcon string item:magicItem index:effectIndex
+```
+
+```luau
+return {onScriptCommand = function(opcode, args, record)
+    if opcode == 0x6000 then return args.amount * 2 end
+    if opcode == 0x6001 then return record.icon or "" end
+end}
+```
+
+Each command declares a `number`, `string` or `forms` result and up to eight named arguments. Types are `format`, `axis`, `npc`, `int`, `float`, `string`, `inventoryObject`, `magicItem`, `effectCode`, and `effectIndex`. Form arguments arrive as form IDs. An `effectCode` selects a setting by its four-byte code. An `effectIndex` selects a zero-based effect on the command's `magicItem`. These annotations supply the optional third argument to the callback.
+
+| Selected record | Fields available to read | Fields accepted in an edit |
+| --- | --- | --- |
+| Effect setting | `extended`, `effectId`, `settingFlags`, `beneficial`, `hostile`, `recover`, `associatedItem`, `data.<key>` | `beneficial`, `hostile`, `associatedItem`, `data.<key>` |
+| Effect item | `cost`, `icon`, `visual` | `overrideVisual`, `icon`, `visual` |
+
+Return a second value to edit fields on the selected record, for example `return 0, {icon = args.path}`. The host validates the result and the complete edit before applying it. Registration rejects a provider as a unit when its name, commands, or ranges conflict. Packages with OBSE commands or ESP readers register at startup. Installing, updating, enabling or disabling them takes effect on the next game launch. This keeps the command table, decoded forms and active scripts in sync. [OBME command manifest](examples/obme/mod.ini)
+
+A command can require a calling reference with `ref`. Its form ID arrives in `args.refId`. Use `amount:float?` for an optional argument or `mode:int?=1` for a default. A leading `path:format` expands the OBSE format parameters and passes the formatted string to the handler. `ignore=N` retains N unused optional trailing descriptors for bytecode compatibility. `alias=<name>` publishes a short name. Put `shared` before the alias only when deliberately sharing a core command spelling.
+
+Use `obse_hook = actor.value 0x6000` to deliver actor-value requests to a declared command. The handler receives `args.hook`, `refId`, `code`, `action`, `modifier` and `value`. The `skill.value` hook supplies `refId`, `code`, `key` and `advance`. Optional `skill.validate` and `skill.progress` callbacks receive `code` and `key`. Successful validation lasts until the next load or provider change. Return nil to decline a request. `obse_preserve = true` retains the provider's original co-save blocks independently of its Luau state.
+
+`args.call` is valid only during that invocation. It exchanges numbers and strings with the engine. For example, `args.call("ui.root", 1011)` returns a live tile handle, and `args.call("ui.get", tile, "width")` reads a trait. `ui.pin` and `ui.pinned` use a separate slot table for each package. `ui.event.add` accepts an event kind, script form ID, menu, tile filter, full-path flag and a signature of up to three fields. Use `m` for a menu ID, `s` for tile text and `i` for a tile ID. `script.numeric` checks the supplied `i` and `f` parameter signature against the ESP function before calling it. [Actor and form examples](examples/add-actor-values/res/main.luau) · [UI and event examples](examples/menuque/res/main.luau)
+
+For `forms`, return a dense list of form IDs or tables mapping names to form IDs. The host creates the corresponding OBSE array. `quest.list` and `quest.targets` return snapshots. The Luau package chooses which rows to return. A hook can declare a dependency, for example `obse_hook = skill.value 0x27b0 requires=actor.value`. An unavailable dependency disables that hook while the package’s other commands remain usable. Use `forward:<command>` to reuse a core OBSE command.
+
+## Reading ESP records during loading
+
+Declare a reader module and the four-character record types it accepts in `mod.ini`. For example, `esp_reader = globals GLOB` loads `res/globals.luau` before form construction. The game calls the reader for each matching record it constructs, including later overrides of the same form. The module returns one function. This example reads the four-byte floating-point value of a global.
+
+```luau
+return function(record)
+    for _, chunk in record.chunks do
+        if chunk.tag == "FLTV" and buffer.len(chunk.data) == 4 then
+            log(record.filename .. " " .. tostring(buffer.readf32(chunk.data, 0)))
+        end
+    end
+end
+```
+
+The callback receives `type`, `filename`, `formId`, `slot`, `masters`, `resolveForm(fileLocalId)`, and ordered `chunks`. `formId` is the runtime ID of the record. Use `resolveForm` during the callback for file-local IDs stored inside chunks. Each chunk has a four-byte `tag` and a copied Luau `buffer`. `masters[1]` is the load-order slot of the first master. Compressed records use the game's normal decompression. Records above 4 MiB or 8,192 chunks bypass the hook.
+
+Readers have a separate Luau state with standard data libraries and `log`. Gameplay modules start on the first frame. An enabled startup package can register one reader for several types. Dependency order controls callback order. Returning nil observes a record. A reader can also return these optional fields for the engine's magic loaders.
+
+| Result | What the magic loader applies |
+| --- | --- |
+| `magicSetting` | A setting identified by `code`, with optional `metadata` and `editorId`. Supply any of `flags`, `associatedItem` and `resistance` to replace those fields independently after the stock DATA merge. Resolve form IDs in the reader. |
+| `effectCodes` | A mapping from file-local effect codes to runtime codes used by ordinary effect and counter-effect entries. |
+| `effects` | An ordered list of entries with inclusive one-based chunk indices `first` and `last`, plus `code`, `magnitude`, `area`, `duration`, `range`, and `actorValue`. Optional `properties` carry the per-item overrides. `scriptData` and `scriptName` synchronize the vanilla script-effect fields. |
+
+Effect properties name the fields they override in an `overrides` table. Each field is a boolean switch for the corresponding `hostile`, `beneficial`, `script`, `school`, `name`, `visual`, `cost`, `resistance` or `icon` value. A setting's optional `beneficial` field leaves the stock calculation intact when omitted. `metadata` carries up to eight named unsigned 32-bit integers. Each key is 1 to 31 bytes. A command reads or writes `record["data." .. key]` and magic events expose `event.metadata[key]`.
+
+A `SKIL` reader can return `skill = {key = value, name = "Alchemy II", first = firstSlot, last = lastSlot}` for an extended skill. The optional `key` is an opaque integer. Use `nameForm` for a localized display name and `aliasForm` to let another form identify the skill. Slots must fit a byte and exclude built-in values and the invalid sentinel. `GRUP` and `TES4` are reserved. Additional reader selectors include `@condition` for numeric arguments that carry form references (optionally followed by `functionId:argument` filters), `@asset` and `@model` for baked model slots and placements, `@alias` for alternate filenames and `@compiler` for diagnostic capabilities. See [file compatibility rules](core/file-compat/res/rules.luau) and [condition parameters](examples/add-actor-values/res/records.luau).
+
+A failed callback discards that reader's edits for the record. After three consecutive errors for the same file and record type, the reader skips that combination for the session. Other files and types still reach the callback. A later reader can replace the same span. Partial overlaps are rejected as a unit. OBME's reader demonstrates effect lists, custom setting IDs and master resolution. [OBME decoder](examples/obme/res/esp-records.luau)
 
 A second package implements MenuQue commands used by LINK 1.4. Both packages can register their original OBSE names and opcodes in one game. LINK requires its original ESP, BSA, CFG and INI in the game's Data folder. [MenuQue package and supported commands](examples/menuque/README.md)
 
@@ -40,6 +104,21 @@ return {}
 ```
 
 Use `OnSpellCostCalculation` for a change that should appear in spell menus. Use `BeforeCast` or `OnCast` to change the debit of an individual cast. The next subscriber receives the updated `amount`. [Hook families, fields and ordering](../native/README.md#ordered-gameplay-callbacks)
+
+Use `viblivion.actions@1.2` for per-target magic effect handling. For example, this changes the duration of incoming Light effects and leaves other effects to their registered handlers.
+
+```luau
+local actions = require("viblivion.actions")
+actions.on("OnMagicEffect", function(event)
+    if event.effectId == 0x5448474c then -- LGHT
+        return {duration = event.duration + 5}
+    end
+end)
+```
+
+A plugin can also inspect the recipient's active effects and return a replacement. [Magic effect API](../native/README.md#magic-effect-applications-in-actions12) and [OBME's extended Dispel](examples/obme/res/dispel.luau)
+
+With `viblivion.actions@1.3`, use `OnResolveMagicEffect` when a plugin needs to choose an effect factory, actor-value component, script, or effect limit. Each callback sees the value accepted from the previous subscriber. [Magic property fields](../native/README.md#magic-effect-properties-in-actions13)
 
 ### Editing an effect or a loaded record
 
@@ -202,7 +281,7 @@ The runtime indexes regular Luau source files under `res/` during startup and re
 
 Activation has a two-second deadline. World-event and frame callbacks have 100 ms. An ordered gameplay callback has 4 ms to run its handler and return its edits, including any host methods it calls. Each callback can log up to 32 messages of 2,048 bytes each. The same log allowance applies during activation. The runtime checks time at VM interrupt points and when control returns to the host. A compiler or native library call can run until its next interrupt or return. The interpreter exposes read-only globals and libraries, package-relative imports, the documented host bindings, and methods registered by imported frameworks. Scripts have no raw filesystem or network API.
 
-An activation error rejects the package. If a `viblivion.actions` callback errors, times out or returns an invalid amount, the host discards its edit and disables that subscription. The next mod receives the last accepted value. An unhandled error or timeout in the package's ordinary event or frame callback releases its VM and stops that package's callbacks for the session. [Action regression](../../toolchain/tests/native-mods/live_controls.py) · [Runtime regression](../../toolchain/tests/native-mods/luau_packages.py)
+An activation error rejects the package. If a `viblivion.actions` callback errors, times out or returns an invalid edit, the host discards the edit and disables that subscription. The exception is `OnResolveMagicEffect`, which stays subscribed so the next query can retry. Repeated queries about a stock effect's beneficial status or script ID may reuse a successful result within the frame. The next mod receives the last accepted value. An unhandled error or timeout in the package's ordinary event or frame callback releases its VM and stops that package's callbacks for the session. [Action regression](../../toolchain/tests/native-mods/live_controls.py) · [Runtime regression](../../toolchain/tests/native-mods/luau_packages.py)
 
 Luau packages can also supply game assets under `assets/`. The package layout, priority rules and live asset behavior are shared with native packages. [Supplying game assets](../native/README.md#supplying-game-assets)
 

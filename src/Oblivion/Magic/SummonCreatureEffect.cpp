@@ -18,6 +18,7 @@
 #include "Oblivion/Magic/CommandEffect.h"
 #include "Oblivion/Magic/MagicTarget.h"
 #include "Oblivion/Magic/SummonCreatureEffect.h"
+#include "NativeMods/GameActions.h"
 #include "Oblivion/Pathfinding/AStarGrid.h"
 #include "Oblivion/AI/ProcessLists.h"
 #include "TESShared/MessageHandler.h"
@@ -367,6 +368,14 @@ extern SettingT<GameSettingCollection> iMaxPlayerSummonedCreatures;
 // FUNCTION PC1.2.1 0x006A5B70 XB1.2.1 0x82464548 PC1.2 0x006A5720 PC1.1 0x0068D9E0 PC1.0 0x0068DC40 XB1.0 ?.
 void SummonCreatureEffect::LimitPlayerSummonedCreatures()
 {
+    const auto groupOf = [](ActiveEffect* effect) {
+        return NativeMods::MagicEffectValue(VIB_MAGIC_LIMIT_GROUP, UINT32_MAX, effect->GetEffectSetting(),
+            effect->GetEffectItem(), effect->GetSpell(), pPlayer);
+    };
+    const auto limit = NativeMods::MagicEffectValue(VIB_MAGIC_LIMIT, iMaxPlayerSummonedCreatures.uValue.i,
+        GetEffectSetting(), GetEffectItem(), GetSpell(), pPlayer);
+    if (limit == int64_t(UINT32_MAX)) return;
+    const auto group = groupOf(this);
     BSSimpleList<ActiveEffect*>* plist = pPlayer->GetActiveEffectList();
     float fOldest = -FLT_MAX;
     ActiveEffect* pOldest = 0;
@@ -376,7 +385,8 @@ void SummonCreatureEffect::LimitPlayerSummonedCreatures()
         if (plist->IsEmpty())
             break;
         ActiveEffect* pEffect = plist->m_item;
-        if (pEffect->GetEffectItem()->GetEffectSetting()->IsAssociatedItemUsed() && pEffect->GetEffectItem()->GetEffectSetting()->IsFlagSet(EffectSetting::USE_ASSOCIATED_CREATURE))
+        if (pEffect->GetEffectItem()->GetEffectSetting()->IsAssociatedItemUsed() && pEffect->GetEffectItem()->GetEffectSetting()->IsFlagSet(EffectSetting::USE_ASSOCIATED_CREATURE) &&
+            groupOf(pEffect) == group)
         {
             iCount++;
             if (pEffect->GetElapsedTime() > fOldest)
@@ -387,7 +397,7 @@ void SummonCreatureEffect::LimitPlayerSummonedCreatures()
         }
         plist = plist->m_pkNext;
     }
-    if (pOldest && iCount > iMaxPlayerSummonedCreatures.uValue.i)
+    if (pOldest && iCount > limit)
         pOldest->Dispel(false);
 }
 

@@ -1107,7 +1107,7 @@ bool TESFile::ReadFormHeader()
 
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-inline bool TESFile::IsCurrentFormCompressed()
+bool TESFile::IsCurrentFormCompressed()
 {
     return m_currentform.form != formEnumString[2].iFormString && (m_currentform.flags & 0x40000);
 }

@@ -2974,7 +2974,15 @@ float Actor::CheckResistance(MagicCaster* apCaster, MagicItem* apSpell, ActiveEf
     float feffectResist = 0.0f;
     if (ptargetActor)
     {
-        ActorValue::Index eeffectResistVar = (ActorValue::Index)apActiveEffect->GetEffectItem()->GetEffectSetting()->data.iResistVariable;
+        ActorValue::Index eeffectResistVar = apActiveEffect->GetEffectItem()->GetResistanceActorValue();
+#ifdef TES4_OBSE
+        if (UInt32(eeffectResistVar) >= ActorValue::ACTOR_VALUE_COUNT) {
+            double custom = 0;
+            if (eeffectResistVar != -1 && UInt32(eeffectResistVar) != 0xff)
+                OBSEHooks::ReadCustomActorValue(ptargetActor, UInt32(eeffectResistVar), false, custom);
+            feffectResist = float(custom);
+        } else
+#endif
         if (eeffectResistVar != -1 && eeffectResistVar != etypeResistanceVariable)
             feffectResist = ptargetActor->GetActorFloatValue(eeffectResistVar);
     }

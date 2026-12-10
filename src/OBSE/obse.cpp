@@ -18,9 +18,8 @@
 #include "OBSE/Serialization.h"
 #include "OBSE/InternalSerialization.h"
 #include "OBSE/PluginManager.h"
-#include "OBSE/LuauActorValues.h"
-#include "OBSE/LuauMenuQueEvents.h"
-#include "OBSE/LuauMenuQue.h"
+#include "OBSE/PortableCommands.h"
+#include "OBSE/sdk/MenuEventOperations.h"
 #include "OBSE/FunctionScripts.h"
 #include "OBSE/GameMenus.h"
 #include "OBSE/ThreadLocal.h"
@@ -34,7 +33,7 @@
 #include "TESShared/TESScriptShared.h"
 #include "OBSE/ScriptUtils.h"
 
-#include "OBSE/LuauMenuQueEvents.inl"
+#include "OBSE/sdk/MenuEventOperations.inl"
 
 IDebugLog gLog("obse.log");
 
@@ -43,6 +42,8 @@ extern SCRIPT_FUNCTION flow[];
 UInt32 g_gameLoaded = 0;
 DWORD g_mainThreadID = 0;
 static bool s_initialized;
+namespace NativeMods { void ClearMagicQueries(); }
+static void StartNativeMods(bool beforeRecords);
 
 void OBSEHooks::Init()
 {
@@ -61,6 +62,7 @@ void OBSEHooks::Init()
 	EventManager::Init();
 
 	s_initialized = true;
+	StartNativeMods(true);
 	_MESSAGE("OBSE: %d script commands", g_scriptCommands.GetMaxID() - 0x1000);
 }
 
@@ -166,6 +168,11 @@ static void ScanNativeModWorld(NativeMods::ActorBatch& batch)
             collect(node->m_item, cell == persistent);
 }
 
+static void StartNativeMods(bool beforeRecords)
+{
+    NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor, ScanNativeModActors, ScanNativeModWorld, NativeModEnemy, displayHooks, recordHooks, beforeRecords);
+}
+
 void OBSEHooks::OnFrame()
 {
 	if (!s_initialized)
@@ -174,7 +181,7 @@ void OBSEHooks::OnFrame()
 	if (!g_mainThreadID)
 	{
 		g_mainThreadID = GetCurrentThreadId();
-		NativeMods::Start([](const char* line) { _MESSAGE("%s", line); }, LookupNativeModForm, ReadNativeModActor, ScanNativeModActors, ScanNativeModWorld, NativeModEnemy, displayHooks, recordHooks);
+		StartNativeMods(false);
 		g_pluginManager.LoadPortablePlugins();
 		PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_GameInitialized, NULL, 0, NULL);
 	}
@@ -188,8 +195,9 @@ void OBSEHooks::OnFrame()
 	if (InventoryReference::HasData())
 		InventoryReference::Clean();
 
+	NativeMods::ClearMagicQueries();
 	NativeMods::Frame(pPlayer && pPlayer->GetParentCell() && pSaveLoadGame && !pSaveLoadGame->GetLoading());
-	LuauMenuQueEvents::DispatchPending();
+	g_pluginManager.NotifyOperations(OperationEvent::Frame);
 	EventManager::Tick();
 }
 
@@ -235,7 +243,8 @@ void OBSEHooks::SaveGame(const char* apPath)
 
 void OBSEHooks::PreLoadGame(const char* apPath)
 {
-	LuauActorValues::ClearTokenIndex();
+	NativeMods::ClearMagicQueries();
+	g_pluginManager.NotifyOperations(OperationEvent::PreLoad);
 	NativeMods::InvalidateActorViews();
 	Serialization::HandlePreloadGame(apPath);
 }
@@ -248,17 +257,17 @@ void OBSEHooks::LoadGame(const char* apPath)
 	_MESSAGE("DoLoadGameHook: %s", apPath);
 	s_loadPath = apPath;
 	NativeMods::ClearPendingRecords();
-	LuauActorValues::BeginLoad();
+	g_pluginManager.NotifyOperations(OperationEvent::BeginLoad);
 	Serialization::HandleLoadGame(apPath);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_LoadGame, (void*)apPath);
 }
 
 void OBSEHooks::PostLoadGame(bool abLoaded)
 {
-	if (abLoaded) LuauMenuQue::ResetWorld();
+	if (abLoaded) g_pluginManager.NotifyOperations(OperationEvent::WorldReset);
 	NativeMods::InvalidateActorViews();
 	NativeMods::FinishLoad(abLoaded);
-	LuauActorValues::FinishLoad(abLoaded);
+	g_pluginManager.NotifyOperations(abLoaded ? OperationEvent::LoadSucceeded : OperationEvent::LoadFailed);
 	Serialization::HandlePostLoadGame(abLoaded);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_PostLoadGame, (void*)abLoaded);
 	if (abLoaded) NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED, 0, 0, 0});
@@ -278,8 +287,9 @@ void OBSEHooks::RenameGame(const char* apOldPath, const char* apNewPath)
 
 void OBSEHooks::NewGame()
 {
-	LuauMenuQue::ResetWorld();
-	LuauActorValues::ClearTokenIndex();
+	g_pluginManager.NotifyOperations(OperationEvent::WorldReset);
+	NativeMods::ClearMagicQueries();
+	g_pluginManager.NotifyOperations(OperationEvent::PreLoad);
 	NativeMods::InvalidateActorViews();
 	_MESSAGE("HandleNewGameHook");
 
@@ -289,8 +299,8 @@ void OBSEHooks::NewGame()
 	g_gameLoaded = 1;
 	Serialization::HandleNewGame();
 	NativeMods::FinishLoad(true);
-	LuauActorValues::BeginLoad();
-	LuauActorValues::FinishLoad(true);
+	g_pluginManager.NotifyOperations(OperationEvent::BeginLoad);
+	g_pluginManager.NotifyOperations(OperationEvent::LoadSucceeded);
 	NativeMods::Dispatch({sizeof(VibEvent), VIB_EVENT_NEW_GAME, 0, 0, 0});
 }
 

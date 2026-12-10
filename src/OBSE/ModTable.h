@@ -5,7 +5,7 @@
 #include <map>
 
 /*
- * To deal with the merging of mods through Wrye Bash, allows mod names to be aliased.
+ * Support file aliases for merged load orders.
  * For example, if mods A and B are merged into one .esp called C, any reference to
  * either A or B should be fixed up to refer to C; A, B, and C effectively share a
  * single mod index.

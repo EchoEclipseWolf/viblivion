@@ -250,6 +250,7 @@ struct OBSEExtension
 	_OBSEPlugin_Query	query;
 	_OBSEPlugin_Load	load;
 	OBSEExtension*		next;
+    void (*unload)() = nullptr;
 
 	OBSEExtension(_OBSEPlugin_Query q, _OBSEPlugin_Load l);
 	static OBSEExtension* s_head;

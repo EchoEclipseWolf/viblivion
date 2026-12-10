@@ -7,20 +7,17 @@
 #include "OBSE/StringVar.h"
 #include "OBSE/ArrayVar.h"
 #include "OBSE/FunctionScripts.h"
-#include "OBSE/LuauActorValues.h"
-#include "OBSE/LuauMenuQue.h"
+#include "OBSE/PortableCommands.h"
+#include "OBSE/PortableSkills.h"
 #include "NativeMods/NativeMods.h"
 #include "OBSE/Utilities.h"
 #include <algorithm>
-#include <initializer_list>
+#include "OBSE/sdk/ScriptMagicRecord.h"
+#include <chrono>
+#include <memory>
+#include "OBSE/sdk/CosaveArchive.inl"
+#include <list>
 #include <set>
-
-#if defined(_WIN64) && (defined(_M_X64) || defined(__x86_64__))
-#define VIB_LEGACY_OBSE_GUEST 1
-#include "OBSE/Commands_ActorValue.h"
-#include "OBSE/GameObjects.h"
-#include "OBSE/LegacyGuest.inl"
-#endif
 
 PluginManager g_pluginManager;
 
@@ -94,38 +91,25 @@ static OBSEScriptInterface g_OBSEScriptInterface =
 };
 
 namespace {
-struct OpcodeRange
-{
-	UInt32 first;
-	UInt32 last;
-	bool Contains(UInt32 opcode) const { return opcode >= first && opcode <= last; }
-};
+using OpcodeRange = NativeMods::CommandPlugin::Range;
+std::vector<OpcodeRange> publishedRanges;
 
-struct PortablePlugin
-{
-	const char* package;
-	const char* name;
-	UInt32 version;
-	std::initializer_list<OpcodeRange> ranges;
-	void (*describe)(PortableCommands&);
-	void (*onRegister)(const OBSEInterface&);
-	void (*reset)();
-};
+std::map<std::string, NativeProviderHook> nativeHooks;
+#include "OBSE/sdk/DeclaredCommands.inl"
 
-const PortablePlugin portablePlugins[] = {
-	{"add-actor-values", "AddActorValues", LuauActorValues::version, {{LuauActorValues::opcodeBase, LuauActorValues::CurrentF}},
-		LuauActorValues::Describe, LuauActorValues::OnRegister, LuauActorValues::Reset},
-	{"menuque", "OBSE_Kyoma_MenuQue", LuauMenuQue::version, {{LuauMenuQue::opcodeBase, 0x25EE}, {0x26B0, 0x26CF}, {0x27B0, 0x27CA}},
-		LuauMenuQue::Describe, nullptr, LuauMenuQue::Reset},
-};
-
-bool CanPublish(const PortablePlugin& plugin, const PortableCommands& commands)
+bool CanPublish(const NativeMods::CommandPlugin& plugin, const PortableCommands& commands)
 {
 	for (const OpcodeRange& range : plugin.ranges) {
+        for (const auto& used : publishedRanges) {
+            if (range.first <= used.last && used.first <= range.last) {
+                _WARNING("Cannot load %s: opcode range %04X-%04X overlaps an active provider", plugin.name.c_str(), range.first, range.last);
+                return false;
+            }
+        }
 		for (UInt32 op = range.first; op <= range.last; ++op) {
 			auto* slot = g_scriptCommands.GetByOpcode(op);
 			if (g_pluginManager.GetInfoFromBase(op) || (slot && slot->pFunctionName && *slot->pFunctionName)) {
-				_WARNING("Cannot load %s: opcode %04X is occupied", plugin.name, op);
+				_WARNING("Cannot load %s: opcode %04X is occupied", plugin.name.c_str(), op);
 				return false;
 			}
 		}
@@ -141,15 +125,14 @@ bool CanPublish(const PortablePlugin& plugin, const PortableCommands& commands)
 			[&](const OpcodeRange& range) { return range.Contains(info->opcode); });
 		if (!inRange || !opcodes.insert(info->opcode).second ||
 			!names.insert(info->longName).second || g_scriptCommands.GetByName(info->longName)) {
-			_WARNING("Cannot register %s command %s (%04X)", plugin.name, info->longName, info->opcode);
+			_WARNING("Cannot register %s command %s (%04X)", plugin.name.c_str(), info->longName, info->opcode);
 			return false;
 		}
 		if (!info->shortName || !*info->shortName || !_stricmp(info->longName, info->shortName)) continue;
 		const auto* alias = g_scriptCommands.GetByName(info->shortName);
-		const bool shared = alias && cmd.sharedAlias && UInt32(alias->eOutput) == cmd.sharedAlias->opcode &&
-			alias->pExecuteFunction == cmd.sharedAlias->execute;
+		const bool shared = alias && cmd.sharedAlias && alias == cmd.sharedAlias;
 		if (!names.insert(info->shortName).second || (alias && !shared)) {
-			_WARNING("Cannot register %s command alias %s (%04X)", plugin.name, info->shortName, info->opcode);
+			_WARNING("Cannot register %s command alias %s (%04X)", plugin.name.c_str(), info->shortName, info->opcode);
 			return false;
 		}
 	}
@@ -157,24 +140,48 @@ bool CanPublish(const PortablePlugin& plugin, const PortableCommands& commands)
 }
 }
 
+bool ProviderHookActive(const char* key, const char* owner)
+{
+    const auto it = providerHooks.find(key);
+    if (it == providerHooks.end() || *it->second->package != owner || !NativeMods::IsCommandProviderActive(owner)) return false;
+    const auto& requirements = it->second->provider->hookRequirements;
+    auto required = requirements.find(key);
+    if (required == requirements.end()) return true;
+    auto dependency = providerHooks.find(required->second);
+    return dependency != providerHooks.end() && NativeMods::IsCommandProviderActive(dependency->second->package->c_str());
+}
+
+bool RegisterProviderHook(const char* name, NativeProviderHook callback)
+{
+    if (!name || !*name || !callback || providerHooks.count(name)) return false;
+    return nativeHooks.emplace(name, callback).second;
+}
+
+bool CallProviderHook(const char* hook, std::initializer_list<NativeMods::ScriptCommandField> args, double& result)
+{
+    auto it = providerHooks.find(hook);
+    if (it == providerHooks.end()) {
+        auto native = nativeHooks.find(hook);
+        return native != nativeHooks.end() && native->second(args, result);
+    }
+    auto& binding = *it->second;
+    if (!ProviderHookActive(hook, binding.package->c_str())) return false;
+    NativeMods::CommandReply reply;
+    reply.invoke = GameCommand;
+    reply.owner = binding.package->c_str();
+    std::vector<NativeMods::ScriptCommandField> fields(args);
+    fields.emplace_back("hook", hook);
+    return NativeMods::InvokeScriptCommand(reply.owner, binding.command->opcode, fields.data(), fields.size(), result, &reply, nullptr);
+}
+
 PluginManager::PluginManager()
 {
 }
 
-PluginManager::~PluginManager()
-{
-#ifdef VIB_LEGACY_OBSE_GUEST
-	// The serialization registry lives in a different translation unit and
-	// may already be gone. The bridge state above this object is still alive.
-	LegacyGuest::StopWorker();
-#endif
-}
+PluginManager::~PluginManager() = default;
 
 bool PluginManager::Init(void)
 {
-#ifdef VIB_LEGACY_OBSE_GUEST
-	LegacyGuest::RegisterIfConfigured();
-#endif
 	for (OBSEExtension* ext = OBSEExtension::s_head; ext; ext = ext->next)
 	{
 		LoadedPlugin plugin{};
@@ -215,42 +222,66 @@ bool PluginManager::Init(void)
 
 void PluginManager::DeInit(void)
 {
-#ifdef VIB_LEGACY_OBSE_GUEST
-	LegacyGuest::GuestUnregisterAAV();
-	LegacyGuest::StopWorker();
-#endif
+    nativeHooks.clear();
 	for (const auto& plugin : m_plugins) {
-		if (plugin.reset) plugin.reset();
+        if (plugin.extension && plugin.extension->unload) plugin.extension->unload();
 		for (UInt32 opcode : plugin.commands) g_scriptCommands.ClearCommand(opcode);
 	}
-	m_plugins.clear();
+    m_plugins.clear();
+	providerHooks.clear();
+    CosaveArchive::Reset();
+    PortableSkills::Invalidate();
+    MenuEventOperations::Reset();
+    MenuOperations::ResetWorld();
+    ActorValueOperations::ResetIndex();
+    commandBindings.clear();
+	declaredProviders.clear();
+	publishedRanges.clear();
 }
 
 void PluginManager::LoadPortablePlugins()
 {
-	for (const auto& adapter : portablePlugins) {
-		if (!NativeMods::HasScriptCommands(adapter.package) || GetInfoByName(adapter.name)) continue;
-		PortableCommands commands;
-		adapter.describe(commands);
-		if (!CanPublish(adapter, commands)) continue;
+    PortableSkills::Invalidate();
+    for (auto& declaration : NativeMods::DeclaredCommandPlugins()) {
+        auto& provider = declaredProviders.emplace_back();
+        provider.declaration = std::move(declaration);
+        const auto& d = provider.declaration;
+        auto commands = BindCommands(provider);
+        if (LookupHandleFromName(d.name.c_str()) != kPluginHandle_Invalid || !CanPublish(d, commands)) {
+            declaredProviders.pop_back();
+            continue;
+        }
+        auto& plugin = m_plugins.emplace_back();
+        plugin.info = {PluginInfo::kInfoVersion, d.name.c_str(), d.version};
+        s_currentLoadingPlugin = &plugin;
+        s_currentPluginHandle = static_cast<PluginHandle>(m_plugins.size());
+        SetOpcodeBase(d.ranges.front().first);
+        for (const auto& cmd : commands) {
+            g_scriptCommands.PadTo(cmd.info->opcode);
+            RegisterTypedCommand(cmd.info, cmd.returnType);
+        }
+        g_scriptCommands.SetCurID(g_scriptCommands.GetMaxID());
+        if (d.preserve) CosaveArchive::Register(s_currentPluginHandle);
+        for (const auto& binding : provider.bindings) {
+            for (auto& [name, opcode] : d.hooks)
+                if (binding.command->opcode == opcode) providerHooks.emplace(name, &binding);
+            if (binding.command->forward.empty()) commandBindings.emplace(binding.parameters, &binding);
+        }
+        _MESSAGE("loaded %s Luau command adapter at %04X (version %u, handle %u, %u commands)",
+            d.name.c_str(), plugin.baseOpcode, d.version, s_currentPluginHandle, UInt32(commands.size()));
+        s_currentLoadingPlugin = nullptr;
+        s_currentPluginHandle = 0;
+        publishedRanges.insert(publishedRanges.end(), d.ranges.begin(), d.ranges.end());
+    }
+}
 
-		auto& plugin = m_plugins.emplace_back();
-		plugin.info = {PluginInfo::kInfoVersion, adapter.name, adapter.version};
-		plugin.reset = adapter.reset;
-		s_currentLoadingPlugin = &plugin;
-		s_currentPluginHandle = static_cast<PluginHandle>(m_plugins.size());
-		SetOpcodeBase(adapter.ranges.begin()->first);
-		for (const auto& command : commands) {
-			g_scriptCommands.PadTo(command.info->opcode);
-			RegisterTypedCommand(command.info, command.returnType);
-		}
-		g_scriptCommands.SetCurID(g_scriptCommands.GetMaxID());
-		if (adapter.onRegister) adapter.onRegister(g_OBSEInterface);
-		_MESSAGE("loaded %s Luau command adapter at %04X (version %u, handle %u, %u commands)",
-			adapter.name, plugin.baseOpcode, adapter.version, s_currentPluginHandle, UInt32(commands.size()));
-		s_currentLoadingPlugin = nullptr;
-		s_currentPluginHandle = 0;
-	}
+void PluginManager::NotifyOperations(OperationEvent event)
+{
+    CosaveArchive::Notify(event);
+    MenuEventOperations::Notify(event);
+    if (event == OperationEvent::WorldReset) MenuOperations::ResetWorld();
+    if (event == OperationEvent::PreLoad || event == OperationEvent::WorldReset) PortableSkills::Invalidate();
+    if (event == OperationEvent::PreLoad) ActorValueOperations::ResetIndex();
 }
 
 UInt32 PluginManager::GetNumPlugins(void)

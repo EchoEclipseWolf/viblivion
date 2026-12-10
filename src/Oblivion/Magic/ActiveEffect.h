@@ -95,7 +95,7 @@ protected:
     // Advances the effect by the frame time.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0068E670 XB1.2.1 0x82445488 PC1.2 0x0068E060 PC1.1 0x00677AE0 PC1.0 0x00677D70 XB1.0 ?.
-    void UpdateEffect(float afSecondsElapsed);
+    void UpdateEffect(float afSecondsElapsed, bool instantReplacement = false);
 public:
     // Name & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0068D820 XB1.2.1 0x82445388 PC1.2 0x0068D210 PC1.1 0x00676C50 PC1.0 0x00676F70 XB1.0 ?.

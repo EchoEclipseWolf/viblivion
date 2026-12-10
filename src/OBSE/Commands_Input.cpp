@@ -91,7 +91,7 @@ static bool Cmd_SetAltControl_Execute(COMMAND_ARGS)
 	
 	if (ExtractArgs(PASS_EXTRACT_ARGS, &whichControl, &keycode) && whichControl < kControlsMapped && keycode > 255)
 	{
-		//Original function never switched controls, for a bug in the GetControlFromKey function. Enhanced Economy depend on this
+		//Preserve the original GetControlFromKey behavior for existing scripts.
 		g_inputGlobal->MouseInputControls[whichControl] = keycode - 256;
 	}
 	return true;

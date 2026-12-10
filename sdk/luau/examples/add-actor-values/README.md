@@ -4,9 +4,9 @@ This Viblivion addon implements the script interface of JRoush's AddActorValues 
 
 ## Install
 
-1. Install a Viblivion build with the Luau actor-value adapter.
+1. Install a Viblivion build with declared Luau commands and ESP readers.
 2. Copy this directory, including `mod.ini` and `res/`, to `native-mods/add-actor-values/` beside the executable. On Switch the full path is `sdmc:/switch/oblivion/native-mods/add-actor-values/`.
-3. Install and enable the author's ESP using the usual `Data/` and `Plugins.txt` locations. Restart the game. The original ESP can be used byte-for-byte, including its compiled scripts. This setup requires only the Luau package and the new game executable for AAV. If the Windows x86 guest experiment is configured, clear `VIBLIVION_OBSE_GUEST_DLL` before starting the game.
+3. Install and enable the author's ESP using the usual `Data/` and `Plugins.txt` locations. Restart the game. The original ESP can be used byte-for-byte, including its compiled scripts. This setup requires only the Luau package and the new game executable for AAV. The experimental Windows DLL guest is excluded from default builds.
 
 The message `loaded AddActorValues Luau command adapter at 4000` in `obse.log` confirms registration. The package stores modifiers in its own per-save record. When resaving with the addon active, the game retains any original DLL record block separately. Importing historical DLL values into live Luau state is outside the current implementation.
 
