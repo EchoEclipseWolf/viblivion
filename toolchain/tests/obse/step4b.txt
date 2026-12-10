@@ -15,4 +15,21 @@ while r && k < 1000
   let r := GetNextRef
 loop
 PrintToConsole "step4b: numrefs %.0f walked %.0f cell %i base %i" n k c b
+; Alchemy Advanced enumerates apparatus until a previously valid ref is cleared.
+; Bound the loop so a stale ref reports a failure instead of hanging the game.
+let r := b
+let k := 0
+while IsFormValid r
+  let k += 1
+  if k > 1
+    break
+  endif
+  let r := 0
+loop
+let r := c
+if k == 1 && IsFormValid r
+  PrintToConsole "step4b: cleared and reassigned ref ok"
+else
+  PrintToConsole "step4b: cleared ref FAILED after %.0f visits" k
+endif
 end
