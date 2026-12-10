@@ -19,6 +19,7 @@ slider("height", "Maximum spawn height", " units", 210, 1470, 70, 630)
 slider("speed", "Fall speed", "%", 25, 300, 5, 100)
 slider("density", "Snow density", "%", 0, 200, 10, 100)
 
+local flakesPerColumn = 60 -- At 100% density.
 local vec = vector.create
 local texture = "textures/sky/snowflake.dds"
 local tileSize, radius = 256, 790
@@ -35,10 +36,10 @@ local function seedColumn(x, y)
         return seed / 4294967296
     end
     local flakes = {}
-    for i = 1, 60 do
+    for i = 1, flakesPerColumn * 2 do
         flakes[i] = {
             x = (x + random()) * tileSize, y = (y + random()) * tileSize,
-            phase = random()*period, speed = 61 + 40*random(), radius = 1.3 + 2.2*random(),
+            phase = random()*period, speed = 122 + 80*random(), radius = 1.3 + 2.2*random(),
         }
     end
     return flakes
@@ -57,7 +58,7 @@ local function snowfall(frame)
     previous, worldId = anchor, frame.worldId
     clock += dt
     fallTime += dt * state.speed / 100
-    local count = math.round(30 * state.density / 100)
+    local count = math.round(flakesPerColumn * state.density / 100)
     if count == 0 then return end
     local speed = vector.magnitude(velocity)
     local lead = velocity * math.min(0.9, 850 / math.max(speed, 1))
