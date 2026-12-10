@@ -3178,7 +3178,8 @@ TESObjectREFR::~TESObjectREFR()
         BSDoorHavokController::ReleaseDoor(this);
         pSaveLoadGame->RemoveFormFromInitFormArray(this);
         TESObjectREFR* pparent = GetEnableStateParent();
-        if (pparent)
+        // Until InitItem resolves XESP and registers this child, the parent is a form ID.
+        if (pparent && GetInitialized())
             pparent->m_Extra.RemoveEnableStateChild(this);
         BSSimpleList<TESObjectREFR*>* plist = GetEnableStateChildList();
         while (plist && !plist->IsEmpty())
