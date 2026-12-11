@@ -5,6 +5,7 @@
 #include "Oblivion/Interface/Menus/HUDInfoMenu.h"
 #include "Oblivion/Interface/Menus/HUDSubtitleMenu.h"
 #include "Oblivion/Interface/Tile.h"
+#include "Oblivion/Interface/TileImage.h"
 #include "Oblivion/Interface/TileMenu.h"
 #include "TESShared/ExtraDataObjects.h"
 #include "TESShared/Settings/Setting.h"
@@ -254,7 +255,21 @@ bool HUDSubtitleMenu::ShowNotify(const char* apString, float afShowSeconds, cons
         nd->String.operator+=(apString);
         nd->fNoticeTimer = SUBTITLE_TIME(apString);
         nd->bDisplaying = 0;
-        nd->IconFilename.Set(apIconFilename, 0);
+        // Both display paths use a null filename to hide the icon. A failed
+        // texture lookup otherwise leaves the previous notice's image bound.
+        char resolved[MAX_PATH] = {};
+        if (apIconFilename && *apIconFilename)
+        {
+            size_t length = strlen(apIconFilename);
+            // Leave room for the menu prefix in ConvertToActualFilename's buffers.
+            if (length + sizeof("Data\\Textures\\Menus\\") <= 256 &&
+                apIconFilename[length - 1] != '\\' && apIconFilename[length - 1] != '/')
+            {
+                float scale = 1.0f;
+                TileImage::ConvertToActualFilename(apIconFilename, scale, 0.0f, resolved);
+            }
+        }
+        nd->IconFilename.Set(*resolved ? apIconFilename : nullptr, 0);
         if (apSoundName)
             nd->SoundName.Set(apSoundName, 0);
         else
