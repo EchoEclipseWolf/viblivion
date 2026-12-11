@@ -107,7 +107,13 @@ bool ExecuteDeclaredCommand(COMMAND_ARGS)
         }
         result = array;
     } else if (reply.stringResult) AssignToStringVar(PASS_COMMAND_ARGS, reply.text.c_str());
-    else result = number;
+    else if (cmd.formResult) {
+        // OBSE stores a form ID in the low bytes of the result, not as a numeric double.
+        if (number >= 0 && number <= UINT32_MAX && UInt32(number) == number) {
+            const UInt32 id = UInt32(number);
+            memcpy(&result, &id, sizeof(id));
+        }
+    } else result = number;
     return true;
 }
 
@@ -152,10 +158,11 @@ PortableCommands BindCommands(DeclaredProvider& provider)
         binding.info = {cmd.name.c_str(), alias, cmd.opcode, "", UInt16(cmd.reference), count, binding.parameters, ExecuteDeclaredCommand};
         const auto* shared = cmd.sharedAlias ? g_scriptCommands.GetByName(alias) : nullptr;
         if (cmd.sharedAlias && (!shared || UInt32(shared->eOutput) >= 0x2000)) return {};
-        out.push_back({&binding.info, cmd.stringResult ? kRetnType_String : cmd.formArray ? kRetnType_Array : kRetnType_Default, shared});
+        out.push_back({&binding.info, cmd.stringResult ? kRetnType_String : cmd.formArray ? kRetnType_Array :
+            cmd.formResult ? kRetnType_Form : kRetnType_Default, shared});
     }
     for (auto& [name, op] : provider.declaration.hooks)
         if (nativeHooks.count(name) || providerHooks.count(name) || std::none_of(provider.bindings.begin(), provider.bindings.end(),
-            [op](auto& b) { return b.command->opcode == op && b.command->forward.empty() && !b.command->stringResult && !b.command->formArray; })) return {};
+            [op](auto& b) { return b.command->opcode == op && b.command->forward.empty() && !b.command->stringResult && !b.command->formArray && !b.command->formResult; })) return {};
     return out;
 }

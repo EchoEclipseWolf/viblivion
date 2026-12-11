@@ -151,6 +151,7 @@ local function skill(op, a)
     elseif a.hook == "skill.progress" then
         return progress(a, a.key)
     end
+    if op == 0x27c7 then return call("skill.form", a.code) or 0 end
     if op == 0x27c0 then
         call("skill.trainer", a.code, a.npc or a.refId or 0)
         return 0
@@ -189,7 +190,7 @@ end
 local function command(op, a)
     local call = a.call
     if op == 0x25e5 or op == 0x25eb then return quests(op, a) end
-    if op >= 0x27b0 and op <= 0x27c0 then return skill(op, a) end
+    if (op >= 0x27b0 and op <= 0x27c0) or op == 0x27c7 then return skill(op, a) end
     if op == 0x26b2 then
         if call("ui.exists", "Data\\Menus\\Generic\\" .. a.path) ~= 1 then return 0 end
         return call("ui.open", a.path, a.closing) or 0

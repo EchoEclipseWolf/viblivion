@@ -33,7 +33,7 @@ return {onScriptCommand = function(opcode, args, record)
 end}
 ```
 
-Each command declares a `number`, `string` or `forms` result and up to eight named arguments. Types are `format`, `axis`, `npc`, `int`, `float`, `string`, `inventoryObject`, `magicItem`, `effectCode`, and `effectIndex`. Form arguments arrive as form IDs. An `effectCode` selects a setting by its four-byte code. An `effectIndex` selects a zero-based effect on the command's `magicItem`. These annotations supply the optional third argument to the callback.
+Each command declares a `number`, `string`, `form` (one unsigned 32-bit form ID, zero for none) or `forms` result and up to eight named arguments. Types are `format`, `axis`, `npc`, `int`, `float`, `string`, `inventoryObject`, `magicItem`, `effectCode`, and `effectIndex`. Form arguments arrive as form IDs. An `effectCode` selects a setting by its four-byte code. An `effectIndex` selects a zero-based effect on the command's `magicItem`. These annotations supply the optional third argument to the callback.
 
 | Selected record | Fields available to read | Fields accepted in an edit |
 | --- | --- | --- |

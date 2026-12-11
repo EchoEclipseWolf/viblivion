@@ -139,6 +139,17 @@ float Progression(TESSkill* skill)
 void Invoke(NativeMods::GameCall& call)
 {
     if (!pPlayer) return;
+    if (call.name == "skill.form") {
+        const UInt32 code = call.id(0);
+        TESSkill* skill = nullptr;
+        if (code >= ActorValue::SKILL_START && code < ActorValue::SKILL_END) {
+            if (pDataHandler) skill = pDataHandler->GetSkill(char(code - ActorValue::SKILL_START));
+        } else {
+            skill = Find(code);
+        }
+        if (skill) call.add(skill->GetFormID());
+        return;
+    }
     if (call.name == "skill.key") {
         const UInt32 code = call.id(0);
         if (Find(code)) call.add(slots[code].binding.key);

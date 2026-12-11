@@ -11,7 +11,7 @@ enum class CommandArg { Integer, Float, Text, Format, Axis, NPC, InventoryObject
 struct DeclaredCommand {
     uint32_t opcode{};
     std::string name, forward, alias;
-    bool stringResult{}, formArray{}, reference{}, sharedAlias{};
+    bool stringResult{}, formResult{}, formArray{}, reference{}, sharedAlias{};
     unsigned optional = 0, ignored = 0;
     uint32_t defaults[8]{};
     std::vector<std::pair<std::string, CommandArg>> args;

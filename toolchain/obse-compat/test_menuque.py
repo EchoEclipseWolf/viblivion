@@ -49,12 +49,21 @@ PrintToConsole "LINK-VERSION %.0f" value
 set value to LINK.ini_version
 PrintToConsole "LINK-INI %.0f" value
 set value to GetQuestRunning LINK
-PrintToConsole "LINK-RUNNING %.0f" value'''
+PrintToConsole "LINK-RUNNING %.0f" value
+let skillRef := GetSkillForm 26
+let label := GetTexturePath skillRef
+PrintToConsole "SKILL-ICON %z" label
+let skillRef := GetSkillForm 255
+if skillRef == 0
+    PrintToConsole "INVALID-SKILL-OK"
+endif'''
     run_game(stage, ini, "link-menu", None, "DemoExpired", read_state,
              ["AAV-PRESENT 1", "MENUQUE-VERSION 16", "LINK-VERSION 140", "LINK-INI 140", "LINK-RUNNING 1",
+              r"SKILL-ICON Menus\Class\Attributes\load_image_acrobatics.dds", "INVALID-SKILL-OK",
               "LINK-MENU 1001", "LINK-ROW-INDEX 1", "LINK-FIRST-ROW Oblivion.esm", "LINK-SORT 0", "LINK-SORT-AFTER 1",
               "LINK-CONFIG 1002", "LINK-SETTINGS 8", "LINK-CONFIG-TITLE LINK",
               "LINK-SETTING-TITLE Sort mods by", "LINK-CHOICE Index", "LINK-CHOICE Name"],
+             declarations="string_var label\nref skillRef",
              later_commands=[(3, "OpenPauseMenu"), (5, 'ClickMenuButton "#7" 1013'),
                              (7, 'ClickMenuButton "#9" 1015'), (11, "RunScriptFile link-menu.txt"),
                              (16, "RunScriptFile link-sort.txt"),

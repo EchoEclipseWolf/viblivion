@@ -23,6 +23,7 @@ This package implements a selection of Kyoma's MenuQue v16b script commands for 
 | `mqGetCurrentQuests`, `mqGetActiveQuestTargets` | Return OBSE arrays built from the player's live quest log and active targets. |
 | `mqGetCompletedQuests`, `mqGetActiveQuest`, `mqSetActiveQuest`, `mqGetQuestCompleted`, `mqUncompleteQuest` | Call the corresponding game or OBSE quest command at its original MenuQue opcode. |
 | `mqGetSelectedClass`, `mqGetHighlightedClass`, `mqGetEnchMenuBaseItem`, `mqGetMapMarkers` | Query the class and enchanting menus or enumerate map markers through the corresponding OBSE command. |
+| `GetSkillForm` | Return the skill record for a built-in or registered skill code, or zero for an unknown code. |
 | `GetSkillCode`, `GetSkillUseIncrementF`, `GetRequiredSkillExpF` | Resolve a skill token to its numeric code, read its two authored action increments, or get the XP needed at the player's current base level. |
 | `TriggerPlayerSkillUseF`, `GetPlayerSkillUseF` | Grant XP for an action or read accumulated progress. The portable package saves extended skill XP using the token's defining plugin and local form ID. |
 | `SetTrainerSkillC` | Assign a built-in or loaded extended skill to a trainer using its numeric code. |

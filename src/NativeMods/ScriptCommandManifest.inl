@@ -56,7 +56,8 @@ static bool readCommand(CommandPlugin& plugin, const std::string& value)
         plugin.commands.push_back(std::move(cmd));
         return true;
     }
-    if (result != "number" && result != "string" && result != "forms") return false;
+    if (result != "number" && result != "string" && result != "form" && result != "forms") return false;
+    cmd.formResult = result == "form";
     cmd.formArray = result == "forms";
     cmd.stringResult = result == "string";
     std::set<std::string> names{"saveGeneration", "refId", "console", "call", "hook"};
