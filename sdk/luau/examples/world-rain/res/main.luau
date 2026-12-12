@@ -20,7 +20,7 @@ slider("speed", "Fall speed", "%", 25, 300, 5, 100)
 slider("density", "Rain density", "%", 0, 200, 10, 100)
 
 local vec = vector.create
--- One batch for both the tapered streak (left) and splash bead (right).
+-- Both trails and splashes use the soft bead on the right of the atlas.
 local texture = "textures/world-rain/drops.dds"
 local tint = 0xc9e5ff
 local tileSize, radius = 256, 790
@@ -31,6 +31,9 @@ local splashLife = 0.18
 local previous, worldId
 local clock, fallTime, velocity = 0, 0, vec(0, 0, 0)
 local tiles = {}
+local bands = {{}, {}, {}, {}}
+local maxSamples, spacing = 6, 0.66
+local maxDrops = 3072
 
 -- Fixed vertical paths let successive drops reuse an exact terrain or roof hit.
 local function seedColumn(x, y)
@@ -43,10 +46,29 @@ local function seedColumn(x, y)
     for i = 1, dropsPerColumn * 2 do
         drops[i] = {
             x = (x + random()) * tileSize, y = (y + random()) * tileSize,
-            phase = random()*period, speed = 850 + 280*random(), radius = 7 + 4*random(),
+            phase = random()*period, speed = 850 + 280*random(), radius = 2.1 + 0.8*random(),
         }
     end
     return drops
+end
+
+-- The host turns each sprite toward the camera. Stack round samples along
+-- world Z so a drop seen from below foreshortens to a point.
+local function drawRain(extra)
+    -- Every drop has one sample reserved. Spend the rest on nearby trails first.
+    for _, band in bands do
+        if #band == 0 then continue end
+        local samples = math.min(maxSamples, 1 + math.floor(extra / #band))
+        extra -= (samples - 1)*#band
+        for _, d in band do
+            for j = 0, samples - 1 do
+                local pos = vec(d.x, d.y, d.z + j*d.radius*spacing)
+                local alpha = d.opacity * (0.25 - 0.20*j/samples)
+                -- Crop the bead's wider margins to make its profile circular.
+                particles.sprite(texture, pos, d.radius, tint, alpha, 0.53125, 0, 0.96875, 1)
+            end
+        end
+    end
 end
 
 local function splash(hit, angle, age, opacity)
@@ -74,6 +96,7 @@ local function rainfall(frame)
     clock += dt
     local step = dt * state.speed / 100
     fallTime += step
+    for _, band in bands do table.clear(band) end
     local count = math.round(dropsPerColumn * state.density / 100)
     if count == 0 then
         table.clear(tiles)
@@ -87,8 +110,7 @@ local function rainfall(frame)
     local ymin = math.floor((math.min(anchor.y, ahead.y) - radius) / tileSize)
     local ymax = math.floor((math.max(anchor.y, ahead.y) + radius) / tileSize)
     local floorZ, ceiling = anchor.z - below, anchor.z + state.height
-    -- Reserve room in the 4096-sprite budget for 3 droplets per splash.
-    local casts, streaks, splashes = 64, 3072, 341
+    local casts, budget, visible = 64, 4096, 0
     for x = xmin, xmax do
         local column = tiles[x] or {}
         tiles[x] = column
@@ -123,16 +145,19 @@ local function rainfall(frame)
                     local past = (hit.z - tip) % period
                     local travel = d.speed*step
                     if past < travel then d.impact = clock - dt*past/travel end
-                    if d.impact and clock - d.impact < splashLife and splashes > 0 then
+                    if d.impact and clock - d.impact < splashLife and budget >= maxDrops + 3 then
                         splash(hit, d.phase, clock - d.impact, opacity)
-                        splashes -= 1
+                        budget -= 3
                     end
                 end
-                if z + d.radius >= ceiling or (hit and z <= hit.z) or streaks == 0 then continue end
+                local top = z + d.radius*(1 + (maxSamples-1)*spacing)
+                if top >= ceiling or (hit and z <= hit.z) or visible >= maxDrops then continue end
                 -- Soften close streaks that would fill the first-person view.
-                local fade = math.min(1, (ceiling-z-d.radius)/65, (z-floorZ)/65, vector.magnitude(delta)/160)
-                particles.sprite(texture, vec(d.x, d.y, z + d.radius), d.radius, tint, opacity*fade*0.32, 0, 0, 0.5, 1)
-                streaks -= 1
+                local range = vector.magnitude(vec(delta.x, delta.y, z - anchor.z - 100))
+                local fade = math.min(1, (ceiling-top)/65, (z-floorZ)/65, range/160)
+                d.z, d.opacity = z + d.radius, opacity*fade
+                table.insert(bands[math.min(4, 1 + math.floor(range/350))], d)
+                visible += 1
             end
         end
         for y in column do
@@ -142,6 +167,7 @@ local function rainfall(frame)
     for x in tiles do
         if x < xmin or x > xmax then tiles[x] = nil end
     end
+    drawRain(budget - visible)
 end
 
 local mode = state.composition

@@ -13,7 +13,7 @@ using namespace NativeMods;
 const char* meteorId = "weather.fire-meteors";
 const char* rainId = "weather.world-rain";
 unsigned liveMeshes = 0, hits = 0;
-unsigned casts = 0;
+unsigned casts = 0, trailSamples = 0;
 bool roofs = false;
 std::vector<std::string> order;
 std::vector<VibSceneSprite> flakes, drops, splashes;
@@ -23,7 +23,21 @@ void* sprites(void* previous, const char* texture, const std::vector<VibSceneSpr
 {
     const std::string path(texture);
     if (path == "textures/world-rain/drops.dds") {
-        for (const auto& s : batch) (s.u0 == 0 ? drops : splashes).push_back(s);
+        trailSamples = 0;
+        for (const auto& s : batch) {
+            if (s.u0 == .5f) {
+                splashes.push_back(s);
+                continue;
+            }
+            check(s.u0 > .5f && s.u1 < 1.f, "rain used a camera-facing streak");
+            if (drops.empty() || drops.back().position.x != s.position.x || drops.back().position.y != s.position.y) {
+                drops.push_back(s);
+            } else {
+                const auto& head = drops.back();
+                check(s.position.z > head.position.z && s.opacity <= head.opacity, "rain trail must taper upward in world Z");
+                ++trailSamples;
+            }
+        }
     } else if (path == "textures/sky/snowflake.dds") {
         order.emplace_back("snow");
         flakes = batch;
@@ -92,6 +106,7 @@ void checkRain()
     std::printf("Rain over 300 stationary frames: %u casts after warmup\n", total);
     check(total > 0 && total < 3000, "rain path cache refresh rate");
     check(ground && roof && drops.size() > 100, "missing rain or surface impacts");
+    check(trailSamples >= drops.size()*3, "missing world-space rain trails");
     const auto start = drops;
     context.seconds = 0;
     context.anchor.x += 15;
