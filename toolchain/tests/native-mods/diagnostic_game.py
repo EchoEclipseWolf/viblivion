@@ -50,7 +50,7 @@ def run(game, stage, pad, benchmark=False):
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
     subprocess.run([stage / "Oblivion.exe"], cwd=stage, startupinfo=startup, timeout=115,
-                   env=dict(os.environ, TES4_ALLOW_MULTI="1"), check=True)
+                   env=dict(os.environ, VIBLIVION_ALLOW_MULTI="1"), check=True)
 
 
 SPAWN = [

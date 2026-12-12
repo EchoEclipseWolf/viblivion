@@ -1,7 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESSkill.cpp).
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTArray.h"
 #include <malloc.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/PortableSkills.h"
 #include "OBSE/sdk/EspRecordScope.h"
 #endif
@@ -33,7 +33,7 @@ const char* GSSkillNames::GetSkillName(ActorValue::Index aIndex)
 // FUNCTION PC1.2.1 0x0052E660 XB1.2.1 0x82281C28 PC1.2 0x0052E370 PC1.1 0x00523230 PC1.0 0x00523690 XB1.0 ?.
 TESSkill::~TESSkill()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     PortableSkills::Forget(this);
 #endif
     TESForm::ClearData();
@@ -127,7 +127,7 @@ bool TESSkill::Load(TESFile* apFile)
         if (!apFile->NextChunk())
             break;
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     const auto* edits = EspRecordScope::Current(apFile);
     if (edits && edits->skill.first) {
         data.eIndex = ActorValue::Index(PortableSkills::Bind(this, *edits));
@@ -188,7 +188,7 @@ TESSkill::TESSkill()
 // FUNCTION PC1.2.1 0x0052EA90 XB1.2.1 ? PC1.2 0x0052E7A0 PC1.1 0x00523560 PC1.0 0x005239C0 XB1.0 ?.
 const char* TESSkill::GetSkillName()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (auto* name = PortableSkills::Name(this)) return name;
 #endif
     return GSSkillNames::GetSkillName((ActorValue::Index)data.eIndex);

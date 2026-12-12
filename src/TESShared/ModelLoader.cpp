@@ -1,5 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/ModelLoader.cpp).
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "NativeMods/AssetOverrides.h"
 #include "RHI/RHI.h"
 #include <algorithm>
@@ -72,7 +72,7 @@ template <> NiPointer<NiObject>::~NiPointer();
 #include "TESShared/TESObjectWEAP.h"
 #include "TESShared/TESLevCreature.h"
 #include "TESShared/TES.h"
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 #include "TESShared/TESWorldSpace.h"
 #include "BSShader/ShadowSceneNode.h"
 #endif
@@ -511,7 +511,7 @@ void ModelLoader::AddModel(const char* apModelFileName, Model* apModel)
 }
 #endif
 
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 void ModelLoader::RefreshPlacedMeshes(const std::set<std::string>& changed)
 {
     if (!pPlayer || !pPlayer->GetParentCell() || !pIOManager || !pDataHandler || pDataHandler->GetClearingData() ||
@@ -4242,7 +4242,7 @@ void LockFreeStringMap<Model*>::LockFreeStringMapIterator::DeleteKey(const char*
 // FUNCTION PC1.2.1 0x00438C10 XB1.2.1 0x82158A68 PC1.2 0x00438C60 PC1.1 - PC1.0 - XB1.0 ?.
 UInt32 LockFreeMap<TESObjectREFR*, NiPointer<QueuedReference> >::GetBucketForKey(TESObjectREFR* aKey)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return (UInt32)((uintptr_t)aKey % iNumBuckets);
 #else
     return (UInt32)(uintptr_t)aKey % iNumBuckets;
@@ -4384,7 +4384,7 @@ void BackgroundCloneThread::ThreadUpdate()
     for (;;)
     {
         WaitSemaphore();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (bStopRequested)
             return;
 #endif
@@ -4395,7 +4395,7 @@ void BackgroundCloneThread::ThreadUpdate()
             while (spqueuedReference)
             {
                 WaitPauseSemaphore();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 if (bStopRequested)
                 {
                     SignalPauseSemaphore();
@@ -4415,7 +4415,7 @@ void BackgroundCloneThread::ThreadUpdate()
             SignalPauseSemaphore();
         }
         InterlockedDecrement((volatile LONG*)&this->iRunningCount);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (bStopRequested)
             return;
 #endif
@@ -4895,7 +4895,7 @@ NiBSLODNode* Model::ConvertToLODNode()
 // FUNCTION PC1.2.1 0x00434650 XB1.2.1 ? PC1.2 0x00434550 PC1.1 - PC1.0 - XB1.0 ?.
 BSFile* QueuedFileEntry::GetFile(ARCHIVE_TYPE_INDEX aeArchiveTypeIndex, ARCHIVE_TYPE aeArchiveType)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Model tasks cache archive entries ahead of the actual read. Recheck named overrides at read time.
     if (pFileName && NativeMods::HasAssetOverrides()) {
         char standardized[260], physical[260];
@@ -6091,7 +6091,7 @@ typedef LockFreeQueue<NiPointer<IOTask> > IOTaskQueue;
 template <class Node> inline bool QueueCompareExchange(Node* volatile* location,
     Node* desired, Node* expected)
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     return InterlockedCompareExchangePointer((void* volatile*)location, desired, expected) == expected;
 #else
     bool result = InterlockedCompareExchange((volatile LONG*)location,
@@ -6123,7 +6123,7 @@ void LockFreeQueue<T>::LockFreeQueueInterface::Push(T* apItem)
             QueueCompareExchange(&pQueue->pTail, pNext, pCurrentTail);
             continue;
         }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         if (InterlockedCompareExchangePointer((void* volatile*)&pCurrentTail->pNext, pNode, 0) != 0)
 #else
         if (InterlockedCompareExchange((volatile LONG*)&pCurrentTail->pNext, (LONG)(uintptr_t)pNode, 0) != 0)
@@ -6141,7 +6141,7 @@ template FR2MatrixVTC<float>::FR2MatrixVTC();
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00439050 XB1.2.1 0x826A6710 PC1.2 0x00438ED0 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::vector<float, FaceGenAlloc<float> >::iterator std::vector<float, FaceGenAlloc<float> >::erase(std::vector<float, FaceGenAlloc<float> >::iterator, std::vector<float, FaceGenAlloc<float> >::iterator);
 #endif
 
@@ -7607,7 +7607,7 @@ void ModelLoader::LoadQueuedPriority(UInt8 aucPriority, bool abWait)
             {
                 do
                 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
                     port::PumpEvents();
 #else
                     while (PeekMessageA(&kMsg, 0, 0, 0, PM_REMOVE))
@@ -7666,7 +7666,7 @@ void ModelLoader::LoadQueuedPriority(UInt8 aucPriority, bool abWait)
             {
                 do
                 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
                     port::PumpEvents();
 #else
                     while (PeekMessageA(&kMsg, 0, 0, 0, PM_REMOVE))

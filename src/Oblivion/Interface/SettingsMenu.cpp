@@ -1,8 +1,8 @@
 #include "Oblivion/Interface/SettingsMenu.h"
 
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
 #include <algorithm>
-#if defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
 #include <SDL_misc.h>
 #include <SDL_clipboard.h>
 #endif
@@ -21,7 +21,7 @@
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/Misc/Main.h"
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 extern SettingT<INISettingCollection> bLowerStickRunThreshold;
 extern SettingT<INISettingCollection> bAnalogMovement;
 #endif
@@ -128,7 +128,7 @@ bool SettingsMenu::HandleShortcuts(InterfaceManager& ui)
             if (menu->source && menu->source != Tile::GetMenuByClass(menu->tab == Video ? Interface::eVideoMenu : Interface::eAudioMenu))
                 menu->SetTab(menu->tab);
             settingsui::SetScale(ui.QUIScale());
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
             const bool mouse = !Controls::PadUI();
 #else
             const bool mouse = true;
@@ -222,7 +222,7 @@ void SettingsMenu::SetTab(Tab next)
     ReleaseSource();
     lastTab = tab = next;
     if (tab == ControlsTab) {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         items.push_back({"360-degree stick movement", false,
             [] { return bAnalogMovement.uValue.b ? "On" : "Off"; },
             [](int) {
@@ -244,7 +244,7 @@ void SettingsMenu::SetTab(Tab next)
     }
     if (tab == Mods) {
         settingsui::ModBrowserServices browser{NativeMods::PackageLog, NativeMods::RefreshPage, NativeMods::SetLiveOption, NativeMods::PressPageButton, SetPackageEnabled};
-#if defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
         browser.openUrl = [](const std::string& url) { SDL_OpenURL(url.c_str()); };
         browser.clipboard = []() {
             char* value = SDL_GetClipboardText();

@@ -284,7 +284,7 @@
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Misc/Main.h"
 #include "TESShared/GlobalFunc.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 
@@ -1219,7 +1219,7 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
         WriteFile(pNewFile, &iformCount, 4);
 #endif
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (!GetSimulatedMode())
         OBSEHooks::SaveGame(pNewFile->pFileName);  // the .obse co-save
 #endif
@@ -1447,7 +1447,7 @@ void ChangesMap::RemoveAllChanges()
 // FUNCTION PC1.2.1 0x00465860 XB1.2.1 0x82175770 PC1.2 0x00465760 PC1.1 0x0045EA60 PC1.0 0x0045EA00 XB1.0 ?.
 bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLogStats)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::LoadGameScope kObseLoad;  // reports the result to OBSE on every return
 #endif
     DWORD iloadStartTime = GetTickCount();
@@ -1539,7 +1539,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
         m_pSaveLoadStats->AddExtraStat(isize, "Save Game Header");
     CleanupMaps();
     m_pNewChanges = new ChangesMap();
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::PreLoadGame(pNewFile->pFileName);
 #endif
     pIOManager->eLoadingQueuedPriority = IO_TASK_PRIORITY_VERY_LOW;
@@ -1979,7 +1979,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     pDataHandler->UpdateAutoCalcNPCs();
     ResetVersions();
     m_cCurrentVersion = SAVE_GAME_VERSION;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::LoadGame(pNewFile->pFileName);
     kObseLoad.bLoaded = true;
 #endif
@@ -2667,7 +2667,7 @@ BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName,
                 if (FileFinder::pFinder && FileFinder::pFinder->Exist(sbackupFileAndPath, 0, 0, 0xFFFFFFFF))
                 {
                     DeleteSaveGame(sbackupFileAndPath2);
-                #ifdef TES4_OBSE
+                #ifdef VIBLIVION_OBSE
     OBSEHooks::RenameGame(sbackupFileAndPath, sbackupFileAndPath2);
 #endif
     rename(sbackupFileAndPath, sbackupFileAndPath2);
@@ -3630,7 +3630,7 @@ void TESSaveLoadGame::DeleteSavegame(BSFile* apFile, const char* apName)
         BSFile* file = TESSaveLoadGame::PrepForLoadSave(apFile, apName, ACTION_DELETE);
         if (!file)
             file = apFile;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::DeleteGame(file->pFileName);
 #endif
         DeleteFileA(file->pFileName);
@@ -8999,7 +8999,7 @@ void TESSaveLoadGame::SetTemporarilyMovingRef(bool abSet)
 // FUNCTION PC1.2.1 0x00452B30 XB1.2.1 0x825A9C00 PC1.2 0x00452B20 PC1.1 0x00452B80 PC1.0 0x00452C70 XB1.0 ?.
 template class NiTArray<char * >;
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 UInt32 TESSaveLoadGame::ResolveSavedPluginIndex(UInt32 slot) const
 {
     return m_savedPlugins ? m_savedPlugins->CurrentSlot(slot) : PluginFormID::Invalid;

@@ -2,7 +2,7 @@
 #include <float.h>
 #include <memory>
 #include "NativeMods/GameActions.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include <mbstring.h>
@@ -728,7 +728,7 @@ bool MagicTarget::ResolveEffect(MagicCaster* apCaster, MagicItem* apSpell, Activ
                 pactiveEffect->GetEffectItem()->GetDuration());
         }
         if (effect.result.handled) RemoveEffect(pactiveEffect);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         OBSEHooks::MagicApply(this, apCaster, apSpell);
 #endif
         return finish(VIB_EFFECT_APPLIED);

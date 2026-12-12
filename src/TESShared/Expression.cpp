@@ -450,7 +450,7 @@ UInt32 CExpression::GetNextToken(char** appInput, const char* end, char* apToken
         if (c == 'X' && end - pSrc >= 3)
             memcpy(&opcode, pSrc + 1, sizeof(opcode));
         size_t bytes = 0;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         if (opcode >= 0x1000 && ScriptCompiler::GetFunctionDef((SCRIPT_OUTPUT)opcode))
 #else
         if (opcode >= 0x1000 && opcode < 0x1000 + SCRIPT_FUNCTION_COUNT)

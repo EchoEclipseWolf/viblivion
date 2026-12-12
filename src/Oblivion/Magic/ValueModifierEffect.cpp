@@ -6,7 +6,7 @@
 #include "Oblivion/Magic/MagicTarget.h"
 #include "Oblivion/Magic/ValueModifierEffect.h"
 #include <stdio.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "TESShared/ActorValue.h"
@@ -201,7 +201,7 @@ void ValueModifierEffect::ModifyActorValue(Actor* apActor, float afModifier)
         return;
     int part = ModifierPart(apActor);
     if (UInt32(eWhichActorValue) >= ActorValue::ACTOR_VALUE_COUNT) {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         if (part == VIB_PART_DEFAULT) {
             bool recover = GetEffectSetting()->IsFlagSet(EffectSetting::RECOVER);
             part = recover ? VIB_PART_MAX : VIB_PART_DAMAGE;

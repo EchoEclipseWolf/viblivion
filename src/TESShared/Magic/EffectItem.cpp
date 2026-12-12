@@ -1,7 +1,7 @@
 #include "NativeMods/GameActions.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/EffectItem.cpp).
 #include "BSShared/BSAssert.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "TESShared/Magic/MagicExtensions.h"
 #endif
 #include "BSShared/BSUtilities.h"
@@ -209,7 +209,7 @@ bool EffectItem::SetMagnitude(SInt32 aiMagnitude)
 // FUNCTION PC1.2.1 0x00412CB0 XB1.2.1 ? PC1.2 0x00412D40 PC1.1 0x00412600 PC1.0 0x00412800 XB1.0 ?.
 UInt32 EffectItem::GetScriptVisualEffectCode()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     auto e = MagicExtensions::Find(this);
     if (e && (e->mask & MagicExtensions::Visual)) return e->visual;
 #endif
@@ -374,7 +374,7 @@ SettingT<GameSettingCollection> sMagicRangeStrike("sMagicRangeStrike", "Strike")
 // FUNCTION PC1.2.1 0x00413A90 XB1.2.1 0x82126518 PC1.2 0x00413A90 PC1.1 0x004130D0 PC1.0 0x004132F0 XB1.0 ?.
 void EffectItem::GetEffectName(char* apString, size_t capacity)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     auto item = MagicExtensions::Find(this);
     if (item && (item->mask & MagicExtensions::Name)) {
         snprintf(apString, capacity, "%s", item->name.c_str());
@@ -502,7 +502,7 @@ inline void EffectItem::SetEffectID(MagicSystem::EffectID aeEffectID)
 
 const char* EffectItem::GetIconPath()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     auto e = MagicExtensions::Find(this);
     if (e && (e->mask & MagicExtensions::Icon)) {
         static thread_local std::shared_ptr<const MagicExtensions::Item> snapshot;
@@ -516,7 +516,7 @@ const char* EffectItem::GetIconPath()
 
 ActorValue::Index EffectItem::GetResistanceActorValue()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     auto e = MagicExtensions::Find(this);
     if (e && (e->mask & MagicExtensions::Resist)) return static_cast<ActorValue::Index>(e->resist);
 #endif
@@ -546,7 +546,7 @@ float EffectItem::GetRawCost()
             iArea = 0;
         else
             iArea = data.iArea;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         float fBaseCost = MagicExtensions::BaseCost(this);
 #else
         float fBaseCost = pEffectSetting->GetBaseCost();
@@ -560,7 +560,7 @@ float EffectItem::GetRawCost()
 // FUNCTION PC1.2.1 0x004139F0 XB1.2.1 0x82126478 PC1.2 0x004139F0 PC1.1 0x00413030 PC1.0 0x00413250 XB1.0 ?.
 BSStringT<char> EffectItem::GetEffectName() const
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     auto e = MagicExtensions::Find(this);
     if (e && (e->mask & MagicExtensions::Name)) {
         static thread_local std::shared_ptr<const MagicExtensions::Item> snapshot;
@@ -581,7 +581,7 @@ bool EffectItem::Load(TESFile* apFile, const char* apSpellName)
     {
         memset(&data, 0, sizeof(data));
         apFile->GetChunkData(&data, sizeof(data));
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         data.iEffectID = static_cast<MagicSystem::EffectID>(MagicExtensions::EffectCode(apFile, data.iEffectID));
 #endif
         pEffectSetting = EffectSettingCollection::GetEffectSetting(GetEffectID());
@@ -648,7 +648,7 @@ void EffectItem::SetEffectName(BSStringT<char> asName)
 // FUNCTION PC1.2.1 0x00413FC0 XB1.2.1 0x82125D10 PC1.2 0x00413FC0 PC1.1 0x00413B70 PC1.0 0x00413D80 XB1.0 ?.
 void EffectItem::Copy(EffectItem* apCopy)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     MagicExtensions::Copy(this, apCopy);
 #endif
     pEffectSetting = apCopy->pEffectSetting;
@@ -724,7 +724,7 @@ bool EffectItem::Compare(EffectItem* apCompare)
 // FUNCTION PC1.2.1 0x00413470 XB1.2.1 ? PC1.2 0x00413470 PC1.1 0x00412840 PC1.0 0x00412A60 XB1.0 ?.
 bool EffectItem::IsHostile()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     auto e = MagicExtensions::Find(this);
     if (e && (e->mask & MagicExtensions::Hostile)) return e->hostile;
 #endif
@@ -825,7 +825,7 @@ float EffectItem::GetCost(Actor* apActor)
 // FUNCTION PC1.2.1 0x00412F20 XB1.2.1 ? PC1.2 0x00412F20 PC1.1 0x00412640 PC1.0 0x00412840 XB1.0 ?.
 MagicSystem::School EffectItem::GetMagicSchool()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     auto e = MagicExtensions::Find(this);
     if (e && (e->mask & MagicExtensions::School)) return static_cast<MagicSystem::School>(e->school);
 #endif
@@ -856,25 +856,25 @@ BSStringT<char> EffectItem::GetEffectString(MagicItem* apSpell, float afEffectiv
 }
 
 // FUNCTION PC1.2.1 0x00414680 XB1.2.1 0x82158EC8 PC1.2 0x00414650 PC1.1 0x00413D60 PC1.0 0x00413F70 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(const std::string&);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00414420 XB1.2.1 0x82158848 PC1.2 0x004143F0 PC1.1 0x004138D0 PC1.0 0x00413AE0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::string& std::string::assign(const std::string&, size_t, size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00414500 XB1.2.1 0x82158FE8 PC1.2 0x004144D0 PC1.1 0x004139C0 PC1.0 0x00413BD0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::string& std::string::assign(const char*, size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x004146B0 XB1.2.1 ? PC1.2 0x00414680 PC1.1 0x00413D90 PC1.0 0x00413FA0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::string& std::string::assign(const char*);
 #endif
 
@@ -904,31 +904,31 @@ char* AppendStringToBuffer(char* pcDestination, const char* pcSource)
 }
 
 // FUNCTION PC1.2.1 0x00414750 XB1.2.1 0x82158F78 PC1.2 0x00414720 PC1.1 0x00413E20 PC1.0 0x00414050 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::basic_string<char, std::char_traits<char>, std::allocator<char> >::basic_string(const char*);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00412E70 XB1.2.1 ? PC1.2 0x00412E70 PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template char* std::_Allocate<char>(size_t, char*);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x004134E0 XB1.2.1 0x82158940 PC1.2 0x004134E0 PC1.1 0x00412B40 PC1.0 0x00412DC0 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template std::string& std::string::erase(size_t, size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x00413570 XB1.2.1 0x82158CD8 PC1.2 0x00413570 PC1.1 0x00412BC0 PC1.0 0x00412D60 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::string::_Tidy(bool, size_t);
 #endif
 
 // Name src: EXE.
 // FUNCTION PC1.2.1 0x004135C0 XB1.2.1 ? PC1.2 0x004135C0 PC1.1 0x00412C20 PC1.0 0x00412E40 XB1.0 ?.
-#ifndef TES4_PTR64
+#ifndef VIBLIVION
 template void std::string::_Copy(size_t, size_t);
 #endif
 
@@ -942,7 +942,7 @@ void EffectItem::SetHostile(bool abHostile)
 // FUNCTION PC1.2.1 0x00413BB0 XB1.2.1 ? PC1.2 0x00413BB0 PC1.1 0x00413AB0 PC1.0 0x00413CC0 XB1.0 ?.
 EffectItem::~EffectItem()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     MagicExtensions::Forget(this);
 #endif
     delete pScriptEffectData;

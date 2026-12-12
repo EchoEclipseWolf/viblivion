@@ -2,7 +2,7 @@
 #ifndef GAME_MENU_H
 #define GAME_MENU_H
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <set>
 #include <string>
 #endif
@@ -206,7 +206,7 @@ public:
         }
         return pName;
     }
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
     static bool RefreshModMenus(const std::set<std::string>& changed);
 #endif
 

@@ -3,7 +3,7 @@
 #include "../../sdk/native/include/viblivion_actions.h"
 
 namespace NativeMods {
-#if defined(TES4_PTR64)
+#if defined(VIBLIVION)
 bool HasActions(unsigned first, unsigned last);
 bool RunAction(const VibAction& event, VibActionResult& result, std::vector<VibEffectEdit>* changes = nullptr);
 #else

@@ -2,12 +2,12 @@
 #ifndef OBLIVION_AUDIO_AUDIOMANAGER_H
 #define OBLIVION_AUDIO_AUDIOMANAGER_H
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <set>
 #include <string>
 #endif
 #include "OblivionVersion.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "Port/AudioTypes.h"
 #endif
 #ifdef XENON
@@ -106,10 +106,10 @@ extern NiTPointerMap<UInt32, AudioSoundStatus*> kSoundStatusMap;
 // CLASS AudioManager. Name src: OR PDB
 class AudioManager
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     typedef port::DSCaps DSCAPS;
 #endif
     friend class ImpactMixer;
@@ -325,7 +325,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x006A9E00 XB1.2.1 - PC1.2 0x006A9930 PC1.1 0x006921F0 PC1.0 0x00691FD0 XB1.0 -.
     UInt16 FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 auiFlags);
-#if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
     void RefreshModSounds(const std::set<std::string>& changed);
 #endif
 

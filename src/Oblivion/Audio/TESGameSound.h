@@ -4,8 +4,8 @@
 
 class AudioManager;
 class BSCriticalSection;
-#ifdef TES4_PTR64
-#if defined(TES4_FPS_UNLOCK) && !defined(__SWITCH__) && !defined(XENON)
+#ifdef VIBLIVION
+#if defined(VIBLIVION) && !defined(__SWITCH__) && !defined(XENON)
 #include <string>
 #endif
 #include "Port/AudioTypes.h"
@@ -87,7 +87,7 @@ class TESGameSoundHandle;
 // CLASS TESGameSound. Name src: OR PDB
 class TESGameSound
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     friend struct OBSEAccess;
 #endif
     friend class AudioManager;
@@ -338,7 +338,7 @@ public:
 public:
     IDirectSoundBuffer* pDSBuffer;  // 50. Name src: inferred
     IDirectSound3DBuffer* pDS3DBuffer; // 54. Name src: inferred
-#if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 private:
     std::string sourceSoundPath;
 public:

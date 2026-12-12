@@ -1,5 +1,5 @@
 #include "NativeMods/Records.h"
-#if defined(TES4_PTR64)
+#if defined(VIBLIVION)
 #include "Gamebryo2.0/CORELIBS/NiMain/NiTPointerMap.h"
 #include "Oblivion/Interface/SettingsMenu.h"
 #include "TESShared/Magic/SpellItem.h"

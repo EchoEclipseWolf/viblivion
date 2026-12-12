@@ -207,7 +207,7 @@ public:
     // Worldspace a cell belongs to, looked up by position.
     void CreateBarterContainer(TESObjectREFR* apVendor);
     UInt32 GetNextID();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     UInt32 GetNextIDUnlocked();
 #endif
     // Looks up a form by ID.
@@ -377,7 +377,7 @@ public:
     BSSimpleList<TESFile*>* GetFileList() { return &listFiles; }
     // Name src: OR PDB
     void ClearFileList();
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE: number of loaded files (GetCompiledFile takes their load-order index).
     UInt32 GetCompiledFileCount() const { return iNumCompile; }
 #endif

@@ -1,12 +1,12 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/TrainingMenu.cpp).
 #include <ctype.h>
 #include <mbstring.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/PortableSkills.h"
 #include "OBSE/Hooks.h"
 #endif
 #include "Oblivion/AI/PlayerCharacter.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "TESShared/TESObjectMISC.h"
 #endif
 #include "TESShared/MenuGameSettings.h"
@@ -176,7 +176,7 @@ Tile* TrainingMenu::Create(Actor* apActor)
         level = pPlayer->GetActorFloatValue(trainingSkill);
         mastery = pPlayer->GetSkillLevel(trainingSkill);
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     else if ((skill = PortableSkills::Find(trainingSkill))) {
         skillName = skill->GetSkillName();
         level = PortableSkills::Level(skill);

@@ -1,6 +1,6 @@
 #pragma once
 
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
 #include "Oblivion/Interface/Menu.h"
 #include "Port/SettingsUI/SettingsView.h"
 

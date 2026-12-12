@@ -69,7 +69,7 @@ struct EspEdits {
     std::map<uint32_t, uint32_t> effectCodes;
     std::map<uint32_t, DecodedEffect> effects;
 };
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 bool HasEspReaders(uint32_t recordType);
 void DecodeEspRecord(const EspRecord&, EspEdits&);
 #else

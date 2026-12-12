@@ -14,7 +14,7 @@
 #include <string.h>
 #include "TESShared/ActorValue.h"
 #include "TESShared/Magic/EffectItem.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "TESShared/Magic/MagicExtensions.h"
 #endif
 #include "TESShared/Magic/EffectItemList.h"
@@ -253,7 +253,7 @@ void EffectItemList::Load(TESFile* apFile, const char* apSpellName)
 {
     MagicSystem::EffectID ieffectID = MagicSystem::NO_EFFECT;
     apFile->GetChunkData(ieffectID);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     ieffectID = static_cast<MagicSystem::EffectID>(MagicExtensions::EffectCode(apFile, ieffectID));
 #endif
     EffectSetting* peffectSetting = EffectSettingCollection::GetEffectSetting(ieffectID);

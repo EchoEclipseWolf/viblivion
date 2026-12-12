@@ -59,7 +59,7 @@ struct CommandReply {
     std::string text;
     CommandEdit edit;
 };
-#if defined(TES4_PTR64)
+#if defined(VIBLIVION)
 std::vector<CommandPlugin> DeclaredCommandPlugins();
 bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCommandField* fields, size_t count,
                          double& result, CommandReply* reply, const std::vector<ScriptCommandField>* record);

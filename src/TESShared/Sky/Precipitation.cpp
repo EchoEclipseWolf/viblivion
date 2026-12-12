@@ -230,7 +230,7 @@
 #include "BSShader/PrecipitationShader.h"
 #include "BSHavok/bhkUtilFunctions.h"
 #include "TESShared/GlobalFunc.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "NativeMods/NativeMods.h"
 #include "Oblivion/AI/Creature.h"
 #endif
@@ -288,7 +288,7 @@ void Precipitation::Load(const TESModel* apPrecipNIF)
 // FUNCTION PC1.2.1 0x0053D6C0 XB1.2.1 0x822925F0 PC1.2 0x0053D730 PC1.1 0x00532140 PC1.0 0x005326F0 XB1.0 ?.
 void Precipitation::FlushAll()
 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     NativeMods::ClearEffectVisuals();
 #endif
     if (spLastPrecipRoot)
@@ -770,7 +770,7 @@ void Precipitation::Load(const char* apFilename, const TESWeather* weather)
     {
         pParent->DetachChild(this->spCurrentPrecipRoot);
         spLastPrecipRoot = spCurrentPrecipRoot;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         lastEffect = currentEffect;
 #endif
         this->spLastPrecipRoot->SetName("Last Precip Root");
@@ -783,7 +783,7 @@ void Precipitation::Load(const char* apFilename, const TESWeather* weather)
     if (!pModel)
         return;
     bool bSnow = !_stricmp(apFilename, "Sky\\Snow.NIF");
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     currentEffect = (bSnow || (weather && weather->IsSnow())) ? "weather.snow" :
         (weather && weather->IsRain()) ? "weather.rain" : "weather.precipitation";
 #endif
@@ -883,7 +883,7 @@ void Precipitation::Update(float afSecondsPassed)
         spLastPrecipRoot = 0;
     }
     fBirthRate = 0.0f;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     NativeMods::EffectInput inputs[2] = {{currentEffect, 0}, {lastEffect, 0}};
 #endif
     if (spCurrentPrecipRoot || spLastPrecipRoot)
@@ -908,7 +908,7 @@ void Precipitation::Update(float afSecondsPassed)
 #else
                 fDensity = (fPercent - fBegin) / (1.0f - fBegin);
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             inputs[0].intensity = fDensity;
 #endif
             for (UInt32 i = 0; ; )
@@ -943,7 +943,7 @@ void Precipitation::Update(float afSecondsPassed)
             float fDensity = 0.0f;
             if (fPercent < fEnd)
                 fDensity = 1.0f - fPercent / fEnd;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             inputs[1].intensity = fDensity;
 #endif
             for (UInt32 i = 0; ; )
@@ -975,7 +975,7 @@ void Precipitation::Update(float afSecondsPassed)
         }
     }
     unsigned replaced = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (NativeMods::HasEffectHandlers()) {
         if (!bHide && !pSaveLoadGame->GetLoading() && pPlayer && pPlayer->GetParentCell()) {
             TESObjectREFR* anchor = pPlayer;

@@ -66,7 +66,7 @@ for key,val in {"sHarnessPadScript":"wait:1;con:player.placeatme 0000000a 1 100 
 startup = subprocess.STARTUPINFO()
 startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 startup.wShowWindow = subprocess.SW_HIDE
-subprocess.run([stage/"Oblivion.exe"], cwd=stage, startupinfo=startup, env=dict(os.environ,TES4_ALLOW_MULTI="1"),timeout=100,check=True)
+subprocess.run([stage/"Oblivion.exe"], cwd=stage, startupinfo=startup, env=dict(os.environ,VIBLIVION_ALLOW_MULTI="1"),timeout=100,check=True)
 log = (stage/"obse.log").read_text(errors="replace")
 assert "spawned hostile rat matched" in log, log[-3000:]
 assert "live placed lockpick and process queries passed" in log, log[-3000:]

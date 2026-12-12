@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESConditionItem.cpp).
 #include <float.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #include "NativeMods/EspRecords.h"
 // OBSE's commands extend the function table past the game's own
@@ -161,19 +161,19 @@ bool TESConditionItem::IsTrue(TESObjectREFR* apActionRef, TESObjectREFR* apTarge
     return false;
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 namespace
 {
     typedef CONDITION_ITEM_DATA D;
-    static const DiskField conditionFields[] = { TES4_DISK_FIELD(D, iFlags, 0), TES4_DISK_FIELD(D, pGlobal, 4),
-        TES4_DISK_FIELD(D, FunctionData.iFunction, 8), TES4_DISK_FIELD(D, FunctionData.pad02, 10),
-        TES4_DISK_FIELD(D, FunctionData.pParam[0], 12), TES4_DISK_FIELD(D, FunctionData.pParam[1], 16) };
+    static const DiskField conditionFields[] = { VIBLIVION_DISK_FIELD(D, iFlags, 0), VIBLIVION_DISK_FIELD(D, pGlobal, 4),
+        VIBLIVION_DISK_FIELD(D, FunctionData.iFunction, 8), VIBLIVION_DISK_FIELD(D, FunctionData.pad02, 10),
+        VIBLIVION_DISK_FIELD(D, FunctionData.pParam[0], 12), VIBLIVION_DISK_FIELD(D, FunctionData.pParam[1], 16) };
 }
 #endif
 
 // Name & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0056AD60 XB1.2.1 0x822C46D8 PC1.2 0x0056ACE0 PC1.1 0x0055E240 PC1.0 0x0055E890 XB1.0 ?.
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 static bool IsFormReference(const FUNCTION_DATA& fn, unsigned index, UInt32 value, const char* source = nullptr)
 {
     return NativeMods::QueryFile(NativeMods::FileQuery::Condition, source, nullptr,
@@ -184,7 +184,7 @@ static bool IsFormReference(const FUNCTION_DATA& fn, unsigned index, UInt32 valu
 void TESConditionItem::Save()
 {
     CONDITION_ITEM_DATA saveData = Data;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     for (unsigned i = 0; i < 2; ++i) {
         auto& param = saveData.FunctionData.pParam[i];
         UInt32 code = UInt32(uintptr_t(param));
@@ -204,9 +204,9 @@ void TESConditionItem::Save()
     }
     if ((Data.iFlags & 4) && Data.pGlobal)
         saveData.pGlobal = (TESGlobal*)(uintptr_t)Data.pGlobal->GetFormIDForSave();
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     UInt8 disk[0x18];
-    MemToDisk(disk, sizeof(disk), &saveData, conditionFields, TES4_DISK_COUNT(conditionFields));
+    MemToDisk(disk, sizeof(disk), &saveData, conditionFields, VIBLIVION_DISK_COUNT(conditionFields));
     TESForm::AddChunk(CIDA_ID, disk, sizeof(disk));
 #else
     TESForm::AddChunk(CIDA_ID, &saveData, sizeof(saveData));
@@ -221,20 +221,20 @@ void TESConditionItem::Load(TESFile* apFile)
     {
         // The old CTDT layout is flagged in the low byte of bOldVariableData.
         bool bOldVariableData = apFile->GetTESChunk() == 'TDTC';
-#ifdef TES4_PTR64  // file layout (24 bytes): flags, value or global ID, function, param 1, param 2, unused
+#ifdef VIBLIVION  // file layout (24 bytes): flags, value or global ID, function, param 1, param 2, unused
         {
 
             UInt8 aucDisk[0x18];
             memset(aucDisk, 0, sizeof(aucDisk));
             UInt32 uiSize = apFile->GetChunkSize();
             apFile->GetChunkData(aucDisk, sizeof(aucDisk));
-            DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), conditionFields, TES4_DISK_COUNT(conditionFields));
+            DiskToMem(&Data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), conditionFields, VIBLIVION_DISK_COUNT(conditionFields));
         }
 #else
         apFile->GetChunkData(&Data, 0x18);
 #endif
         Data.bOldVariableData = bOldVariableData;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         for (unsigned i = 0; i < 2; ++i) {
             auto& param = Data.FunctionData.pParam[i];
             UInt32 code = UInt32(uintptr_t(param));

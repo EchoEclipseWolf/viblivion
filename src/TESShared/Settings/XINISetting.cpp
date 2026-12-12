@@ -2,7 +2,7 @@
 #pragma warning(disable : 4073)
 #pragma init_seg(lib)
 #include "BSShader/BSShaderAccumulator.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "Gamebryo2.0/CORELIBS/NiMain/NiViewerStrings.h"
@@ -135,7 +135,7 @@ bool INISettingCollection::ReadSetting(Setting& arSetting)
             {
             case 6:
             {
-#ifdef TES4_MOD_LIMITS
+#ifdef VIBLIVION
                 // only sArchiveList reads past 255 characters: other string settings go into fixed path buffers
                 if (!_stricmp(arSetting.Key(), "sArchiveList:Archive"))
                 {
@@ -190,7 +190,7 @@ bool INISettingCollection::ReadSetting(Setting& arSetting)
             case 0:
             {
                 UInt32 defaultValue = arSetting.UChar() != 0;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
                 if (!_stricmp(arSetting.Key(), "bAnalogMovement:Controls"))
                     defaultValue = GetPrivateProfileInt(pmainKey, "bAnalogStickMovement", defaultValue, pSettingFile);
 #endif
@@ -398,7 +398,7 @@ bool GameSettingCollection::Close()
     return true;
 }
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 bool INISettingCollection::WriteSettings()
 {
     if (pHandle)

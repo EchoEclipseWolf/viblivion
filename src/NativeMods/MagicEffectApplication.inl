@@ -5,11 +5,11 @@
 #include "TESShared/TESGlobal.h"
 #include "TESShared/Settings/XGameSetting.h"
 #include "Oblivion/Magic/ValueModifierEffect.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "TESShared/Magic/MagicExtensions.h"
 #endif
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 static void describeMetadata(VibMagicMetadata& out, const MagicExtensions::Setting& setting)
 {
     for (const auto& entry : setting.metadata) {
@@ -55,7 +55,7 @@ int64_t MagicEffectValue(VibMagicProperty property, int64_t fallback, EffectSett
     query.associated_item = setting->GetAssociatedItemID();
     query.item_actor_value = item ? uint32_t(item->GetActorValueIndex()) : UINT32_MAX;
     query.global_value = readGlobalValue;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (auto ext = MagicExtensions::Find(setting)) {
         query.extended = 1;
         describeMetadata(query.metadata, *ext);
@@ -98,7 +98,7 @@ VibMagicEffectInfo describeMagicEffect(ActiveEffect* active)
     row.setting_flags = setting->GetFlags();
     row.associated_item = setting->GetAssociatedItemID();
     row.hostility = item->IsHostile() ? VIB_HOSTILE : VIB_NEUTRAL;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     row.hostility = MagicExtensions::Hostility(item);
     if (auto extension = MagicExtensions::Find(setting)) {
         row.extended = 1;

@@ -114,7 +114,7 @@ def play(stage, ini, mode):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
-    subprocess.run([stage / "Oblivion.exe"], cwd=stage, env=dict(os.environ, TES4_ALLOW_MULTI="1"),
+    subprocess.run([stage / "Oblivion.exe"], cwd=stage, env=dict(os.environ, VIBLIVION_ALLOW_MULTI="1"),
                    startupinfo=startup, timeout=130, check=True)
     with harness.open("rb") as stream:
         stream.seek(start)

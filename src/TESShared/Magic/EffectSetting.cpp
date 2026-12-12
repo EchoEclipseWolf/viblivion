@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/EffectSetting.cpp).
 #include <float.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "TESShared/Magic/MagicExtensions.h"
 #include "OBSE/sdk/EspRecordScope.h"
 #endif
@@ -112,7 +112,7 @@ SInt32 EffectSetting::QueueEffect()
 // FUNCTION PC1.2.1 0x00415F10 XB1.2.1 ? PC1.2 0x00415EE0 PC1.1 0x00415A60 PC1.0 0x00415CA0 XB1.0 ?.
 EffectSetting::~EffectSetting()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     MagicExtensions::Forget(this);
 #endif
     if (pCounterEffects)
@@ -123,20 +123,20 @@ EffectSetting::~EffectSetting()
 // FUNCTION PC1.2.1 0x00415FE0 XB1.2.1 0x821288E8 PC1.2 0x00415FB0 PC1.1 0x00415B20 PC1.0 0x00415D70 XB1.0 ?.
 // FUNCTION PC1.2.1 0x00416560 XB1.2.1 0x82127A60 PC1.2 0x00416530 PC1.1 0x00415CB0 PC1.0 0x00415F00 XB1.0 ?.
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 namespace
 {
     typedef EffectSetting::EffectSettingData D;
     static const DiskField effectFields[] = {
-        TES4_DISK_FIELD(D, iFlags, 0x00), TES4_DISK_FIELD(D, fBaseCost, 0x04),
-        TES4_DISK_FIELD(D, iAssociatedItem, 0x08), TES4_DISK_FIELD(D, iMagicSchool, 0x0C),
-        TES4_DISK_FIELD(D, iResistVariable, 0x10), TES4_DISK_FIELD(D, iNumCounterEffects, 0x14),
-        TES4_DISK_FIELD(D, pad16, 0x16), TES4_DISK_FIELD(D, pLight, 0x18),
-        TES4_DISK_FIELD(D, fSpeed, 0x1C), TES4_DISK_FIELD(D, pEffectShader, 0x20),
-        TES4_DISK_FIELD(D, pEnchantEffect, 0x24), TES4_DISK_FIELD(D, pCastSound, 0x28),
-        TES4_DISK_FIELD(D, pBoltSound, 0x2C), TES4_DISK_FIELD(D, pHitSound, 0x30),
-        TES4_DISK_FIELD(D, pAreaSound, 0x34), TES4_DISK_FIELD(D, fCEEnchantFactor, 0x38),
-        TES4_DISK_FIELD(D, fCEBarterFactor, 0x3C) };
+        VIBLIVION_DISK_FIELD(D, iFlags, 0x00), VIBLIVION_DISK_FIELD(D, fBaseCost, 0x04),
+        VIBLIVION_DISK_FIELD(D, iAssociatedItem, 0x08), VIBLIVION_DISK_FIELD(D, iMagicSchool, 0x0C),
+        VIBLIVION_DISK_FIELD(D, iResistVariable, 0x10), VIBLIVION_DISK_FIELD(D, iNumCounterEffects, 0x14),
+        VIBLIVION_DISK_FIELD(D, pad16, 0x16), VIBLIVION_DISK_FIELD(D, pLight, 0x18),
+        VIBLIVION_DISK_FIELD(D, fSpeed, 0x1C), VIBLIVION_DISK_FIELD(D, pEffectShader, 0x20),
+        VIBLIVION_DISK_FIELD(D, pEnchantEffect, 0x24), VIBLIVION_DISK_FIELD(D, pCastSound, 0x28),
+        VIBLIVION_DISK_FIELD(D, pBoltSound, 0x2C), VIBLIVION_DISK_FIELD(D, pHitSound, 0x30),
+        VIBLIVION_DISK_FIELD(D, pAreaSound, 0x34), VIBLIVION_DISK_FIELD(D, fCEEnchantFactor, 0x38),
+        VIBLIVION_DISK_FIELD(D, fCEBarterFactor, 0x3C) };
 }
 #endif
 
@@ -169,9 +169,9 @@ void EffectSetting::Save()
     storeFormID(saved.pBoltSound);
     storeFormID(saved.pHitSound);
     storeFormID(saved.pAreaSound);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     UInt8 disk[0x40];
-    MemToDisk(disk, sizeof(disk), &saved, effectFields, TES4_DISK_COUNT(effectFields));
+    MemToDisk(disk, sizeof(disk), &saved, effectFields, VIBLIVION_DISK_COUNT(effectFields));
     AddChunk(DATA_ID, disk, sizeof(disk));
 #else
     AddChunk(DATA_ID, &saved, sizeof(saved));
@@ -270,7 +270,7 @@ bool EffectSetting::Load(TESFile* apFile)
     if (apFile->GetTESForm() != MGEF_ID)
         return false;
     LoadForm(apFile);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     const auto* edits = EspRecordScope::Current(apFile);
     const auto* setting = edits && edits->setting.code ? &edits->setting : nullptr;
     MagicExtensions::Forget(this);
@@ -288,13 +288,13 @@ bool EffectSetting::Load(TESFile* apFile)
                 bool keepData = IsFlagSet(FIXED_ACTOR_VALUE);
                 memset(&data, 0, sizeof(data));
                 data.fSpeed = 1.0f;
-#ifdef TES4_PTR64  // the record keeps the 32-bit layout (form IDs in the pointer slots)
+#ifdef VIBLIVION  // the record keeps the 32-bit layout (form IDs in the pointer slots)
                 {
                     UInt8 aucDisk[0x40];
                     memset(aucDisk, 0, sizeof(aucDisk));
                     UInt32 uiSize = apFile->GetChunkSize();
                     apFile->GetChunkData(aucDisk, sizeof(aucDisk));
-                    DiskToMem(&data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), effectFields, TES4_DISK_COUNT(effectFields));
+                    DiskToMem(&data, aucDisk, uiSize < sizeof(aucDisk) ? uiSize : sizeof(aucDisk), effectFields, VIBLIVION_DISK_COUNT(effectFields));
                 }
 #else
                 apFile->GetChunkData(&data, sizeof(data));
@@ -324,7 +324,7 @@ bool EffectSetting::Load(TESFile* apFile)
                     data.iAssociatedItem = isaveAssociatedItem;
                 }
                 rFlags &= ~PLAYER_KNOWS;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                 // The reader may replace individual fields after the stock merge.
                 if (setting) {
                     if (setting->hasFlags) rFlags = setting->flags;
@@ -354,7 +354,7 @@ bool EffectSetting::Load(TESFile* apFile)
                 pCounterEffects = (MagicSystem::EffectID*)g_formHeap.AllocateMemory(size, 1);
                 if (pCounterEffects) {
                     apFile->GetChunkData(pCounterEffects, size);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                     for (int i = 0; i < data.iNumCounterEffects; ++i)
                         pCounterEffects[i] = static_cast<MagicSystem::EffectID>(MagicExtensions::EffectCode(apFile, pCounterEffects[i]));
 #endif
@@ -377,7 +377,7 @@ bool EffectSetting::Load(TESFile* apFile)
         if (!apFile->NextChunk())
             break;
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (setting && setting->hasEditorId) SetFormEditorID(setting->editorId.c_str());
 #endif
     return true;
@@ -390,7 +390,7 @@ void EffectSetting::InitItem()
     if (GetInitialized())
         return;
     bool resolveAssociated = IsAssociatedItemUsed() && !IsFlagSetAny(0x180000);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     auto ext = MagicExtensions::Find(this);
     if (ext && ext->resolvedAssociated) resolveAssociated = false;
 #endif

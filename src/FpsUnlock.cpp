@@ -1,5 +1,5 @@
 // See FpsUnlock.h.
-#if defined(TES4_PTR64) || defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION
 #include "FpsUnlock.h"
 #include "TESShared/Settings/XINISetting.h"
 #include <windows.h>
@@ -15,8 +15,6 @@ static LONGLONG Now()
     QueryPerformanceCounter(&k);
     return k.QuadPart;
 }
-
-#ifdef TES4_FPS_UNLOCK
 
 #include <algorithm>
 #ifdef __SWITCH__
@@ -40,7 +38,7 @@ static LONGLONG Now()
 #include "TESShared/BSTimer.h"
 #include "Oblivion/Interface/FaderManager.h"
 #include "BSHavok/bhkCharacterController.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "TESShared/Settings/Setting.h"
@@ -80,7 +78,7 @@ SettingT<INISettingCollection> fHarnessTourDwell("fHarnessTourDwell:General", 15
 // Switch: the sampling profiler runs only at this tour stop (1 = the first sHarnessTour entry); 0 samples the whole run.
 SettingT<INISettingCollection> iHarnessProfileStop("iHarnessProfileStop:General", 0);
 SettingT<INISettingCollection> fHarnessGameHour("fHarnessGameHour:General", -1.0f);
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 SettingT<INISettingCollection> bHarnessPadTest("bHarnessPadTest:General", false);
 #endif
 // Screenshot times (s, comma-separated) after the harness is running; iHarnessShotMethod 0 = game .bmp, 1 = RHI .png.
@@ -91,7 +89,7 @@ SettingT<INISettingCollection> sHarnessShots("sHarnessShots:General", "");
 SettingT<INISettingCollection> sHarnessConsole("sHarnessConsole:General", "");
 static ScriptCompiler* s_pHarnessCompiler;
 SettingT<INISettingCollection> iHarnessShotMethod("iHarnessShotMethod:General", 0);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 // Virtual pad steps once running, ';' separated: a button (A B X Y LB RB LT RT LS RS START BACK UP DOWN LEFT RIGHT,
 // optional *N; A+B presses two), wait:S, hold:BUTTON:S, stick:L|R:X:Y:S (-1..1, Y up), shot:NAME, log, quit; for setup con:LINE (a
 // console line), activate:actor|container|door[:locked] (the nearest in the player's cell) and key:DIK.
@@ -131,7 +129,7 @@ UInt32 FpsUnlock::QRefreshRate(UInt32 auiWidth, UInt32 auiHeight)
     UInt32 uiwanted = iRefreshRateSetting.uValue.u;
     if (!uiwanted)
         return 0;
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     return port::HasDisplayMode(auiWidth, auiHeight, uiwanted) ? uiwanted : 0;
 #else
     DEVMODEA kmode;
@@ -146,16 +144,12 @@ UInt32 FpsUnlock::QRefreshRate(UInt32 auiWidth, UInt32 auiHeight)
 #endif
 }
 
-#endif
-
 void FpsUnlock::LimitFrame()
 {
     static LONGLONG s_iNext;
     UInt32 uiFps = iMaxFPS.uValue.u;
-#ifdef TES4_FPS_UNLOCK
     if (!uiFps && !Renderer::QPresentInterval() && Tile::GetMenuByClass(Interface::eMainMenu) && !Tile::GetMenuByClass(Interface::eLoadingMenu))
         uiFps = 120;
-#endif
     if (!uiFps || uiFps > 1000)
     {
         s_iNext = 0;
@@ -184,9 +178,7 @@ void FpsUnlock::LimitFrame()
     }
     s_iNext += iPeriod;
 }
-#endif
 
-#ifdef TES4_FPS_UNLOCK
 void FpsUnlock::FrameStats(float afGameDelta, UInt32 auiPhysicsSteps)
 {
     static LONGLONG s_iWindowStart, s_iLast;
@@ -372,7 +364,7 @@ void FpsUnlock::CountAudio(AudioEvent aeEvent)
 static void HarnessQuit()
 {
     char acAudio[200];
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     UInt32 uiBackendErrors = port::AudioErrorCount();
 #else
     UInt32 uiBackendErrors = 0;
@@ -382,7 +374,7 @@ static void HarnessQuit()
         (int)s_aiAudio[FpsUnlock::AUDIO_PLAY_FAILED], (int)s_aiAudio[FpsUnlock::AUDIO_VOICE], (int)s_aiAudio[FpsUnlock::AUDIO_MUSIC_OPENED],
         (int)s_aiAudio[FpsUnlock::AUDIO_MUSIC_FAILED], uiBackendErrors);
     HarnessLog(acAudio);
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     double fAvg, fMax;
     UInt32 uiCalls;
     port::PumpStats(fAvg, fMax, uiCalls);
@@ -659,7 +651,7 @@ void FpsUnlock::DrawStats()
     static UInt32 s_uiFrames;
     static double s_fMaxMs;
     static float s_afMs[512];   // this window's frame times, for the percentiles
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     static bool s_bCombo;
     port::XPadState kPad;
     bool bCombo = port::InputPollXPad(0, kPad) && (kPad.usButtons & 0x0320) == 0x0320;   // LB, RB, Back
@@ -748,7 +740,7 @@ void FpsUnlock::DrawStats()
                 (UInt32)(k.uiTransitions / fN));
             if (k.uiGpuFrames)
                 sprintf(s_aacLine[2] + n, "  gpu busy %.1f ms", k.fGpuMs / k.uiGpuFrames);
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
             port::SystemStatsLine(s_aacLine[3], sizeof(s_aacLine[3]));
 #endif
             if (s_bHarnessInWorld)   // benchmark runs report over the console (nxlink) as well
@@ -806,7 +798,7 @@ bool FpsUnlock::QAlwaysActive()
     return bHarnessAlwaysActive.uValue.b;
 }
 
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
 static char s_acHarnessShot[80];
 static bool s_bHarnessShotPending;
 
@@ -1138,7 +1130,7 @@ static void HarnessPadScript(LONGLONG aiNow)
 
 bool FpsUnlock::QHarnessAutoAnswer(const char* apText)
 {
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (sHarnessPadScript.uValue.str && *sHarnessPadScript.uValue.str)
         return false;   // the pad script answers them
 #endif
@@ -1318,7 +1310,7 @@ void FpsUnlock::HarnessTick()
                         acStats[sizeof(acStats) - 1] = 0;
                         HarnessLog(acStats);
                     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                     else if (!_strnicmp(acCmd, "TestCondition ", 14))
                     {
                         // a condition item on the named function, evaluated on the player as the game does
@@ -1343,7 +1335,7 @@ void FpsUnlock::HarnessTick()
                         HarnessLog(acRes);
                     }
 #endif
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
                     else if (!_strnicmp(acCmd, "DumpObseCommands ", 17))
                         OBSEHooks::DumpCommands(acCmd + 17);
 #endif
@@ -1404,7 +1396,7 @@ void FpsUnlock::HarnessTick()
             }
             s_iLastTurn = inow;
         }
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         // Attaches a virtual game controller mid-game and reads it back through Controls.
         if (s_bHarnessInWorld && bHarnessPadTest.uValue.b)
         {
@@ -1430,7 +1422,7 @@ void FpsUnlock::HarnessTick()
             }
         }
 #endif
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
         HarnessPadScript(inow);
 #endif
         if (s_bHarnessInWorld && fHarnessMoveSpeed.uValue.f != 0.0f && !Interface::GetMenuMode())

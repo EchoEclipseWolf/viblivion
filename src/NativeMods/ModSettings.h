@@ -34,7 +34,7 @@ struct MenuPackage {
     bool cleanupPending = false;
     bool originalEnabled = true;
 };
-#if defined(TES4_PTR64)
+#if defined(VIBLIVION)
 std::vector<MenuPackage> MenuPackages(const std::vector<MenuPackage>& edits = {});
 unsigned PollCatalog();
 bool RefreshPage(MenuPackage& snapshot);

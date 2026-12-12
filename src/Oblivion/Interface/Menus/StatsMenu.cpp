@@ -1,7 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/StatsMenu.cpp).
 #include <intrin.h>
 #include <mbstring.h>
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/PortableSkills.h"
 #include "OBSE/Hooks.h"
 #include <string>
@@ -136,7 +136,7 @@ void StatsMenu::DoClick(SInt32 aiID, Tile* apTarget)
     }
 }
 
-#if defined(XENON) || defined(TES4_GAMEPAD_UI)
+#if defined(XENON) || defined(VIBLIVION_SDL)
 // Name src: inferred.
 // FUNCTION PC1.2.1 - XB1.2.1 0x82362E50 PC1.2 - PC1.1 - PC1.0 - XB1.0 ?.
 void StatsMenu::HidePopup()
@@ -274,7 +274,7 @@ void StatsMenu::DoEnter(SInt32 aiID, Tile* apTarget)
     if (aiID != 0x22 && aiID != 0x18 && aiID != 0xE)
         return;
 #ifndef XENON
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     if (!PAD_UI())   // DoGamepadEvent played it
 #endif
     InterfaceManager::PlayMenuSound(MENU_SOUND_FOCUS);
@@ -418,7 +418,7 @@ void StatsMenu::DoEnter(SInt32 aiID, Tile* apTarget)
         TESSkill* pskill = nullptr;
         if (ActorValue::IsSkill(eactval))
             pskill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, eactval));
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         else
             pskill = PortableSkills::Find(eactval);
 #endif
@@ -429,7 +429,7 @@ void StatsMenu::DoEnter(SInt32 aiID, Tile* apTarget)
             pPopup->Set(Tile::eUser2, pskill->GetTextureName());
             BSStringT<char> temp;
             SkillLevel::Value mastery;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
             if (!ActorValue::IsSkill(eactval))
                 mastery = SkillLevel::GetSkillLevel(SInt32(PortableSkills::Level(pskill)));
             else
@@ -470,7 +470,7 @@ void StatsMenu::UpdatePlayerName()
     pPage1->Set(Tile::eUser5, (float)pPlayer->GetLevel());
 }
 
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 static void SetExtraSkillValues(Tile* row, TESSkill* skill, UInt32 code)
 {
     double current = 0;
@@ -545,7 +545,7 @@ void StatsMenu::AddSkills()
         pnew->Set(Tile::eUser7, (float)pPlayer->GetBaseActorValue((ActorValue::Index)eactorvalue));
         UpdateActorValue((ActorValue::Index)eactorvalue);
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     for (UInt32 code = 0; code < UINT8_MAX; ++code) {
         auto* skill = PortableSkills::Find(code);
         if (!skill) continue;
@@ -779,7 +779,7 @@ void StatsMenu::UpdateActorValue(ActorValue::Index aiWhich)
         pAllSkills[uiIndex]->Set(Tile::eUser3, (float)pPlayer->GetActorValue((ActorValue::Index)aiWhich));
         pAllSkills[uiIndex]->Set(Tile::eUser7, (float)pPlayer->GetBaseActorValue((ActorValue::Index)aiWhich));
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (pPage3Pane && (aiWhich == ActorValue::VALUE_NONE || PortableSkills::Find(aiWhich))) {
         for (void* pos = pPage3Pane->xChildren.GetHeadPos(); pos;) {
             auto* row = pPage3Pane->xChildren.GetNext(pos);

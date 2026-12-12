@@ -1,6 +1,6 @@
 #include "NativeMods.h"
 #include "Actions.h"
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 #include "Catalog/Catalog.h"
 #endif
 class BaseExtraList;
@@ -56,7 +56,7 @@ void FinishLoad(bool success)
 }
 }
 
-#if defined(TES4_PTR64)
+#if defined(VIBLIVION)
 #include "Luau/Runtime.h"
 #include "ScriptCommands.h"
 #include "EspRecords.h"

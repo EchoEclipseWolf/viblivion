@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/FileIO/FileFinder.cpp).
 #include "BSShared/BSArchive.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "NativeMods/AssetOverrides.h"
 #endif
 #include "TESShared/FileIO/BSFileLoader.h"
@@ -51,7 +51,7 @@
 #include "TESShared/TESObjectREFR.h"
 #include "TESShared/TESTexture.h"
 #include "TESShared/BSTexturePalette.h"
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -211,7 +211,7 @@ FileFinder::FILE_LOCATION FileFinder::Exist(const char* apName, char* apFilePath
 FileFinder::FILE_LOCATION FileFinder::Exist(const char* apName, char* apFilePath, UInt32 aiFlags)
 {
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     char packagePath[260];
     const auto match = aiFlags == SKIP_NONE ? NativeMods::FindAsset(apName, packagePath) : NativeMods::AssetMatch::None;
     // APPEND_ONLY also searches for an existing file, but must never write into a package.
@@ -238,7 +238,7 @@ FileFinder::FILE_LOCATION FileFinder::Exist(const char* apName, char* apFilePath
 #else
     UInt32 eres = LookForFile(dataPath, aiFlags);
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (!eres && match == NativeMods::AssetMatch::GameFirst) {
         if (apFilePath) strcpy(apFilePath, packagePath);
         return HARDDRIVE;
@@ -425,7 +425,7 @@ NiFile* FileFinder::GetFile(const char* apName, NiFile::OpenMode aeMode,
         {
             char pfileName[780];
             UInt32 flags = SKIP_NONE;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             if (aeMode != NiFile::READ_ONLY) flags = SKIP_PACKAGES;
 #endif
             UInt32 ewhere = FileFinder::pFinder->Exist(apName, pfileName, flags, 0xFFFFFFFF);

@@ -1,6 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/Magic/MagicItem.cpp).
 #include "TESShared/Magic/MagicSystem.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "TESShared/Magic/MagicExtensions.h"
 #endif
 #include <float.h>
@@ -418,7 +418,7 @@ EffectSetting* MagicItem::GetAVEffect(MagicSystem::Range aeRange)
     if (pavEffect)
     {
         bool useVisual = pavEffect->data.iEffectID == 'FFES';
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         auto ext = MagicExtensions::Find(pavEffect);
         if (ext && (ext->mask & MagicExtensions::Visual)) useVisual = true;
 #endif

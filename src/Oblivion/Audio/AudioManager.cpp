@@ -29,7 +29,7 @@
 #ifndef XENON // no multimedia API in the XDK
 #include <mmsystem.h>
 #include <dsound.h>
-#if !defined(TES4_SDL) || defined(_WIN32) // DirectShow music
+#if !defined(VIBLIVION_SDL) || defined(_WIN32) // DirectShow music
 #include <objbase.h>
 #include <uuids.h>
 #include <strmif.h>
@@ -37,7 +37,7 @@
 #endif
 #endif
 #include "Port/Platform.h"
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include "FpsUnlock.h"
 #endif
 #include "Oblivion/AI/Actor.h"
@@ -292,7 +292,7 @@ bool AudioManager::PickSmallestFilename(char* apPath)
 }
 #endif
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include <deque>
 // Voice MP3s: the first frames decode inline, the rest on one worker; ~TESGameSound cancels before releasing.
 SettingT<INISettingCollection> iVoiceSyncFrames("iVoiceSyncFrames:Audio", 16);
@@ -444,7 +444,7 @@ namespace VoiceDecoder
 #ifndef XENON // DirectSound; the Xbox plays through XAudio
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x006A9E00 XB1.2.1 - PC1.2 0x006A9930 PC1.1 0x006921F0 PC1.0 0x00691FD0 XB1.0 -.
-#if defined(TES4_FPS_UNLOCK) && defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 static thread_local bool replacingVoice;
 #endif
 UInt16 AudioManager::FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 auiFlags)
@@ -504,9 +504,9 @@ UInt16 AudioManager::FillBufferFromMp3File(void* apBuffer, char* apPath, UInt32 
             if (pDSBuffer->Lock(0, 0, (void**)&pDest, &uiLen1, 0, 0, DSBLOCK_ENTIREBUFFER) >= 0)
             {
                 void* pLock1 = pDest;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                 UInt32 uiSync = iVoiceSyncFrames.uValue.i > 0 ? (UInt32)iVoiceSyncFrames.uValue.i : 0xFFFFFFFF;
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
                 if (replacingVoice) uiSync = 0xFFFFFFFF; // the resumed cursor can be anywhere in the clip
 #endif
                 UInt32 uiDone = 0;
@@ -573,7 +573,7 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
         {
             if (pFile->m_bGood)
             {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 memcpy(pInfo->adwInfo, &pFile, sizeof(pFile));
 #else
                 pInfo->adwInfo[0] = (DWORD)(uintptr_t)pFile;
@@ -587,7 +587,7 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
     }
     case MMIOM_CLOSE:
     {
-#ifdef TES4_PTR64  // the pointer spans adwInfo[0..1]
+#ifdef VIBLIVION  // the pointer spans adwInfo[0..1]
         BSFile* pFile; memcpy(&pFile, pInfo->adwInfo, sizeof(pFile));
 #else
         BSFile* pFile = (BSFile*)(uintptr_t)pInfo->adwInfo[0];
@@ -599,7 +599,7 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
     }
     case MMIOM_READ:
     {
-#ifdef TES4_PTR64  // the pointer spans adwInfo[0..1]
+#ifdef VIBLIVION  // the pointer spans adwInfo[0..1]
         BSFile* pFile; memcpy(&pFile, pInfo->adwInfo, sizeof(pFile));
 #else
         BSFile* pFile = (BSFile*)(uintptr_t)pInfo->adwInfo[0];
@@ -617,7 +617,7 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
             iOrigin = NiFile::ms_iSeekSet;
         else if (lParam2 == SEEK_END)
             iOrigin = NiFile::ms_iSeekEnd;
-#ifdef TES4_PTR64  // the pointer spans adwInfo[0..1]
+#ifdef VIBLIVION  // the pointer spans adwInfo[0..1]
         BSFile* pFile; memcpy(&pFile, pInfo->adwInfo, sizeof(pFile));
 #else
         BSFile* pFile = (BSFile*)(uintptr_t)pInfo->adwInfo[0];
@@ -637,9 +637,9 @@ LRESULT CALLBACK MMIOReadBSFileProc(LPSTR lpmmioinfo, UINT uMsg, LPARAM lParam1,
 }
 #endif
 
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include <list>
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 #include "NativeMods/AssetOverrides.h"
 #include "RHI/RHI.h"
 #endif
@@ -668,7 +668,7 @@ namespace SoundCache
         return k;
     }
 
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     // RIFF/WAVE through the archive file system (the mmio IO proc's job): 'fmt ' then 'data', chunks word aligned.
     static bool ReadWav(BSFile* apFile, Entry& akOut)
     {
@@ -701,7 +701,7 @@ namespace SoundCache
     }
 #endif
 
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
     static void Invalidate(const std::set<std::string>& changed)
     {
         const auto affected = [&](const std::string& path) {
@@ -728,7 +728,7 @@ namespace SoundCache
     // Read the PCM format and samples from the current file provider.
     static bool Load(const char* apFileName, Entry& akOut)
     {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         char acPath[0x100];
         if (FileFinder::pFinder && FileFinder::pFinder->Exist(apFileName, 0, 0, (UInt32)-1))
             strncpy(acPath, apFileName, sizeof(acPath) - 1);
@@ -848,8 +848,8 @@ typedef UInt32 (__stdcall *MmioAdvanceFn)(void*, void*, UInt32);
 // FUNCTION PC1.2.1 0x006AABD0 XB1.2.1 - PC1.2 0x006AA590 PC1.1 0x00691CC0 PC1.0 0x00691A80 XB1.0 -.
 UInt16 AudioManager::FillBufferFromWavFile(void** appBuffer, char* apFileName, UInt32 aiSoundType, void* apDescOut)
 {
-#ifdef TES4_FPS_UNLOCK
-#ifdef TES4_SDL
+#ifdef VIBLIVION
+#ifdef VIBLIVION_SDL
     if (pDirectSound)   // no mmio: every WAV goes through the parser; iSoundCacheKB=0 only stops keeping them
 #else
     if (pDirectSound && iSoundCacheKB.uValue.i > 0)
@@ -1119,7 +1119,7 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
     if (strstr(dataPath, "voice"))
     {
         uiDuration = FillBufferFromMp3File(&pBuffer, dataPath, aiSoundType);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         if (uiDuration)
             FpsUnlock::CountAudio(FpsUnlock::AUDIO_VOICE);
 #endif
@@ -1134,7 +1134,7 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
                 (*apSnd)->iDurationInMS = (UInt16)uiDuration;
                 if (!(*apSnd)->iDurationInMS)
                 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                     FpsUnlock::CountAudio(FpsUnlock::AUDIO_LOAD_FAILED);
 #endif
                     delete *apSnd;
@@ -1158,7 +1158,7 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
                 (*apSnd)->iDurationInMS = (UInt16)uiDuration;
                 if (!(*apSnd)->iDurationInMS)
                 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
                     FpsUnlock::CountAudio(FpsUnlock::AUDIO_LOAD_FAILED);
 #endif
                     delete *apSnd;
@@ -1169,7 +1169,7 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
         }
         (*apSnd)->dwBufferSize = desc.dwBufferBytes;
     }
-#if defined(TES4_PTR64) && !defined(__SWITCH__) && defined(TES4_FPS_UNLOCK)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
     (*apSnd)->sourceSoundPath = dataPath;
     if (strstr(dataPath, "voice") && pBuffer) {
         DSBCAPS caps = {};
@@ -1184,7 +1184,7 @@ HRESULT AudioManager::CreateTESGameSound(TESGameSound** apSnd, char* apFileName,
             point = strstr(point + 1, "\\");
         (*apSnd)->SetName(point);
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::CountAudio(pBuffer ? FpsUnlock::AUDIO_CREATED : FpsUnlock::AUDIO_LOAD_FAILED);
 #endif
     if (*apSnd && pBuffer)
@@ -1885,7 +1885,7 @@ void AudioManager::MediaPause()
 {
     if (pGraphBuilder)
     {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         port::MusicPause();
         iMediaFlags |= 4;
 #else
@@ -1913,7 +1913,7 @@ void AudioManager::MediaUnPause()
     }
     if (pGraphBuilder)
     {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         port::MusicResume();
         iMediaFlags &= ~4;
 #else
@@ -1938,7 +1938,7 @@ void AudioManager::MediaStop()
     {
         if (pGraphBuilder)
         {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
             port::MusicStop();
             iMediaFlags &= ~3;
 #else
@@ -1963,7 +1963,7 @@ void AudioManager::MediaClose()
     if (iMediaFlags & 1)
     {
         MediaStop();
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         port::MusicClose();
 #else
         pBasicAudio->Release();
@@ -2251,7 +2251,7 @@ AudioManager::~AudioManager()
     if (iMediaFlags & 1)
     {
         MediaStop();
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         port::MusicClose();
 #else
         pBasicAudio->Release();
@@ -2289,7 +2289,7 @@ AudioManager::~AudioManager()
         }
         delete pMessages;
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     VoiceDecoder::Shutdown();
 #endif
     if (pDirectSound)
@@ -2633,7 +2633,7 @@ void AudioManager::MediaSetVolume(float volumeIn, bool abUpdate)
 #ifndef XENON // DirectShow music
     if (iMediaFlags & 1)
     {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         port::MusicSetVolume(volumeIn < 0.01f ? -10000 : (SInt32)((float)log10(volumeIn) * 2000.0));
 #else
         if (volumeIn < 0.01f)
@@ -2653,7 +2653,7 @@ void AudioManager::MediaPlay()
 {
     if (!AudioManager::bMusicEnabled.uValue.b || !(iMediaFlags & 1))
         return;
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     long lResult = port::MusicPlay((iMediaFlags & 4) != 0) ? 0 : -1;
 #else
     IMediaControl* pControl;
@@ -2823,7 +2823,7 @@ AudioManager::AudioManager(void* hWnd)
     pMessages = new NiTPointerList<SoundMessage*>;
     bMenuMode = false;
     AudioManager::fUnderwaterFrequencyDelta.uValue.f = 0.0f;
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     if (port::AudioCreateDevice(&pDirectSound))
         return;
 #else
@@ -3139,7 +3139,7 @@ TESGameSoundHandle* AudioManager::GetSoundHandle(UInt32 aiID, UInt32 aiSoundType
 // Starts a music track: the given file, else a random track of the music type (the current cell's music type when
 // none is given). A death or success track only plays once over the battle music; a track already playing is kept.
 // The track is loaded into a new DirectShow graph, its event interface queried, and the music volume applied.
-#if defined(TES4_PTR64) && defined(TES4_FPS_UNLOCK) && defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
 static const char* MusicSource(const char* logical, char (&package)[260])
 {
     auto match = NativeMods::FindAsset(logical, package);
@@ -3183,7 +3183,7 @@ bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
             return false;
     }
     const char* source = filename;
-#if defined(TES4_PTR64) && defined(TES4_FPS_UNLOCK) && defined(TES4_SDL) && !defined(__SWITCH__)
+#if defined(VIBLIVION_SDL) && !defined(__SWITCH__)
     char package[260];
     source = MusicSource(filename, package);
 #endif
@@ -3192,7 +3192,7 @@ bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
     if (iMediaType != 8 && !strcmp(mediaFilename, filename))
         return false;
     MediaClose();
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     // The graph pointers only flag that a track was opened; the calls go to port::Music*.
     pGraphBuilder = (IGraphBuilder*)port::MusicHandle();
     pBasicAudio = (IBasicAudio*)port::MusicHandle();
@@ -3206,7 +3206,7 @@ bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
     if (((IGraphBuilder*)pGraphBuilder)->RenderFile(awcPath, 0) >= 0)
 #endif
     {
-#ifndef TES4_SDL
+#ifndef VIBLIVION_SDL
         pGraphBuilder->QueryInterface(IID_IBasicAudio, (void**)&pBasicAudio);
 #endif
         if (!(iMediaFlags & 0x18))
@@ -3214,12 +3214,12 @@ bool AudioManager::MediaOpen(UInt16 aiMusicType, char* apFileName, bool bForce)
         strcpy(mediaFilename, filename);
         iMediaFlags |= 1;
         iMediaType = aiMusicType;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         FpsUnlock::CountAudio(FpsUnlock::AUDIO_MUSIC_OPENED);
 #endif
         return true;
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::CountAudio(FpsUnlock::AUDIO_MUSIC_FAILED);
 #endif
     return false;
@@ -3367,7 +3367,7 @@ void AudioManager::MediaUpdate()
         fcurrPct = 0.0f;
     else if (fcurrPct > 1.0f)
         fcurrPct = 1.0f;
-#ifndef TES4_SDL
+#ifndef VIBLIVION_SDL
     if (!pBasicAudio)
         pGraphBuilder->QueryInterface(IID_IBasicAudio, (void**)&pBasicAudio);
 #endif
@@ -3449,7 +3449,7 @@ void AudioManager::MediaUpdate()
     if (iMediaFlags & 1)
     {
         // Handles the events of the track, its end among them.
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         if (port::MusicTakeFinished())
             MediaStop();
 #else
@@ -3621,10 +3621,10 @@ void (SendProgramFlowMessage)(const char* fmt, ...);
 #else
 #endif
 
-#if defined(TES4_PTR64) && defined(TES4_FPS_UNLOCK) && !defined(__SWITCH__) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(__SWITCH__) && !defined(XENON)
 void AudioManager::RefreshModSounds(const std::set<std::string>& changed)
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     if (pGraphBuilder && changed.count(NativeMods::AssetKey(mediaFilename))) {
         char package[260];
         if (port::MusicReload(MusicSource(mediaFilename, package))) rhi::Log("Mods: refreshed music %s", mediaFilename);

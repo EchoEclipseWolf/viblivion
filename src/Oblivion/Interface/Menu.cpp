@@ -1,5 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menu.cpp).
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 #include "Oblivion/Interface/Menus/HUDInfoMenu.h"
 #include "Oblivion/Interface/Menus/HUDMainMenu.h"
 #include "RHI/RHI.h"
@@ -307,7 +307,7 @@ bool Menu::DoGamepad(Interface::enumGamepadButtons aiButton, float afValue)
 // FUNCTION PC1.2.1 0x00584960 XB1.2.1 ? PC1.2 0x00584950 PC1.1 0x00577F90 PC1.0 0x00578160 XB1.0 ?.
 void Menu::HandleClick(SInt32 id, Tile* target)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::MenuTileClick(GetClass(), target, id);
 #endif
     DoClick(id, target);
@@ -315,7 +315,7 @@ void Menu::HandleClick(SInt32 id, Tile* target)
 
 void Menu::HandleMouseover(SInt32 id, Tile* target)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::MenuTileMouseover(GetClass(), target, id);
 #endif
     DoEnter(id, target);
@@ -391,7 +391,7 @@ void Menu::CancelFadeOut()
     }
 }
 
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 bool Menu::RefreshModMenus(const std::set<std::string>& changed)
 {
     auto* ui = InterfaceManager::Instance(false, true);
@@ -759,7 +759,7 @@ void Menu::StartFadeOut()
     if (ffade == 0.0f)
         ffade = pMenu->GetFloat(Tile::eExploreFade);
     InterfaceManager::NewTimer(this, ffade);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (xFadeState != FADING_OUT && xFadeState != FADE_HIDDEN)
         OBSEHooks::MenuVisibilityChanged(GetClass(), false);
 #endif
@@ -780,7 +780,7 @@ void Menu::StartFadeIn()
     if (ffade == 0.0f)
         ffade = pMenu->GetFloat(Tile::eExploreFade);
     InterfaceManager::NewTimer(this, ffade);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     if (xFadeState != FADING_IN && xFadeState != FADE_SHOWN)
         OBSEHooks::MenuVisibilityChanged(GetClass(), true);
 #endif

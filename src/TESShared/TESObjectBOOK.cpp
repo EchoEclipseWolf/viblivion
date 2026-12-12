@@ -1,5 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESObjectBOOK.cpp).
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/PortableSkills.h"
 #endif
 #include <float.h>
@@ -154,7 +154,7 @@ bool TESObjectBOOK::Load(TESFile* apFile)
 void TESObjectBOOK::SetTeaches(ActorValue::Index aeVal)
 {
     bool valid = ActorValue::IsSkill(aeVal);
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     valid = valid || PortableSkills::Find(aeVal);
 #endif
     Data.eTeaches = valid ? static_cast<char>(aeVal - ActorValue::SKILL_START) : -1;
@@ -230,7 +230,7 @@ bool TESObjectBOOK::Activate(TESObjectREFR* apItemActivated, TESObjectREFR* apAc
                 skill = pDataHandler->GetSkill(ActorValue::ToArrayIndex(ActorValue::SKILL, taught));
                 level = pPlayer->GetBaseActorValue(taught);
             }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
             else if ((skill = PortableSkills::Find(taught))) {
                 level = PortableSkills::Level(skill);
             }

@@ -79,7 +79,7 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0063C730 XB1.2.1 0x823D9E50 PC1.2 0x0063C5F0 PC1.1 0x00625D60 PC1.0 0x00625F90 XB1.0 ?.
     virtual void Move(MobileObject* apRef, NiPoint3 aSideVec);
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
     void MoveWithDirection(MobileObject* apRef, NiPoint3 aSideVec, const NiPoint2* direction);
 #endif
     // Name & args src: OR PDB.

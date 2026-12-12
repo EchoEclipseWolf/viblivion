@@ -225,7 +225,7 @@
 #ifdef __SWITCH__
 #include "Port/Switch/SwitchPort.h"
 #endif
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
 #include "TESShared/ExteriorCellLoader.h"
@@ -776,7 +776,7 @@ class NiAVObject;
 #include "Oblivion/Misc/XGamerProfile.h"
 #include "BSShader/SkyShader.h"
 #include "Oblivion/Misc/Main.h"
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include "NativeMods/AssetOverrides.h"
 #include "Oblivion/Interface/SettingsMenu.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
@@ -784,7 +784,7 @@ class NiAVObject;
 #include "TESShared/TESTerrainLODManager.h"
 #include "TESShared/MenuGameSettings.h"
 #include "Port/Platform.h"
-#if defined(_WIN32) && defined(TES4_SDL)
+#if defined(_WIN32) && defined(VIBLIVION_SDL)
 #include "RHI/RHI.h"
 #endif
 
@@ -858,7 +858,7 @@ void ShaderErrorWarning(const char* apMessage, NiAVObject* apObject)
     Warning(apMessage);
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // g_pfnShaderLog is variadic; called through it, ShaderErrorWarning read its object from a stray register (arm64).
 static void ShaderLogVarArgs(const char* apMessage, ...)
 {
@@ -919,14 +919,14 @@ void Main::InitRenderer()
 // FUNCTION PC1.2.1 0x00405370 XB1.2.1 - PC1.2 0x00405330 PC1.1 0x00404D00 PC1.0 0x00404CE0 XB1.0 -.
 bool Main::WmMouseMove(SInt32 aiX, SInt32 aiY)
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     if (port::IsWindowActive() && Interface::GetMenuMode() && pControls && pControls->UsesBackgroundMouse()
 #else
     if (GetActiveWindow() == hWnd && Interface::GetMenuMode() && pControls && pControls->UsesBackgroundMouse()
 #endif
         && !Renderer::QFullScreen())
     {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         // Window points to the back buffer through the Retina scale and Present's fit; outside the image, ignored.
         float fX, fY;
         if (port::WindowToImage(aiX, aiY, (UInt32)Renderer::GetScreenWidth(), (UInt32)Renderer::GetScreenHeight(), fX, fY))
@@ -1335,7 +1335,7 @@ void Main::DisplayDebugText()
     static bool g_bDebugRefPicked;
     // GLOBAL PC1.2.1 0x00B33414 XB1.2.1 ? PC1.2 0x00B33414 PC1.1 0x00AEAD38 PC1.0 0x00AD5428 XB1.0 ?. Name src: inferred
     static bool g_bDebugRefIsPlayer;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     if (!Interface::IsDebugTextVisible())
         FpsUnlock::DrawStats();
 #endif
@@ -2390,10 +2390,8 @@ void Main::OnIdle()
     if (!XNotifyListener::Instance()->XUIIsUp())
 #endif
     {
-#if defined(TES4_PTR64) || defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION
         FpsUnlock::LimitFrame();
-#endif
-#ifdef TES4_FPS_UNLOCK
         appTimer.UpdateHiRes();
         bhkWorld::SetDeltaTime(appTimer.fDelta, Main::bSceneIsComplex);
         FpsUnlock::FrameStats(appTimer.fDelta, bhkWorld::QSteps());
@@ -2404,7 +2402,7 @@ void Main::OnIdle()
         bhkWorld::SetDeltaTime(appTimer.fDelta, Main::bSceneIsComplex);
 #endif
     }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::OnFrame();  // OBSE's main loop hook
 #endif
 #ifdef XENON  // pad polling takes the frame time
@@ -2420,7 +2418,7 @@ void Main::OnIdle()
     // 1.2 change: the IO manager's post-process queue replaces the model loader pump.
     ((IOManager*)pIOManager)->UpdateQueue();
 #endif
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::ProfMark(1);  // io: IOManager post-process queue
 #endif
 
@@ -2456,7 +2454,7 @@ void Main::OnIdle()
     }
 #endif
     SetDeviceThreadMode(3);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     static bool pendingMenuRefresh = false;
     if ((pendingMenuRefresh || NativeMods::HasChangedAssets()) && Renderer::spRenderer && !Tile::GetMenuByClass(SettingsMenu::CLASS)) {
         const auto changed = NativeMods::TakeChangedAssets();
@@ -2466,7 +2464,7 @@ void Main::OnIdle()
         };
         if (has("textures/")) ReloadFileTextures(&changed);
 #ifndef __SWITCH__
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         if ((has("sound/") || has("music/")) && GetAudioManager()) GetAudioManager()->RefreshModSounds(changed);
 #endif
         if (has("meshes/") && tes && pModelLoader) pModelLoader->RefreshPlacedMeshes(changed);
@@ -2552,7 +2550,7 @@ void Main::OnIdle()
         Main::bMenuBGReady = false;
     }
 #endif
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::ProfMark(2);  // pre: LOD mults, FaceGen queue, menu background
     FpsUnlock::AiMark(0);
 #endif
@@ -2569,11 +2567,11 @@ void Main::OnIdle()
         appCalendar.Update(appTimer.fDelta);
         tes->RunAnimations();
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::AiMark(1);
 #endif
     pAudioManager->UpdateAudio(Interface::GetMenuMode(), 0);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::AiMark(2);
 #endif
     bhkAvoidBox::bNoAvoidance = false;
@@ -2582,7 +2580,7 @@ void Main::OnIdle()
     Main::bSceneIsComplex = false;
     Script::ClearCachedValues();
     tes->RunScripts();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::AiMark(3);
 #endif
     iAiStage = 0;
@@ -2599,7 +2597,7 @@ void Main::OnIdle()
         g_processManager.UpdateFollowerTempList();
         iAiStage = 400;
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::AiMark(4);
 #endif
 
@@ -2625,13 +2623,13 @@ void Main::OnIdle()
             }
         }
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::AiMark(5);
     FpsUnlock::ProfMark(3);  // ai: faders, calendar, scripts, process lists
 #endif
     pCamera = Main::WorldRootCamera();
     BSTreeManager::Update(pCamera, Interface::GetMenuMode());
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::ProfMark(4);  // trees: BSTreeManager::Update
 #endif
     if (!Interface::GetMenuMode() && !pPlayer->GetLoadingFromMainMenu())
@@ -2646,7 +2644,7 @@ void Main::OnIdle()
             pPlayer->PositionPlayer(*pPos, *pRot, tes->GetWorldSpace()->GetCellFromWorldCoord(pPlayer->GetLocationOnReference()), 0);
         }
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::ProfMark(5);  // grid: UpdateCurrentGridCell (cell attach)
 #endif
     if (!Interface::GetMenuMode() || Interface::InDialog() || pFaderManager->IsFaderVisible(FADER_TO_BLACK))
@@ -2667,7 +2665,7 @@ void Main::OnIdle()
 #else
     DisplayDebugText();
 #endif
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::ProfMark(6);  // anim: temp effects, UpdateCellAnimations (Havok, scene), projectiles
 #endif
     Interface::PreIdleStuff();
@@ -2685,17 +2683,17 @@ void Main::OnIdle()
 #endif
         pFaderManager->CreateFader(FADER_TO_BLACK, fFadeToBlackFadeSeconds.uValue.f);
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::ProfMark(7);  // ui: debug text, Interface idle, loading-after-wait
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Apply the gameplay preference only once a world is active and its menus are closed.
     const int iVSync = Renderer::iPresentInterval.uValue.u || !pPlayer || !pPlayer->GetParentCell() || Interface::GetMenuMode();
     if (rhi::GetVSync(0) != iVSync)
         rhi::SetVSync(iVSync);
 #endif
     Swap();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::ProfMark(8);  // render: Swap (world render + present)
 #endif
     if (Renderer::bDoResize)
@@ -2705,7 +2703,7 @@ void Main::OnIdle()
 #endif
         Renderer::bDoResize = false;
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     VideoMenu::FlushOverlayEdits();
     // Video menu changes, between frames as DoResize.
     if (Renderer::bApplyDisplay)
@@ -2929,7 +2927,7 @@ void Main::InitTES(NiNode* pScene)
     ImpactMixer::Initialize(0);
     UInt32 ivalue = iFPSClamp.uValue.u;
     if (ivalue - 1 <= 0xC6)
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         // Retail's g_fCaptureFrameTime is BSTimer::fClamp (appTimer + 4); the decomp made it a separate global.
         appTimer.SetClampMs(1000.0f / ivalue);
 #elif OBLIVION_VERSION < OBLIVION_1_2_0214
@@ -3152,7 +3150,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     Main::spWeatherRoot->Update(0.0f, false);
 
 #ifndef XENON
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // A scaled scene keeps multisampling: it draws into the top-left corner of the multisampled back buffer, the
     // scaled target's size, and that corner is resolved into the target.
     bool bHighDetail = Renderer::eMode >= 2;
@@ -3169,7 +3167,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
 #ifndef XENON
         if (bHighDetail)
         {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             if (bScaledCorner)
             {
                 float fW = (float)pRenderer->GetBackbufferWidth(), fH = (float)pRenderer->GetBackbufferHeight();
@@ -3185,7 +3183,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         else
 #endif
         {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             // A scaled target is drawn whole; only a larger power-of-two target takes the back buffer's corner.
             UInt32 uiSceneW = pRenderer->GetBackbufferWidth(), uiSceneH = pRenderer->GetBackbufferHeight();
             FpsUnlock::SceneTargetSize(uiSceneW, uiSceneH);
@@ -3302,7 +3300,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         if (((NiD3DRenderer*)NiRenderer::GetRenderer())->GetFrameState() || ((NiD3DRenderer*)NiRenderer::GetRenderer())->GetOffScreenFrameState())
             BSRenderedTexture::StopOffscreen();
 #ifndef XENON
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
         if (bScaledCorner)
         {
             NiDX92DBufferData* pSource = (NiDX92DBufferData*)pRenderer->GetDefaultRenderTargetGroup()->GetBufferRendererData(0);
@@ -3478,7 +3476,7 @@ void Main::Swap()
         NiObjectGarbage::Update();
     }
 #else
-#if defined(TES4_GAMEPAD_UI) && defined(TES4_FPS_UNLOCK)
+#ifdef VIBLIVION_SDL
     if (const char* pShot = FpsUnlock::QHarnessShot())
         ScreenShot::TakeScreenShot(pShot);
 #endif
@@ -4144,7 +4142,7 @@ inline void Main::SetActive(bool abValue)
         rpControls->Poll();
 #endif
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Harness always-active runs keep playing unfocused; pausing the timer there froze loading fades mid-way.
     if (!FpsUnlock::QAlwaysActive())
 #endif
@@ -4244,7 +4242,7 @@ LRESULT CALLBACK WinProc(HWND ahWnd, UINT aiMsg, WPARAM awParam, LPARAM alParam)
 }
 #endif // !XENON
 
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 // WinProc's cases as SDL window events. Cursor hiding and WM_ERASEBKGND are SDL's.
 struct PortMainEvents
 {
@@ -4331,10 +4329,10 @@ inline void MessageHandler::Open()
 // FUNCTION PC1.2.1 0x0040DF80 XB1.2.1 - PC1.2 0x0040DF50 PC1.1 0x0040DB20 PC1.0 0x0040DC50 XB1.0 -.
 int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLine, int nCmdShow)
 {
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     FpsUnlock::Init();
 #endif
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::Init();
 #endif
     char acIniPath[0x104];
@@ -4408,8 +4406,9 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     }
 
     HWND hRunning = FindWindowA(pAppClassName, 0);
-#ifdef TES4_FPS_UNLOCK
-    if (GetEnvironmentVariableA("TES4_ALLOW_MULTI", 0, 0))   // harness runs in separate folders, side by side
+#ifdef VIBLIVION
+    // harness runs in separate folders, side by side; TES4_ALLOW_MULTI is the old name
+    if (GetEnvironmentVariableA("VIBLIVION_ALLOW_MULTI", 0, 0) || GetEnvironmentVariableA("TES4_ALLOW_MULTI", 0, 0))
         hRunning = 0;
 #endif
     if (hRunning)
@@ -4464,7 +4463,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
 #endif
     ArchiveManager::OpenMasterArchives();
 
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     port::WindowCallbacks kCallbacks = { PortMainEvents::Activate, PortMainEvents::Moved, PortMainEvents::Quit,
         PortMainEvents::MouseMove };
     HWND hWnd = (HWND)port::CreateMainWindow(pAppClassName, hInInstance, kCallbacks);
@@ -4503,7 +4502,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     BSFaceGenManager::InitializeSystem();
 
     SendInitFlowMessage("Initializing Shader System...");
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     g_pfnShaderLog = ShaderLogVarArgs;
 #else
     g_pfnShaderLog = (void (*)(const char*, ...))ShaderErrorWarning;
@@ -4552,7 +4551,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
         g_fSpeedTreeSpecMult = Renderer::fIniSISpecularMult.uValue.f;
         g_fSIEmitMult = Renderer::fIniSIEmmisiveMult.uValue.f;
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     Main::ApplyBloomOverHDR();
 #endif
 
@@ -4742,14 +4741,14 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
         MoviePlayer::WaitForSequenceToEnd();
 
     SendInitFlowMessage("Begin Idle loop...");
-#ifndef TES4_SDL
+#ifndef VIBLIVION_SDL
     MSG kMsg;
     memset(&kMsg, 0, sizeof(kMsg));
     HWND hMainWnd = (HWND)appMain->GetWindow();
 #endif
     for (;;)
     {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         port::PumpEvents();
         if (appMain->bQuitGame)
             break;
@@ -4763,7 +4762,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
         if (GetActiveWindow() != hMainWnd && !tes->bRunningCellTests && !tes->bRunningCellTests2
 #endif
             && !spcameraPath
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             && !FpsUnlock::QAlwaysActive()
 #endif
             )
@@ -4820,7 +4819,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     }
 
     // Shutdown.
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
     VideoMenu::FlushOverlayEdits(VideoMenu::BeforeShutdown);
 #endif
     appMain->bOnIdle = 0;
@@ -4864,7 +4863,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     FileFinder::Close();
     spTexturePalette = 0;
     NiStaticDataManager::Shutdown();
-#if defined(_WIN32) && defined(TES4_SDL)
+#if defined(_WIN32) && defined(VIBLIVION_SDL)
     rhi::ShutdownForExit();
     port::ShutdownPlatform();
 #endif
@@ -5350,7 +5349,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
         g_fSpeedTreeSpecMult = Renderer::fIniSISpecularMult.uValue.f;
         g_fSIEmitMult = Renderer::fIniSIEmmisiveMult.uValue.f;
     }
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     Main::ApplyBloomOverHDR();
 #endif
 
@@ -5623,7 +5622,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     }
 
     // Shutdown.
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
     VideoMenu::FlushOverlayEdits(VideoMenu::BeforeShutdown);
 #endif
     appMain->bOnIdle = 0;
@@ -6100,7 +6099,7 @@ UInt32 HandleOutOfMemory(void* apType, void* apSize, UInt32 auiPass, void* apRes
 // Device lost/reset callback registered by the main loop: before the reset it
 // releases the render resources (canopy shadow masks, the fade texture),
 // afterwards it restarts the main menu movie and the water system.
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 void Main::ApplyBloomOverHDR()
 {
     // Bloom after the tone map; HDR keeps its blend type.
@@ -6109,9 +6108,7 @@ void Main::ApplyBloomOverHDR()
             Renderer::fIniBlurRadius.uValue.f, Renderer::fIniAlphaAddInterior.uValue.f,
             Renderer::fIniAlphaAddExterior.uValue.f, Renderer::iIniBlurTexSize.uValue.u);
 }
-#endif
 
-#ifdef TES4_PTR64
 extern BSShaderManager::SDInfo* g_apShaderSDInfo[0x1C];
 extern SettingT<INISettingCollection> bDisplayLODBuildings;
 extern SettingT<INISettingCollection> bDisplayLODTrees;
@@ -6201,9 +6198,7 @@ void Main::ApplyImageSpaceParams()
         g_fSpeedTreeSpecMult = Renderer::fIniSISpecularMult.uValue.f;
         g_fSIEmitMult = Renderer::fIniSIEmmisiveMult.uValue.f;
     }
-#ifdef TES4_FPS_UNLOCK
     Main::ApplyBloomOverHDR();
-#endif
     BSShaderManager::fSunlightDimmer = Renderer::GetHighDynamicRange() ? Renderer::GetSunlightDimmerHDR() : Renderer::fSunlightDimmer.uValue.f;
 }
 

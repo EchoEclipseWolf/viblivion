@@ -21,7 +21,7 @@ add_executable(mod_probe probe.cpp editable.cpp mod_page.cpp diagnostics.cpp fra
 target_compile_features(mod_probe PRIVATE cxx_std_17)
 target_sources(mod_probe PRIVATE weather_effects.cpp)
 add_test(NAME weather_effects COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/weather_effects.py" "$<TARGET_FILE:mod_probe>")
-target_compile_definitions(mod_probe PRIVATE TES4_PTR64)
+target_compile_definitions(mod_probe PRIVATE VIBLIVION)
 target_include_directories(mod_probe PRIVATE "${root}/src")
 target_link_libraries(mod_probe PRIVATE VibLuau VibCatalog ${CMAKE_DL_LIBS})
 add_executable(catalog_probe catalog_probe.cpp)

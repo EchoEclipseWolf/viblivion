@@ -15,7 +15,7 @@ TESObjectMISC* Misc(UInt32 id)
 void IndexValues()
 {
     if (indexed) return;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     TESForm::ScopedAllFormsLock lock;
 #endif
     for (NiTMapIterator pos = TESForm::allForms.GetFirstPos(); pos;) {

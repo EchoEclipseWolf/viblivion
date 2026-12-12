@@ -1,5 +1,5 @@
 #include "NativeMods/GameActions.h"
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 #include "OBSE/sdk/EspRecordScope.h"
 #endif
 #include "Port/Platform.h"
@@ -145,7 +145,7 @@
 #include <stdlib.h>
 #include <string>
 #include <string.h>
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 #include <vector>
 #endif
 #include "TESShared/ActorValue.h"
@@ -768,7 +768,7 @@ TESDataHandler::~TESDataHandler()
     delete rdm;
     delete pIdleManager;
     pIdleManager = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     TESForm::ScopedAllFormsLock kAllFormsLock;
 #endif
     TESForm::allForms.RemoveAll();
@@ -853,7 +853,7 @@ TESForm* TESDataHandler::LookupForm(UInt32 formID)
 {
     if (!formID)
         return 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     TESForm::ScopedAllFormsLock kAllFormsLock;
 #endif
     TESForm* form = 0;
@@ -866,7 +866,7 @@ inline TESForm* TESDataHandler::GetFormByNumericID(UInt32 aSearchID)
 {
     if (!aSearchID)
         return (TESForm*)aSearchID;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     TESForm::ScopedAllFormsLock kAllFormsLock;
 #endif
     TESForm* form = 0;
@@ -1297,7 +1297,7 @@ SInt32 TESDataHandler::CompileFiles(bool abDownloadedContentOnly, bool abUpdateP
 // FUNCTION PC1.2.1 0x0044DCF0 XB1.2.1 0x8216A270 PC1.2 0x0044DED0 PC1.1 0x004491E0 PC1.0 0x00449350 XB1.0 ?.
 SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     EspRecordScope recordScope(pFile);
 #endif
     TESFile* file = pFile;
@@ -1314,7 +1314,7 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
         {
             TESForm* pOldForm = 0;
             bool bFoundOldForm = false;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
             {
                 TESForm::ScopedAllFormsLock kAllFormsLock;
                 bFoundOldForm = TESForm::allForms.GetAt(formID, pOldForm);
@@ -1541,7 +1541,7 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
             char pMessage[5]{};
             file->GetChunkData(pMessage, sizeof(pMessage));
             EffectSetting* pSetting = nullptr;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
             const auto* edits = EspRecordScope::Current(file);
             if (edits && edits->setting.code) {
                 auto id = static_cast<MagicSystem::EffectID>(edits->setting.code);
@@ -1604,7 +1604,7 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
     }
     case 0xB:
     {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
         // The original handler preallocates only the 21 built-in skills.
         if (!pnewform) pnewform = new TESSkill;
 #endif
@@ -1684,7 +1684,7 @@ SInt32 TESDataHandler::ConstructObject(TESFile* pFile, bool abNoExistingForms)
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x00448D40 XB1.2.1 0x8216B1D8 PC1.2 0x00448F50 PC1.1 0x00443E50 PC1.0 0x00443FA0 XB1.0 ?.
 // <Modified from original>
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 UInt32 TESDataHandler::GetNextID()
 {
     TESForm::ScopedAllFormsLock kAllFormsLock;
@@ -2071,7 +2071,7 @@ BOOL TESDataHandler::ClearData()
     bool savedWarnings = MessageHandler::QDisableWarningMessageBox();
     MessageHandler::SetDisableWarningMessageBox(true);
     bool leaked = false;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::vector<TESForm*> kResetForms;
     {
         TESForm::ScopedAllFormsLock kAllFormsLock;
@@ -2763,7 +2763,7 @@ void TESDataHandler::GenerateDefaultObjects()
         UInt32 formID = ifurFormID[i];
         TESForm* pForm = 0;
         bool bHasForm = false;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
         {
             TESForm::ScopedAllFormsLock kAllFormsLock;
             bHasForm = formID && TESForm::allForms.GetAt(formID, pForm) && pForm;
@@ -4242,7 +4242,7 @@ void TESDataHandler::CheckIcons()
 {
     if (bFileSkipIconChecks.uValue.b)
         return;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     std::vector<TESForm*> kForms;
     {
         TESForm::ScopedAllFormsLock kAllFormsLock;

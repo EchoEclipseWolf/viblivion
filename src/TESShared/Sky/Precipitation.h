@@ -50,7 +50,7 @@ protected:
     class NiNode* pParent;          // 0C Name src: inferred. Name src: OR PDB
     float fBirthRate;                    // 10. Name src: OR PDB
     const TESModel* pQueuedModel;                  // 14. Name src: OR PDB
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     const char* currentEffect = nullptr;
     const char* lastEffect = nullptr;
 #endif

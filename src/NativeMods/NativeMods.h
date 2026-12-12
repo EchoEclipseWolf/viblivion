@@ -74,7 +74,7 @@ struct ScriptCommandField {
     ScriptCommandField(const char* key, const char* value) : name(key), type(Type::Text), text(value) {}
 };
 
-#if defined(TES4_PTR64)
+#if defined(VIBLIVION)
 bool IsCommandProviderActive(const char* packageId);
 bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCommandField* fields, size_t count, double& result);
 struct EffectInput { const char* slot; float intensity; };

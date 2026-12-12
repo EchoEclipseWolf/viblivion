@@ -18,7 +18,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005DDCA0 XB1.2.1 ? PC1.2 0x005DDA90 PC1.1 0x005CFAB0 PC1.0 0x005CFC30 XB1.0 ?.
     static void Show();
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Harness: scrolls the open video menu by rows (positive down), as the mouse wheel does.
     static void HarnessScroll(SInt32 aiRows);
 #endif
@@ -201,11 +201,11 @@ private:
     void ApplyBloodDecals();
     void ApplyShadowFilter();
 #endif
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     static void CommitPortSelection(int row, bool releaseTarget = true);
 #endif
 public:
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     // Port rows appended to the retail list (tile ids 49 on).
     void SetPortRowText();
     // The visible rows, in the same order as the stock page. Port controls have three consecutive click IDs.

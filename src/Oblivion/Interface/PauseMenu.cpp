@@ -62,7 +62,7 @@ void PauseMenu::AttachTileByID(SInt32 aiID, Tile* apTile)
         pQuitButton = apTile;
 }
 
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
 void PauseMenu::AddModMenuButton()
 {
     Tile* panel = pQuitButton->GetParent();
@@ -143,7 +143,7 @@ void PauseMenu::DoClick(SInt32 aiID, Tile* apTarget)
         Interface::CreateMessageMenu(sReturnToMainMenu.uValue.str, ClickButtonCancel, 1, sCancel.uValue.str, sMainMenu.uValue.str, sExitGameAffirm.uValue.str, 0);
         DoLeave(8, apTarget);
     }
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
     else if (aiID == eModMenuButton && Interface::IsTopMenuID(Interface::ePauseMenu))
     {
         DoLeave(aiID, apTarget);
@@ -304,7 +304,7 @@ bool PauseMenu::Create()
             pPause->pReturnButton->Set(Tile::eUser1, 1.0f);
         if (QuickKeysMenu::bMenuVisible)
             QuickKeysMenu::HideSelectionMenu();
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
         pPause->AddModMenuButton();
 #endif
         pBase->PrepForVisibility(0);

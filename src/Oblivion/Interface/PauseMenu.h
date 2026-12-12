@@ -26,7 +26,7 @@ public:
         eLoadButton = 5,
         eOptionsButton = 7,
         eQuitButton = 8,
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
         eModMenuButton = 9,
 #endif
     };
@@ -62,7 +62,7 @@ public:
     static void ClickButtonCancel();
 
 private:
-#if defined(TES4_PTR64) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(XENON)
     void AddModMenuButton();
 #endif
     Tile* pReturnButton;          // 28. Name src: OR PDB

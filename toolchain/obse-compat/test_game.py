@@ -70,7 +70,7 @@ def run_game(stage, base_ini, name, dll, save, script_body, markers, write_save=
         ini = set_key(ini, "General", key, value)
     ini = set_key(ini, "Display", "bFull Screen", "0")
     (stage / "Oblivion.ini").write_bytes(ini.encode("latin1"))
-    env = dict(os.environ, TES4_ALLOW_MULTI="1", TES4_USER_DIR=str(stage))
+    env = dict(os.environ, VIBLIVION_ALLOW_MULTI="1", VIBLIVION_USER_DIR=str(stage))
     for key in ("PYTHON", "WORKER", "DLL"):
         env.pop("VIBLIVION_OBSE_GUEST_" + key, None)
     if dll:

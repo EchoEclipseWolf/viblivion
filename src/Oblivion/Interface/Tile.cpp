@@ -1,5 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Tile.cpp).
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 #include "NativeMods/AssetOverrides.h"
 #include <map>
 #include <vector>
@@ -412,7 +412,7 @@ float Tile::GetRealDepth()
     return fdepth;
 }
 
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 // XML parsing and the tile trees are owned by the UI thread. Remember includes as they are
 // expanded so a change to a shared prefab reaches exactly the menus that read it.
 static std::map<std::string, std::set<std::string>> menuPrefabs;
@@ -431,7 +431,7 @@ bool Tile::MenuSourceChanged(const char* key, const std::set<std::string>& chang
 // Replaces the <INCLUDE src="..."> tags of menu XML with the prefab files they name.
 static XMLStorage* ExpandMenuIncludes(XMLStorage* apdata, bool abdelete, const char* rootPath)
 {
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
     std::set<std::string> includes;
 #endif
     SInt32 datalen = apdata->iFileSize;
@@ -479,7 +479,7 @@ static XMLStorage* ExpandMenuIncludes(XMLStorage* apdata, bool abdelete, const c
             i++;
             sprintf(path, XENON_DATA_ROOT "Data\\Menus\\Prefabs\\%s", fname);
             XMLStorage* pxmlstorage2 = Menu::GetXML(path, false);
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
             if (rootPath) includes.insert(NativeMods::AssetKey(path));
             if (!pxmlstorage2) {
                 if (rootPath) {
@@ -516,7 +516,7 @@ static XMLStorage* ExpandMenuIncludes(XMLStorage* apdata, bool abdelete, const c
                 delete pxmlstorage2;
         }
     }
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
     if (rootPath) menuPrefabs[NativeMods::AssetKey(rootPath)].swap(includes);
 #endif
     if (!bfoundOne)
@@ -724,7 +724,7 @@ static inline bool IsScissorShape(NiAVObject* apObject)
     return false;
 }
 
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
 // Scissor rectangles in pixels follow a fitted menu's scale about the screen centre.
 static void FitScissor(Tile* apTile, float& afLeft, float& afTop, float& afRight, float& afBottom)
 {
@@ -778,7 +778,7 @@ void Tile::ReClipChildren(float afx, float afy, float afx2, float afy2)
                 }
                 if (ptri)
                 {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                     float fL = afx, fT = afy, fR = afx2, fB = afy2;
                     FitScissor(pitem, fL, fT, fR, fB);
                     ptri->SetScissorRect((SInt32)fL, (SInt32)fT, (SInt32)fR, (SInt32)fB);
@@ -1032,7 +1032,7 @@ void Tile::Release()
         pim->pDragOverTileTarget = 0;
         pim->pDragOverTileMenu = 0;
     }
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (InterfaceManager::spPickedTile == this)
         InterfaceManager::spPickedTile = 0;
 #endif
@@ -1117,7 +1117,7 @@ void NiTPointerListBase<DFALL<Tile*>, Tile*>::AddHead(Tile* const& element);
 // FUNCTION PC1.2.1 0x0058FAB0 XB1.2.1 0x822E7AA8 PC1.2 0x0058FA10 PC1.1 0x005822C0 PC1.0 0x00582470 XB1.0 ?.
 Tile::~Tile()
 {
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     OBSEHooks::MenuTileDestroyed(this);
 #endif
     InterfaceManager* pim = InterfaceManager::Instance(false, true);
@@ -1128,7 +1128,7 @@ Tile::~Tile()
     }
     if (pim->GetCurrentFocusTarget() == this)
         pim->pMouseOverTarget = 0;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     if (InterfaceManager::spPickedTile == this)
         InterfaceManager::spPickedTile = 0;
 #endif
@@ -2032,7 +2032,7 @@ Tile::FadeControl* Tile::FadeControl::Terminate()
 // GLOBAL PC1.2.1 0x00B3B0A0 XB1.2.1 0x82AF1543 PC1.2 0x00B3B0A0 PC1.1 0x00AFB650 PC1.0 0x00AE2100 XB1.0 ?. Name src: OR PDB
 bool gb_Parse_Error;
 
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
 // A factory destroys its previous tree first. Check the replacement root and class before
 // letting it do so, including when disabling a pack removes a file the old tree required.
 // Keep interaction ownership, focus, list contents, current speech and script state.
@@ -2204,7 +2204,7 @@ Tile* Tile::ReadFile(const char* apName)
     BS_ASSERT_LINE(pParsedBuild, "C:\\Projects\\tes4\\Oblivion\\Interface\\Tile.cpp", 1449);
     if (gb_Parse_Error)
         return 0;
-#if defined(TES4_PTR64) && !defined(__SWITCH__) && !defined(XENON)
+#if defined(VIBLIVION) && !defined(__SWITCH__) && !defined(XENON)
     if (apName && pParsedBuild) {
         const auto key = NativeMods::AssetKey(apName);
         if (isInteractionMenu(key)) interactionStyles[key] = readMenuStyle(pParsedBuild);
@@ -2249,7 +2249,7 @@ Tile* Tile::ReadFile(const char* apName)
 }
 #endif
 
-#if defined(TES4_GAMEPAD_UI) || defined(TES4_PTR64)
+#ifdef VIBLIVION
 Tile* Tile::ReadXMLText(const char* apName, const char* apText)
 {
     gb_Parse_Error = false;
@@ -2641,7 +2641,7 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
     else
     {
         pxmlstorage = Menu::GetXML(apName, false);
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
         if (!pxmlstorage) {
             gb_Parse_Error = true;
             delete pNewBuild;
@@ -2665,7 +2665,7 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
     if (pxmlstorage)
     {
         pnewxmlstorage = ExpandMenuIncludes(pxmlstorage, true, apName);
-#if defined(TES4_PTR64) && !defined(__SWITCH__)
+#if defined(VIBLIVION) && !defined(__SWITCH__)
         if (!pnewxmlstorage) {
             gb_Parse_Error = true;
             delete pxmlstorage;
@@ -2889,7 +2889,7 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
                         b--;
                     } while (collect[0]);
                     collect[b + 1] = 0;
-#ifdef TES4_GAMEPAD_UI
+#ifdef VIBLIVION_SDL
                     // a pad entity reads as <copy src="screen()" trait="_pad..."/>, which follows the device in use
                     const char* pPadTrait = collect[0] == '&' ? GamepadUI::PadEntityTrait(collect, apName) : 0;
                     if (pPadTrait)
@@ -3617,7 +3617,7 @@ bool Tile::UpdateTile()
                             xpos.x = (float)((double)xpos.x - InterfaceManager::GetScreenWidth() * 0.5);
                             xpos.z = (float)((double)(InterfaceManager::GetScreenHeight() + xpos.z)
                                 - InterfaceManager::GetScreenHeight() * 0.5);
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                             // A menu too big for the UI scale shrinks about the canvas centre (picking follows).
                             float fFit = InterfaceManager::QMenuFit(this);
                             xpos.x *= fFit;
@@ -3677,7 +3677,7 @@ bool Tile::UpdateTile()
                         float fBottom = (fy + pparent->GetFloat(Tile::eHeight)) * fScaleY;
                         float fLeft = fx * fScaleX;
                         float fTop = fy * fScaleY;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                         FitScissor(this, fLeft, fTop, fRight, fBottom);
 #endif
                         pModel->CompactChildArray();
