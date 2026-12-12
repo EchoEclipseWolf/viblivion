@@ -76,6 +76,10 @@ typedef struct VibCallbacks {
     /* Required for live=framework. End all work owned by this image before returning.
        Called consumer-first, outside event dispatch. Cached providers remain callable here. */
     void (VIB_MOD_CALL *on_unload)(void);
+    /* Optional. Once when frame delivery stops on world exit or live disable.
+       Release transient work here. No game queries until the next callback.
+       Check size before assigning this field on older hosts. */
+    void (VIB_MOD_CALL *on_suspend)(void);
 } VibCallbacks;
 
 /* Each module exports this symbol. Return nonzero once initialization succeeds. */

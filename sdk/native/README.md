@@ -14,6 +14,16 @@ cmake --install build/native-examples --config Release --prefix <staging-directo
 
 Copy the generated `native-mods/framework` and `native-mods/journal` directories beside the game executable under `native-mods`. Load a save and check `obse.log` for the two activation lines followed by the journal's world-entry message. The framework counts world entries and resolves the player's form. The journal imports the world service, calls whichever compatible framework supplies it, and logs observed health changes. The example projects link independently and share only their public headers.
 
+## NPC Atlas
+
+[NPC Atlas](examples/npc-atlas/README.md) is an optional native package with a local Three.js map, process-list search and live character details. Build the examples with `-DVIB_NPC_ATLAS=ON` to include it. Its LAN listener, HTTP routes, web files, category rules and entrance search all belong to the package.
+
+| Native API | Contract |
+| --- | --- |
+| [`viblivion.actor-details@1.1`](include/viblivion_actor_details.h) | Preserves the 1.0 prefix. Read a profile with class, AIDT service flags, guard, essential and death state, and the saved parent cell of detached references. A separate call copies 21 current skills. |
+| [`viblivion.geography@1.1`](include/viblivion_geography.h) | Preserves the 1.0 prefix for cells, worldspace parents, map bounds, map DDS data and linked door targets. In main-thread callbacks, `actor_pose` reads one actor's location, heading and cell north rotation. ID zero selects the player. |
+| [`VibCallbacks.on_suspend`](include/viblivion_mod.h) | Optional trailing callback when a native package that received frames is disabled live or the world becomes unavailable. Stop outstanding work without querying game state. Resume from the next frame and also release resources on unload. Check the supplied callback size before writing the new field. |
+
 ## Script Activity and Actor Inspector
 
 Script Activity and Actor Inspector ship as portable Luau packages. Copy either folder from [the Luau examples](../luau/examples) into the game’s `native-mods` directory. Start the game and load a save. Both displays start hidden and run over the live game without taking focus. Each package can be reloaded from F11.

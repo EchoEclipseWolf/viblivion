@@ -7,6 +7,40 @@
 #include "TESShared/Package.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiCamera.h"
 #include "Port/SettingsUI/SettingsView.h"
+#include "OBSE/Access.h"
+#include "TESShared/TESClass.h"
+#include "TESShared/TESActorBase.h"
+#include "GameGeography.inl"
+
+static int VIB_MOD_CALL ActorProfile(uint32_t id, VibActorProfile* out)
+{
+    auto* actor = dynamic_cast<Actor*>(LookupFormByID(id));
+    if (!actor || actor->GetDeleted()) return 0;
+    auto* base = actor->GetActorBase(false);
+    if (!base || base->GetDeleted()) return 0;
+    const char* name = actor->GetFullName();
+    std::snprintf(out->name, sizeof(out->name), "%s", name ? name : "");
+    out->level = actor->GetLevel();
+    out->services = OBSEAccess::TESAIForm_AIData(base).iServiceFlags;
+    if (auto* cell = actor->GetSaveParentCell()) out->save_cell_id = cell->GetFormID();
+    out->essential = base->GetEssential();
+    out->dead = actor->IsDead(false);
+    if (auto* role = actor->GetClass()) {
+        out->guard = role->IsGuard();
+        out->class_id = role->GetFormID();
+        std::snprintf(out->class_name, sizeof(out->class_name), "%s", role->TESFullName::GetFullName());
+    }
+    return 1;
+}
+
+static int VIB_MOD_CALL ActorSkills(uint32_t id, float* out)
+{
+    auto* actor = dynamic_cast<Actor*>(LookupFormByID(id));
+    if (!actor || actor->GetDeleted() || !actor->GetActorBase(false)) return 0;
+    for (int i = ActorValue::ARMORER; i <= ActorValue::SPEECHCRAFT; ++i)
+        out[i - ActorValue::ARMORER] = actor->GetActorFloatValue(static_cast<ActorValue::Index>(i));
+    return 1;
+}
 
 static int VIB_MOD_CALL InspectActor(uint32_t id, VibActorDetails* out)
 {
@@ -75,7 +109,8 @@ static const NativeMods::DisplayHooks gameDisplay{{InspectActor, ActorAnchor},
                                                   settingsui::SubmitPanel,
                                                   ShortcutPressed,
                                                   ScanNavigation, BuildWorldGeometry,
-                                                  DropSceneObject, SetAttachedPathEdge, UpdateSceneSprites, CastSceneSegment};
+                                                  DropSceneObject, SetAttachedPathEdge, UpdateSceneSprites, CastSceneSegment,
+                                                  ActorProfile, ActorSkills, &gameGeography, ReadActorPose};
 static auto* displayHooks = &gameDisplay;
 #else
 static const NativeMods::DisplayHooks* displayHooks = nullptr;

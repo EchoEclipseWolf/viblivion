@@ -1,5 +1,6 @@
 #pragma once
 #include "../../sdk/native/include/viblivion_actor_details.h"
+#include "../../sdk/native/include/viblivion_geography.h"
 #include "../../sdk/native/include/viblivion_overlay.h"
 #include "../../sdk/native/include/viblivion_world_draw.h"
 #include "../../sdk/native/include/viblivion_effects.h"
@@ -23,6 +24,10 @@ struct DisplayHooks {
     int (*setPathEdge)(uint32_t, uint32_t, uint32_t, uint32_t, bool) = nullptr;
     void* (*updateSprites)(void* previous, const char* texture, const std::vector<VibSceneSprite>& sprites) = nullptr;
     bool (*castSegment)(VibEffectPoint, VibEffectPoint, VibEffectPoint&) = nullptr;
+    decltype(VibActorDetailsService11::profile) profile = nullptr;
+    decltype(VibActorDetailsService11::skills) skills = nullptr;
+    const VibGeographyService* geography = nullptr;
+    decltype(VibGeographyService11::actor_pose) actorPose = nullptr;
 };
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);

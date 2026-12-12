@@ -223,6 +223,11 @@ struct Package {
     State state = State::Waiting;
     VibHost host{};
     VibCallbacks callbacks{};
+    bool receivingFrames = false;
+    void suspendFrames() {
+        if (receivingFrames && callbacks.on_suspend) callbacks.on_suspend();
+        receivingFrames = false;
+    }
     std::map<ServiceKey, Service> services;
     std::unique_ptr<void, void (VIB_MOD_CALL *)(void*)> instance{nullptr, nullptr};
 };
@@ -1134,7 +1139,9 @@ struct Registration {
     decltype(Package::services) services;
     std::unique_ptr<NativeLibrary> library;
     VibCallbacks callbacks{};
+    bool receivingFrames = false;
     void exchange(Package& p) {
+        std::swap(receivingFrames, p.receivingFrames);
         records.swap(p.records);
         std::swap(page, p.page);
         methods.swap(p.methods);
@@ -1659,7 +1666,15 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
         }
         static const VibShortcutService shortcuts{registerShortcut, shortcutPressed};
         static const VibOverlayService overlay{project, submitPanel};
-        static const VibActorDetailsService details{inspectActor,actorAnchor};
+        static const VibActorDetailsService11 details{{inspectActor, actorAnchor},
+            [](uint32_t id, VibActorProfile* out) {
+                if (!out) return 0;
+                *out = {};
+                return int(inEvent && display->profile && display->profile(id, out));
+            },
+            [](uint32_t id, float* out) {
+                return int(inEvent && out && display->skills && display->skills(id, out));
+            }};
         provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts);
         provide(VIB_OVERLAY_SERVICE_ID, overlay);
         if (display->scanNavigation) {
@@ -1674,7 +1689,32 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
             static const VibWorldDrawService draw{beginGroup, appendVertices, finishGroup, cancelGroup};
             provide(VIB_WORLD_DRAW_SERVICE_ID, draw);
         }
-        provide(VIB_ACTOR_DETAILS_SERVICE_ID, details);
+        provide(VIB_ACTOR_DETAILS_SERVICE_ID, details, display->profile && display->skills ? 1 : 0);
+        if (display->geography) {
+            static const VibGeographyService11 geography{{
+                [](uint32_t id, VibCellInfo* out) {
+                    if (!out) return 0;
+                    *out = {};
+                    return int(inEvent && display->geography->cell(id, out));
+                },
+                [](uint32_t id, VibWorldInfo* out) {
+                    if (!out) return 0;
+                    *out = {};
+                    return int(inEvent && display->geography->world(id, out));
+                },
+                [](uint32_t id, VibDoorLink* out, uint32_t n) {
+                    return inEvent ? display->geography->doors(id, out, n) : 0u;
+                },
+                [](uint32_t id, uint8_t* out, uint32_t n) {
+                    return inEvent ? display->geography->map_texture(id, out, n) : 0u;
+                }},
+                [](uint32_t id, VibActorPose* out) {
+                    if (!out) return 0;
+                    *out = {};
+                    return int(inEvent && display->actorPose && display->actorPose(id, out));
+                }};
+            provide(VIB_GEOGRAPHY_SERVICE_ID, geography, display->actorPose ? 1 : 0);
+        }
     }
     lookupForm = formLookup;
     readGameActor = actorLookup;
@@ -1979,6 +2019,7 @@ unsigned ApplyMenu(const std::vector<MenuPackage>& edited, bool preferModAssets)
                 assetsChanged |= !p.assets.empty();
                 refresh |= targets;
                 if (!row.enabled) {
+                    p.suspendFrames();
                     releaseGeometry(&p);
                     releaseEffectMeshes(&p);
                     p.page.presses.clear();
@@ -2242,7 +2283,10 @@ void Frame(bool worldReady)
     navigationUsed = false;
     navigation.nextFrame();
     if (!worldReady || frameListeners.empty()) {
-        if (!worldReady) ClearEffectVisuals();
+        if (!worldReady) {
+            for (auto* p : frameListeners) p->suspendFrames();
+            ClearEffectVisuals();
+        }
         sweepEffectVisuals(true, true);
         keysBeforeEnable.clear();
         sweepGeometry(true);
@@ -2260,7 +2304,10 @@ void Frame(bool worldReady)
                               p, 0, p->id.c_str());
         drawingPackage = p;
         ownerEmissions = 0;
-        if (p->callbacks.on_frame) p->callbacks.on_frame();
+        if (p->callbacks.on_frame) {
+            p->receivingFrames = true;
+            p->callbacks.on_frame();
+        }
         else if (p->instance && !LuauFrame(p->instance.get()))
             reject(*p, "script frame callback disabled for this session");
         if (p->state != State::Active) releaseGeometry(p);
