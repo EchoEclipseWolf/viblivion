@@ -25,15 +25,14 @@
             const auto key = PluginFormID::Decode(base->GetFormID());
             fprintf(report, " %u %u %u", key.slot, key.local, rows->iCount);
             if (rows->iCount)
-                fprintf(report, " %.4f %.4f %.4f %.4f %.4f %.4f %.4f",
-                        rows->Locations.GetAt(0), rows->Locations.GetAt(1), rows->Locations.GetAt(2),
-                        rows->Rotations.GetAt(0), rows->Rotations.GetAt(1), rows->Rotations.GetAt(2),
-                        rows->Colors.GetAt(0));
+                fprintf(report, " %.4f %.4f %.4f %.4f %.4f %.4f %.4f", rows->Locations.GetAt(0),
+                        rows->Locations.GetAt(1), rows->Locations.GetAt(2), rows->Rotations.GetAt(0),
+                        rows->Rotations.GetAt(1), rows->Rotations.GetAt(2), rows->Colors.GetAt(0));
         }
         fputc('\n', report);
     };
-    for (const char* name : {"tower", "wrong-slot", "wrong-model", "off-center", "rotated", "scaled",
-                             "duplicate", "multiple", "truncated"})
+    for (const char* name : {"tower", "wrong-slot", "wrong-model", "off-center", "rotated", "scaled", "duplicate",
+                             "multiple", "truncated"})
         checkCell(name, world, 15, 35, GridDistant::LOAD_OBJECTS);
     checkCell("tower-child", child, 15, 35, GridDistant::LOAD_BOTH);
     checkCell("trees-only", world, 15, 35, GridDistant::LOAD_TREES);

@@ -54,7 +54,7 @@ cmake --build build/linux --target Oblivion
 Release builds link SDL2, OpenAL Soft and glslang statically and need only glibc 2.35: in an ubuntu:22.04 container,
 run toolchain/linux/install-deps.sh, toolchain/tools/build_deps.sh linux and
 toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)", then add
--DTES4_STATIC_DEPS=$PWD/build/linux-deps to the cmake line.
+-DVIBLIVION_STATIC_DEPS=$PWD/build/linux-deps to the cmake line.
 
 ### macOS (Apple silicon)
 
@@ -68,7 +68,7 @@ ninja -C build/macos Oblivion
 ```
 
 Release builds link SDL2, OpenAL Soft and glslang statically and run on macOS 13.3 and later: run
-toolchain/tools/build_deps.sh macos, then configure with -DTES4_STATIC_DEPS=$PWD/build/macos-deps
+toolchain/tools/build_deps.sh macos, then configure with -DVIBLIVION_STATIC_DEPS=$PWD/build/macos-deps
 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3.
 
 On Linux and macOS, set OBLIVION_DIR to the game folder when configuring to precompile the shaders.
@@ -103,10 +103,10 @@ VIBLIVION-README.txt with the steps. Every platform needs Vulkan 1.2.
 - Switch: extract to the SD card root and copy your Data folder to /switch/oblivion/Data. Launch from the Homebrew
   Menu, opened by holding R while starting a game.
 
-Saves, Oblivion.ini and Plugins.txt are the original game's: My Games\Oblivion on Windows, and on Linux the Steam
-Proton prefix of a Steam install. Elsewhere they go in the game folder. A folder an earlier build made
-(~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and TES4_USER_DIR overrides
-all of these.
+Saves, Oblivion.ini and Plugins.txt are the original game's: My Games\Oblivion on Windows, and on Linux the Steam Proton
+prefix of a Steam install. Elsewhere they go in the game folder. A folder an earlier build made
+(~/.local/share/viblivion, macOS ~/Library/Application Support/viblivion) is still used, and VIBLIVION_USER_DIR
+overrides all of these.
 
 ## Generated Oblivion LOD and face textures
 

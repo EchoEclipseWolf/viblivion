@@ -1702,7 +1702,7 @@ public:
     bool GetRevertAfter() { return m_iRevertState == 0x60000000 || m_iRevertState == REVERT_FULL; }
 private:
     PluginSaveMap* m_savedPlugins;
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
 public:
     UInt32 ResolveSavedPluginIndex(UInt32 slot) const;
 private:

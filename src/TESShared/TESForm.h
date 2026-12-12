@@ -134,7 +134,7 @@ class TESForm : public BaseFormComponent
     static void* pFormBuffer;
 public:
     static NiTPointerMap<unsigned int, TESForm*> allForms;
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
     static void LockAllForms();
     static void UnlockAllForms();
     struct ScopedAllFormsLock
@@ -357,7 +357,7 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     UInt32 GetFormID() const { return iFormID; }
-#ifdef TES4_OBSE
+#ifdef VIBLIVION_OBSE
     // OBSE uses the logical owner (0xFFFFF for runtime-created forms).
     // <Modified from original>
     UInt32 GetModIndex() const { return PluginFormID::Decode(iFormID).slot; }

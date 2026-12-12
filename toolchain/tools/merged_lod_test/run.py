@@ -137,7 +137,7 @@ def main():
         (work / "Plugins.txt").write_text("\n".join(["Oblivion.esm", *plugins]) + "\n")
         (work / "Oblivion.ini").write_text(ini)
         with (work / (label + ".log")).open("wb") as log:
-            subprocess.run([str(work / "Probe.exe")], cwd=work, env=dict(os.environ, TES4_ALLOW_MULTI="1"),
+            subprocess.run([str(work / "Probe.exe")], cwd=work, env=dict(os.environ, VIBLIVION_ALLOW_MULTI="1"),
                            startupinfo=startup, stdout=log, stderr=subprocess.STDOUT, timeout=120, check=True)
         output = work / (label + ".txt")
         (work / "cells.txt").rename(output)
