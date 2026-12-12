@@ -39,5 +39,6 @@ install(DIRECTORY
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/path-edge-probe"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/path-grid-viewer"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/world-snow"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/world-rain"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../luau/examples/fire-meteors"
     DESTINATION native-mods)

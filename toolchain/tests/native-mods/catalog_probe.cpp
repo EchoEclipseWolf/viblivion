@@ -77,8 +77,9 @@ int main(int argc, char **argv) try {
     check(State().mods.empty(), "Startup must be offline");
     Refresh();
     settle();
-    check(State().status.empty() && State().mods.size() == 7, "Curated list");
+    check(State().status.empty() && State().mods.size() == 8, "Curated list");
     check(entry("weather.world-snow", "main").version == "1.2" &&
+          entry("weather.world-rain", "main").version == "1.0" &&
           entry("weather.fire-meteors", "main").version == "1.1", "Installable weather mods");
     const char *strength = "example.strength-capacity";
     auto stable = entry(strength, "main");
@@ -87,7 +88,7 @@ int main(int argc, char **argv) try {
     check(State().installed.at(strength).digest == stable.digest, "Install stable");
     AddSource("https://github.com/EchoEclipseWolf/viblivion-mods/tree/dev");
     settle();
-    check(State().mods.size() == 9 && State().installed.at(strength).source == stable.source,
+    check(State().mods.size() == 10 && State().installed.at(strength).source == stable.source,
           "Extend list without a silent override");
     auto preview = entry(strength, "dev");
     check(preview.version == "0.9", "Lower-version development build");

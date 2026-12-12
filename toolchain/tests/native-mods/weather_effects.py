@@ -1,4 +1,4 @@
-"""Exercise both shipped effects through the real host, VMs and F11 lifecycle."""
+"""Exercise the shipped weather effects through the real host, VMs and F11 lifecycle."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,7 +9,7 @@ examples = Path(__file__).resolve().parents[3] / "sdk/luau/examples"
 with tempfile.TemporaryDirectory() as tmp:
     stage = Path(tmp)
     exe = shutil.copy2(sys.argv[1], stage)
-    for name in ("world-snow", "fire-meteors"):
+    for name in ("world-snow", "world-rain", "fire-meteors"):
         shutil.copytree(examples / name, stage / "native-mods" / name)
     for name, source in {
         "test.emitter": """

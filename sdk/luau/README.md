@@ -184,7 +184,11 @@ Call the drawing API from `onFrame`. A group disappears after a frame in which i
 
 [World-space Snow](examples/world-snow) and [Fire Meteors](examples/fire-meteors) both register for `weather.snow`. Copy either or both package directories into `native-mods/` beside a game build with the effects services and mod-page 1.2. Each mod has its own **Snow interaction** selector in F11 → Mods. **Yield** supplies a fallback when no mod is set to **Override**. **Override** competes to replace the game's snow. **Same Time** adds the mod's effect alongside the selected replacement, or alongside the game's snow when both mods use **Same Time**. Both default to **Override**. When both compete in the same mode, meteors have priority 50 and snow has 10, regardless of load order.
 
-World-space Snow also has live sliders for maximum spawn height above the player or mount (210–1,470 game units), fall speed (25–300%) and density (0–200%). Their defaults are 630 units, 100% and 100%. Disabling both packages restores the game's precipitation.
+[World-space Rain](examples/world-rain) registers for `weather.rain` at priority 10. Copy the entire `world-rain` directory, including `assets/`, into `native-mods/`. Its **Rain interaction** selector uses the same three modes and defaults to **Override**. Rain and snow settings are independent.
+
+World-space Rain and World-space Snow both have live sliders for maximum spawn height above the player or mount (210–1,470 game units), fall speed (25–300%) and density (0–200%). Their defaults are 630 units, 100% and 100%. Setting density to zero hides the mod's particles while keeping its interaction mode. Disable the replacement to restore the game's precipitation.
+
+Rain stops and splashes at the first collision along each vertical path. The check starts 4,096 units above the player even at minimum spawn height, so a higher roof still keeps the space underneath dry. Roofs need collision geometry detectable by `particles.cast`. Rain checks up to 64 paths per frame and waits for a result before drawing a new path. It refreshes cached results every 3–5 seconds, so newly placed or moving cover can take a few seconds to register.
 
 Declare `viblivion.effects@1.0` and `viblivion.scene-particles@1.0` in the manifest. Register once at initialization. Each effect pass resolves enabled packages independently for each named slot. The weather source emits `weather.snow`, `weather.rain` and `weather.precipitation` (other precipitation models). When two transitioning weather records feed the same slot, their densities combine into one callback. Luau and native packages can emit their own named slots from a frame callback and use the same priority rules.
 
@@ -201,7 +205,7 @@ A handler receives `slot`, `worldId`, `anchor` (player or ridden mount position)
 
 ## Suspending a package
 
-Use `suspend = unload` for a Luau package that should release its VM on disable. Its F11 settings stay available. Enabling reads the package source again and initializes a fresh VM, including edits made while disabled. A failed enable keeps the package off so the author can fix it and retry. A failed Reload on an active package keeps the working instance. If the package requests deferred cleanup, unloading waits for that cleanup. Both weather examples use this lifecycle.
+Use `suspend = unload` for a Luau package that should release its VM on disable. Its F11 settings stay available. Enabling reads the package source again and initializes a fresh VM, including edits made while disabled. A failed enable keeps the package off so the author can fix it and retry. A failed Reload on an active package keeps the working instance. If the package requests deferred cleanup, unloading waits for that cleanup. All three weather examples use this lifecycle.
 
 Add `suspend = callbacks` to the manifest when all gameplay work runs through host callbacks. F11 can stop and resume them immediately while retaining the VM and its settings. Disabling clears queued mod-page button presses and releases retained geometry. A disabled package initializes its registrations at startup and can be enabled in that session.
 

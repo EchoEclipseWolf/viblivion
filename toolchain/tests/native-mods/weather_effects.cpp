@@ -11,25 +11,38 @@
 namespace {
 using namespace NativeMods;
 const char* meteorId = "weather.fire-meteors";
+const char* rainId = "weather.world-rain";
 unsigned liveMeshes = 0, hits = 0;
+unsigned casts = 0;
+bool roofs = false;
 std::vector<std::string> order;
-std::vector<VibSceneSprite> flakes;
+std::vector<VibSceneSprite> flakes, drops, splashes;
 
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 void* sprites(void* previous, const char* texture, const std::vector<VibSceneSprite>& batch)
 {
-    bool snow = std::string(texture) == "textures/sky/snowflake.dds";
-    order.emplace_back(snow ? "snow" : "fire");
-    if (snow) flakes = batch;
+    const std::string path(texture);
+    if (path == "textures/world-rain/drops.dds") {
+        for (const auto& s : batch) (s.u0 == 0 ? drops : splashes).push_back(s);
+    } else if (path == "textures/sky/snowflake.dds") {
+        order.emplace_back("snow");
+        flakes = batch;
+    } else order.emplace_back("fire");
     if (!previous) ++liveMeshes;
     return previous ? previous : new int;
 }
 void drop(void* mesh) { delete static_cast<int*>(mesh); --liveMeshes; }
 bool cast(VibEffectPoint a, VibEffectPoint b, VibEffectPoint& hit)
 {
-    if (a.z < 0 || b.z > 0) return false;
-    float fraction = a.z / (a.z-b.z);
-    hit = {a.x + (b.x-a.x)*fraction, a.y + (b.y-a.y)*fraction, 0};
+    ++casts;
+    float z = 0;
+    if (roofs) {
+        if (a.x > 450) return false; // No collision beyond the ledge.
+        if (a.x < 0) z = a.x < -400 ? 1800.f : 300.f;
+    }
+    if (a.z < z || b.z > z) return false;
+    float fraction = (a.z-z) / (a.z-b.z);
+    hit = {a.x + (b.x-a.x)*fraction, a.y + (b.y-a.y)*fraction, z};
     ++hits;
     return true;
 }
@@ -46,6 +59,91 @@ void reloadMeteor()
     auto rows = MenuPackages();
     for (auto& row : rows) if (row.id == meteorId) row.reload = true;
     ApplyMenu(rows);
+}
+
+void checkRain()
+{
+    roofs = true;
+    VibEffectFrame context{{0,0,0}, 7, 1.f/60, 0, 0};
+    EffectInput rain{"weather.rain", 1.f};
+    auto tick = [&](unsigned mask = 1) {
+        drops.clear();
+        splashes.clear();
+        casts = 0;
+        check(RunEffectPass(&rain, 1, context) == mask, "rain composition");
+        check(casts <= 64, "rain cast budget");
+        for (const auto& d : drops) {
+            const auto& p = d.position;
+            check(p.x >= -400 && (p.x >= 0 || p.z - d.radius >= 300), "rain under a roof");
+            check(p.x > 450 || p.z - d.radius >= 0, "rain under terrain");
+        }
+        for (const auto& s : splashes) {
+            const auto& p = s.position;
+            check((p.x >= -7 && p.x <= 457 && p.z > 0 && p.z < 7) ||
+                  (p.x >= -407 && p.x <= 7 && p.z > 300 && p.z < 307), "splash without a surface");
+        }
+    };
+    unsigned ground = 0, roof = 0, total = 0;
+    for (int i = 0; i < 360; ++i) {
+        tick();
+        if (i >= 60) total += casts;
+        for (const auto& s : splashes) (s.position.z > 300 ? roof : ground)++;
+    }
+    std::printf("Rain over 300 stationary frames: %u casts after warmup\n", total);
+    check(total > 0 && total < 3000, "rain path cache refresh rate");
+    check(ground && roof && drops.size() > 100, "missing rain or surface impacts");
+    const auto start = drops;
+    context.seconds = 0;
+    context.anchor.x += 15;
+    tick();
+    unsigned fixed = 0;
+    for (const auto& a : start)
+        if (std::any_of(drops.begin(), drops.end(), [&](const auto& b) {
+            return a.position.x == b.position.x && a.position.y == b.position.y && a.position.z == b.position.z;
+        })) ++fixed;
+    check(fixed > start.size()*.85, "rain followed the player");
+    context.seconds = .02f;
+    tick();
+    const auto normal = drops;
+    check(SetLiveOption(rainId, "speed", 300), "triple rain speed");
+    tick();
+    unsigned faster = 0;
+    for (const auto& a : start) {
+        auto samePath = [&](const auto& b) { return a.position.x == b.position.x && a.position.y == b.position.y; };
+        auto b = std::find_if(normal.begin(), normal.end(), samePath);
+        auto c = std::find_if(drops.begin(), drops.end(), samePath);
+        if (b != normal.end() && c != drops.end() &&
+            std::abs(b->position.z - c->position.z - 3*(a.position.z - b->position.z)) < .01f) ++faster;
+    }
+    check(faster > 100, "changing rain speed reset the drops");
+    check(SetLiveOption(rainId, "height", 210), "lower rain ceiling");
+    tick();
+    check(!drops.empty() && std::all_of(drops.begin(), drops.end(), [](const auto& d) {
+        return d.position.x >= 0 && d.position.z < 210;
+    }), "rain spawned inside a building or above the ceiling");
+    check(SetLiveOption(rainId, "height", 1470) && SetLiveOption(rainId, "density", 200), "increase rain");
+    context.seconds = 1.f/30;
+    for (int i = 0; i < 60; ++i) tick();
+    check(drops.size() > 900 && !splashes.empty(), "high density rain");
+    for (int i = 0; i < 60; ++i) {
+        context.anchor.y += (i < 30 ? 1 : -1) * 1000.f/30;
+        tick();
+        check(drops.size() > 300, "empty rain field on fast reversal");
+    }
+    check(SetLiveOption(rainId, "density", 0), "clear rain");
+    tick();
+    check(!casts && !liveMeshes, "zero rain retained splashes or casts");
+    check(SetLiveOption(rainId, "density", 100), "resume rain");
+    for (int mode : {0, 2, 1}) {
+        check(SetLiveOption(rainId, "composition", mode), "change rain mode");
+        Frame(true);
+        tick(mode == 2 ? 0 : 1);
+    }
+    unsigned refresh = 0;
+    check(SetLiveEnabled(rainId, false, refresh) && !liveMeshes, "unload rain");
+    tick(0);
+    check(drops.empty() && splashes.empty(), "restore vanilla rain");
+    roofs = false;
 }
 }
 
@@ -96,12 +194,12 @@ int weatherEffects()
     check(SetLiveEnabled(meteorId, false, refresh), "disable meteor");
     check(liveMeshes == 0 && tick() == 3 && order == std::vector<std::string>{"snow"}, "restore snow");
     for (const auto& p : MenuPackages()) {
-        if (p.id == meteorId || p.id == snowId)
+        if (p.id == meteorId || p.id == snowId || p.id == rainId)
             check(p.options.at(0).key == "composition" && p.options.at(0).liveValue &&
                 p.options.at(0).segments == std::vector<std::string>{"Yield", "Override", "Same Time"}, "weather mode selector");
-        if (p.id == snowId)
+        if (p.id == snowId || p.id == rainId)
             check(p.options.size() == 4 && std::all_of(p.options.begin() + 1, p.options.end(),
-                [](const auto& o) { return o.slider && o.liveValue; }), "three live snow sliders");
+                [](const auto& o) { return o.slider && o.liveValue; }), "three live precipitation sliders");
     }
     check(SetLiveOption(meteorId, "composition", 2), "edit unloaded meteor");
     context.seconds = 0;
@@ -188,5 +286,6 @@ int weatherEffects()
     RunEffectPass(nullptr, 0, context);
     check(liveMeshes == 1, "weather pass retired an unrelated producer");
     check(SetLiveEnabled("test.emitter", false, refresh) && liveMeshes == 0, "producer unload leaked consumer geometry");
+    checkRain();
     return 0;
 }
