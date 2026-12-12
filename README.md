@@ -42,18 +42,18 @@ For a Visual Studio edition other than Community, edit the path in toolchain/vcv
 
 ### Linux
 
-clang, lld, CMake, Ninja, pkg-config, and the SDL2, OpenAL Soft (1.23 or later) and FFmpeg (libavformat, libavcodec,
-libavutil, libswscale) development packages.
+clang, lld, CMake, Ninja, pkg-config, shaderc, and the SDL2, OpenAL Soft (1.23 or later) and FFmpeg (libavformat,
+libavcodec, libavutil, libswscale) development packages.
 
 ```
 python3 -I toolchain/tools/get_deps.py
 cmake -G Ninja -B build/linux -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-cmake --build build/linux --target Oblivion
+cmake --build build/linux
 ```
 
 Release builds link SDL2, OpenAL Soft and glslang statically and need only glibc 2.35: in an ubuntu:22.04 container,
-run toolchain/linux/install-deps.sh, toolchain/tools/build_deps.sh linux and
-toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)", then add
+run sh toolchain/linux/install-deps.sh, sh toolchain/tools/build_deps.sh linux and
+bash toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$(uname -m)", then add
 -DVIBLIVION_STATIC_DEPS=$PWD/build/linux-deps to the cmake line.
 
 ### macOS (Apple silicon)
@@ -61,14 +61,14 @@ toolchain/tools/build_ffmpeg.sh linux-$(uname -m) "$PWD/toolchain/ffmpeg-linux-$
 Xcode command line tools, and from Homebrew: cmake, ninja, sdl2, openal-soft, molten-vk, vulkan-loader and shaderc.
 
 ```
-toolchain/tools/build_ffmpeg.sh macos-arm64 "$PWD/toolchain/ffmpeg-macos-arm64"
+bash toolchain/tools/build_ffmpeg.sh macos-arm64 "$PWD/toolchain/ffmpeg-macos-arm64"
 python3 -I toolchain/tools/get_deps.py
 cmake -G Ninja -B build/macos -DCMAKE_PREFIX_PATH=$(brew --prefix openal-soft)
-ninja -C build/macos Oblivion
+ninja -C build/macos
 ```
 
 Release builds link SDL2, OpenAL Soft and glslang statically and run on macOS 13.3 and later: run
-toolchain/tools/build_deps.sh macos, then configure with -DVIBLIVION_STATIC_DEPS=$PWD/build/macos-deps
+sh toolchain/tools/build_deps.sh macos, then configure with -DVIBLIVION_STATIC_DEPS=$PWD/build/macos-deps
 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3.
 
 On Linux and macOS, set OBLIVION_DIR to the game folder when configuring to precompile the shaders.
