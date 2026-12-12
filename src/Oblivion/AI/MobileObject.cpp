@@ -920,7 +920,7 @@ bhkCharacterController* MobileObject::Move(float afDeltaTime, NiPoint3& arDeltaM
         if (pcon->QQuadruped())
         {
             pcon->ClearFlag(bhkCharacterListener::STUCKQUAD);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
             const float fPitchDt = appTimer.GetSeconds();
             const float fRefPitchStep = 1.0f / 60.0f;
             const float fPitchGain60 = fQuadrupedPitchMult.uValue.f * fRefPitchStep;

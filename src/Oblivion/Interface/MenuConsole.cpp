@@ -301,7 +301,7 @@ void MenuConsole::PrintLine(const char* apString, va_list axList)
 
 static char* ReadClipboardText()
 {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     return port::GetClipboardText();
 #elif defined(_WIN32)
     if (!OpenClipboard(0))
@@ -338,7 +338,7 @@ static void ReleaseClipboardText(char* apText)
 {
     if (!apText)
         return;
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     port::FreeClipboardText(apText);
 #elif defined(_WIN32)
     free(apText);
@@ -366,7 +366,7 @@ static bool WriteClipboardText(const std::string& aText)
 {
     if (aText.empty())
         return false;
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
     return port::SetClipboardText(aText.c_str());
 #elif defined(_WIN32)
     std::string kCrlf;
@@ -450,7 +450,7 @@ void MenuConsole::CopyToClipboard()
     std::string kOut;
     if (!kInput.empty())
     {
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
         AppendLatin1AsUtf8(kOut, kInput.c_str());
 #else
         kOut = kInput;
@@ -465,7 +465,7 @@ void MenuConsole::CopyToClipboard()
                 continue;
             if (!kOut.empty())
                 kOut.push_back('\n');
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
             AppendLatin1AsUtf8(kOut, pLine);
 #else
             kOut.append(pLine);
@@ -493,7 +493,7 @@ void MenuConsole::PasteFromClipboard()
         {
             unsigned char uc = (unsigned char)*p;
             char c = 0;
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
             if ((uc == 0xC2 || uc == 0xC3) && (((unsigned char)p[1] & 0xC0) == 0x80))
             {
                 unsigned char uDecoded = (unsigned char)(((uc & 0x03) << 6) | ((unsigned char)p[1] & 0x3F));

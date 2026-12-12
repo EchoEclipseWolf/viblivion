@@ -1,5 +1,5 @@
 // SDL2 window and event pump (see Port/Platform.h).
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 
 #include <mutex>
 #include "Port/Platform.h"

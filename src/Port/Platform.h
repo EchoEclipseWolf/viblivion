@@ -1,5 +1,5 @@
-// Platform layer of the TES4_SDL build: SDL2 window, events and input, OpenAL audio. Without TES4_SDL the retail
-// Win32/DirectX code stays at each call site.
+// Platform layer of the VIBLIVION_SDL build: SDL2 window, events and input, OpenAL audio. Without VIBLIVION_SDL the
+// retail Win32/DirectX code stays at each call site.
 #ifndef PORT_PLATFORM_H
 #define PORT_PLATFORM_H
 
@@ -7,14 +7,14 @@ namespace port
 {
     // Let the window thread queue events while the main loop is suspended during loading or intro movies.
     // This is rate limited and does not run game event callbacks inside the loader.
-#if defined(_WIN32) && defined(TES4_SDL)
+#if defined(_WIN32) && defined(VIBLIVION_SDL)
     void PumpLoadWindowEvents();
 #else
     inline void PumpLoadWindowEvents() {}
 #endif
 }
 
-#ifdef TES4_SDL
+#ifdef VIBLIVION_SDL
 
 #include "Types.h"
 

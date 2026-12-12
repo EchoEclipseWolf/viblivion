@@ -1,6 +1,6 @@
 // File src: FNV PDB (d:/_fallout3/platforms/common/code/bsshader/bsshaderaccumulator.cpp).
 #include "BSHavok/bhkBlendController.h"
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
 #include "FpsUnlock.h"
 #endif
 #include "BSHavok/bhkCharacterController.h"
@@ -1646,7 +1646,7 @@ bool BSShaderAccumulator::RegisterObject(NiGeometry* apGeometry)
 
             if ((SInt32)uiShaderType > -1 && iKind >= 1)
             {
-#ifdef TES4_PTR64
+#ifdef VIBLIVION
                 // Port fix: not every property here is a BSShaderLightingProperty; retail over-reads uiReferenceID.
                 if (NiIsKindOf(BSShaderLightingProperty, pshp) && static_cast<BSShaderLightingProperty*>(pshp)->uiReferenceID
                     && IsBoundVolumeOccluded(static_cast<BSShaderLightingProperty*>(pshp)->uiReferenceID, true))
@@ -1895,7 +1895,7 @@ void BSShaderAccumulator::FinishAccumulating()
 {
     if (!bAccumulating || !m_pkCamera || !bDrawOnFinish)
         return;
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     struct SubmitScope
     {
         SubmitScope() { FpsUnlock::SubmitTime(true); }
@@ -2230,7 +2230,7 @@ bool BSShaderAccumulator::RenderNormals(NiCamera* apCamera, NiRenderTargetGroup*
     NiPointer<NiAccumulator> spOld = pRenderer->GetAccumulator();
     pRenderer->SetSorter(0);
     BSShaderProperty::RenderPass* pPass = new BSShaderProperty::RenderPass(0, 0, 1, 0, 0);
-#ifdef TES4_FPS_UNLOCK
+#ifdef VIBLIVION
     // Under MSAA + scaled scene, Main::DrawWorld sets m_pkCamera->GetViewPort() to the top-left [0..Ws, 0..Hs]
     // corner of the unscaled MSAA RTG. Since TEX_REFRACTION_NORMALS is already Ws x Hs, use full [0, 1] here
     // so SetCameraData does not shrink the viewport a second time.
