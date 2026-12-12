@@ -1,0 +1,32 @@
+# Runs toolchain/tools/lint.py on the lines a pull request changes.
+name: Lint
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install clang 18 and the Linux build's packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 clang-format-18 clang-tidy-18 ninja-build \
+            pkg-config libsdl2-dev libopenal-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev
+      - run: python3 -I toolchain/tools/get_deps.py
+      - name: Compile commands
+        run: |
+          cmake -G Ninja -B "$RUNNER_TEMP/lint" -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Lint
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          python3 -I toolchain/tools/lint.py --base "origin/$BASE" --compdb "$RUNNER_TEMP/lint" \
+            --clang-format clang-format-18 --clang-tidy clang-tidy-18
