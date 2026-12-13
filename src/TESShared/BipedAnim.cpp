@@ -324,12 +324,47 @@ void BipedAnim::AddFlames(NiNode* apClonedFrom, NiNode* apNode, BIPED_OBJECT aeA
 // DEST PC1.2.1 0x00A18640 XB1.2.1 ? PC1.2 0x00A18360 PC1.1 0x009F0170 PC1.0 0x009DEB20 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B33E00 XB1.2.1 ? PC1.2 0x00B33E00 PC1.1 0x00AEE800 PC1.0 0x00AD7E00 XB1.0 ?. Name src: OR PDB
 BSCriticalSection sPartsCriticalSection;
+#ifdef VIBLIVION
+// Skin instances borrow their bones. Bind before stripping the source nodes:
+// a missing bone would otherwise point into a discarded clone, potentially
+// following an unrelated actor when its node allocation is reused.
+static void BindPartBones(NiNode* skeleton, NiNode* part)
+{
+    for (UInt32 i = 0; i < part->GetArrayCount(); ++i)
+    {
+        NiAVObject* child = part->GetAt(i);
+        if (!child || !child->IsGeometry())
+            continue;
+        NiSkinInstance* skin = static_cast<NiGeometry*>(child)->GetSkinInstance();
+        if (!skin)
+            continue;
+        UInt32 count = skin->GetSkinData()->GetBoneCount();
+        for (UInt32 j = 0; j < count; ++j)
+        {
+            NiAVObject* source = skin->GetBones()[j];
+            const char* name = source ? source->GetName() : 0;
+            NiAVObject* bone = name && *name ? BSUtilities::GetObjectByName(skeleton, name) : 0;
+            if (!bone)
+            {
+                Warning("Skipping skinned geometry '%s': missing skeleton bone '%s'.",
+                    child->GetName() ? child->GetName() : "(unnamed)", name ? name : "(unnamed)");
+                part->DetachChild(child);
+                break;
+            }
+            skin->SetBone(j, bone);
+        }
+    }
+}
+#endif
 // Binds the skinned geometry of a body part to the bones of a skeleton by name and moves it under apAttachTo;
 // non-geometry children are dropped. LOD nodes are walked recursively.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00478EC0 XB1.2.1 0x821A62E0 PC1.2 0x00478D00 PC1.1 0x00471670 PC1.0 0x00471710 XB1.0 ?.
 void BipedAnim::AttachToSkeleton(NiNode* apSkeleton, NiNode* apNode, NiNode* apParentNode)
 {
+#ifdef VIBLIVION
+    BindPartBones(apSkeleton, apNode);
+#endif
     apNode->CompactChildArray();
     bool bbodyPartWarningGiven = false;
     for (SInt32 i = 0; i < apNode->GetArrayCount(); i++)
@@ -357,6 +392,7 @@ void BipedAnim::AttachToSkeleton(NiNode* apSkeleton, NiNode* apNode, NiNode* apP
         NiSkinInstance* pskin = ((NiGeometry*)pobj)->GetSkinInstance();
         if (!pskin)
             continue;
+#ifndef VIBLIVION
         UInt32 ibonecount = pskin->GetSkinData()->GetBoneCount();
         NiAVObject** pbones = (NiAVObject**)pskin->GetBones();
         for (UInt32 j = 0; j < ibonecount; j++)
@@ -378,6 +414,7 @@ void BipedAnim::AttachToSkeleton(NiNode* apSkeleton, NiNode* apNode, NiNode* apP
                         pbones[j]->GetName(), apNode->GetName(), apSkeleton->GetParent()->GetName());
             }
         }
+#endif
         if (apParentNode)
         {
             pskin->SetRootParent(apParentNode);
@@ -1606,6 +1643,9 @@ NiAVObject* BipedAnim::ApplySkinnedObjects(NiNode* apClone, BIPED_OBJECT aeBiped
 void BipedAnim::AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_OBJECT aeBipedObject, bool abFirstPerson, BSFaceGenModel* apfgModel)
 {
     BSFaceGenModel* pfgmodel = 0;
+#ifdef VIBLIVION
+    BindPartBones(root, apNode);
+#endif
     apNode->CompactChildArray();
     if (aeBipedObject == BO_HAIR)
         pfgmodel = apfgModel ? apfgModel : LoadHelmetFaceGen();
@@ -1626,7 +1666,9 @@ void BipedAnim::AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_
             continue;
         }
         NiTriBasedGeom* pGeometry = (NiTriBasedGeom*)pobj;
+#ifndef VIBLIVION
         NiSkinInstance* pskin = pGeometry->GetSkinInstance();
+#endif
         if (pGeometry->GetModelData() && pGeometry->GetSkinInstance() && pfgmodel)
         {
             if (m_pRequester)
@@ -1652,8 +1694,13 @@ void BipedAnim::AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_
             }
         }
         AdjustSkinComplexion(pobj);
+#ifdef VIBLIVION
+        // FaceGen may have replaced the skin with a clone.
+        NiSkinInstance* pskin = pGeometry->GetSkinInstance();
+#endif
         if (pskin)
         {
+#ifndef VIBLIVION
             UInt32 ibonecount = pskin->GetSkinData()->GetBoneCount();
             NiAVObject* const* pbones = pskin->GetBones();
             for (UInt32 j = 0; j < ibonecount; j++)
@@ -1675,6 +1722,7 @@ void BipedAnim::AttachSkinnedObject(NiNode* apNode, NiNode* apParentNode, BIPED_
                     Warning("Bone '%s' not found for part '%s'.\r\nRequested by '%s' model '%s'.", pBoneName, pNodeName, m_pRequester->GetFullName(), pParentName);
                 }
             }
+#endif
             if (apParentNode)
             {
                 pskin->SetRootParent(apParentNode);
