@@ -29,9 +29,10 @@ jobs:
         env:
           HIT: ${{ steps.debs.outputs.cache-hit }}
         run: |
-          if [ "$HIT" = true ] && sudo dpkg -i ~/debs/*.deb; then exit 0; fi
+          # apt, not dpkg -i, so Pre-Depends are unpacked first; -f below mends a failed attempt.
+          if [ "$HIT" = true ] && sudo apt-get install -y --no-download ~/debs/*.deb; then exit 0; fi
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o APT::Keep-Downloaded-Packages=true \
+          sudo apt-get install -y -f --no-install-recommends -o APT::Keep-Downloaded-Packages=true \
             clang-18 clang-format-18 clang-tidy-18 ninja-build pkg-config \
             libsdl2-dev libopenal-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev
           rm -rf ~/debs && mkdir ~/debs
