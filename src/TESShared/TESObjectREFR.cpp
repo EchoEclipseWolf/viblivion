@@ -6770,35 +6770,25 @@ void TESObjectREFR::RemoveWeapon()
     BaseProcess* pprocess = pactor->GetCurrentAIProcess();
     if (pbiped)
         pbiped->RemoveBipedWeapon();
-    else
+    else if (pprocess)
     {
-        bool bhas3D = false;
-        if (pprocess)
-        {
-            NiNode* pbone = pprocess->GetRightWeaponBone(0);
-            if (pbone && pbone->GetChildCount())
-                bhas3D = true;
-            else
-            {
-                NiNode* pbone2 = pprocess->GetLeftWeaponBone(0);
-                if (BipedAnim::FindAttachedBow(pbone2))
-                    bhas3D = true;
-                else
-                {
-                    NiNode* pSheath = pprocess->GetSheathedWeaponBone(0);
-                    bhas3D = pSheath && pSheath->GetChildCount();
-                }
-            }
-        }
         InventoryChanges* pinventoryChanges = m_Extra.GetContainerChanges();
         if (pinventoryChanges)
         {
             ItemChange* pitem = pinventoryChanges->GetWornItem(BO_WEAPON, false);
             if (pitem)
             {
-                TESModel* pmodel = dynamic_cast<TESModel*>(pitem->GetContainerObject());
-                if (pmodel && bhas3D)
-                    pModelLoader->ReleaseFile(pmodel->GetModel());
+                // The missing-sheath path may already have released the model.
+                // A remaining scabbard or other sibling does not own that reference.
+                TESObjectWEAP* weapon = dynamic_cast<TESObjectWEAP*>(pitem->GetContainerObject());
+                if (weapon)
+                {
+                    NiNode* hand = weapon->GetWeaponType() == WEAPON_MARKSMAN_BOW
+                        ? pprocess->GetLeftWeaponBone(0) : pprocess->GetRightWeaponBone(0);
+                    if (BipedAnim::FindNamedWeapon(hand, weapon)
+                        || BipedAnim::FindNamedWeapon(pprocess->GetSheathedWeaponBone(0), weapon))
+                        pModelLoader->ReleaseFile(weapon->GetModel());
+                }
                 delete pitem;
             }
         }
@@ -6816,7 +6806,7 @@ void TESObjectREFR::RemoveWeapon()
             BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pbone);
             pbone->m_kChildren.RemoveAll();
             if (spTorch)
-                pbone->AttachChild(spTorch, true);
+                processBiped->RestoreTorch(spTorch, pbone);
             SetDeviceThreadMode(2);
         }
         NiNode* pbone2 = pprocess->GetLeftWeaponBone(0);
@@ -6835,7 +6825,7 @@ void TESObjectREFR::RemoveWeapon()
             BSShaderManager::GetShadowSceneNode(0)->RemoveObject(pSheath);
             pSheath->m_kChildren.RemoveAll();
             if (spTorch)
-                pSheath->AttachChild(spTorch, true);
+                processBiped->RestoreTorch(spTorch, pSheath);
             SetDeviceThreadMode(2);
         }
     }

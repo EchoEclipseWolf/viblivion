@@ -56,6 +56,8 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00478180 XB1.2.1 ? PC1.2 0x00477FF0 PC1.1 0x00470DD0 PC1.0 0x00470E90 XB1.0 ?.
     NiNode* GetBipedTorchClone();
+    void RestoreTorch(NiAVObject* apTorch, NiNode* apFallback);
+    static NiAVObject* FindNamedWeapon(NiNode* apBone, TESObjectWEAP* apWeapon);
     static NiAVObject* FindAttachedBow(NiNode* apBone);
     // Queues the load of the helmet of this biped, if the slot is filled.
     // Queues the model load of every worn part of an NPC; returns the helmet task.
