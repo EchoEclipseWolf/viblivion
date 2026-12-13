@@ -519,19 +519,29 @@ void BipedAnim::RemovePart(BIPOBJECT* apObj, bool abClear, SInt32 aiClearValue)
             apObj->pPartClone->GetParent()->DetachChild(apObj->pPartClone);
             SetDeviceThreadMode(2);
         }
-        if (apObj == &pSaved[9] || apObj == &object[9])
+        if (apObj == &pSaved[BO_WEAPON] || apObj == &object[BO_WEAPON])
         {
-            NiAVObject* pNode = bone[4].pParent;
-            if (pNode)
+            // Only a rebuild removing its saved weapon owns the saved torch slot.
+            // DetachChild compares addresses against live children before taking a
+            // reference. Never dereference the shared scratch slot's form or clone.
+            NiNode* pTorch = GetBipedTorchClone();
+            NiAVObject* pSavedTorch = apObj == &pSaved[BO_WEAPON] ? pSaved[BO_TORCH].pPartClone : 0;
+            for (int i = BIPED_BONE_BACK_WEAPON; i <= BIPED_BONE_SIDE_WEAPON; ++i)
             {
+                NiNode* pNode = bone[i].pParent;
+                if (!pNode)
+                    continue;
+                NiPointer<NiAVObject> spTorch, spSavedTorch;
+                if (pTorch)
+                    spTorch = pNode->DetachChild(pTorch);
+                if (pSavedTorch && pSavedTorch != pTorch)
+                    spSavedTorch = pNode->DetachChild(pSavedTorch);
                 bhkNiCollisionObject::EnableCollision(pNode, false);
-                ((NiNode*)pNode)->m_kChildren.RemoveAll();
-            }
-            pNode = bone[5].pParent;
-            if (pNode)
-            {
-                bhkNiCollisionObject::EnableCollision(pNode, false);
-                ((NiNode*)pNode)->m_kChildren.RemoveAll();
+                pNode->m_kChildren.RemoveAll();
+                if (spTorch)
+                    RestoreTorch(spTorch, pNode);
+                if (spSavedTorch)
+                    RestoreTorch(spSavedTorch, pNode);
             }
             if (m_pRequester == pPlayer && this == pPlayer->GetBiped(false))
                 Interface::SetHUDWeaponIcon(sHandToHandIcon.uValue.str);
@@ -1040,6 +1050,48 @@ NiNode* BipedAnim::GetBipedTorchClone()
     return 0;
 }
 
+// Undo the sheath transform only when the torch can return to the hand.
+// On skeletons without a Torch bone the original parent must keep it alive.
+void BipedAnim::RestoreTorch(NiAVObject* apTorch, NiNode* apFallback)
+{
+    NiNode* hand = GetParentBone(BIPED_BONE_TORCH);
+    if (hand)
+    {
+        apTorch->SetTranslate(NiPoint3::ZERO);
+        apTorch->SetRotate(NiMatrix3::IDENTITY);
+    }
+    (hand ? hand : apFallback)->AttachChild(apTorch, true);
+}
+
+static NiAVObject* FindNamedChild(NiNode* apBone, const char* apName)
+{
+    if (apBone)
+    {
+        for (UInt32 i = 0; i < apBone->GetArrayCount(); ++i)
+        {
+            NiAVObject* child = apBone->GetAt(i);
+            if (child && child->GetName() && !strcmp(child->GetName(), apName))
+                return child;
+        }
+    }
+    return 0;
+}
+
+// TESObjectREFR::AttachWeapon names the clone when there is no biped slot.
+NiAVObject* BipedAnim::FindNamedWeapon(NiNode* apBone, TESObjectWEAP* apWeapon)
+{
+    if (apWeapon->GetWeaponType() == WEAPON_MARKSMAN_BOW)
+        return FindAttachedBow(apBone);
+    char name[32];
+    sprintf(name, "Weapon (%08X)", apWeapon->GetFormID());
+    return FindNamedChild(apBone, name);
+}
+
+NiAVObject* BipedAnim::FindAttachedBow(NiNode* apBone)
+{
+    return FindNamedChild(apBone, "Bow");
+}
+
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00478E80 XB1.2.1 ? PC1.2 0x00478CC0 PC1.1 0x00471D50 PC1.0 0x00471E10 XB1.0 ?.
 void BipedAnim::RemoveBipedRing(bool abLeft)
@@ -1166,6 +1218,12 @@ void BipedAnim::LoadBipedParts()
     if (bBipedAnimUpdateSkins)
         BSFaceGenManager::ClearBodyTexturesFromPalette(m_pRequester->GetObjectReference()->GetFormID());
     BIPOBJECT* pSaved = (BIPOBJECT*)g_aucSavedBipObjects;
+    // (Original Oblivion Bug) Defer ForceWeaponDrawnSheathed until after slot 14
+    // (BO_TORCH) has been restored from g_aucSavedBipObjects or removed. Otherwise,
+    // calling it at n == 9 sees GetBipedTorchClone() == 0 while the saved torch
+    // is still on the Torch bone, reparenting the torch onto BackWeapon where
+    // weapon cleanup later destroys it and leaves object[14].pPartClone dangling.
+    bool bUpdateWeaponDraw = false;
     for (BIPED_OBJECT n = (BIPED_OBJECT)0; n < 16; n = (BIPED_OBJECT)(n + 1))
     {
         if (object[n].pPart && object[n].pPart == pSaved[n].pPart)
@@ -1206,7 +1264,8 @@ void BipedAnim::LoadBipedParts()
             if (!bcreateClone)
                 continue;
         }
-        else if (pSaved[n].pPartClone)
+        else
+            // Also clear the saved form and model when there was no clone.
             RemovePart(&pSaved[n], true, 0);
         if (n >= 6 && n <= 8 && GetSlotHidden(n))
             continue;
@@ -1291,19 +1350,7 @@ void BipedAnim::LoadBipedParts()
 #endif
                 AttachToParent(root, (NiNode*)pClone, 0, this, n, 0);
                 if (!pSaveLoadGame->GetLoading() && n == 9 && ((Actor*)m_pRequester)->GetCurrentAIProcess())
-                {
-                    Actor* pactor = (Actor*)m_pRequester;
-                    if (pactor == pPlayer && pPlayer->GetBiped(true) == this)
-                    {
-                        pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this, pPlayer->GetAnimation(true),
-                            pactor);
-                    }
-                    else
-                    {
-                        pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this,
-                            pactor->TESObjectREFR::GetAnimation(), pactor);
-                    }
-                }
+                    bUpdateWeaponDraw = true;
             }
             {
                 BSStringT<char> newName;
@@ -1355,6 +1402,20 @@ void BipedAnim::LoadBipedParts()
                 }
                 object[n].pPartClone = pobj;
             }
+        }
+    }
+    if (bUpdateWeaponDraw && ((Actor*)m_pRequester)->GetCurrentAIProcess())
+    {
+        Actor* pactor = (Actor*)m_pRequester;
+        if (pactor == pPlayer && pPlayer->GetBiped(true) == this)
+        {
+            pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this, pPlayer->GetAnimation(true),
+                pactor);
+        }
+        else
+        {
+            pactor->GetCurrentAIProcess()->ForceWeaponDrawnSheathed(pactor->IsWeaponDrawn(), this,
+                pactor->TESObjectREFR::GetAnimation(), pactor);
         }
     }
     m_pRequester->m_spData3D->UpdateProperties();
