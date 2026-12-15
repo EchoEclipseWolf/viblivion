@@ -29,6 +29,10 @@ included.
 
 ## Building
 
+Build steps for every platform, plus debugging and lint, are in the wiki's
+[Building the project](https://github.com/new-coke/viblivion/wiki/Building-the-project). Code conventions are in the
+[Developer Style Guide](https://github.com/new-coke/viblivion/wiki/Developer-Style-Guide).
+
 ### Windows
 
 Install Python 3 and the "Desktop development with C++" workload in Visual Studio 2022 or 2026.

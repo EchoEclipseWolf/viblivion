@@ -556,38 +556,29 @@ void BipedAnim::RemovePart(BIPOBJECT* apObj, bool abClear, SInt32 aiClearValue)
             apObj->pPartClone->GetParent()->DetachChild(apObj->pPartClone);
             SetDeviceThreadMode(2);
         }
-        if (apObj == &pSaved[9] || apObj == &object[9])
+        if (apObj == &pSaved[BO_WEAPON] || apObj == &object[BO_WEAPON])
         {
-            // (Original Oblivion Bug) Never destroy an equipped torch node if it
-            // happens to be attached under BackWeapon/SideWeapon during weapon cleanup.
+            // Only a rebuild removing its saved weapon owns the saved torch slot.
+            // DetachChild compares addresses against live children before taking a
+            // reference. Never dereference the shared scratch slot's form or clone.
             NiNode* pTorch = GetBipedTorchClone();
-            NiNode* pSavedTorch = (pSaved[14].pParent && pSaved[14].pParent->GetFormType() == LIGH_ID)
-                ? (NiNode*)pSaved[14].pPartClone : 0;
-            NiAVObject* pNode = bone[4].pParent;
-            if (pNode)
+            NiAVObject* pSavedTorch = apObj == &pSaved[BO_WEAPON] ? pSaved[BO_TORCH].pPartClone : 0;
+            for (int i = BIPED_BONE_BACK_WEAPON; i <= BIPED_BONE_SIDE_WEAPON; ++i)
             {
-                NiPointer<NiAVObject> spTorch = pTorch ? ((NiNode*)pNode)->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
-                NiPointer<NiAVObject> spSavedTorch = (pSavedTorch && pSavedTorch != pTorch)
-                    ? ((NiNode*)pNode)->DetachChild(pSavedTorch) : NiPointer<NiAVObject>(0);
+                NiNode* pNode = bone[i].pParent;
+                if (!pNode)
+                    continue;
+                NiPointer<NiAVObject> spTorch, spSavedTorch;
+                if (pTorch)
+                    spTorch = pNode->DetachChild(pTorch);
+                if (pSavedTorch && pSavedTorch != pTorch)
+                    spSavedTorch = pNode->DetachChild(pSavedTorch);
                 bhkNiCollisionObject::EnableCollision(pNode, false);
-                ((NiNode*)pNode)->m_kChildren.RemoveAll();
+                pNode->m_kChildren.RemoveAll();
                 if (spTorch)
-                    (bone[8].pParent ? bone[8].pParent : (NiNode*)pNode)->AttachChild(spTorch, true);
+                    RestoreTorch(spTorch, pNode);
                 if (spSavedTorch)
-                    (bone[8].pParent ? bone[8].pParent : (NiNode*)pNode)->AttachChild(spSavedTorch, true);
-            }
-            pNode = bone[5].pParent;
-            if (pNode)
-            {
-                NiPointer<NiAVObject> spTorch = pTorch ? ((NiNode*)pNode)->DetachChild(pTorch) : NiPointer<NiAVObject>(0);
-                NiPointer<NiAVObject> spSavedTorch = (pSavedTorch && pSavedTorch != pTorch)
-                    ? ((NiNode*)pNode)->DetachChild(pSavedTorch) : NiPointer<NiAVObject>(0);
-                bhkNiCollisionObject::EnableCollision(pNode, false);
-                ((NiNode*)pNode)->m_kChildren.RemoveAll();
-                if (spTorch)
-                    (bone[8].pParent ? bone[8].pParent : (NiNode*)pNode)->AttachChild(spTorch, true);
-                if (spSavedTorch)
-                    (bone[8].pParent ? bone[8].pParent : (NiNode*)pNode)->AttachChild(spSavedTorch, true);
+                    RestoreTorch(spSavedTorch, pNode);
             }
             if (m_pRequester == pPlayer && this == pPlayer->GetBiped(false))
                 Interface::SetHUDWeaponIcon(sHandToHandIcon.uValue.str);
@@ -1096,19 +1087,46 @@ NiNode* BipedAnim::GetBipedTorchClone()
     return 0;
 }
 
-// AttachWeapon names the bow clone on actors without biped slots.
-NiAVObject* BipedAnim::FindAttachedBow(NiNode* apBone)
+// Undo the sheath transform only when the torch can return to the hand.
+// On skeletons without a Torch bone the original parent must keep it alive.
+void BipedAnim::RestoreTorch(NiAVObject* apTorch, NiNode* apFallback)
+{
+    NiNode* hand = GetParentBone(BIPED_BONE_TORCH);
+    if (hand)
+    {
+        apTorch->SetTranslate(NiPoint3::ZERO);
+        apTorch->SetRotate(NiMatrix3::IDENTITY);
+    }
+    (hand ? hand : apFallback)->AttachChild(apTorch, true);
+}
+
+static NiAVObject* FindNamedChild(NiNode* apBone, const char* apName)
 {
     if (apBone)
     {
         for (UInt32 i = 0; i < apBone->GetArrayCount(); ++i)
         {
             NiAVObject* child = apBone->GetAt(i);
-            if (child && child->GetName() && !strcmp(child->GetName(), "Bow"))
+            if (child && child->GetName() && !strcmp(child->GetName(), apName))
                 return child;
         }
     }
     return 0;
+}
+
+// TESObjectREFR::AttachWeapon names the clone when there is no biped slot.
+NiAVObject* BipedAnim::FindNamedWeapon(NiNode* apBone, TESObjectWEAP* apWeapon)
+{
+    if (apWeapon->GetWeaponType() == WEAPON_MARKSMAN_BOW)
+        return FindAttachedBow(apBone);
+    char name[32];
+    sprintf(name, "Weapon (%08X)", apWeapon->GetFormID());
+    return FindNamedChild(apBone, name);
+}
+
+NiAVObject* BipedAnim::FindAttachedBow(NiNode* apBone)
+{
+    return FindNamedChild(apBone, "Bow");
 }
 
 // Name & args src: OR PDB.
@@ -1283,7 +1301,8 @@ void BipedAnim::LoadBipedParts()
             if (!bcreateClone)
                 continue;
         }
-        else if (pSaved[n].pPartClone)
+        else
+            // Also clear the saved form and model when there was no clone.
             RemovePart(&pSaved[n], true, 0);
         if (n >= 6 && n <= 8 && GetSlotHidden(n))
             continue;
