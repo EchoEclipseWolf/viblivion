@@ -157,6 +157,8 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Display] iAdaptiveMinScale=60: lowest resolution scale adaptive resolution drops to
 - [Display] iUIScale=100: interface size in percent, 75 to 150
 - [Display] bShowStats=0: performance overlay, toggled with L + R + Minus on a pad
+- [Display] bFSR=0: Switch only (on in the Switch preset, toggled in the Video menu): upscale a scaled scene with AMD FSR 1 instead of bilinear filtering
+- [Display] fFSRSharpness=0.2: Switch only: FSR sharpening in stops, 0 the sharpest
 - [Controls] fJoystickLookSensitivity=0.002: stick look sensitivity, apart from the mouse's
 - Set `[Controls] bAnalogMovement=1` for 360-degree on-foot movement, or use **Pause → Mod Menu → Controls → 360-degree stick movement**. The default is 0. Existing configurations using `bAnalogStickMovement` are also read.
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches

@@ -5,6 +5,9 @@
 #include "RHI/RHI.h"
 #endif
 #include "BSHavok/bhkBlendController.h"
+#ifdef VIBLIVION
+#include "RenderThread.h"
+#endif
 #include "OblivionVersion.h"
 #include "OBSE/Hooks.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -863,6 +866,9 @@ Tile* Menu::RenderTemplate(Tile* apParent, const char* axName, Tile* apLast)
     }
     if (ptemplate)
     {
+#ifdef VIBLIVION
+        RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread updates the tree this joins
+#endif
         Tile::BuildStorage* pbuild = Tile::pBuild;
         Tile::pBuild = new Tile::BuildStorage;
         Tile::pBuild->SetTemplate(ptemplate);
