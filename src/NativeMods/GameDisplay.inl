@@ -3,7 +3,9 @@
 #include "NativeMods/Activity.h"
 #include "NativeMods/Shortcuts.h"
 #include "Oblivion/Interface/Interface.h"
+#include "Oblivion/Magic/MagicShaderHitEffect.h"
 #include "Oblivion/Misc/Main.h"
+#include "TESShared/TESEffectShader.h"
 #include "TESShared/Package.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiCamera.h"
 #include "Port/SettingsUI/SettingsView.h"
@@ -103,14 +105,68 @@ static bool ShortcutPressed(uint32_t chord)
 #include "GameWorldDraw.inl"
 #include "GameSceneParticles.inl"
 #include "OBSE/Commands_PathGrid.h"
-static const NativeMods::DisplayHooks gameDisplay{{InspectActor, ActorAnchor},
-                                                  ProjectPoint,
-                                                  settingsui::ClearPanels,
-                                                  settingsui::SubmitPanel,
-                                                  ShortcutPressed,
-                                                  ScanNavigation, BuildWorldGeometry,
-                                                  DropSceneObject, SetAttachedPathEdge, UpdateSceneSprites, CastSceneSegment,
-                                                  ActorProfile, ActorSkills, &gameGeography, ReadActorPose};
+static TESObjectREFR* LoadedReference(uint32_t id)
+{
+    if (!tes || !pPlayer || !pSaveLoadGame || pSaveLoadGame->GetLoading())
+        return nullptr;
+    auto* ref = dynamic_cast<TESObjectREFR*>(LookupFormByID(id));
+    if (!ref || ref->GetDeleted() || ref->GetDisabled() || !ref->GetParentCell() || !ref->GetObjectReference() ||
+        ref->GetObjectReference()->GetDeleted())
+        return nullptr;
+    if (auto* interior = tes->GetInterior())
+        return ref->GetParentCell() == interior ? ref : nullptr;
+    auto* world = tes->GetWorldSpace();
+    if (!world || ref->GetWorldSpace() != world)
+        return nullptr;
+    if (ref->GetParentCell() == world->GetPersistentCell())
+        return tes->IsCoordInLoadedArea(ref->GetLocationOnReference()) ? ref : nullptr;
+    return ref->GetParentCell()->GetAttached() ? ref : nullptr;
+}
+
+static bool ActivateReference(uint32_t id, uint32_t expectedBase)
+{
+    auto* ref = LoadedReference(id);
+    if (!ref || ref == pPlayer || ref->GetDestroyed() ||
+        (expectedBase && ref->GetObjectReference()->GetFormID() != expectedBase))
+        return false;
+    return ref->Activate(pPlayer, false, nullptr, 1);
+}
+
+static bool PlayReferenceShader(uint32_t id, uint32_t shaderId, float seconds)
+{
+    auto* ref = LoadedReference(id);
+    auto* shader = dynamic_cast<TESEffectShader*>(LookupFormByID(shaderId));
+    if (!ref || !ref->Get3D() || !shader || shader->GetDeleted())
+        return false;
+    auto* effect = new MagicShaderHitEffect(ref, shader, seconds);
+    if (!effect->Init())
+    {
+        delete effect;
+        return false;
+    }
+    g_processManager.AddTempEffect(effect);
+    return true;
+}
+
+static const NativeMods::DisplayHooks gameDisplay{
+    {InspectActor, ActorAnchor},
+    ProjectPoint,
+    settingsui::ClearPanels,
+    settingsui::SubmitPanel,
+    ShortcutPressed,
+    ScanNavigation,
+    BuildWorldGeometry,
+    DropSceneObject,
+    SetAttachedPathEdge,
+    UpdateSceneSprites,
+    CastSceneSegment,
+    ActorProfile,
+    ActorSkills,
+    &gameGeography,
+    ReadActorPose,
+    ActivateReference,
+    [](const char* text, float seconds) { return Interface::ShowNotify(text, seconds, nullptr, nullptr); },
+    PlayReferenceShader};
 static auto* displayHooks = &gameDisplay;
 #else
 static const NativeMods::DisplayHooks* displayHooks = nullptr;

@@ -1,5 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Interface.cpp).
 #include "BSShader/GethitShader.h"
+#include "NativeMods/Actions.h"
 #ifdef XENON
 #include "Oblivion/Misc/XNotifyListener.h"
 #endif
@@ -2180,12 +2181,17 @@ bool Interface::InDialog()
 
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0057ACC0 XB1.2.1 0x822D6478 PC1.2 0x0057ABC0 PC1.1 0x0056DF90 PC1.0 0x0056E190 XB1.0 ?.
-bool Interface::ShowText(const char* apString, TESGameSoundHandle* apHandle, SInt32 abIsNotice, float afShowSeconds)
+bool Interface::ShowText(const char* apString, TESGameSoundHandle* apHandle, SInt32 abIsNotice, float afShowSeconds,
+                         MessageSource source)
 {
 #ifdef VIBLIVION_OBSE
     if (OBSEHooks::QUIMessagesSuppressed())  // OBSE's ToggleUIMessages
         return false;
 #endif
+    std::string replacement;
+    if (!NativeMods::FilterMessage(apString, replacement, abIsNotice != 0, afShowSeconds,
+                                   source.setting, source.referenceId, source.itemId, source.argument))
+        return false;
     float fDisplayTime = 0.0f;
     if (afShowSeconds > 0.0f)
         fDisplayTime = afShowSeconds;
@@ -2210,6 +2216,9 @@ bool Interface::ShowNotify(const char* apString, float afShowSeconds, const char
     if (OBSEHooks::QUIMessagesSuppressed())
         return false;
 #endif
+    std::string replacement;
+    if (!NativeMods::FilterMessage(apString, replacement, true, afShowSeconds))
+        return false;
     float fTempDisplayTime;
     float fDisplayTime = (afShowSeconds <= 0.0f)
         ? (fTempDisplayTime = strlen(apString) * fNoticeTextTimePerCharacter.uValue.f,

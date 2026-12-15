@@ -120,6 +120,18 @@ A plugin can also inspect the recipient's active effects and return a replacemen
 
 With `viblivion.actions@1.3`, use `OnResolveMagicEffect` when a plugin needs to choose an effect factory, actor-value component, script, or effect limit. Each callback sees the value accepted from the previous subscriber. [Magic property fields](../native/README.md#magic-effect-properties-in-actions13)
 
+### Activations and HUD messages
+
+[Area Harvest](examples/area-harvest) is a portable Luau mod. Copy its folder into `native-mods` on a build with `viblivion.actions@1.4` and `viblivion.world@1.1`. In F11 → Mods → Area Harvest, set **Distance between plants** from 0 to 50 units. The default is 15. Zero picks only the selected plant.
+
+Each newly activated plant becomes a search center, even if its normal harvest roll fails. The mod visits each loaded plant at most once and skips depleted plants. Each successful pick glows green for three seconds. The HUD shows one total per ingredient, or one failure notice if every attempt fails.
+
+`AfterActivate` observes a completed default activation. It supplies the activator's `selfId` and `selfIsPlayer`, the placed reference's `targetId`, its base `itemId` and four-character `recordType`. A script that fully handles activation without invoking the default action produces no event.
+
+`OnMessage` sees `text`, `isNotice`, `duration` and `cancel` before a HUD notice or subtitle appears. Tagged messages can also provide `setting`, `sourceId`, `itemId` and `argument`. Use the setting key to recognize a localized notice. Return `{text = replacement}` to edit it or `{cancel = true}` to suppress it. Later subscribers see accepted edits and cannot undo a cancellation.
+
+From `onFrame`, `world.activate(id[, expectedBaseId])` runs the normal player activation on a live reference. Passing the base ID returned by `nearby:get(i)` guards against a changed target. `world.playShader(id, shaderId, seconds)` plays an EFSH visual on a loaded model. `world.notify(text[, seconds])` posts a notice through the same filters. All three return a boolean and decline calls from inside action callbacks. Notice text and replacements are limited to 2,048 bytes.
+
 ### Editing an effect or a loaded record
 
 Use `viblivion.actions@1.1` to subscribe to the actor, magic-effect, equipment and barter hooks. This example adjusts only one spell on the player after resistance. Other effects keep their normal magnitude and duration.

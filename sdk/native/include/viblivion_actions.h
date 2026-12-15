@@ -2,19 +2,43 @@
 #include "viblivion_mod.h"
 
 #define VIB_ACTIONS_SERVICE_ID "viblivion.actions"
-enum VibActionHook {
-    VIB_BEFORE_CAST, VIB_ON_CAST, VIB_AFTER_CAST,
-    VIB_BEFORE_DAMAGE, VIB_ON_DAMAGE, VIB_AFTER_DAMAGE,
-    VIB_BEFORE_DEATH, VIB_ON_DEATH, VIB_AFTER_DEATH,
-    VIB_BEFORE_CONSUME, VIB_ON_CONSUME, VIB_AFTER_CONSUME,
-    VIB_BEFORE_PICKUP, VIB_ON_PICKUP, VIB_AFTER_PICKUP,
+enum VibActionHook
+{
+    VIB_BEFORE_CAST,
+    VIB_ON_CAST,
+    VIB_AFTER_CAST,
+    VIB_BEFORE_DAMAGE,
+    VIB_ON_DAMAGE,
+    VIB_AFTER_DAMAGE,
+    VIB_BEFORE_DEATH,
+    VIB_ON_DEATH,
+    VIB_AFTER_DEATH,
+    VIB_BEFORE_CONSUME,
+    VIB_ON_CONSUME,
+    VIB_AFTER_CONSUME,
+    VIB_BEFORE_PICKUP,
+    VIB_ON_PICKUP,
+    VIB_AFTER_PICKUP,
     VIB_ON_SPELL_COST_CALCULATION,
     /* Added in actions@1.1. Existing hook numbers and struct prefixes are stable. */
-    VIB_ON_CARRY_CAPACITY, VIB_ON_SKILL_USE_GAIN, VIB_ON_FATIGUE_RECOVERY,
-    VIB_BEFORE_EFFECT, VIB_ON_EFFECT, VIB_AFTER_EFFECT,
-    VIB_BEFORE_EQUIP, VIB_ON_EQUIP, VIB_AFTER_EQUIP,
-    VIB_BEFORE_UNEQUIP, VIB_ON_UNEQUIP, VIB_AFTER_UNEQUIP,
-    VIB_ON_BARTER_PRICE, VIB_ON_RESOLVE_MAGIC_EFFECT, VIB_ACTION_HOOK_COUNT
+    VIB_ON_CARRY_CAPACITY,
+    VIB_ON_SKILL_USE_GAIN,
+    VIB_ON_FATIGUE_RECOVERY,
+    VIB_BEFORE_EFFECT,
+    VIB_ON_EFFECT,
+    VIB_AFTER_EFFECT,
+    VIB_BEFORE_EQUIP,
+    VIB_ON_EQUIP,
+    VIB_AFTER_EQUIP,
+    VIB_BEFORE_UNEQUIP,
+    VIB_ON_UNEQUIP,
+    VIB_AFTER_UNEQUIP,
+    VIB_ON_BARTER_PRICE,
+    VIB_ON_RESOLVE_MAGIC_EFFECT,
+    /* actions@1.4 */
+    VIB_AFTER_ACTIVATE,
+    VIB_ON_MESSAGE,
+    VIB_ACTION_HOOK_COUNT
 };
 enum VibEffectOutcome { VIB_EFFECT_PENDING, VIB_EFFECT_APPLIED, VIB_EFFECT_CANCELED,
     VIB_EFFECT_REFLECTED, VIB_EFFECT_ABSORBED, VIB_EFFECT_RESISTED, VIB_EFFECT_REJECTED };
@@ -76,6 +100,12 @@ typedef struct VibAction {
     uint32_t instance_id; /* Opaque session token for this extra-data stack. Zero for an undifferentiated item. */
     const VibMagicEffectContext* magic; /* actions@1.2, only for individual magic effects */
     const VibMagicQuery* magic_query; /* Only on OnResolveMagicEffect. */
+    /* actions@1.4. Borrowed for the callback. AfterActivate supplies the base
+       record signature. OnMessage may identify a setting and its text argument. */
+    const char* record_type;
+    const char* setting;
+    const char* argument;
+    uint32_t is_notice;
 } VibAction;
 typedef struct VibActionResult {
     double amount, health; /* health is the requested surviving health on a death veto */
@@ -86,6 +116,9 @@ typedef struct VibActionResult {
     uint32_t edit_count;
     const VibEffectEdit* edits; /* Subscriber-owned until the next callback. Copied by the host. */
     int64_t effect_value; /* OnResolveMagicEffect only. */
+    /* OnMessage only. Replace with a NUL-terminated string of at most 2048
+       bytes, valid until the next callback. The host copies accepted edits. */
+    const char* text;
 } VibActionResult;
 /* Each subscriber sees the accepted result of its predecessor. Returning zero
    discards the edit and retires the subscription, except for OnResolveMagicEffect.

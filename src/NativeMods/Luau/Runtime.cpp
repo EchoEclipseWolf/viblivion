@@ -64,6 +64,7 @@ struct Instance {
     double commandSequence = 0, currentCommand = 0;
     const VibHost* host;
     const VibActionsService* actions = nullptr;
+    std::string messageEdit;
     int actionRefs[VIB_ACTION_HOOK_COUNT]{};
     bool magicNames[3]{}, magicActions = false;
     const VibMagicQuery* currentQuery = nullptr;
@@ -84,6 +85,7 @@ struct Instance {
     std::map<std::string, int> effectRefs;
     const VibShortcutService* shortcuts = nullptr;
     const VibWorldService* world;
+    const VibWorldService11* world11;
     const VibGameplayService* gameplay;
     const VibRecordsService* records;
     const VibSettingsService* settings;
@@ -325,6 +327,27 @@ int nearby(lua_State* L)
     return 1;
 }
 
+int activateReference(lua_State* L)
+{
+    const auto id = integer(L, 1);
+    const auto base = lua_isnoneornil(L, 2) ? 0u : integer(L, 2);
+    lua_pushboolean(L, instance(L).world11->activate(id, base));
+    return 1;
+}
+
+int notify(lua_State* L)
+{
+    const char* text = textArg(L, 1, 2048);
+    lua_pushboolean(L, instance(L).world11->notify(text, float(luaL_optnumber(L, 2, 0))));
+    return 1;
+}
+
+int playShader(lua_State* L)
+{
+    lua_pushboolean(L, instance(L).world11->play_shader(integer(L, 1), integer(L, 2), float(luaL_checknumber(L, 3))));
+    return 1;
+}
+
 int addScale(lua_State* L)
 {
     const std::string channel = textArg(L, 1, 40);
@@ -483,12 +506,39 @@ void pushModule(lua_State* L, const std::string& key)
 bool run(Instance&, lua_CFunction, void*, std::chrono::milliseconds);
 #include "Effects.inl"
 #include "Display.inl"
-const char* const actionNames[] = {"BeforeCast", "OnCast", "AfterCast", "BeforeDamage", "OnDamage", "AfterDamage",
-    "BeforeDeath", "OnDeath", "AfterDeath", "BeforeConsume", "OnConsume", "AfterConsume",
-    "BeforePickup", "OnPickup", "AfterPickup", "OnSpellCostCalculation",
-    "OnCarryCapacityCalculation", "OnSkillUseGain", "OnFatigueRecovery",
-    "BeforeEffect", "OnEffect", "AfterEffect", "BeforeEquip", "OnEquip", "AfterEquip",
-    "BeforeUnequip", "OnUnequip", "AfterUnequip", "OnBarterPriceCalculation", "OnResolveMagicEffect", nullptr};
+const char* const actionNames[] = {"BeforeCast",
+                                   "OnCast",
+                                   "AfterCast",
+                                   "BeforeDamage",
+                                   "OnDamage",
+                                   "AfterDamage",
+                                   "BeforeDeath",
+                                   "OnDeath",
+                                   "AfterDeath",
+                                   "BeforeConsume",
+                                   "OnConsume",
+                                   "AfterConsume",
+                                   "BeforePickup",
+                                   "OnPickup",
+                                   "AfterPickup",
+                                   "OnSpellCostCalculation",
+                                   "OnCarryCapacityCalculation",
+                                   "OnSkillUseGain",
+                                   "OnFatigueRecovery",
+                                   "BeforeEffect",
+                                   "OnEffect",
+                                   "AfterEffect",
+                                   "BeforeEquip",
+                                   "OnEquip",
+                                   "AfterEquip",
+                                   "BeforeUnequip",
+                                   "OnUnequip",
+                                   "AfterUnequip",
+                                   "OnBarterPriceCalculation",
+                                   "OnResolveMagicEffect",
+                                   "AfterActivate",
+                                   "OnMessage",
+                                   nullptr};
 static_assert(sizeof(actionNames) / sizeof(*actionNames) == VIB_ACTION_HOOK_COUNT + 1);
 template<class Call>
 bool runWithBudget(Instance& s, std::chrono::milliseconds budget, Call call);
@@ -513,6 +563,18 @@ int callActionHandler(lua_State* L)
             result.effect_value = static_cast<int64_t>(n);
         }
         return 0;
+    }
+    if (e.hook == VIB_ON_MESSAGE)
+    {
+        lua_getfield(L, -1, "text");
+        if (!lua_isnil(L, -1))
+        {
+            luaL_checktype(L, -1, LUA_TSTRING);
+            auto& text = instance(L).messageEdit;
+            text = textArg(L, -1, 2048);
+            result.text = text.c_str();
+        }
+        lua_pop(L, 1);
     }
     for (auto field : {"amount", "health"}) {
         lua_getfield(L, -1, field);
@@ -557,12 +619,32 @@ int invokeAction(lua_State* L)
     uintField(L, "sourceId", e.source_id);
     uintField(L, "itemId", e.item_id);
     uintField(L, "spellId", e.spell_id);
-    if (e.hook == VIB_ON_RESOLVE_MAGIC_EFFECT) {
+    if (e.hook == VIB_ON_MESSAGE)
+    {
+        textField(L, "text", result.text);
+        textField(L, "setting", e.setting);
+        textField(L, "argument", e.argument);
+        numberField(L, "duration", result.duration);
+        lua_pushboolean(L, e.is_notice);
+        lua_setfield(L, -2, "isNotice");
+        lua_pushboolean(L, result.cancel);
+        lua_setfield(L, -2, "cancel");
+    }
+    else if (e.hook == VIB_AFTER_ACTIVATE)
+    {
+        textField(L, "recordType", e.record_type);
+        lua_pushboolean(L, e.self_is_player);
+        lua_setfield(L, -2, "selfIsPlayer");
+    }
+    else if (e.hook == VIB_ON_RESOLVE_MAGIC_EFFECT)
+    {
         uintField(L, "effectId", e.effect_id);
         uintField(L, "spellType", e.spell_type);
         lua_pushboolean(L, e.self_is_player); lua_setfield(L, -2, "selfIsPlayer");
         pushMagicQuery(L, *e.magic_query, result.effect_value);
-    } else {
+    }
+    else
+    {
         uintField(L, "skill", e.skill);
         uintField(L, "spellType", e.spell_type);
         static const char* const origins[] = {"unknown", "game", "magic", "script", "ground", "transfer", "buy", "sell", "takeAll"};
@@ -756,6 +838,15 @@ int initialize(lua_State* L)
         lua_newtable(L);
         lua_pushcfunction(L, nearby, "nearby");
         lua_setfield(L, -2, "nearby");
+        if (s.world11)
+        {
+            lua_pushcfunction(L, activateReference, "activate");
+            lua_setfield(L, -2, "activate");
+            lua_pushcfunction(L, notify, "notify");
+            lua_setfield(L, -2, "notify");
+            lua_pushcfunction(L, playShader, "playShader");
+            lua_setfield(L, -2, "playShader");
+        }
         lua_setreadonly(L, -1, true);
         lua_setfield(L, LUA_REGISTRYINDEX, VIB_WORLD_SERVICE_ID);
     }
@@ -1000,6 +1091,8 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
             VIB_SHORTCUTS_SERVICE_ID, 1, 0, sizeof(VibShortcutService)));
         s->world = static_cast<const VibWorldService*>(host->import_service(host->context,
             VIB_WORLD_SERVICE_ID, 1, 0, sizeof(VibWorldService)));
+        s->world11 = static_cast<const VibWorldService11*>(
+            host->import_service(host->context, VIB_WORLD_SERVICE_ID, 1, 1, sizeof(VibWorldService11)));
         readSources(*s, fs::u8path(resources));
         s->vm = lua_newstate(allocate, s.get());
         if (!s->vm) throw std::runtime_error("could not allocate Luau VM");

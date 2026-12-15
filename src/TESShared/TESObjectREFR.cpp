@@ -1,5 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESObjectREFR.cpp).
 #include "BSHavok/bhkBinaryAction.h"
+#include "NativeMods/Actions.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionObject.h"
@@ -7783,10 +7784,28 @@ bool TESObjectREFR::Activate(TESObjectREFR* apActionRef, bool abIdFlag, TESBound
     case TREE_ID:
         return false;
     }
+    // Snapshot the IDs before activation can remove the reference. A script
+    // delegating to the default action reaches this point only on the inner call.
+    const bool observe = NativeMods::HasActions(VIB_AFTER_ACTIVATE, VIB_AFTER_ACTIVATE);
+    VibAction activation{};
+    if (observe)
+    {
+        activation.hook = VIB_AFTER_ACTIVATE;
+        activation.self_id = apActionRef ? apActionRef->GetFormID() : 0;
+        activation.self_is_player = apActionRef && apActionRef == pPlayer;
+        activation.target_id = GetFormID();
+        activation.item_id = data.pObjectReference->GetFormID();
+        activation.record_type = data.pObjectReference->GetFormTypeString();
+    }
     if (data.pObjectReference->Activate(this, apActionRef, abIdFlag, apObjecttoGet, aiCount))
     {
         pPlayer->CheckForQuestTargetUpdate(apActionRef);
         g_bActivateResult = true;
+        if (observe)
+        {
+            VibActionResult result{};
+            NativeMods::RunAction(activation, result);
+        }
         return true;
     }
     return false;

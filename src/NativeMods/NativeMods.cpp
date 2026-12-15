@@ -253,6 +253,7 @@ std::atomic<unsigned> actionMask{0};
 std::atomic<bool> hasListeners{false};
 std::thread::id mainThread;
 thread_local bool inEvent = false;
+thread_local unsigned activeActions = 0;
 Log writeLog;
 LookupForm lookupForm;
 ReadActor readGameActor;
@@ -842,6 +843,10 @@ int VIB_MOD_CALL nearby(const VibNearbyQuery* query, VibActorView* out)
 
 #include "WorldDraw.inl"
 #include "Effects.inl"
+
+// Cleanup also has frame access to read the world. Only an actual frame
+// callback may start new game actions, and never from a nested action hook.
+bool canActInWorld() { return inFrame && drawingPackage && !activeActions; }
 
 int VIB_MOD_CALL setPathEdge(uint32_t cell, uint32_t point, uint32_t other, uint32_t target, int enabled)
 {
@@ -1722,17 +1727,26 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     scanWorldObjects = worldScan;
     isGameEnemy = enemy;
     if (worldScan) {
-        static const VibWorldService world{nearby, actorGeneration};
-        const ServiceKey key{VIB_WORLD_SERVICE_ID, 1};
-        engine.exports.emplace(key, 0);
-        engine.services.emplace(key, Service{0, &world, sizeof(world)});
+        static const VibWorldService11 world{
+            {nearby, actorGeneration},
+            [](uint32_t id, uint32_t base) { return int(canActInWorld() && id && display->activate(id, base)); },
+            [](const char* text, float seconds) {
+                return int(canActInWorld() && text && *text && std::strlen(text) <= 2048 && std::isfinite(seconds) &&
+                           seconds >= 0 && display->notify(text, seconds));
+            },
+            [](uint32_t id, uint32_t shader, float seconds) {
+                return int(canActInWorld() && id && shader && std::isfinite(seconds) && seconds > 0 &&
+                           display->playShader(id, shader, seconds));
+            }};
+        if (display && display->activate && display->notify && display->playShader)
+            provide(VIB_WORLD_SERVICE_ID, world, 1);
+        else
+            provide(VIB_WORLD_SERVICE_ID, world.base);
     }
     static const VibSettingsService12 settings{{{addSetting, readSetting}, toggleSetting}, bindSetting};
     provide(VIB_SETTINGS_SERVICE_ID, settings, 2);
     static const VibActionsService actions{subscribeAction};
-    const ServiceKey actionsKey{VIB_ACTIONS_SERVICE_ID, 1};
-    engine.exports.emplace(actionsKey, 3);
-    engine.services.emplace(actionsKey, Service{3, &actions, sizeof(actions)});
+    provide(VIB_ACTIONS_SERVICE_ID, actions, 4);
     static const VibGameplayService gameplay{addScale};
     const ServiceKey gameplayKey{VIB_GAMEPLAY_SERVICE_ID, 1};
     engine.exports.emplace(gameplayKey, 0);
@@ -2157,21 +2171,23 @@ static bool validEffectEdits(const VibMagicEffectContext* context, const VibActi
     return true;
 }
 
-bool RunAction(const VibAction& event, VibActionResult& result, std::vector<VibEffectEdit>* changes)
+bool RunAction(const VibAction& event, VibActionResult& result, std::vector<VibEffectEdit>* changes,
+               std::string* replacement)
 {
     if (event.hook >= VIB_ACTION_HOOK_COUNT || !HasActions(event.hook, event.hook)) return true;
-    static thread_local unsigned active = 0;
     const unsigned bit = 1u << event.hook;
-    if (active & bit) return false;
+    if (activeActions & bit)
+        return false;
     bool success = true;
-    active |= bit;
+    activeActions |= bit;
     const bool outer = inEvent;
     inEvent = true;
     const bool calculation = (event.hook >= VIB_ON_SPELL_COST_CALCULATION && event.hook <= VIB_ON_FATIGUE_RECOVERY) ||
         event.hook == VIB_ON_BARTER_PRICE;
     const bool effect = event.hook == VIB_BEFORE_EFFECT || event.hook == VIB_ON_EFFECT;
     const bool observation = (event.hook < VIB_ON_SPELL_COST_CALCULATION && event.hook % 3 == 2) ||
-        event.hook == VIB_AFTER_EFFECT || event.hook == VIB_AFTER_EQUIP || event.hook == VIB_AFTER_UNEQUIP;
+                             event.hook == VIB_AFTER_EFFECT || event.hook == VIB_AFTER_EQUIP ||
+                             event.hook == VIB_AFTER_UNEQUIP || event.hook == VIB_AFTER_ACTIVATE;
     for (auto* p : actionListeners[event.hook]) {
         auto it = p->actions.find(event.hook);
         if (p->state != State::Active || it == p->actions.end()) continue;
@@ -2180,10 +2196,14 @@ bool RunAction(const VibAction& event, VibActionResult& result, std::vector<VibE
         bool accepted = false;
         try { accepted = it->second.call(it->second.user, &event, &edit) != 0; }
         catch (...) { /* Discard partial edits from an unwinding native callback. */ }
-        if (!accepted || (event.magic_query && !validMagicValue(event.magic_query->property, edit.effect_value)) ||
-            (changes && !validEffectEdits(event.magic, edit)) || (effect && !(edit.duration >= 0 && edit.duration <= 2147483647.0)) ||
-            !std::isfinite(edit.amount) || !std::isfinite(edit.health) ||
-            edit.amount < 0 || edit.amount > 2147483647.0 || edit.health < 0 || edit.health > 2147483647.0) {
+        const bool changedText = event.hook == VIB_ON_MESSAGE && edit.text != result.text;
+        if (!accepted || (changedText && (!replacement || !edit.text || std::strlen(edit.text) > 2048)) ||
+            (event.magic_query && !validMagicValue(event.magic_query->property, edit.effect_value)) ||
+            (changes && !validEffectEdits(event.magic, edit)) ||
+            (effect && !(edit.duration >= 0 && edit.duration <= 2147483647.0)) || !std::isfinite(edit.amount) ||
+            !std::isfinite(edit.health) || edit.amount < 0 || edit.amount > 2147483647.0 || edit.health < 0 ||
+            edit.health > 2147483647.0)
+        {
             success = false;
             if (event.magic_query) {
                 report(p->id, "skipped a failed magic query");
@@ -2198,6 +2218,11 @@ bool RunAction(const VibAction& event, VibActionResult& result, std::vector<VibE
             continue;
         }
         if (observation) continue;
+        if (changedText)
+        {
+            *replacement = edit.text;
+            result.text = replacement->c_str();
+        }
         if (changes) {
             if (edit.handled) result.handled = 1;
             if (edit.edit_count)
@@ -2213,7 +2238,7 @@ bool RunAction(const VibAction& event, VibActionResult& result, std::vector<VibE
         if (!calculation && edit.cancel) result.cancel = 1;
     }
     inEvent = outer;
-    active &= ~bit;
+    activeActions &= ~bit;
     return success;
 }
 

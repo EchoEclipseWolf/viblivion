@@ -114,6 +114,12 @@ On may return `edits`, an array of up to one entry per active effect. Each entry
 
 A stack ID is an opaque session identifier. Capture its health, remaining charge, poison form ID, count, worn side and forced flag from the event. Zero denotes no instance ID. Read the final context in After callbacks. [Action ABI](include/viblivion_actions.h)
 
+### Activations and messages in actions@1.4
+
+`VIB_AFTER_ACTIVATE` observes the default action after the base form returns success. The activator is `self_id`, the placed reference is `target_id`, and its base is `item_id` with signature `record_type`. A scripted delegation to the default action reports once.
+
+`VIB_ON_MESSAGE` filters HUD text from `Interface::ShowText` and `Interface::ShowNotify` after OBSE suppression. Check `is_notice` for notices versus subtitles. A tagged call can include a setting key, source reference ID, item ID and string argument. Untagged calls supply null strings and zero IDs. The current text, requested duration and cancellation flag are in the result. Set `text` to a replacement of up to 2,048 bytes that remains valid until the next callback, or set `cancel` to suppress the message. The host copies each accepted replacement before dispatching the next callback.
+
 ### Loaded records and reversible edits
 
 Declare `requires_service = viblivion.records@1.0`. On the game thread, `list` enumerates sorted runtime form IDs by four-character type and `read` returns the effective values of supported fields. Use `set` or `clear` with a runtime form ID and a field. Weight accepts fractional units, gold value and spell base cost accept whole numbers, and weapon damage accepts a 16-bit unsigned integer. The returned field mask identifies which values the form supports. Resolve plugin-local IDs with the loaded plugin name before storing an edit. [Record ABI](include/viblivion_records.h)
@@ -251,6 +257,8 @@ A successful read copies the actor's base ID, parent cell ID (zero when absent),
 Reads are available only during a main-thread native event callback. A missing or deleted reference, a base record ID, or a call from a worker thread or initializer returns zero and clears a supplied output. The table stays valid for the session. [Actor service header](include/viblivion_actors.h) and [journal implementation](examples/journal/journal.cpp)
 
 ## Querying active actors and nearby references
+
+With `viblivion.world@1.1`, import [VibWorldService11](include/viblivion_world.h) for three additional operations during frame callbacks. `activate` invokes ordinary player activation, optionally checking the expected base form. `play_shader` applies a timed effect shader to a loaded model. `notify` posts a filtered HUD notice. They return zero during action dispatch. The [Area Harvest test](../../toolchain/tests/native-mods/area_harvest.cpp) exercises activation, message ordering and visual effects with the real Luau package.
 
 Declare `requires_service=viblivion.actors@1.1` for process queries, and `requires_service=viblivion.world@1.0` for distance queries. Both work in main-thread gameplay callbacks. Set the optional `VibCallbacks::on_frame` function during initialization to run once per world-ready game frame. Check the supplied callback table size before writing an optional field when supporting older hosts.
 

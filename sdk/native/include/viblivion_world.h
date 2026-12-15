@@ -15,4 +15,15 @@ typedef struct VibWorldService {
     int (VIB_MOD_CALL *nearby)(const VibNearbyQuery*, VibActorView*);
     uint64_t (VIB_MOD_CALL *current_generation)(void);
 } VibWorldService;
+/* world@1.1. Mutations run only during a frame callback, outside action hooks. */
+typedef struct VibWorldService11
+{
+    VibWorldService base;
+    /* Activate a live reference as the player. A nonzero expected_base_id must match. */
+    int(VIB_MOD_CALL* activate)(uint32_t reference_id, uint32_t expected_base_id);
+    /* Post a HUD notice through the ordinary message filters. */
+    int(VIB_MOD_CALL* notify)(const char* text, float seconds);
+    /* Start a timed EFSH visual on a loaded reference. */
+    int(VIB_MOD_CALL* play_shader)(uint32_t reference_id, uint32_t shader_id, float seconds);
+} VibWorldService11;
 #endif

@@ -177,8 +177,10 @@ bool TESFlora::Activate(TESObjectREFR* apItemActivated, TESObjectREFR* apActionR
         if (pactor == pPlayer)
         {
             BSStringT<char> tempstring;
-            tempstring.SPrintF(TESFlora::sFloraSuccessMessage.uValue.str, pingr->GetFullName());
-            Interface::ShowText(tempstring.m_data, 0, 1, 5.0f);
+            const char* name = pingr->GetFullName();
+            tempstring.SPrintF(TESFlora::sFloraSuccessMessage.uValue.str, name);
+            Interface::ShowText(tempstring.m_data, 0, 1, 5.0f,
+                                {sFloraSuccessMessage.Key(), apItemActivated->GetFormID(), pingr->GetFormID(), name});
             if (appMain->GetAudioManager())
             {
                 TESGameSoundHandle* sound = appMain->GetAudioManager()->GetSoundHandleByEditorName("ITMPickupOrganic", 0x121, true);
@@ -192,7 +194,8 @@ bool TESFlora::Activate(TESObjectREFR* apItemActivated, TESObjectREFR* apActionR
     }
     else if (pactor == pPlayer)
     {
-        Interface::ShowText(TESFlora::sFloraFailureMessage.uValue.str, 0, 1, 5.0f);
+        Interface::ShowText(TESFlora::sFloraFailureMessage.uValue.str, 0, 1, 5.0f,
+                            {sFloraFailureMessage.Key(), apItemActivated->GetFormID()});
         InterfaceManager::PlayMenuSound(MENU_SOUND_NOTHING_HARVESTED);
     }
     apItemActivated->SetEmpty(true);

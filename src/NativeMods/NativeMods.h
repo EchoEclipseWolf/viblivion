@@ -28,6 +28,9 @@ struct DisplayHooks {
     decltype(VibActorDetailsService11::skills) skills = nullptr;
     const VibGeographyService* geography = nullptr;
     decltype(VibGeographyService11::actor_pose) actorPose = nullptr;
+    bool (*activate)(uint32_t reference, uint32_t expectedBase) = nullptr;
+    bool (*notify)(const char* text, float seconds) = nullptr;
+    bool (*playShader)(uint32_t reference, uint32_t shader, float seconds) = nullptr;
 };
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);

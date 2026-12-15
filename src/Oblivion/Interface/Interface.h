@@ -468,7 +468,13 @@ public:
     static void UpdateWeaponStatus();
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0057ACC0 XB1.2.1 0x822D6478 PC1.2 0x0057ABC0 PC1.1 0x0056DF90 PC1.0 0x0056E190 XB1.0 ?.
-    static bool ShowText(const char* message, TESGameSoundHandle* icon, SInt32 sound, float duration);
+    struct MessageSource {
+        const char* setting;
+        UInt32 referenceId, itemId;
+        const char* argument;
+    };
+    static bool ShowText(const char* message, TESGameSoundHandle* icon, SInt32 sound, float duration,
+                         MessageSource source = {});
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0057ADD0 XB1.2.1 0x822D65F8 PC1.2 0x0057ACD0 PC1.1 0x0056E0A0 PC1.0 0x0056E2A0 XB1.0 ?.
     static bool ShowNotify(const char* apString, float afShowSeconds, const char* apIconFilename, const char* apSoundName);

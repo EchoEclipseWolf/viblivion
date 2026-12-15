@@ -50,10 +50,13 @@ int checkModPage(bool restored);
 
 int editableSystems();
 int weatherEffects();
+int areaHarvest();
 const NativeMods::RecordHooks& fixtureRecordHooks();
 
 int main(int argc, char** argv)
 {
+    if (argc == 2 && !std::strcmp(argv[1], "area-harvest"))
+        return areaHarvest();
     if (argc == 2 && !std::strcmp(argv[1], "weather-effects")) return weatherEffects();
     if (argc == 2 && std::strcmp(argv[1], "diagnostic-tools") == 0) return runDiagnostics();
     if (argc == 2 && std::strcmp(argv[1], "live-catalog") == 0) return liveCatalog();
