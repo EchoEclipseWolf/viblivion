@@ -172,6 +172,9 @@
 #include "TESShared/BSString.h"
 #include "TESShared/BSTempNodeManager.h"
 #include "TESShared/BSTexturePalette.h"
+#ifdef VIBLIVION
+#include "RenderThread.h"
+#endif
 #include "TESShared/ExteriorCellLoader.h"
 #include "TESShared/ExtraDataList.h"
 #include "TESShared/FaceGen/BSFaceGenAnimationData.h"
@@ -796,6 +799,10 @@ void TallGrassShaderProperty::RemoveFromCell(SInt32 aiCellX, SInt32 aiCellY)
                 TallGrassGroup* pGroup = pgrass->pLowGrassGroupList.GetNext(pos);
                 if (pGroup && aiCellX == pGroup->iCellCoord[0] && aiCellY == pGroup->iCellCoord[1])
                 {
+#ifdef VIBLIVION
+                    // the render thread reads these groups; here, as short grass distances call this every update
+                    RenderThreadTouch(RT_TOUCH_GRASS_WATER);
+#endif
                     SInt32* plChunks = (SInt32*)pGroup->plTerrainChunkSeed;   // a UInt32 array (TallGrassGroup)
                     SInt32 iCount = pGroup->iInstanceCount;
                     for (SInt32 i = 0; i < iCount; i++)

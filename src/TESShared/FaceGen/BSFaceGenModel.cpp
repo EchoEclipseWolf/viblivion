@@ -235,6 +235,9 @@
 #include <vector>
 #include <windows.h>
 #include <xmmintrin.h>
+#ifdef VIBLIVION
+#include "RenderThread.h"
+#endif
 
 bool fffReadTriFile(const std::string& arPath, FffTriFileDataS* apMesh);
 
@@ -1157,6 +1160,9 @@ bool BSFaceGenModel::ApplyCoordinateToExistingMesh(const FaceGenData* apCoord, N
     NiGeometryData* pData = apMesh->GetModelData();
     if (pData->GetVertices())
         pData->MarkAsChanged(NiGeometryData::VERTEX_MASK);
+#ifdef VIBLIVION
+    FaceGenHoldChanged(pData);
+#endif
     apMesh->GetModelData()->UnlockPackedVertexData();
     return true;
 }

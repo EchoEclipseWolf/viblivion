@@ -8,7 +8,7 @@ enum RenderThreadTouchKind
 {
     RT_TOUCH_LIGHTS,       // light lists and the geometry they light
     RT_TOUCH_LOADS,        // finished loads attaching to the scene
-    RT_TOUCH_GRASS_WATER,  // grass groups, wading water
+    RT_TOUCH_GRASS_WATER,  // grass and distant LOD groups, wading water
     RT_TOUCH_GENERAL,      // anything else: menus, occlusion volumes, the renderer
     RT_TOUCH_KINDS
 };
@@ -24,6 +24,11 @@ extern bool g_bRtSceneCull;  // this draw is the render thread's scene cull
 // Main, at each sync with the render thread idle: what main held while it drew.
 void ApplyVolumeUpdates();   // BSShaderAccumulator.cpp: occlusion volume bounds
 void HUDApplyIconPending();  // HUDMainMenu.cpp: effect icon times
+void FaceGenApplyChanged();  // BSFaceGenManager.cpp: faces morphed meanwhile, marked changed again
+
+class NiGeometryData;
+// Main, after a FaceGen vertex write: a draw clears changed flags, so one made during it is marked again at the sync.
+void FaceGenHoldChanged(NiGeometryData* apData);
 
 #endif
 #endif

@@ -985,6 +985,9 @@ void Tile::ConnectTraitsToTree(TileTemplate* apTemplate)
 // FUNCTION PC1.2.1 0x0058DA70 XB1.2.1 0x822E7C30 PC1.2 0x0058D9D0 PC1.1 0x005804A0 PC1.0 0x00580650 XB1.0 ?.
 void Tile::Release()
 {
+#ifdef VIBLIVION
+    RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread updates the menu tree this frees (breath menu)
+#endif
     SetMenuDeleting();
     InterfaceManager* pim = InterfaceManager::Instance(false, true);
     if (pim->pOverTileTarget == this)
@@ -1048,6 +1051,10 @@ void Tile::Value::Set(float afValue)
     bIsNumber = true;
     if (fValue != afValue || iIndex == 0xFDE)
     {
+#ifdef VIBLIVION
+        if (xString.String() || pActions->pNextAction)
+            RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's tile update reads what this frees
+#endif
         xString.Set("", 0);
         fValue = afValue;
         ClearActions();

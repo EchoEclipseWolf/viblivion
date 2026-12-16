@@ -1029,6 +1029,13 @@ void NiDX9Renderer::CalculateBoneMatrices(const NiSkinInstance* skin,
 {
     if (skin->GetFrameID() == m_pkVBManager->GetFrameID())
         return;
+#ifdef VIBLIVION
+    // Render thread: RenderNormals ends a frame after the release; keep the cull's matrices, not main's live skeleton.
+    if (WorldSnap::bOn && WorldSnap::bFrozen && skin->GetFrameID() == WorldSnap::uiSceneFrame && bPalettizedBones
+        && boneMatrixRegisters == 3 && skin->GetBoneMatrixRegisters() == 3
+        && NiRenderer::PosAdjust == WorldSnap::kSceneOrigin)
+        return;
+#endif
 
     ((NiSkinInstance*)skin)->SetFrameID(m_pkVBManager->GetFrameID());
 

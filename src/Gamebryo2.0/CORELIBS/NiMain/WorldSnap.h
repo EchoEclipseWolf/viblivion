@@ -20,6 +20,9 @@ namespace WorldSnap
     };
     extern bool bOn;
     extern bool bFrozen;
+    // At the release: the frame stamp the cull's skinning matrices carry, and the camera origin they used.
+    extern UInt32 uiSceneFrame;
+    extern NiPoint3 kSceneOrigin;
     extern UInt32 uiGen;
     extern UInt32 uiFill;
     extern bool bWarnedFull;

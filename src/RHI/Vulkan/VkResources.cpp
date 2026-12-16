@@ -2182,6 +2182,7 @@ uint32_t VulkanDevice::PsInMaskOf(VkShaderModule hPS)
 VkShaderModule VulkanDevice::TrimmedOf(VkShaderModule hNoClip, uint32_t uiPsMask)
 {
     std::string kSrc;
+    uint32_t uiSerial = 0;
     {
         std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
         auto it = m_kTrimOf.find(std::make_pair(hNoClip, uiPsMask));
@@ -2191,6 +2192,7 @@ VkShaderModule VulkanDevice::TrimmedOf(VkShaderModule hNoClip, uint32_t uiPsMask
         if (s == m_kNoClipSrc.end())
             return hNoClip;
         kSrc = s->second;
+        uiSerial = m_kNoClipSerial[hNoClip];
     }
     uint32_t uiDrop = 0;
     for (uint32_t uiLoc = 0; uiLoc < 11; uiLoc++)
@@ -2201,6 +2203,7 @@ VkShaderModule VulkanDevice::TrimmedOf(VkShaderModule hNoClip, uint32_t uiPsMask
             uiDrop |= 1u << uiLoc;
     }
     VkShaderModule hNew = hNoClip;
+    bool bCreated = false;  // not hNew != hNoClip: a recycled handle can equal it
     std::vector<uint32_t> kSpirv;
     std::string kLog;
     if (uiDrop && StripOutputs(kSrc, uiDrop) && m_kCompiler.Compile(kSrc, false, "vs_trim", kSpirv, kLog))
@@ -2208,21 +2211,49 @@ VkShaderModule VulkanDevice::TrimmedOf(VkShaderModule hNoClip, uint32_t uiPsMask
         VkShaderModuleCreateInfo kInfo = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         kInfo.codeSize = kSpirv.size() * 4;
         kInfo.pCode = kSpirv.data();
-        if (vkCreateShaderModule(m_hDevice, &kInfo, 0, &hNew) != VK_SUCCESS)
+        bCreated = vkCreateShaderModule(m_hDevice, &kInfo, 0, &hNew) == VK_SUCCESS;
+        if (!bCreated)
             hNew = hNoClip;
     }
     std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
-    if (!m_kNoClipSrc.count(hNoClip))
+    auto s = m_kNoClipSerial.find(hNoClip);
+    if (s == m_kNoClipSerial.end() || s->second != uiSerial)
     {
-        // the no-clip module died meanwhile
-        if (hNew != hNoClip)
+        // the no-clip module died meanwhile (its handle may already be another's)
+        if (bCreated)
             vkDestroyShaderModule(m_hDevice, hNew, 0);
         return hNoClip;
     }
     auto r = m_kTrimOf.emplace(std::make_pair(hNoClip, uiPsMask), hNew);
-    if (!r.second && hNew != hNoClip)
+    if (!r.second && bCreated)
         vkDestroyShaderModule(m_hDevice, hNew, 0);
     return r.first->second;
+}
+
+VkShaderModule VulkanDevice::TrimmedOrQueue(VkShaderModule hNoClip, uint32_t uiPsMask)
+{
+    auto kKey = std::make_pair(hNoClip, uiPsMask);
+    {
+        std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
+        auto it = m_kTrimOf.find(kKey);
+        if (it != m_kTrimOf.end())
+            return it->second;
+        if (!m_kNoClipSrc.count(hNoClip) || !m_kTrimPending.insert(kKey).second)
+            return hNoClip;
+    }
+    {
+        std::lock_guard<std::mutex> kLock(m_kShaderJobMutex);
+        if (m_bGPL && !m_bShaderJobsStop && !m_kShaderThreads.empty())
+        {
+            m_kTrimJobs.push_back(kKey);
+            m_kShaderJobCv.notify_one();
+            return hNoClip;
+        }
+    }
+    VkShaderModule h = TrimmedOf(hNoClip, uiPsMask);  // no workers
+    std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
+    m_kTrimPending.erase(kKey);
+    return h;
 }
 
 void VulkanDevice::DropTrimmed(VkShaderModule hNoClip)
@@ -2231,6 +2262,7 @@ void VulkanDevice::DropTrimmed(VkShaderModule hNoClip)
     {
         std::lock_guard<std::mutex> kLock(m_kModuleMapMutex);
         m_kNoClipSrc.erase(hNoClip);
+        m_kNoClipSerial.erase(hNoClip);
         auto it = m_kTrimOf.lower_bound(std::make_pair(hNoClip, 0u));
         while (it != m_kTrimOf.end() && it->first.first == hNoClip)
         {
@@ -2309,6 +2341,7 @@ bool VulkanDevice::CompileModule(const std::string& glsl, bool bPixel, const cha
         {
             m_kNoClipOf[kOut.module] = kOut.moduleNoClip;
             m_kNoClipSrc[kOut.moduleNoClip] = kNoClip;
+            m_kNoClipSerial[kOut.moduleNoClip] = ++m_uiNoClipSerial;
         }
     }
     if (bPixel)
@@ -2401,9 +2434,24 @@ void VulkanDevice::StartShaderWorkers()
             std::unique_lock<std::mutex> kLock(m_kShaderJobMutex);
             for (;;)
             {
-                m_kShaderJobCv.wait(kLock, [this] { return m_bShaderJobsStop || !m_kShaderJobs.empty(); });
+                m_kShaderJobCv.wait(
+                    kLock, [this] { return m_bShaderJobsStop || !m_kShaderJobs.empty() || !m_kTrimJobs.empty(); });
                 if (m_bShaderJobsStop)
                     return;
+                if (m_kShaderJobs.empty())  // shaders first: draws wait for them, not for trimmed variants
+                {
+                    auto kKey = m_kTrimJobs.front();
+                    m_kTrimJobs.pop_front();
+                    kLock.unlock();
+                    TrimmedOf(kKey.first, kKey.second);  // a no-clip module gone meanwhile has no source: nothing built
+                    {
+                        std::lock_guard<std::mutex> kMapLock(m_kModuleMapMutex);
+                        m_kTrimPending.erase(kKey);
+                    }
+                    m_aTrimGen++;  // the draw-thread caches pick it up
+                    kLock.lock();
+                    continue;
+                }
                 ShaderModule* m = m_kShaderJobs.front();
                 m_kShaderJobs.pop_front();
                 m->state.store(ShaderModule::kBuilding, std::memory_order_release);
@@ -2421,6 +2469,7 @@ void VulkanDevice::StopShaderWorkers()
     {
         std::lock_guard<std::mutex> kLock(m_kShaderJobMutex);
         m_bShaderJobsStop = true;
+        m_kTrimJobs.clear();
         while (!m_kShaderJobs.empty())
         {
             ShaderModule* m = m_kShaderJobs.front();

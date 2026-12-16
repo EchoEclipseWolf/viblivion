@@ -5719,7 +5719,9 @@ float MiddleHighProcess::CalculateLightValue(Actor* apActor, bool abIgnoreTorch)
         // The player's value comes from the scene's lights below; its list only decides the refresh. That list and
         // its iterator are the first person model's, which the render thread may be lighting: main leaves both alone.
         bool bRtSkip = actor == pPlayer && RenderThreadBusyOnMain();
-        ShadowSceneLight* light = bRtSkip ? 0 : property->GetFirstLight();
+        // Others use a local iterator: the render thread uses the property's own (an NPC's can be its hair).
+        NiTListItem<ShadowSceneLight*>* pLightPos = bRtSkip ? NULL : property->kLights.GetHeadPos();
+        ShadowSceneLight* light = pLightPos ? property->kLights.GetNext(pLightPos) : 0;
 #else
         ShadowSceneLight* light = property->GetFirstLight();
 #endif
@@ -5764,7 +5766,11 @@ float MiddleHighProcess::CalculateLightValue(Actor* apActor, bool abIgnoreTorch)
                 while (light)
                 {
                     total = light->GetLuminanceAtPoint(point, ownLight) + total;
+#ifdef VIBLIVION
+                    light = pLightPos ? property->kLights.GetNext(pLightPos) : 0;
+#else
                     light = ((BSShaderLightingProperty*)(NiProperty*)pLightingProperty)->GetNextLight();
+#endif
                     count++;
                 }
             }

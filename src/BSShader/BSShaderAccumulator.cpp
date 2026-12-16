@@ -26,6 +26,9 @@
 #include "BSShader/ParticleShaderProperty.h"
 #include "BSShader/BSShaderManager.h"
 #include "BSShader/BSShaderProperty.h"
+#ifdef VIBLIVION
+#include "BSShader/GeometryDecalShaderProperty.h"
+#endif
 #include "BSShader/DebugShader.h"
 #include "BSShader/Lighting30Shader.h"
 #include "BSShader/MapShader.h"
@@ -743,6 +746,7 @@ void BSShaderAccumulator::ClearAllBoundVolumes()
 {
 #ifdef VIBLIVION
     RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's FinishAccumulating walks this list
+    ApplyVolumeUpdates();   // a touch that found the frame done did not apply them, and they point at these volumes
 #endif
     while (ReferenceVolumeList.GetSize())
     {
@@ -1567,6 +1571,8 @@ bool BSShaderAccumulator::bUnderWater;
 #ifdef VIBLIVION
 bool WorldSnap::bOn;
 bool WorldSnap::bFrozen;
+UInt32 WorldSnap::uiSceneFrame;
+NiPoint3 WorldSnap::kSceneOrigin;
 UInt32 WorldSnap::uiGen = 1;
 UInt32 WorldSnap::uiFill;
 bool WorldSnap::bWarnedFull;
@@ -1586,7 +1592,9 @@ void SnapGeometry(NiGeometry* apGeometry)
     // a default property state holds a plain NiShadeProperty, with no flags
     NiPropertyState* pState = apGeometry->GetPropertyState();
     NiProperty* pShade = pState ? pState->GetAt(NiPropertyState::SHADE) : 0;
-    if (pShade && NiIsKindOf(BSShaderProperty, pShade) && ((BSShaderProperty*)pShade)->GetFlag(2))
+    // decals have their own skin instance and no skinned flag, and skin at draw time too
+    if (pShade && NiIsKindOf(BSShaderProperty, pShade)
+        && (((BSShaderProperty*)pShade)->GetFlag(2) || NiIsKindOf(GeometryDecalShaderProperty, pShade)))
         BSShaderManager::pRenderer->CalculateBoneMatrices(pSkin, kWorld, false, 3, true);
 }
 #endif
@@ -2505,6 +2513,7 @@ void BSShaderAccumulator::RemoveBoundVolume(UInt32 auiReferenceID)
         {
 #ifdef VIBLIVION
             RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's FinishAccumulating walks this list
+            ApplyVolumeUpdates();   // queued updates may point at this volume
 #endif
             delete pvolume;
             ReferenceVolumeList.Remove(pvolume);
