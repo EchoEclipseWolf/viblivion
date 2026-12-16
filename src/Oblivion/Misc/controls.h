@@ -2,6 +2,8 @@
 #ifndef OBLIVION_MISC_CONTROLS_H
 #define OBLIVION_MISC_CONTROLS_H
 
+#include "Types.h"
+
 // Enum src: OR PDB.
 // Type location src: inferred.
 enum DEVICE
@@ -47,5 +49,16 @@ int GameplayJoystickIndex(const Controls* controls);
 DirectionalStickState ReadDirectionalStick(Controls* controls, int joystick);
 
 extern const char* userActionKeys[0x1D];
+
+#ifdef VIBLIVION
+// Sub-tick edge latching, zero-loss axis splitting across multi-tick frames, and pending live look deltas.
+void CapturePhysicsInput(bool abEnabled);
+void BeginPhysicsInput(UInt32 auiTickIndex, UInt32 auiTotalTicks);
+void EndPhysicsInput();
+void ResetPhysicsInput();
+void GetPendingPhysicsLook(float& afYaw, float& afPitch, float& afVanityYaw, float& afVanityPitch);
+bool IsPhysicsManualVanityExitPending();
+SInt32 GetPostVanityExitMouseAxis(SInt32 axisFlag);
+#endif
 
 #endif
