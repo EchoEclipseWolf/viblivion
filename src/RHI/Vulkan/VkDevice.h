@@ -20,6 +20,7 @@ struct AsyncFile;   // AsyncFile.h
 #include <condition_variable>
 #include <deque>
 #include <map>
+#include <set>
 #include <atomic>
 #ifndef _WIN32
 #include <pthread.h>
@@ -1016,6 +1017,13 @@ public:
     std::unordered_map<VkShaderModule, uint32_t> m_kPsInMask;
     std::atomic<uint32_t> m_aTrimGen{0};
     VkShaderModule TrimmedOf(VkShaderModule hNoClip, uint32_t uiPsMask);
+    // The trimmed module, or hNoClip while a shader worker trims it (GPL only: else a second full pipeline build).
+    VkShaderModule TrimmedOrQueue(VkShaderModule hNoClip, uint32_t uiPsMask);
+    std::set<std::pair<VkShaderModule, uint32_t>> m_kTrimPending;  // m_kModuleMapMutex
+    // Serial of each no-clip source (m_kModuleMapMutex): a handle reused while a trim compiles must not get it.
+    std::unordered_map<VkShaderModule, uint32_t> m_kNoClipSerial;
+    uint32_t m_uiNoClipSerial = 0;
+    std::deque<std::pair<VkShaderModule, uint32_t>> m_kTrimJobs;  // m_kShaderJobMutex
     uint32_t PsInMaskOf(VkShaderModule hPS);
     void DropTrimmed(VkShaderModule hNoClip);  // on the worker, in stream order, before hNoClip is destroyed
     std::unordered_map<uint64_t, ShaderModule*> m_kModuleByHash;

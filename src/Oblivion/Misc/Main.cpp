@@ -59,6 +59,9 @@
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX92DBufferData.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9PixelFormat.h"
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9Renderer.h"
+#ifdef VIBLIVION
+#include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9VBManager.h"
+#endif
 #include "Gamebryo2.0/CORELIBS/NiDX9Renderer/NiDX9TextureData.h"
 #include "Oblivion/Misc/controls.h"
 #include "BSHavok/bhkUtilFunctions.h"
@@ -891,6 +894,8 @@ bool ParkDelete(NiRefObject* apObject)
 {
     if (std::this_thread::get_id() != g_kRtMainId.load(std::memory_order_relaxed) || !g_bParkDeletes)
         return false;
+    if (!g_bRtBusy.load(std::memory_order_acquire) && g_kRtParked.empty())
+        return false;   // the frame is done and nothing waits: free now (parked ones first keeps the release order)
     // Temp effects (hit shaders, decals, particles) reach their target ref and its sounds as they go: parked, the
     // ref can be freed first. Havok objects leave the physics world in their destructors: parked, they stay in it
     // for this frame's step (a character proxy after its actor has gone to low process). Collision objects hold
@@ -937,6 +942,8 @@ void RenderThreadRelease()
         g_pRtPresentation = nullptr;
     }
     g_fRtT[1] += RtNow() - g_fRtSwapStart;
+    WorldSnap::uiSceneFrame = BSShaderManager::pRenderer->GetVBManager()->GetFrameID();
+    WorldSnap::kSceneOrigin = NiRenderer::PosAdjust;
     WorldSnap::bFrozen = true;
     if (g_pRtFirstPersonRoot)  // its list is culled: main may hide or show it from here on
     {
@@ -1036,6 +1043,8 @@ static void RenderThreadSync()
     if (bMain && !g_iRtWaitKind)   // effect icon times main held while the render thread drew the HUD; not in a touch,
                                    // which can be in the middle of a tile update
         HUDApplyIconPending();
+    if (bMain)   // before the parked are freed: a held head's last reference may park it
+        FaceGenApplyChanged();
     if (bMain && !g_kRtFirstPersonHeld.empty())  // before the parked are freed: a last reference may park more
     {
         for (size_t i = 0; i < g_kRtFirstPersonHeld.size(); i++)
@@ -3694,7 +3703,10 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
 #ifdef VIBLIVION
     RenderThreadTouch(RT_TOUCH_GENERAL);  // draws on main (menu backgrounds, captures) wait for the render thread; on it, no-op
     if (std::this_thread::get_id() != g_kRtThreadId)
+    {
         WorldSnap::Clear();  // else this draw reuses the render thread's frozen snapshot of last frame's transforms
+        SpeedTreeShader::PublishWindMatrices();
+    }
 #endif
     TESObjectCELL* pInterior = tes->GetInterior();
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 addition
@@ -4085,6 +4097,7 @@ void Main::Swap()
         RenderThreadSync();
     WorldSnap::bOn = FpsUnlock::bOptRenderThread;
     WorldSnap::Clear();
+    SpeedTreeShader::PublishWindMatrices();  // main waits or is drawing: the frame's trees get one wind
 #endif
     SetDeviceThreadMode(3);
     ResetAccumulatorStats();

@@ -18,7 +18,7 @@ namespace vk
 namespace
 {
 const char kManifestMagic[4] = {'V', 'K', 'P', 'M'};
-const uint32_t kManifestVersion = 1;
+const uint32_t kManifestVersion = 2;  // 2: PipelineKey::noClip
 const size_t kMaxManifestRecords = 16384;
 size_t s_uiManifestLoaded, s_uiManifestSaved;
 
@@ -149,6 +149,7 @@ VkShaderModule VulkanDevice::ResolveFF(bool bPixel, const uint8_t* pKey)
                     std::lock_guard<std::mutex> kMapLock(m_kModuleMapMutex);
                     m_kNoClipOf.erase(kNew.module);
                     m_kNoClipSrc.erase(kNew.moduleNoClip);
+                    m_kNoClipSerial.erase(kNew.moduleNoClip);
                 }
                 vkDestroyShaderModule(m_hDevice, kNew.moduleNoClip, 0);
             }

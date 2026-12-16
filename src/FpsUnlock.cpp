@@ -1494,6 +1494,7 @@ void FpsUnlock::HarnessTick()
                         char acPath[80];
                         _snprintf(acPath, sizeof(acPath) - 1, "HarnessShot_%s.png", acCmd + 5);
                         acPath[sizeof(acPath) - 1] = 0;
+                        RenderThreadTouch(RT_TOUCH_GENERAL);  // the frame still drawing would take it
                         rhi::RequestScreenshot(acPath);
                     }
                     else if (!_strnicmp(acCmd, "Opt ", 4))  // A/B tests: "Opt <name> <0|1>", the kill switches
@@ -1614,7 +1615,10 @@ void FpsUnlock::HarnessTick()
                     _snprintf(acPath, sizeof(acPath) - 1, "HarnessShot_%g.%s", fAt, bRHI ? "png" : "bmp");
                     acPath[sizeof(acPath) - 1] = 0;
                     if (bRHI)
+                    {
+                        RenderThreadTouch(RT_TOUCH_GENERAL);  // the frame still drawing would take it
                         rhi::RequestScreenshot(acPath);
+                    }
                     else
                         ScreenShot::TakeScreenShot(acPath);
                     char acMsg[100];

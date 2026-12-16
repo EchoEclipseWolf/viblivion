@@ -936,7 +936,7 @@ bool VulkanDevice::PrepareDraw(D3DPRIMITIVETYPE eType)
             uint32_t uiGen = m_aTrimGen.load(std::memory_order_acquire);
             TrimSlot& t = s_akTrim[((uintptr_t)k.vs * 31 + (uintptr_t)uiMask * 7) & 63];
             if (t.nc != k.vs || t.mask != uiMask || t.gen != uiGen)
-                t = {k.vs, TrimmedOf(k.vs, uiMask), uiMask, uiGen};
+                t = {k.vs, TrimmedOrQueue(k.vs, uiMask), uiMask, uiGen};
             if (t.out != k.vs)
             {
                 k.vs = t.out;
