@@ -25,6 +25,7 @@
 #include "TESShared/TESDataHandler.h"
 #include "TESShared/TESFile.h"
 #include "TESShared/PluginFormID.h"
+#include "Port/PortLog.h"
 #include "TESShared/TESForm.h"
 #include "TESShared/Magic/MagicSystem.h"
 #include <windows.h>
@@ -66,6 +67,7 @@ namespace
         // a link or a mod manager's virtual file rather than the bytes we read.
         BY_HANDLE_FILE_INFORMATION original{};
         bool identified = false;
+        bool reportedChange = false;
     public:
         PluginReadStream(const char* path, UInt32 bufferSize) : BSFile(path, READ_ONLY, bufferSize, false) {}
         ~PluginReadStream() override { Suspend(); }
@@ -116,6 +118,12 @@ namespace
                     CompareFileTime(&info.ftLastWriteTime, &original.ftLastWriteTime) != 0)))
             {
                 fclose(file);
+                if (identified && !reportedChange)
+                {
+                    reportedChange = true;
+                    PortLog("Refusing to reopen changed plugin %s. Restart to reload its records.\n", pFileName);
+                    Warning("Plugin changed while loaded: %s. Restart to reload its records.", pFileName);
+                }
                 return m_bGood = false;
             }
             if (!identified)
@@ -315,6 +323,24 @@ TESFile* TESFile::GetIndexFile(UInt32 index)
         return m_pMasterPtrs[index - 1];
     }
     return 0;
+}
+
+// <Modified from original>
+// Records, form-valued group labels and references must use the same master
+// ordinal and the same exception for self-owned default forms.
+UInt32 TESFile::ResolveFileFormID(UInt32 id)
+{
+    if (!id || cCompileIndex == PluginFormID::Created) return id;
+    const UInt32 local = id & PluginFormID::LocalMask;
+    TESFile* master = m_pMasterPtrs ? GetIndexFile((id >> 24) + 1) : nullptr;
+    if (master) return PluginFormID::Encode(master->GetCompileIndex(), local);
+#if OBLIVION_VERSION >= OBLIVION_1_2_0416
+    if (!PluginFormID::IsCreated(id) && TESForm::IsDefaultForm(local))
+#else
+    if (TESForm::IsDefaultForm(local))
+#endif
+        return local;
+    return PluginFormID::Encode(cCompileIndex, local);
 }
 
 // ESP IDs use an index into this file's MAST list. Its own records follow the masters.
@@ -966,52 +992,14 @@ bool TESFile::ReadFormHeader()
     UInt32 type = header->form;
     if (cCompileIndex == PluginFormID::Created) return true;
     if (type == formEnumString[TES4_ID].iFormString) return true;
-    if (type == formEnumString[GRUP_ID].iFormString && HasFormIDLabel(header->iFormID) &&
-        cCompileIndex != PluginFormID::Invalid)
+    if (type == formEnumString[GRUP_ID].iFormString)
     {
-        UInt32 label = header->flags;
-        TESFile* master = m_pMasterPtrs ? GetIndexFile((label >> 24) + 1) : nullptr;
-        if (label > 0x7ff)
-            header->flags = PluginFormID::Encode(master ? master->GetCompileIndex() : cCompileIndex, label & PluginFormID::LocalMask);
+        if (HasFormIDLabel(header->iFormID) && cCompileIndex != PluginFormID::Invalid)
+            header->flags = ResolveFileFormID(header->flags);
     }
-    if (type == formEnumString[2].iFormString || type == formEnumString[68].iFormString)
-        return true;
-    TESFile* pMaster = 0;
-    if (m_pMasterPtrs)
-        pMaster = GetIndexFile((m_currentform.iFormID >> 24) + 1);
-#if OBLIVION_VERSION >= OBLIVION_1_2_0416
-    // 1.2.0416 keeps 0xFF (created) form ids out of the default-form check; 1.0-1.2.0214 have no such test.
-    bool notGlobal = true;
-    if ((m_currentform.iFormID & 0xFF000000) == 0xFF000000)
-        notGlobal = false;
-#endif
-#if OBLIVION_VERSION < OBLIVION_1_1_425
-    // 1.0: the three id rewrites share one return.
-    if (pMaster)
-        m_currentform.iFormID = (CHUNK_ID)PluginFormID::Encode(pMaster->cCompileIndex, m_currentform.iFormID & PluginFormID::LocalMask);
-    else if (TESForm::IsDefaultForm(m_currentform.iFormID & 0xFFFFFF))
-        ((UInt8*)&m_currentform.iFormID)[3] = 0;
-    else
-        m_currentform.iFormID = (CHUNK_ID)PluginFormID::Encode(cCompileIndex, m_currentform.iFormID & PluginFormID::LocalMask);
+    else if (type != formEnumString[TOFT_ID].iFormString)
+        header->iFormID = ResolveFileFormID(header->iFormID);
     return true;
-#else
-    if (pMaster)
-    {
-        m_currentform.iFormID = (CHUNK_ID)PluginFormID::Encode(pMaster->cCompileIndex, m_currentform.iFormID & PluginFormID::LocalMask);
-        return true;
-    }
-#if OBLIVION_VERSION >= OBLIVION_1_2_0416
-    if (notGlobal && TESForm::IsDefaultForm(m_currentform.iFormID & 0xFFFFFF))
-#else
-    if (TESForm::IsDefaultForm(m_currentform.iFormID & 0xFFFFFF))
-#endif
-    {
-        ((UInt8*)&m_currentform.iFormID)[3] = 0;
-        return true;
-    }
-    m_currentform.iFormID = (CHUNK_ID)PluginFormID::Encode(cCompileIndex, m_currentform.iFormID & PluginFormID::LocalMask);
-    return true;
-#endif
 }
 
 // Name src: OR PDB.

@@ -14,7 +14,11 @@ public:
     using Name = std::function<const char*(uint32_t)>;
     using ResolveName = std::function<uint32_t(const char*)>;
     enum Format { OriginalESS, OriginalOBSE, Extended };
-    static void Write(const Writer& write, uint32_t count, const Name& name);
+    static constexpr uint8_t ExpandedPluginsSaveVersion = 1;
+    static constexpr uint8_t ExtendedRegionSaveVersion = 2;
+    static bool CanWriteOriginal(uint32_t count);
+    static Format ESSFormat(uint8_t major) { return major == 0 ? OriginalESS : Extended; }
+    static void Write(const Writer& write, Format format, uint32_t count, const Name& name);
     bool Read(const Reader& read, Format format, const ResolveName& resolve);
     uint32_t CurrentSlot(uint32_t savedSlot) const;
     uint32_t Resolve(uint32_t savedID) const;

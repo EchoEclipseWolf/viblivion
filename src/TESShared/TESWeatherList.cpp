@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include "TESShared/BSSimpleList.h"
 #include "TESShared/TESEnchantableForm.h"
+#ifdef VIBLIVION
 #include <vector>
 namespace
 {
@@ -40,6 +41,7 @@ namespace
     };
     static_assert(sizeof(WeatherEntryFile) == 8, "WLST and RDWT use 8-byte entries");
 }
+#endif
 
 // FUNCTION PC1.2.1 0x004EED50 XB1.2.1 ? PC1.2 0x004EED20 PC1.1 0x004E4980 PC1.0 0x004E4BD0 XB1.0 ?.
 TESWeatherList::TESWeatherList()
@@ -180,6 +182,7 @@ void TESWeatherList::LoadWeatherListChunk(TESWeatherList* apWeatherList, TESFile
 {
     if (!apFile || !apWeatherList || !pForm)
         return;
+#ifdef VIBLIVION
     const UInt32 size = apFile->GetChunkSize();
     if (!size || size % sizeof(WeatherEntryFile)) return;
     std::vector<WeatherEntryFile> entries(size / sizeof(WeatherEntryFile));
@@ -204,7 +207,34 @@ void TESWeatherList::LoadWeatherListChunk(TESWeatherList* apWeatherList, TESFile
         apWeatherList->AddHead(saved);
     }
     apWeatherList->Sort((int (*)(void*, void*))TESWeatherList::SortCompare);
-
+#else
+    UInt32 uiCount = apFile->GetChunkSize() / sizeof(WeatherEntry);
+    if (uiCount <= 0)
+        return;
+    apWeatherList->FlushList();
+    WeatherEntry* tmpArray = new WeatherEntry[uiCount];
+    if (!apFile->GetChunkData(tmpArray, uiCount * sizeof(WeatherEntry)))
+        Warning("Error getting TESWeatherList chunk for form ID: %d", pForm->GetFormID());
+    for (UInt32 i = 0; i < uiCount; i++)
+    {
+        WeatherEntry* pentry = &tmpArray[i];
+        TESForm::AddCompileIndex(*(UInt32*)&pentry->pWeather, apFile);
+        WeatherEntry* pnew = (WeatherEntry*)FormHeap_Allocate(sizeof(WeatherEntry));
+        pnew->pWeather = dynamic_cast<TESWeather*>(TESForm::GetFormByNumericID((UInt32)(uintptr_t)pentry->pWeather));
+        if (!pnew->pWeather)
+        {
+            Warning("Error while loading weather list...cannot identify TESWeather from form ID: (%08X)", pentry->pWeather);
+            FormHeap_Free(pnew);
+        }
+        else
+        {
+            pnew->uiChance = pentry->uiChance;
+            apWeatherList->AddHead(pnew);
+        }
+    }
+    apWeatherList->Sort((int (*)(void*, void*))TESWeatherList::SortCompare);
+    delete tmpArray;
+#endif
 }
 
 

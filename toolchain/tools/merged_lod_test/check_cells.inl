@@ -4,6 +4,40 @@
     auto* child = dynamic_cast<TESWorldSpace*>(TESForm::GetFormByNumericID(0x2C108));
     if (!world || !child || child->GetParent() != world)
         ExitProcess(2);
+    if (auto* owner = GetListFile((char*)"MergedLOD.esm"))
+    {
+        const UInt32 slot = owner->GetCompileIndex();
+        TESFile reader(owner->GetPath(), "HeaderPairs.bin", NiFile::READ_ONLY);
+        reader.SetCompileIndex(slot);
+        if (!reader.GenIndexTable(GetFileList(), false) || !reader.OpenTES(NiFile::READ_ONLY, false))
+            ExitProcess(5);
+        for (UInt32 local : {0x150u, 0x7ffu, 0x800u})
+        {
+            if (!reader.NextForm(false) || reader.GetTESForm() != CELL_ID)
+                ExitProcess(6);
+            const UInt32 id = reader.GetFormData()->iFormID;
+            if (!reader.NextForm(false) || reader.GetTESForm() != GRUP_ID || reader.GetFormData()->flags != id)
+                ExitProcess(7);
+            const UInt32 expected = local <= 0x7ff ? local : PluginFormID::Find(slot, local);
+            if (!id || id != expected ||
+                (slot >= PluginFormID::FirstExtended && local < 0x800 && PluginFormID::Find(slot, local)))
+                ExitProcess(8);
+        }
+
+        // An exported texture can move, be ambiguous across slots or be absent.
+        TESForm* model = TESForm::GetFormByNumericID(PluginFormID::Find(slot, 0xfcf));
+        if (!model)
+            ExitProcess(9);
+        unsigned probes = 0;
+        auto exists = [&](UInt32 id) {
+            ++probes;
+            return id == 0x05000fcf || id == 0x06000fcf || id == 0x07000fcf;
+        };
+        if (PluginAssetID::ForFace(*model, 0, exists) != 0x05000fcf ||
+            PluginAssetID::ForFace(*model, 1, exists) != PluginFormID::Invalid ||
+            PluginAssetID::ForFace(*model, 2, exists) != PluginFormID::Invalid || probes > 9)
+            ExitProcess(10);
+    }
     FILE* report = fopen("cells.txt", "w");
     if (!report)
         ExitProcess(3);

@@ -18,10 +18,12 @@ static bool havePreloadPlugins = false;
 // <Modified from original>
 void SaveModList(OBSESerializationInterface* obse)
 {
-    obse->OpenRecord('MODS', 1);
+    const UInt32 count = GetActiveModCount();
+    const bool classic = PluginSaveMap::CanWriteOriginal(count);
+    obse->OpenRecord('MODS', classic ? 0 : 1);
     PluginSaveMap::Write([&](const void* data, UInt32 size) {
         obse->WriteRecordData(data, size);
-    }, GetActiveModCount(), GetNthActiveModName);
+    }, classic ? PluginSaveMap::OriginalOBSE : PluginSaveMap::Extended, count, GetNthActiveModName);
 }
 
 // <Modified from original>
@@ -41,7 +43,7 @@ bool ReadModListFromSaveGame(const char* path)
     file.SetOffset(12);
     UInt8 major = file.Read8();
     UInt8 minor = file.Read8();
-    if (major > 1) return false;
+    if (major > PluginSaveMap::ExtendedRegionSaveVersion) return false;
     file.SetOffset(minor >= 0x52 ? 34 : 14);
     UInt32 size = file.Read32();
     if (size > file.GetRemain()) return false;
@@ -50,7 +52,7 @@ bool ReadModListFromSaveGame(const char* path)
         if (length > file.GetRemain()) return false;
         file.ReadBuf(data, length);
         return true;
-    }, major == 1 ? PluginSaveMap::Extended : PluginSaveMap::OriginalESS, GetModIndexByName);
+    }, PluginSaveMap::ESSFormat(major), GetModIndexByName);
 }
 
 // <Modified from original>

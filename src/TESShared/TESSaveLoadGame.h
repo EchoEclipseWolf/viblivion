@@ -1454,7 +1454,7 @@ private:
     void LoadCreatedBaseObjects(BSFile* apFile);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0045C870 XB1.2.1 0x8217E8A0 PC1.2 0x0045C880 PC1.1 0x00454860 PC1.0 0x00454940 XB1.0 ?.
-    void SavePluginList(BSFile* apFile);
+    void SavePluginList(BSFile* apFile, UInt8 majorVersion);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x00462280 XB1.2.1 0x821790D8 PC1.2 0x004622C0 PC1.1 0x0045C3B0 PC1.0 0x0045C350 XB1.0 ?.
     void SaveGlobalData(BSFile* apFile, SavedGlobals& globals);

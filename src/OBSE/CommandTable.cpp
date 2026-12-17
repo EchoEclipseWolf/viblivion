@@ -2053,6 +2053,7 @@ void CommandTable::Init(void)
 	//OBSE 22.10
 	ADD_CMD(sv_PrintBytes);
 	ADD_CMD_RET(GetNthActiveModName, kRetnType_String);
+	ADD_CMD_RET(GetLocalFormIDString, kRetnType_String);
 
 	// in-tree extensions take the place of OBSE plugins
 	g_pluginManager.Init();

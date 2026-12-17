@@ -221,8 +221,8 @@
 #include <vector>
 #include <windows.h>
 #include <xmmintrin.h>
+#ifdef VIBLIVION
 #include "TESShared/TESSound.h"
-#include <vector>
 namespace
 {
     struct RegionSoundFile
@@ -233,6 +233,7 @@ namespace
     };
     static_assert(sizeof(RegionSoundFile) == 12, "RDSD uses 12-byte entries");
 }
+#endif
 
 // FUNCTION PC1.2.1 0x004A55C0 XB1.2.1 ? PC1.2 0x004A53D0 PC1.1 0x0049DFC0 PC1.0 0x0049E0D0 XB1.0 ?.
 TESRegionDataSound::TESRegionDataSound()
@@ -353,6 +354,7 @@ bool TESRegionDataSound::LoadRegionDataSound(TESFile* apFile)
             apFile->GetChunkData((UInt32&)sounds.eType);
             return true;
         }
+#ifdef VIBLIVION
         const UInt32 size = apFile->GetChunkSize();
         if (size % sizeof(RegionSoundFile)) return false;
         if (!size) return true;
@@ -370,6 +372,36 @@ bool TESRegionDataSound::LoadRegionDataSound(TESFile* apFile)
             sounds.soundList.Append(item);
         }
         return true;
+#else
+        UInt32 uisize = apFile->GetChunkSize();
+        UInt32 uicount = uisize / sizeof(TESRegionSound);
+        if (uisize != 4)
+        {
+            TESRegionSound* tmpArray = new TESRegionSound[uicount];
+            apFile->GetChunkData(tmpArray, uicount * sizeof(TESRegionSound));
+            UInt32 i = uicount;
+            if (i > 0)
+            {
+                TESRegionSound* entry = tmpArray;
+                do
+                {
+                    TESRegionSound* tmpSound = new TESRegionSound;
+                    *tmpSound = *entry;
+                    if (tmpSound->uiSoundID && pDataHandler->GetSound(tmpSound->uiSoundID))
+                    {
+                        TESSound* ptmpSound = pDataHandler->GetSound(tmpSound->uiSoundID);
+                        tmpSound->pSound = ptmpSound;
+                        sounds.soundList.Append(tmpSound);
+                    }
+                    else
+                        delete tmpSound;
+                    entry++;
+                } while (--i);
+            }
+            delete[] tmpArray;
+            return true;
+        }
+#endif
     }
     return false;
 }

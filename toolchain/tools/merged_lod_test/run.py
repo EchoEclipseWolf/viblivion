@@ -116,6 +116,19 @@ def main():
     # A different master has an identically numbered STAT with the exact same model.
     foreign, owner = "Collision.esm", "MergedLOD.esm"
     (data / foreign).write_bytes(master())
+    # Read these pairs with a separate cursor, without loading dummy cells into the world.
+    header = (field(b"HEDR", struct.pack("<fII", 1, 6, 0x801)) +
+              field(b"MAST", b"Oblivion.esm\0") + field(b"DATA", bytes(8)))
+    pairs = bytearray(record(b"TES4", 0, 0, header))
+    for local in (0x150, 0x7ff, 0x800):
+        raw = 0x01000000 | local
+        pairs += record(b"CELL", raw, 0, field(b"DATA", bytes(1)))
+        pairs += struct.pack("<4sIIII", b"GRUP", 20, raw, 6, 0)
+    (data / "HeaderPairs.bin").write_bytes(pairs)
+    faces = data / "Textures" / "Faces" / owner
+    faces.mkdir(parents=True)
+    for name in ("05000FCF_0.dds", "06000FCF_1.dds", "07000FCF_1.dds", "05000FD0_2.dds"):
+        (faces / name).touch()
     fillers = [f"Filler{i:03}.esm" for i in range(254)]
     for name in fillers:
         (data / name).write_bytes(master(models=False))
@@ -153,7 +166,8 @@ def main():
             if len(actual) != len(expected) or any(not math.isclose(a, b, rel_tol=0, abs_tol=0.0001)
                                                    for a, b in zip(actual, expected)):
                 raise AssertionError(f"{label}/{name}: expected {expected}, got {actual}")
-        print(f"{label}: {len(results)} cell checks passed", flush=True)
+        print(f"{label}: {len(results)} cell checks passed" +
+              (", header and face checks passed" if header_slot else ""), flush=True)
 
 
 if __name__ == "__main__":

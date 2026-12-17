@@ -1,4 +1,5 @@
 #include "TESShared/PluginAssetID.h"
+#include "Port/Platform.h"
 #include "TESShared/TerrainLODFallback.h"
 #include "TESShared/PluginFormID.h"
 #include "TESShared/TESDataHandler.h"
@@ -39,6 +40,46 @@ namespace
     };
     using Cell = std::tuple<uint32_t, int, int>;
     using TerrainKey = std::tuple<uint32_t, int, int>;
+    // Build a directory only when an NPC actually needs the remapped fallback.
+    // Faces from another plugin or another part are never candidates.
+    struct FaceDirectory
+    {
+        bool complete = false;
+        std::map<std::pair<uint32_t, int>, std::set<uint32_t>> candidates;
+
+        void Add(const char* path)
+        {
+            const char* slash = strrchr(path, '\\');
+            const char* name = slash ? slash + 1 : path;
+            if (strlen(name) != 14 || name[8] != '_' || name[9] < '0' || name[9] > '2' ||
+                _stricmp(name + 10, ".dds") || strspn(name, "0123456789ABCDEFabcdef") != 8)
+                return;
+            const uint32_t id = static_cast<uint32_t>(strtoul(name, nullptr, 16));
+            if (id >> 24) candidates[{id & PluginFormID::LocalMask, name[9] - '0'}].insert(id);
+        }
+
+        explicit FaceDirectory(const char* plugin)
+        {
+            char pattern[MAX_PATH];
+            const int length = snprintf(pattern, sizeof(pattern), "Data\\Textures\\Faces\\%s\\*.dds", plugin);
+            if (length < 0 || size_t(length) >= sizeof(pattern)) return;
+            WIN32_FIND_DATAA entry;
+            HANDLE found = FindFirstFileA(pattern, &entry);
+            if (found != INVALID_HANDLE_VALUE)
+            {
+                do { Add(entry.cFileName); } while (FindNextFileA(found, &entry));
+                FindClose(found);
+            }
+            BSSimpleList<const char*> names;
+            ArchiveManager::AddToFileList(&names, pattern, pattern, ARCHIVE_TYPE_TEXTURES, &complete);
+            for (auto* p = &names; p && p->m_item; p = p->m_pkNext)
+            {
+                Add(p->m_item);
+                delete[] p->m_item;
+            }
+        }
+    };
+
     struct Assets
     {
         uint32_t primary = PluginFormID::Invalid;
@@ -54,6 +95,8 @@ namespace
         mutable std::mutex cacheMutex;
         mutable std::array<std::map<TerrainKey, uint32_t>, 3> resolvedTiles;
         mutable std::map<std::pair<uint32_t, int>, uint32_t> faces;
+        mutable std::mutex faceDirectoryMutex;
+        mutable std::map<uint32_t, FaceDirectory> faceDirectories;
     };
     std::shared_ptr<const Assets> assets = std::make_shared<Assets>();
 
@@ -78,6 +121,7 @@ namespace
         bool more = true;
         while (more)
         {
+            port::PumpLoadWindowEvents();
             const auto type = reader.GetTESForm();
             const FORM header = *reader.GetFormData();
             if (type == GRUP_ID)
@@ -85,8 +129,10 @@ namespace
             if (type == GRUP_ID && header.iFormID == 0)
             {
                 world = 0;
+                // Interiors can only remove earlier exterior placements. Once we
+                // have winners, even temporary overrides must still be visited.
                 if (header.flags != formEnumString[WRLD_ID].iFormString &&
-                    header.flags != formEnumString[CELL_ID].iFormString)
+                    (header.flags != formEnumString[CELL_ID].iFormString || winners.empty()))
                 {
                     more = reader.NextGroup();
                     continue;
@@ -499,26 +545,48 @@ uint32_t PluginAssetID::ForFace(TESForm& form, int part, const std::function<boo
     }
     const auto key = PluginFormID::Decode(form.GetFormID());
     uint32_t authored = key.local;
-    if (TESFile* source = form.GetFile(0))
+    TESFile* source = form.GetFile(0);
+    if (source)
         source->GetFileFormID(form.GetFormID(), authored);
     uint32_t result = PluginFormID::Invalid;
     if (exists(authored))
         result = authored;
     else if (key.local != authored && exists(key.local))
         result = key.local;
-    else if (key.slot != a->primary)
-        for (uint32_t i = 1; i < 256; ++i)
+    else if (source && key.slot != a->primary)
+    {
+        const FaceDirectory* directory;
         {
-            uint32_t id = (i << 24) | key.local;
-            if (id == authored || !exists(id))
-                continue;
+            std::lock_guard<std::mutex> lock(a->faceDirectoryMutex);
+            const auto slot = source->GetCompileIndex();
+            auto it = a->faceDirectories.find(slot);
+            if (it == a->faceDirectories.end())
+                it = a->faceDirectories.emplace(slot, source->GetFilename()).first;
+            directory = &it->second;
+        }
+        auto consider = [&](uint32_t id) {
+            if (id == authored || !exists(id)) return true;
             if (result != PluginFormID::Invalid)
             {
                 result = PluginFormID::Invalid;
-                break;
+                return false; // More than one baked slot matches.
             }
             result = id;
+            return true;
+        };
+        if (directory->complete)
+        {
+            const auto it = directory->candidates.find({key.local, part});
+            if (it != directory->candidates.end())
+                for (uint32_t id : it->second)
+                    if (!consider(id)) break;
         }
+        else
+        {
+            for (uint32_t i = 1; i < 256; ++i)
+                if (!consider((i << 24) | key.local)) break;
+        }
+    }
     std::lock_guard<std::mutex> lock(a->cacheMutex);
     return a->faces.emplace(cacheKey, result).first->second;
 }

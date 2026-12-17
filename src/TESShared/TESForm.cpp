@@ -1465,11 +1465,7 @@ void TESForm::AddCompileIndex(UInt32& aiID, TESFile* apFile)
         return;
     }
     if (aiID > 0x7FF && apFile)
-    {
-        TESFile* pMaster = apFile->GetIndexFile((aiID >> 24) + 1);
-        TESFile* owner = pMaster ? pMaster : apFile;
-        aiID = PluginFormID::Encode(owner->GetCompileIndex(), aiID & PluginFormID::LocalMask);
-    }
+        aiID = apFile->ResolveFileFormID(aiID);
 }
 
 // Name src: OR PDB. Locals src: FNV PDB.
