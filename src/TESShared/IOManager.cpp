@@ -22,7 +22,6 @@
 #include <windows.h>
 
 // ---- BSTaskManager<__int64> / LockFreeMap<__int64> instantiations (OR: BSTaskManager.inl, ThreadSafeStructures.inl; exe layout: this TU) ----
-typedef LockFreeMap<__int64, NiPointer<BSTask<__int64 > > > BSTaskMap;
 typedef LockFreeMap<__int64, NiPointer<BSTask<__int64 > > > TaskMap;
 typedef TaskMap::HashListNode TaskMapNode;
 typedef LockFreeMap<char const *, Model * > ModelMap;
@@ -33,7 +32,7 @@ typedef RefMap::HashListNode RefMapNode;
 // FUNCTION PC1.2.1 0x00434230 XB1.2.1 0x8214A1B0 PC1.2 0x00434130 PC1.1 - PC1.0 - XB1.0 ?.
 template <>
 BSTaskManager<__int64 >::BSTaskManager(UInt32 auiMaxThreads, UInt32 auiNumTaskThreads, UInt32 auiNumBuckets)
-    : BSTaskMap(auiMaxThreads + auiNumTaskThreads, auiNumBuckets, 12),
+    : LockFreeMap(auiMaxThreads + auiNumTaskThreads, auiNumBuckets, 12),
       iNumThreadsPaused(0), iPauseCount(0), iNumTaskThreads(auiNumTaskThreads)
 {
     pBucketCounts = new volatile LONG[auiNumBuckets];
