@@ -781,6 +781,7 @@ class NiAVObject;
 #ifdef VIBLIVION
 #include "BSShader/PrecipitationShader.h"
 #include "BSShader/ParticleShader.h"
+#include "BSShader/TallGrassShader.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h"
 #endif
 #include "TESShared/TESTerrainLODManager.h"
@@ -2364,6 +2365,9 @@ struct SkyVisualClock
     float afCloudPerTick[2];
     float fFramePrecip;
     float afFrameCloud[2];
+    // G-152: the game clock the grass wind reads advances in the same tick (Calendar::Update); game seconds per tick.
+    float fGameSecPerTick;
+    float fFrameHour;
 };
 SkyVisualClock g_kSkyVisualClock;
 // Set each frame before the draw: only frames shorter than 15 ms (above 60 FPS) lead the sky clocks. At 60 FPS or
@@ -2376,6 +2380,7 @@ void SkyVisualClock_BeginTicks()
     g_kSkyVisualClock.fFramePrecip = g_fPrecipitationTimer;
     g_kSkyVisualClock.afFrameCloud[0] = g_afCloudScroll[0];
     g_kSkyVisualClock.afFrameCloud[1] = g_afCloudScroll[1];
+    g_kSkyVisualClock.fFrameHour = appCalendar.GetHour();
 }
 
 // After the frame's simulation ticks: keep the average step of one tick (zero if no tick ran or the world was
@@ -2388,9 +2393,15 @@ void SkyVisualClock_EndTicks(UInt32 auiTicksRun)
         k.fPrecipPerTick = 0.0f;
         k.afCloudPerTick[0] = 0.0f;
         k.afCloudPerTick[1] = 0.0f;
+        k.fGameSecPerTick = 0.0f;
         return;
     }
     const float fInv = 1.0f / (float)auiTicksRun;
+    // Hours run 0..24 and wrap at midnight; a step outside one hour back from a wrap (the hour was set) is not a lead.
+    float fHourStep = appCalendar.GetHour() - k.fFrameHour;
+    if (fHourStep < -12.0f)
+        fHourStep += 24.0f;
+    k.fGameSecPerTick = fHourStep > 0.0f && fHourStep < 1.0f ? fHourStep * 3600.0f * fInv : 0.0f;
     k.fPrecipPerTick = (g_fPrecipitationTimer - k.fFramePrecip) * fInv;
     k.afCloudPerTick[0] = (g_afCloudScroll[0] - k.afFrameCloud[0]) * fInv;
     k.afCloudPerTick[1] = (g_afCloudScroll[1] - k.afFrameCloud[1]) * fInv;
@@ -2401,6 +2412,7 @@ void SkyVisualClock_Reset()
     g_kSkyVisualClock.fPrecipPerTick = 0.0f;
     g_kSkyVisualClock.afCloudPerTick[0] = 0.0f;
     g_kSkyVisualClock.afCloudPerTick[1] = 0.0f;
+    g_kSkyVisualClock.fGameSecPerTick = 0.0f;
 }
 
 // Leads the sky clocks for one world draw and restores the simulation values when the draw ends.
@@ -2990,6 +3002,8 @@ void Main::OnIdle()
         const float fAlpha
             = fFrameSeconds < 0.015f && bhkWorld::fInterpAlpha > 0.01f ? bhkWorld::fInterpAlpha : 0.0f;
         PSysFrameLead::Lead(Interface::GetMenuMode() ? 0.0f : fAlpha);
+        // G-152: the grass wind reads the game clock, which Calendar::Update advances once per tick.
+        TallGrassShader::fTimeLead = Interface::GetMenuMode() ? 0.0f : fAlpha * g_kSkyVisualClock.fGameSecPerTick;
         ParticleShader::fTimerLead = !Interface::GetMenuMode() || Interface::InDialog()
                 || pFaderManager->IsFaderVisible(FADER_TO_BLACK) ? fAlpha * bhkWorld::QFixedStep() : 0.0f;
     }

@@ -17,6 +17,11 @@ class TallGrassShader : public BSShader
 public:
     // GLOBAL PC1.2.1 0x00B46070 XB1.2.1 ? PC1.2 0x00BA1BF0 PC1.1 0x00B6C058 PC1.0 0x00B52978 XB1.0 ?. Name src: FNV PDB
     static NiColorA pGroupedVertexConstants[9];
+#ifdef VIBLIVION
+    // G-152: added to the game clock (seconds of game time) the grass wind reads in the draw, the share of a fixed 60 Hz
+    // tick banked since the last (Main).
+    static float fTimeLead;
+#endif
     // Name src: FNV PDB.
     // FUNCTION PC1.2.1 0x007E9840 XB1.2.1 0x827035F0 PC1.2 0x007F8A60 PC1.1 0x0088DB60 PC1.0 0x0088F6B0 XB1.0 ?.
     static BSShaderManager::SDInfo* CreateShader();

@@ -966,6 +966,9 @@ UInt32 TallGrassShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInsta
 #endif
     else
         fTime = 1.0f;
+#ifdef VIBLIVION
+    fTime += fTimeLead;
+#endif
     fWindTimer = fTime / 3600.0 * 6.283180236816406 * pGroup->kGrassParam.fWavePeriod;
     if (fWindTimer >= 6.283180236816406)
     {
@@ -1348,6 +1351,9 @@ BSShaderManager::SDInfo* TallGrassShader::CreateShader()
 // INIT PC1.2.1 0x00A11680 XB1.2.1 ? PC1.2 0x00A04C50 PC1.1 - PC1.0 - XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B46070 XB1.2.1 ? PC1.2 0x00BA1BF0 PC1.1 0x00B6C058 PC1.0 0x00B52978 XB1.0 ?. Name src: FNV PDB
 NiColorA TallGrassShader::pGroupedVertexConstants[9];
+#ifdef VIBLIVION
+float TallGrassShader::fTimeLead;
+#endif
 
 // INIT PC1.2.1 0x00A11760 XB1.2.1 ? PC1.2 0x00A04D30 PC1.1 0x009EE590 PC1.0 0x009DCE30 XB1.0 ?.
 // GLOBAL PC1.2.1 0x00B46498 XB1.2.1 0x82A8A910 PC1.2 0x00BA2018 PC1.1 0x00B6C248 PC1.0 0x00B52290 XB1.0 ?. Name src: FNV PDB
