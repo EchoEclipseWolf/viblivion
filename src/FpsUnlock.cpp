@@ -193,6 +193,9 @@ namespace ScreenShot { void TakeScreenShot(const char* apFilename); }
 #include <stdlib.h>
 #include <ctype.h>
 #include "Port/Platform.h"
+#ifdef VIBLIVION_SDL
+#include "Port/SDL/PortSDL.h"
+#endif
 
 SettingT<INISettingCollection> bPhysicsInterpolation("bPhysicsInterpolation:HAVOK", true);
 SettingT<INISettingCollection> bFPSLog("bFPSLog:General", false);
@@ -1188,6 +1191,12 @@ static void HarnessPadScript(LONGLONG aiNow)
         if (iButton >= 0)
             PadSet(iButton, bTrigger, !_stricmp(acName, "down"));
         s_iUntil = aiNow + (LONGLONG)(0.2 * fFreq);
+        return;
+    }
+    if (!_stricmp(acName, "mouse") && pArg)  // mouse:down; cursor:X:Y; mouse:up
+    {
+        port::InputVirtualMouseLeft(!_stricmp(pArg, "down"));
+        s_iUntil = aiNow + (LONGLONG)(0.15 * fFreq);
         return;
     }
     if (!_stricmp(acName, "key") && pArg)   // key:DIK (hex): a key press, which hands the menus back to the keyboard

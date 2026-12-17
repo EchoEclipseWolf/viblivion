@@ -822,6 +822,7 @@ namespace port { void AudioCloseForExit(); }
 #endif
 
 #ifdef VIBLIVION
+#include <hkbase/basesystem/hkBaseSystem.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -846,6 +847,13 @@ namespace
     void RenderThreadMain()
     {
         g_kRtThreadId = std::this_thread::get_id();
+        // Mounting switches to the third-person camera. Its interpolated
+        // sphere cast runs here and the Havok broadphase uses the calling
+        // thread's scratch stack directly, even for read-only queries.
+        alignas(16) hkThreadMemory kCameraMemory(&hkMemory::getInstance(), 0);
+        alignas(16) char acCameraStack[32 * 1024];
+        hkBaseSystem::initThread(&kCameraMemory);
+        kCameraMemory.setStackArea(acCameraStack, sizeof(acCameraStack));
 #ifdef __SWITCH__
         port::nx::ProfilerAddThread("render");
 #endif
@@ -855,7 +863,7 @@ namespace
                 std::unique_lock<std::mutex> kLock(g_kRtMutex);
                 g_kRtCv.wait(kLock, [] { return g_bRtJob || g_bRtStop; });
                 if (!g_bRtJob)
-                    return;  // stopped: on the Switch the next program reuses this memory, so nothing may linger
+                    break;
                 g_bRtJob = false;
             }
             g_fRtSwapStart = RtNow();
@@ -874,6 +882,8 @@ namespace
             }
             g_kRtCv.notify_all();
         }
+        kCameraMemory.setStackArea(nullptr, 0);
+        hkBaseSystem::clearThreadResources();
     }
 }
 bool g_bRtSceneCull;
@@ -3279,16 +3289,14 @@ void Main::OnIdle()
     }
     FpsUnlock::ProfMark(7);  // ui: debug text, Interface idle, loading-after-wait
     RenderThreadSync();
-    // A door's autosave runs from Swap's fade-in: on main, so the save sees no frame in flight and the watchdog
-    // doesn't take a slow one for a hang.
-    if (!FpsUnlock::bOptRenderThread || Interface::GetMenuMode() || Interface::GetLoadingMenuVisible()
-        || (pSaveLoadGame && pSaveLoadGame->GetAutosaveWhenFadedIn()) || !RenderThreadSwap())
-#endif
-#ifdef VIBLIVION
     // Apply the gameplay preference only once a world is active and its menus are closed.
     const int iVSync = Renderer::iPresentInterval.uValue.u || !pPlayer || !pPlayer->GetParentCell() || Interface::GetMenuMode();
     if (rhi::GetVSync(0) != iVSync)
         rhi::SetVSync(iVSync);
+    // A door's autosave runs from Swap's fade-in: on main, so the save sees no frame in flight and the watchdog
+    // doesn't take a slow one for a hang.
+    if (!FpsUnlock::bOptRenderThread || Interface::GetMenuMode() || Interface::GetLoadingMenuVisible()
+        || (pSaveLoadGame && pSaveLoadGame->GetAutosaveWhenFadedIn()) || !RenderThreadSwap())
 #endif
     Swap();
 #ifdef VIBLIVION

@@ -180,6 +180,9 @@ namespace port
         memset(s_aucKeyLatch, 0, sizeof(s_aucKeyLatch));
     }
 
+    static bool s_harnessLeft;
+    void InputVirtualMouseLeft(bool down) { s_harnessLeft = down; }
+
     void InputPollMouse(MouseState& akState)
     {
         memset(&akState, 0, sizeof(akState));
@@ -188,6 +191,8 @@ namespace port
         SInt32 iWheel = s_iWheel;
         s_uiButtonLatch = 0;
         s_iWheel = 0;
+        if (s_harnessLeft)
+            akState.aucButtons[0] = 0x80;
         if (!IsWindowActive())
             return;
         akState.lX = iX;
