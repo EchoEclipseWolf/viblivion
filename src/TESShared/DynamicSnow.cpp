@@ -24,6 +24,11 @@ static SettingT<INISettingCollection> enabled("bDynamicSnow:Landscape", true);
 static SettingT<INISettingCollection> depthSetting("fDynamicSnowDepth:Landscape", 34.f);
 static SettingT<INISettingCollection> lifeSetting("fDynamicSnowLifetime:Landscape", 100.f);
 
+static SettingT<INISettingCollection> distanceSetting("iDynamicSnowDistance:Landscape", DefaultDistance);
+
+int Distance() { return VisibleDistance(distanceSetting.uValue.i); }
+void AdjustDistance(int direction) { distanceSetting.uValue.i = VisibleDistance(Distance() + direction * DistanceStep); }
+
 bool Enabled() { return enabled.uValue.b && depthSetting.uValue.f > 0; }
 float Depth() { return Clamp(depthSetting.uValue.f, 0, 48); }
 float Lifetime() { return Clamp(lifeSetting.uValue.f, 5, 600); }
@@ -177,14 +182,15 @@ struct State
     TESWorldSpace* world = nullptr;
     int x = 0, y = 0;
     float depth = 0;
+    float reach = DefaultDistance;
     double clock = 0;
     float nextFireScan = 0;
     unsigned frame = 0;
     Field field;
     Map mask{};
-    unsigned quadrants[3][3]{};
+    unsigned quadrants[Grid][Grid]{};
     Walker actors[48];
-    std::unique_ptr<Buffers> cache[3][3];
+    std::unique_ptr<Buffers> cache[Grid][Grid];
     Mesh scratch;
 
     void Invalidate()
@@ -269,15 +275,15 @@ static void MeltAroundFires(State& s)
 
 static bool Gather(State& s)
 {
-    const SnowData* sections[3][3]{};
-    int baseX = (s.x & ~2047) - 2048, baseY = (s.y & ~2047) - 2048;
+    const SnowData* sections[Grid][Grid]{};
+    int baseX = (s.x & ~2047) - Radius * Quadrant, baseY = (s.y & ~2047) - Radius * Quadrant;
     bool changed = baseX != s.mask.x || baseY != s.mask.y;
     bool any = false;
-    for (int j = 0; j < 3; ++j)
-        for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < Grid; ++j)
+        for (int i = 0; i < Grid; ++i)
         {
             int x = baseX + 2048 * i, y = baseY + 2048 * j;
-            if (abs(x + 1024 - s.x) < Reach + 1152 && abs(y + 1024 - s.y) < Reach + 1152)
+            if (abs(x + 1024 - s.x) < s.reach + 1152 && abs(y + 1024 - s.y) < s.reach + 1152)
             {
                 TESObjectCELL* cell = tes->GetGridCellCell(x >> 12, y >> 12);
                 auto* land = cell && cell->GetState() == TESObjectCELL::CS_ATTACHED ? cell->GetLand() : nullptr;
@@ -288,13 +294,15 @@ static bool Gather(State& s)
             any |= id != 0;
             changed |= id != s.quadrants[j][i];
             s.quadrants[j][i] = id;
+            if (!id && s.cache[j][i])
+                s.cache[j][i].reset();
         }
     if (changed)
     {
         s.mask.x = baseX;
         s.mask.y = baseY;
-        for (int j = 0; j < 3; ++j)
-            for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < Grid; ++j)
+            for (int i = 0; i < Grid; ++i)
                 s.mask.Set(i, j, sections[j][i] ? sections[j][i]->mask : nullptr);
         if (any)
             s.Invalidate();
@@ -302,9 +310,6 @@ static bool Gather(State& s)
         {
             // Drop all render allocations on leaving the snowy region.
             // The bounded trail field can still be revisited on foot.
-            for (auto& row : s.cache)
-                for (auto& gpu : row)
-                    gpu.reset();
             s.scratch = {};
         }
     }
@@ -412,10 +417,12 @@ void Update(PlayerCharacter* player, float seconds)
     ++s.frame;
     float lifetime = Lifetime();
     float depth = Depth();
-    if (lifetime != s.field.lifetime || depth != s.depth)
+    float reach = float(Distance());
+    if (lifetime != s.field.lifetime || depth != s.depth || reach != s.reach)
     {
         s.field.SetLifetime(lifetime);
         s.depth = depth;
+        s.reach = reach;
         s.Invalidate();
     }
     s.clock += seconds;
@@ -445,7 +452,7 @@ void Update(PlayerCharacter* player, float seconds)
     for (int i = 0; i < pending; ++i)
     {
         const NiPoint3& p = hits[i].position;
-        if (Square(p.x - s.x) + Square(p.y - s.y) < Square(Reach) && OnLand(p, 40))
+        if (Square(p.x - s.x) + Square(p.y - s.y) < Square(1536) && OnLand(p, 40))
             s.field.Press(p.x, p.y, p.x, p.y, hits[i].radius, 1, hits[i].fire);
     }
     pending = 0;
@@ -462,8 +469,8 @@ bool Draw(rhi::Device* device, NiGeometry* geometry, NiGeometryBufferData* buffe
     const SnowData& data = *info;
     State& s = *state;
     int qx = (data.x - s.mask.x) >> 11, qy = (data.y - s.mask.y) >> 11;
-    if (unsigned(qx) >= 3 || unsigned(qy) >= 3 || s.quadrants[qy][qx] != data.id ||
-        abs(data.x + 1024 - s.x) >= Reach + 1024 || abs(data.y + 1024 - s.y) >= Reach + 1024)
+    if (unsigned(qx) >= Grid || unsigned(qy) >= Grid || s.quadrants[qy][qx] != data.id ||
+        abs(data.x + 1024 - s.x) >= s.reach + 1024 || abs(data.y + 1024 - s.y) >= s.reach + 1024)
         return false;
     auto& slot = s.cache[qy][qx];
     if (!slot)
@@ -479,7 +486,7 @@ bool Draw(rhi::Device* device, NiGeometry* geometry, NiGeometryBufferData* buffe
     if (gpu.revision != s.field.revision || gpu.history.focusX != s.x || gpu.history.focusY != s.y ||
         gpu.history.time != s.field.now)
     {
-        Surface surface{s.field, s.mask, s.x, s.y, s.depth};
+        Surface surface{s.field, s.mask, s.x, s.y, s.depth, s.reach};
         Patch patch{surface, s.scratch, gpu.source, data.x, data.y};
         if (patch.Update(gpu.history, gpu.revision == 0) && !gpu.Store(device, gpu.history.previous))
         {

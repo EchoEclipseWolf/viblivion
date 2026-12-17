@@ -146,8 +146,8 @@ world's landscape elevations, vertex colors, and ground materials for the curren
 ## Deformable snow
 
 Footsteps and spell impacts leave temporary tracks in existing landscape snow. Cleared paths
-and cobbles keep their original height. Open **F11 → Video → Snow** to adjust depth and track
-lifetime or turn the effect off. [Snow settings and implementation notes](docs/dynamic-snow.md)
+and cobbles keep their original height. Open **F11 → Video → Snow** to adjust depth, visible
+distance and track lifetime or turn the effect off. [Snow settings and implementation notes](docs/dynamic-snow.md)
 
 ## Settings
 

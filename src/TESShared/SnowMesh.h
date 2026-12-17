@@ -62,11 +62,14 @@ struct Surface
     const Map& mask;
     int focusX, focusY;
     float depth;
+    float reach = DefaultDistance;
+
+    float FadeStart() const { return reach < DefaultDistance ? reach * 0.55f : reach - 700; }
 
     int Divisions(int x, int y) const
     {
         float r2 = Square(float(x + 64 - focusX)) + Square(float(y + 64 - focusY));
-        if (r2 > Square(Reach + 96) || !mask.HasSnow(x, y))
+        if (r2 > Square(reach + 96) || !mask.HasSnow(x, y))
             return 1;
         if (field.Find(x >> 7, y >> 7))
         {
@@ -74,9 +77,9 @@ struct Surface
                 return Samples;
             if (r2 < Square(816))
                 return 16;
-            return 8;
+            return r2 < Square(1600) ? 8 : 4;
         }
-        return r2 < Square(672) ? 8 : r2 < Square(1184) ? 4 : 2;
+        return r2 < Square(672) ? 8 : r2 < Square(1184) ? 4 : r2 < Square(2048) ? 2 : 1;
     }
 
     // World-locked variations in the wind crust and the lip, independent
@@ -84,9 +87,9 @@ struct Surface
     float Height(int x, int y, Vertex* vertex = nullptr) const
     {
         float r2 = Square(float(x - focusX)) + Square(float(y - focusY));
-        if (r2 >= Square(Reach))
+        if (r2 >= Square(reach))
             return 0;
-        float amount = mask.Amount(x, y) * (1 - Smooth(Square(840), Square(Reach), r2));
+        float amount = mask.Amount(x, y) * (1 - Smooth(Square(FadeStart()), Square(reach), r2));
         if (amount <= 0)
             return 0;
         Mark mark = field.Filtered(x, y);
@@ -227,10 +230,11 @@ struct Patch
         }
     }
 
-    static bool InTransition(int x, int y)
+    bool InTransition(int x, int y) const
     {
         float r2 = Square(float(x + 64)) + Square(float(y + 64));
-        return r2 > Square(840 - 96) && r2 < Square(Reach + 96);
+        float start = surface.FadeStart();
+        return (start <= 96 || r2 > Square(start - 96)) && r2 < Square(surface.reach + 96);
     }
 
     bool Update(History& history, bool reset)

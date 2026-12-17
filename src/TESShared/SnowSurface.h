@@ -16,7 +16,20 @@ constexpr int Quadrant = 16 * TileSize;
 constexpr int Pitch = 4;
 constexpr int Samples = TileSize / Pitch;
 constexpr int Span = 32;
-constexpr float Reach = 1536.f;
+constexpr int DistanceStep = 50;
+constexpr int DefaultDistance = 1550;
+constexpr int MaxDistance = 5000;
+constexpr int Radius = (MaxDistance + TileSize + Quadrant - 1) / Quadrant;
+constexpr int Grid = 2 * Radius + 1;
+
+inline int VisibleDistance(int units)
+{
+    if (units <= DistanceStep)
+        return DistanceStep;
+    if (units >= MaxDistance)
+        return MaxDistance;
+    return (units + DistanceStep / 2) / DistanceStep * DistanceStep;
+}
 constexpr float MinSnowWeight = 0.37f;
 constexpr float ClearPathWeight = 0.39f;
 
@@ -165,20 +178,21 @@ struct Triangle
     float Mix(float x, float y, float z) const { return x + u * (y - x) + v * (z - x); }
 };
 
-// The surrounding 3x3 landscape quadrants share one vertex grid. LAND
+// The surrounding landscape quadrants share one vertex grid. LAND
 // can paint a different blend on either side of the same edge. Accept
 // only the snow both sides agree on, giving cleared ground priority.
 struct Map
 {
     int x, y;
-    Coverage cells[49 * 49];
+    static constexpr int Width = Grid * 16 + 1;
+    Coverage cells[Width * Width];
 
     void Set(int qx, int qy, const Coverage* mask)
     {
         for (int j = 0; j <= 16; ++j)
             for (int i = 0; i <= 16; ++i)
             {
-                Coverage& dest = cells[(qy * 16 + j) * 49 + qx * 16 + i];
+                Coverage& dest = cells[(qy * 16 + j) * Width + qx * 16 + i];
                 Coverage value = mask ? mask[j * 17 + i] : Coverage{};
                 if ((!i && qx) || (!j && qy))
                     dest.Intersect(value);
@@ -190,26 +204,26 @@ struct Map
     bool HasSnow(int wx, int wy) const
     {
         int i = (wx - x) >> 7, j = (wy - y) >> 7;
-        if (unsigned(i) >= 48 || unsigned(j) >= 48)
+        if (unsigned(i) >= Width - 1 || unsigned(j) >= Width - 1)
             return false;
-        const Coverage* row = &cells[j * 49 + i];
-        return row[0].snow > MinSnowWeight || row[1].snow > MinSnowWeight || row[49].snow > MinSnowWeight ||
-               row[50].snow > MinSnowWeight;
+        const Coverage* row = &cells[j * Width + i];
+        return row[0].snow > MinSnowWeight || row[1].snow > MinSnowWeight || row[Width].snow > MinSnowWeight ||
+               row[Width + 1].snow > MinSnowWeight;
     }
 
     float Amount(int wx, int wy) const
     {
         int i = (wx - x) >> 7, j = (wy - y) >> 7;
-        if (unsigned(i) >= 48 || unsigned(j) >= 48)
+        if (unsigned(i) >= Width - 1 || unsigned(j) >= Width - 1)
             return 0;
         float u = (wx & 127) / 128.f, v = (wy & 127) / 128.f;
-        const Coverage& a = cells[j * 49 + i];
-        const Coverage& b = cells[j * 49 + i + 1];
-        const Coverage& c = cells[j * 49 + i + 49];
-        const Coverage& d = cells[j * 49 + i + 50];
+        const Coverage& a = cells[j * Width + i];
+        const Coverage& b = cells[j * Width + i + 1];
+        const Coverage& c = cells[j * Width + i + Width];
+        const Coverage& d = cells[j * Width + i + Width + 1];
         // Round off the corners of the painted mask without extending
         // snow onto an exposed triangle or across a designated path.
-        Triangle t(i, j, u, v, 49);
+        Triangle t(i, j, u, v, Width);
         float path = t.Mix(cells[t.a].path, cells[t.b].path, cells[t.c].path);
         float snow = t.Mix(cells[t.a].snow, cells[t.b].snow, cells[t.c].snow);
         if (path >= ClearPathWeight || snow <= MinSnowWeight)

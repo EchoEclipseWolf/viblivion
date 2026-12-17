@@ -19,9 +19,11 @@ constexpr int LandVertexCount = 17 * 17;
 bool Enabled();
 float Depth();
 float Lifetime();
+int Distance();
 void Toggle();
 void AdjustDepth(int direction);
 void AdjustLifetime(int direction);
+void AdjustDistance(int direction);
 
 void Attach(NiGeometry* geometry, TESLandTexture* base, TESLandTexture* const* layers, float* const* weights);
 void Update(PlayerCharacter* player, float seconds);

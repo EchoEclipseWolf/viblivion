@@ -389,6 +389,9 @@ void SettingsMenu::AddVideoItems()
     items.push_back({"Snow depth", true,
         [] { return std::to_string(int(DynamicSnow::Depth() + 0.5f)) + " units"; },
         [](int dir) { DynamicSnow::AdjustDepth(dir); VideoMenu::QueueSettingsSave(); }, DynamicSnow::Enabled, "Snow"});
+    items.push_back({"Max visible distance", true,
+        [] { return std::to_string(DynamicSnow::Distance()) + " units"; },
+        [](int dir) { DynamicSnow::AdjustDistance(dir); VideoMenu::QueueSettingsSave(); }, DynamicSnow::Enabled, "Snow"});
     items.push_back({"Track lifetime", true,
         [] { return std::to_string(int(DynamicSnow::Lifetime() + 0.5f)) + " s"; },
         [](int dir) { DynamicSnow::AdjustLifetime(dir); VideoMenu::QueueSettingsSave(); }, DynamicSnow::Enabled, "Snow"});

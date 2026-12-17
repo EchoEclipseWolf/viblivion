@@ -57,7 +57,7 @@ void Materials()
     mask.Set(1, 1, snow);
     Check(mask.Amount(1920, 384) == 1 && mask.Amount(2112, 384) == 0, "snow beside road");
     Check(mask.Amount(2016, 384) == 0 && mask.Amount(2048, 2048) == 0, "shared boundaries prefer paths");
-    Check(mask.Amount(-1, 0) == 0 && mask.Amount(6144, 0) == 0, "unloaded terrain");
+    Check(mask.Amount(-1, 0) == 0 && mask.Amount(Grid * Quadrant, 0) == 0, "unloaded terrain");
     mask.Set(0, 0, snow);
     mask.Set(1, 0, nullptr);
     Check(mask.Amount(2048, 128) == 0, "streamed out quadrant");
@@ -214,11 +214,21 @@ void Meshes()
     for (auto& cell : mask.cells)
         cell = {1, 1, 0, 1};
     // A band of cleared road crosses the boundary and the blast radius.
-    for (int i = 0; i < 49; ++i)
-        mask.cells[49 * 5 + i] = {0, 0, 1, 1};
+    for (int i = 0; i < Map::Width; ++i)
+        mask.cells[Map::Width * 5 + i] = {0, 0, 1, 1};
     Field field;
     field.lifetime = 10;
-    Surface s{field, mask, 0, 576, 34};
+    Surface s{field, mask, 0, 384, 34};
+    Check(VisibleDistance(-1) == 50 && VisibleDistance(5010) == 5000, "distance limits");
+    for (int d = 50; d <= MaxDistance; d += DistanceStep)
+    {
+        Check(VisibleDistance(d) == d, "50 unit ticks");
+        s.reach = float(d);
+        Check(s.Height(0, 384) > 0 && s.Height(d - 4, 384) > 0 && s.Height(d, 384) == 0, "visible radius and fade");
+    }
+    Check(s.Height(4500, 384) > 0 && s.Height(4500, 640) == 0, "extended mask keeps distant roads clear");
+    s.focusY = 576;
+    s.reach = DefaultDistance;
     field.Press(-400, 500, 32, 500, 28, 0.8f);
     field.Press(-8, 640, -8, 640, 110, 1, true);
     Check(s.Height(-8, 640) == 0 && s.Height(8, 640) == 0, "road preserved inside fire");
