@@ -329,7 +329,7 @@ def precompile_shaders(env):
     tool_dir = os.path.join(TC, 'tools', 'shader_precompile')
     srcs = [os.path.join(tool_dir, 'shader_precompile.cpp'), os.path.join(RHI_DIR, 'Vulkan', 'DxsoTranslator.cpp'),
             os.path.join(RHI_DIR, 'Vulkan', 'ShaderCompiler.cpp')]
-    deps = srcs + [os.path.join(RHI_DIR, 'Vulkan', h) for h in ('DxsoTranslator.h', 'ShaderCompiler.h')]
+    deps = srcs + [os.path.join(RHI_DIR, 'Vulkan', h) for h in ('DxsoTranslator.h', 'ShaderCompiler.h', 'VkBlizzardShaders.inl')]
     obj = os.path.join(OUT, 'shader_precompile')
     exe = os.path.join(obj, 'shader_precompile.exe')
     newest = max(os.path.getmtime(f) for f in deps)

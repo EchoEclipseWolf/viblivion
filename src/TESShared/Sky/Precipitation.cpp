@@ -986,7 +986,12 @@ void Precipitation::Update(float afSecondsPassed)
             auto* space = pPlayer->GetWorldSpace();
             VibEffectFrame frame{{pos.x, pos.y, pos.z}, space ? space->GetFormID() : pPlayer->GetParentCell()->GetFormID(),
                                  afSecondsPassed, 0, 0};
-            replaced = NativeMods::RunEffectPass(inputs, 2, frame);
+            // Match BSWindModifier::SetWind's heading, leaving strength normalized.
+            NiMatrix3 heading;
+            heading.MakeZRotation(pSky->GetWindAngle());
+            const NiPoint3 flow = NiPoint3(0, pSky->GetWindSpeed(), 0) * heading;
+            const VibEffectPoint wind{flow.x, flow.y, 0};
+            replaced = NativeMods::RunEffectPass(inputs, 2, frame, &wind);
         } else NativeMods::ClearEffectVisuals();
     }
 #endif

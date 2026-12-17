@@ -188,7 +188,10 @@ void bindDisplay(lua_State* L)
     if (s.worldDraw) expose(VIB_WORLD_DRAW_SERVICE_ID, draw);
     const luaL_Reg effects[] = {{"register", addEffectHandler}, {"configure", changeEffect}, {"winner", winnerOfEffect},
                                  {"emit", emitEffectSlot}, {nullptr, nullptr}};
-    const luaL_Reg particles[] = {{"sprite", effectSprite}, {"cast", effectCast}, {nullptr, nullptr}};
+    const luaL_Reg particles[] = {{"sprite", effectSprite},
+                                  {"cast", effectCast},
+                                  {s.particles11 ? "blizzard" : nullptr, effectBlizzard},
+                                  {nullptr, nullptr}};
     if (s.effects) expose(VIB_EFFECTS_SERVICE_ID, effects);
     if (s.particles) expose(VIB_SCENE_PARTICLES_SERVICE_ID, particles);
     if (s.activity) expose(VIB_ACTIVITY_SERVICE_ID, activity);

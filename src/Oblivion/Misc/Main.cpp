@@ -785,6 +785,7 @@ class NiAVObject;
 #include "Oblivion/Misc/Main.h"
 #ifdef VIBLIVION
 #include "NativeMods/AssetOverrides.h"
+#include "NativeMods/GameBlizzard.h"
 #include "Oblivion/Interface/SettingsMenu.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #endif
@@ -3870,6 +3871,27 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     // The render thread culls and draws with its own copy of the camera: main moves the real one next frame while
     // the passes are still being drawn.
     NiCamera* pSceneCamera = g_bRtSceneCull ? RenderThreadCamera(pScene->GetCamera()) : pScene->GetCamera();
+    // Freeze the weather with this camera. Main can already be updating the
+    // next weather tick when NiDrawScene returns on the render thread.
+    rhi::BlizzardFrame kSnow;
+    const auto* pSnow = !apDestination ? NativeMods::CurrentBlizzard() : nullptr;
+    const auto& frustum = pSceneCamera->GetViewFrustum();
+    bool bSnow = pSnow && rhi::g_pActiveDevice && !frustum.m_bOrtho &&
+        frustum.m_fRight > frustum.m_fLeft && frustum.m_fTop > frustum.m_fBottom &&
+        frustum.m_fFar > frustum.m_fNear && frustum.m_fNear > 0.f;
+    if (bSnow)
+    {
+        kSnow = *pSnow;
+        auto pack = [](const NiPoint3& p, float w) { return rhi::BlizzardFrame::Vec{p.x, p.y, p.z, w}; };
+        float x = 1.f / (frustum.m_fRight - frustum.m_fLeft);
+        float y = 1.f / (frustum.m_fTop - frustum.m_fBottom);
+        float z = frustum.m_fFar / (frustum.m_fFar - frustum.m_fNear);
+        kSnow.eye = pack(pSceneCamera->GetWorldLocation(), -(frustum.m_fLeft + frustum.m_fRight) * x);
+        kSnow.right = pack(pSceneCamera->GetWorldRightVector(), 2.f * x);
+        kSnow.up = pack(pSceneCamera->GetWorldUpVector(), 2.f * y);
+        kSnow.forward = pack(pSceneCamera->GetWorldDirection(), -(frustum.m_fBottom + frustum.m_fTop) * y);
+        kSnow.depth = {z, -frustum.m_fNear * z, frustum.m_fNear, frustum.m_fFar};
+    }
     // The first person player is culled now too, into its own list, with its transforms and skinning: after the
     // scene is culled main goes on and may move it, or swap what it holds.
     static NiVisibleArray* s_pFirstPerson;
@@ -3897,6 +3919,8 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     if (g_bRtSceneCull)
         g_pRtPresentation = &kInterpScope;
     NiDrawScene(pSceneCamera, (NiAVObject*)pScene, *pCuller, 0);
+    if (bSnow)
+        rhi::g_pActiveDevice->DrawBlizzard(kSnow);
 #else
     NiDrawScene(pScene->GetCamera(), (NiAVObject*)pScene, *pCuller, 0);
 #endif

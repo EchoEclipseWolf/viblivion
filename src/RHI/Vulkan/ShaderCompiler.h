@@ -27,6 +27,14 @@ public:
     // Targets Vulkan 1.1 SPIR-V 1.3 with optimisation on.
     bool Compile(const std::string& glsl, bool isPixel, const char* name, std::vector<uint32_t>& spirv,
                  std::string& log);
+    enum class Stage
+    {
+        Vertex,
+        Fragment,
+        Compute
+    };
+    bool Compile(const std::string& glsl, Stage stage, const char* name, std::vector<uint32_t>& spirv,
+                 std::string& log);
 
 private:
     struct Impl;

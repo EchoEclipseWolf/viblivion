@@ -70,7 +70,7 @@ def generate(out, repo=DEFAULT_REPO, strength_banner=None, grid_banner=None):
         stable["banner"] = dev["banner"] = "art/strength-banner.png"
     if grid_banner:
         grid["banner"] = probe["banner"] = "art/grid-banner.png"
-    weather = [package(out, name) for name in ("world-snow", "world-rain", "fire-meteors")]
+    weather = [package(out, name) for name in ("world-snow", "world-snow-blizzard", "world-rain", "fire-meteors")]
     for effect in weather:
         effect["category"] = "Visual"
     community = [stable, grid, inspector, profiler, spell, *weather]

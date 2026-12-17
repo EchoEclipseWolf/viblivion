@@ -207,6 +207,33 @@ Call the drawing API from `onFrame`. A group disappears after a frame in which i
 
 [World-space Snow](examples/world-snow) and [Fire Meteors](examples/fire-meteors) both register for `weather.snow`. Copy either or both package directories into `native-mods/` beside a game build with the effects services and mod-page 1.2. Each mod has its own **Snow interaction** selector in F11 → Mods. **Yield** supplies a fallback when no mod is set to **Override**. **Override** competes to replace the game's snow. **Same Time** adds the mod's effect alongside the selected replacement, or alongside the game's snow when both mods use **Same Time**. Both default to **Override**. When both compete in the same mode, meteors have priority 50 and snow has 10, regardless of load order.
 
+[World-Space-Snow Blizzard](examples/world-snow-blizzard) adds moving gusts, low powder and skipping grains to `weather.snow` at priority 20. Copy the whole `world-snow-blizzard` folder, including `assets/`, beside `world-snow` in `native-mods/`. Leave World-space Snow on **Override** and Blizzard on **Same Time** (their defaults). If Fire Meteors is enabled, set it to **Same Time** or **Yield** so it doesn't replace World-space Snow.
+
+In **F11 → Mods → World-Space-Snow Blizzard**, set **Blizzard height** from 64 to 1472 units above the ground. The default of 256 is about twice player height. World-space Snow keeps its own **Maximum spawn height**. Adjust wind speed, gust strength, windblown flakes and ground powder independently from 0–200%. Zero wind turns off the extra layer.
+
+Blizzard 2.1 defaults to **GPU** on builds that expose the optional scene-particles 1.1 service. The new obstacle response on GPU requires the matching game executable and one restart. After that, change controls in F11 and return to the game to see the result. **Classic** selects the Luau simulation. It also runs automatically if the GPU field is unavailable. Older hosts show only the Classic controls.
+
+| Control | Range | What changes |
+| --- | --- | --- |
+| Particle count | 5k–200k | Maximum number of simulated Blizzard particles, in thousands. Defaults to 100k. The original snow mod has its own count. |
+| Visible distance | 1×–8× | Horizontal drawing radius from 768 to 6,144 units. Applies in both renderers. Look across open ground to compare. |
+| Simulation distance | 1×–8× | Range of the detailed 3D wind field. Beyond it, visible snow follows the prevailing wind over terrain. |
+| Collision distance | 1×–8× | Range for obstacle response inside the detailed simulation. The terrain height and scene depth still occlude distant snow. |
+| Wind simulation quality | 1–4 | Grid resolution per level, from 24 × 24 × 7 to 48 × 48 × 16. Defaults to level 3. |
+| Performance budget | 1–8 ms | Target GPU time per frame for Blizzard alone. Defaults to 3 ms. When timestamps are available, the renderer reduces active count under sustained load and restores it as time permits. The budget is a target, not a guaranteed frame time. |
+
+The GPU keeps each particle's position, velocity, age and wall contact in its own buffers. A compute pass moves gusts through a world-aligned wind field, accounting for shelter, slope and available powder. A second pass moves the particles, resolves impacts and builds an indirect draw list. Flakes outside the view keep moving. Only visible sprites need drawing. GPU snow uses a separate draw call and consumes none of the ordinary 4,096-sprite allowance. The wind, height, density, powder, view and wall controls apply to both renderers.
+
+The game supplies blended wind, snowfall intensity and a rolling terrain and wall cache, with up to 24 collision probes per update. The GPU uses the scene's single-sample depth buffer to refine visible contacts when available. Off-screen walls, overhangs, distant terrain and multisampled surfaces use coarser data. The terrain cache can take a few seconds to fill after teleporting. This is a visual simulation. It leaves terrain, saves and the other mod's flakes unchanged.
+
+At a low ledge, snow slows down, drifts up the face and accelerates back into the passing wind as it clears the top. The same flakes keep moving across the edge. At a tall wall they swirl and settle while the surface continues. The GPU checks the height and width of nearby obstacles and uses visible scene depth to follow edges. Classic estimates the lip from short collision probes.
+
+**Wall float time** controls how long snow lingers along a wall. The default **1x** doubles the wall time from Blizzard 1.1. **4x** gives eight times the old duration. Changes apply to snow already swirling at the wall. Reaching the ground, clearing a lip or rounding a corner can end a swirl sooner, even at **4x**. The slider leaves open-air snowfall and wind speed alone.
+
+**Blizzard view → Wind paths** shows trails on a sample of the moving particles. Blue tracks slow movement, cyan tracks faster movement and gold tracks the fastest. Watch the trails shorten and turn along windward walls. Switch back to **Snow** to hide the overlay.
+
+**Classic** uses up to 4,000 ordinary sprites and 28 casts per frame. It samples the area around the player or mount in 96-unit cells. Pairs of horizontal casts in occupied 84-unit height bands estimate wall direction. Flow splits around obstacles and slows in their lee. Distant snow follows the same gusts over a coarser grid. Hosts with effects 1.0 use the standard Snow record's prevailing wind.
+
 [World-space Rain](examples/world-rain) registers for `weather.rain` at priority 10. Copy the entire `world-rain` directory, including `assets/`, into `native-mods/`. Its **Rain interaction** selector uses the same three modes and defaults to **Override**. Rain and snow settings are independent.
 
 World-space Rain and World-space Snow both have live sliders for maximum spawn height above the player or mount (210–1,470 game units), fall speed (25–300%) and density (0–200%). Their defaults are 630 units, 100% and 100%. Setting density to zero hides the mod's particles while keeping its interaction mode. Disable the replacement to restore the game's precipitation.
@@ -223,12 +250,15 @@ Declare `viblivion.effects@1.0` and `viblivion.scene-particles@1.0` in the manif
 | `effects.configure(slot, priority, mode)` | Changes an existing registration from `onFrame`. All enabled `"append"` handlers run after the selected base in descending priority, then alphabetical ID. Without a base replacement they layer over the game's visual. |
 | `particles.sprite(texture, position, radius, rgb[, opacity, u0, v0, u1, v1])` | Submits a textured, depth-tested world-space billboard in the current effect callback. Use a Data-relative `textures/...` path with forward slashes, a Luau vector, radius in game units, 24-bit RGB and opacity from 0 to 1. Optional UV bounds select a rectangle within a texture atlas and default to the full texture. Submissions for one texture share a mesh. Returns true on acceptance. |
 | `particles.cast(from, to)` | Returns the first collision position along the segment under the engine's dropping-pick filter, or nil. Both endpoints are world-space vectors. |
+| `particles.blizzard(options)` | Optional with scene-particles 1.1. Submits one GPU field for this engine `weather.snow` pass. Test for the function first and use ordinary sprites if it returns false. The [Blizzard example](examples/world-snow-blizzard/res/main.luau) supplies the full options table, with `particles` measured in thousands. Omission releases the field. |
 
 A handler receives `slot`, `worldId`, `anchor` (player or ridden mount position), `dt` (seconds), `intensity` (0–1) and `restarted`. Initialize local simulation state when restarted or when the world changes. Each invocation can submit 4,096 sprites across 16 textures and make 128 segment queries. Omitted sprites disappear. The host releases scene geometry when an effect ends, loses its slot, or its package is disabled or reloaded. The Luau package controls particle positions, lifetimes, spawning and hit responses. The examples' bursts are visual.
 
+With effects 1.1, engine weather callbacks also receive `frame.wind`, a world-space vector pointing downwind, scaled by the blended weather strength (0–1). Its magnitude is zero in calm weather. Check for `nil` on older builds and in package-defined slots. Require `viblivion.effects@1.1` if your package needs the new field.
+
 ## Suspending a package
 
-Use `suspend = unload` for a Luau package that should release its VM on disable. Its F11 settings stay available. Enabling reads the package source again and initializes a fresh VM, including edits made while disabled. A failed enable keeps the package off so the author can fix it and retry. A failed Reload on an active package keeps the working instance. If the package requests deferred cleanup, unloading waits for that cleanup. All three weather examples use this lifecycle.
+Use `suspend = unload` for a Luau package that should release its VM on disable. Its F11 settings stay available. Enabling reads the package source again and initializes a fresh VM, including edits made while disabled. A failed enable keeps the package off so the author can fix it and retry. A failed Reload on an active package keeps the working instance. If the package requests deferred cleanup, unloading waits for that cleanup. All four weather examples use this lifecycle.
 
 Add `suspend = callbacks` to the manifest when all gameplay work runs through host callbacks. F11 can stop and resume them immediately while retaining the VM and its settings. Disabling clears queued mod-page button presses and releases retained geometry. A disabled package initializes its registrations at startup and can be enabled in that session.
 

@@ -27,6 +27,14 @@ typedef struct VibEffectsService {
     int (VIB_MOD_CALL *emit)(void* owner, const char* local_id, const VibEffectFrame* frame);
 } VibEffectsService;
 
+typedef struct VibEffectsService11
+{
+    VibEffectsService v10;
+    /* During an engine weather callback, return the world-space wind direction
+       scaled by the blended weather strength (0..1). A calm vector is valid. */
+    int(VIB_MOD_CALL* wind)(void* owner, VibEffectPoint* out);
+} VibEffectsService11;
+
 typedef struct VibSceneSprite {
     VibEffectPoint position;
     float radius, opacity;
@@ -39,3 +47,22 @@ typedef struct VibSceneParticlesService {
     int (VIB_MOD_CALL *sprite)(void* owner, const char* texture, const VibSceneSprite* sprite);
     int (VIB_MOD_CALL *cast)(void* owner, VibEffectPoint from, VibEffectPoint to, VibEffectPoint* hit);
 } VibSceneParticlesService;
+
+/* Version 1.1. An optional device-resident blowing-snow field. The host supplies
+   the current weather, world and player position. No device handles cross the ABI. */
+typedef struct VibBlizzardSettings
+{
+    uint32_t particles;                         /* 1000..200000 slots */
+    uint32_t visible, simulation, collision;    /* 1..8, in 768-unit radii */
+    uint32_t quality, budget_ms;               /* 1..4, 1..8 ms */
+    uint32_t height, wall_time, paths;          /* 64..1472 units, 1..4, 0 or 1 */
+    uint32_t wind, gusts, flakes, powder;       /* 0..200 percent */
+} VibBlizzardSettings;
+
+typedef struct VibSceneParticlesService11
+{
+    VibSceneParticlesService v10;
+    /* During weather.snow only. One field per scene. Submit every pass.
+       Returns 0 if unavailable so the caller can draw ordinary sprites. */
+    int(VIB_MOD_CALL* blizzard)(void* owner, const VibBlizzardSettings* settings);
+} VibSceneParticlesService11;

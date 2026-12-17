@@ -9,7 +9,7 @@ examples = Path(__file__).resolve().parents[3] / "sdk/luau/examples"
 with tempfile.TemporaryDirectory() as tmp:
     stage = Path(tmp)
     exe = shutil.copy2(sys.argv[1], stage)
-    for name in ("world-snow", "world-rain", "fire-meteors"):
+    for name in ("world-snow", "world-snow-blizzard", "world-rain", "fire-meteors"):
         shutil.copytree(examples / name, stage / "native-mods" / name)
     for name, source in {
         "test.emitter": """
@@ -23,7 +23,7 @@ end}
 local effects = require("viblivion.effects")
 local particles = require("viblivion.scene-particles")
 assert(effects.register("test.emitter:embers", 5, "replace", function(f)
-    assert(f.slot == "test.emitter:embers" and f.worldId == 7 and f.anchor.x == 1)
+    assert(f.slot == "test.emitter:embers" and f.worldId == 7 and f.anchor.x == 1 and f.wind == nil)
     assert(particles.sprite("textures/embers.dds", f.anchor, 4, 0xffffff, f.intensity))
 end))
 return {}

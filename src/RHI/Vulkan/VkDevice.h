@@ -660,6 +660,12 @@ public:
     HRESULT W_Reset(D3DPRESENT_PARAMETERS* pPresentationParameters);
     HRESULT FsrUpscale(Surface* pSrc, Surface* pDst, float fSharpness) override;
     void W_FsrUpscale(Surface* pSrc, Surface* pDst, float fSharpness);
+    bool SupportsBlizzard() const override { return !m_bBlizzardFailed.load(std::memory_order_relaxed); }
+    void DrawBlizzard(const BlizzardFrame&) override;
+    void W_DrawBlizzard(const BlizzardFrame&);
+    void BlizzardDestroy();
+    struct BlizzardState* m_pBlizzard = nullptr;
+    std::atomic<bool> m_bBlizzardFailed{false};
     void W_BeginEvent(const char* pName);
     void W_EndEvent();
 

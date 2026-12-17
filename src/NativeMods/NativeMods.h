@@ -32,6 +32,8 @@ struct DisplayHooks {
     bool (*activate)(uint32_t reference, uint32_t expectedBase) = nullptr;
     bool (*notify)(const char* text, float seconds) = nullptr;
     bool (*playShader)(uint32_t reference, uint32_t shader, float seconds) = nullptr;
+    // A null settings pointer retires the field on omission, failure or unload.
+    bool (*blizzard)(const VibEffectFrame*, const VibEffectPoint*, const VibBlizzardSettings*) = nullptr;
     bool (*mapFrame)(VibMapFrame&) = nullptr;
     bool (*mapDraw)(const VibMapLayer&) = nullptr;
     bool (*held)(uint32_t chord) = nullptr;
@@ -93,7 +95,8 @@ bool InvokeScriptCommand(const char* packageId, uint32_t opcode, const ScriptCom
 struct EffectInput { const char* slot; float intensity; };
 bool HasEffectHandlers();
 // The return mask identifies engine inputs replaced during this pass (up to 32).
-uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffectFrame& frame);
+uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffectFrame& frame,
+                       const VibEffectPoint* wind = nullptr);
 void ClearEffectVisuals();
 void Start(Log log, LookupForm lookup, ReadActor readActor, ScanActors scan = nullptr,
            ScanWorld scanWorld = nullptr, IsEnemy isEnemy = nullptr, const DisplayHooks* display = nullptr,

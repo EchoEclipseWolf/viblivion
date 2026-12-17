@@ -95,7 +95,8 @@ static void* UpdateSceneSprites(void* previous, const char* texture, const std::
     return mesh;
 }
 
-static bool CastSceneSegment(VibEffectPoint from, VibEffectPoint to, VibEffectPoint& hit)
+static bool CastSceneSurface(VibEffectPoint from, VibEffectPoint to, VibEffectPoint& hit, VibEffectPoint* normal,
+                             const void** body = nullptr)
 {
     auto* cell = pPlayer ? pPlayer->GetParentCell() : nullptr;
     if (!cell) return false;
@@ -109,5 +110,14 @@ static bool CastSceneSegment(VibEffectPoint from, VibEffectPoint to, VibEffectPo
     NiPoint3 position;
     pick.CalcHitPoint(position);
     hit = {position.x, position.y, position.z};
+    if (normal)
+        *normal = {pick.m_normal(0), pick.m_normal(1), pick.m_normal(2)};
+    if (body)
+        *body = pick.m_rootCollidable;
     return true;
+}
+
+static bool CastSceneSegment(VibEffectPoint from, VibEffectPoint to, VibEffectPoint& hit)
+{
+    return CastSceneSurface(from, to, hit, nullptr);
 }

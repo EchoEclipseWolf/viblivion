@@ -90,15 +90,52 @@ struct EffectVisual {
     const std::string* lastTexture = nullptr;
     SpriteBatch* lastBatch = nullptr;
     bool seen = false;
+    bool snowSubmitted = false;
     unsigned submitted = 0, casts = 0;
 };
 using EffectMeshes = std::map<std::string, EffectVisual>;
 std::map<Package*, EffectMeshes> effectMeshes;
 thread_local EffectVisual* submitting = nullptr;
 thread_local void* effectOwner = nullptr;
+thread_local const VibEffectPoint* weatherWind = nullptr;
+thread_local const VibEffectFrame* snowFrame = nullptr;
+EffectVisual* snowOwner = nullptr;
+
+int VIB_MOD_CALL submitBlizzard(void* owner, const VibBlizzardSettings* s)
+{
+    if (!submitting || owner != effectOwner || !snowFrame || !weatherWind || !s || !display || !display->blizzard ||
+        submitting->snowSubmitted || (snowOwner && snowOwner != submitting) || s->particles < 1000 ||
+        s->particles > 200000 || !s->visible || s->visible > 8 || !s->simulation || s->simulation > 8 ||
+        !s->collision || s->collision > 8 || !s->quality || s->quality > 4 || !s->budget_ms || s->budget_ms > 8 ||
+        s->height < 64 || s->height > 1472 || !s->wall_time || s->wall_time > 4 || s->paths > 1 || s->wind > 200 ||
+        s->gusts > 200 || s->flakes > 200 || s->powder > 200)
+        return 0;
+    if (!display->blizzard(snowFrame, weatherWind, s))
+        return 0;
+    submitting->snowSubmitted = true;
+    snowOwner = submitting;
+    return 1;
+}
+
+void retireBlizzard(EffectVisual& visual)
+{
+    if (snowOwner != &visual)
+        return;
+    display->blizzard(nullptr, nullptr, nullptr);
+    snowOwner = nullptr;
+}
+
+int VIB_MOD_CALL readWeatherWind(void* owner, VibEffectPoint* out)
+{
+    if (!submitting || owner != effectOwner || !weatherWind || !out)
+        return 0;
+    *out = *weatherWind;
+    return 1;
+}
 
 void dropBatches(EffectVisual& visual)
 {
+    retireBlizzard(visual);
     for (auto& [texture, batch] : visual.batches)
         if (batch.mesh) display->dropGeometry(batch.mesh);
 }
@@ -165,15 +202,20 @@ bool invokeEffect(Package& p, const char* slot, VibEffectFrame frame, Package* s
     auto& visual = slots[slot];
     visual.source = source;
     visual.seen = true;
+    visual.snowSubmitted = false;
     visual.casts = visual.submitted = 0;
     visual.lastTexture = nullptr;
     visual.lastBatch = nullptr;
     effectOwner = &p;
     submitting = &visual;
+    snowFrame = !source && std::strcmp(slot, "weather.snow") == 0 ? &frame : nullptr;
     const auto handler = p.effects.at(slot);
     bool ok = handler.call(handler.user, slot, &frame) != 0;
+    snowFrame = nullptr;
     submitting = nullptr;
     effectOwner = nullptr;
+    if (!visual.snowSubmitted)
+        retireBlizzard(visual);
     if (!ok) {
         releaseEffectMeshes(&p);
         reject(p, "effect callback failed");

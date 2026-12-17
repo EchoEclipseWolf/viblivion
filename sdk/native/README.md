@@ -132,6 +132,10 @@ Edits are absolute and owned by the package. The last enabled package in activat
 
 Native packages can register handlers for the same named effect slots as Luau packages. Import `viblivion.effects@1.0` for registration, queries and priority changes, and `viblivion.scene-particles@1.0` for billboard submissions and world collision segments. Each registration uses the package's host context. A successful callback returns nonzero. The host owns submitted geometry. [C ABI](include/viblivion_effects.h) · [Composition rules and runnable examples](../luau/README.md#world-space-weather-and-effect-handlers)
 
+The optional `VibSceneParticlesService11` preserves the 1.0 prefix and adds `blizzard(owner, settings)`. Call it once during each engine `weather.snow` callback to request the shared GPU snow field. The native `particles` field is the actual count, up to 200,000. A zero return means the request was declined and the caller can submit ordinary sprites instead. Skipping the call, losing the slot, switching weather or unloading the package retires the field. The host owns GPU resources and supplies the current weather, world, player position and view.
+
+During an engine weather callback, `VibEffectsService11::wind(owner, &out)` from `viblivion.effects@1.1` reads the current world-space downwind vector. Its length is the blended weather strength (0–1). Calm weather returns success with a zero vector. The query returns zero outside a weather callback, including package-defined effect slots. The 1.0 service and frame layout remain compatible.
+
 ## Supplying game assets
 
 Put files below your package's `assets/` directory using their paths relative to Oblivion's Data directory. For example, `native-mods/my-icons/assets/textures/menus/icons/clutter/IconGold.dds` supplies the gold icon at the standard menu resolution. Oblivion can also request icons from `menus50` or `menus80` depending on display size. Supply those variants when applicable.

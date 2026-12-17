@@ -1733,12 +1733,15 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
     provide(VIB_LUAU_BINDINGS_SERVICE_ID, bindings);
     static const VibActivityService activity{sampleActivity};
     provide(VIB_ACTIVITY_SERVICE_ID, activity);
-    static const VibEffectsService effects{addEffect, configureEffect, effectWinner, emitEffect};
-    provide(VIB_EFFECTS_SERVICE_ID, effects);
+    static const VibEffectsService11 effects{{addEffect, configureEffect, effectWinner, emitEffect}, readWeatherWind};
+    provide(VIB_EFFECTS_SERVICE_ID, effects, 1);
     if (display) {
         if (display->updateSprites && display->castSegment && display->dropGeometry) {
-            static const VibSceneParticlesService particles{submitSprite, castSegment};
-            provide(VIB_SCENE_PARTICLES_SERVICE_ID, particles);
+            static const VibSceneParticlesService11 particles{{submitSprite, castSegment}, submitBlizzard};
+            if (display->blizzard)
+                provide(VIB_SCENE_PARTICLES_SERVICE_ID, particles, 1);
+            else
+                provide(VIB_SCENE_PARTICLES_SERVICE_ID, particles.v10);
         }
         static const VibShortcutService11 shortcuts{{registerShortcut, shortcutPressed}, shortcutHeld, shortcutLabel};
         static const VibOverlayService overlay{project, submitPanel};
@@ -2349,12 +2352,14 @@ void ClearEffectVisuals()
 
 bool HasEffectHandlers() { return !effectChains.empty() || !effectMeshes.empty() || effectChainsDirty; }
 
-uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffectFrame& context)
+uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffectFrame& context,
+                       const VibEffectPoint* wind)
 {
     if (std::this_thread::get_id() != mainThread || inEvent || count > 32) return 0;
     if (effectChainsDirty) rebuildEffectChains();
     if (effectChains.empty() && effectMeshes.empty()) return 0;
     inEvent = true;
+    weatherWind = wind && finitePoint(*wind) ? wind : nullptr;
     uint32_t processed = 0, replaced = 0;
     for (unsigned i = 0; i < count; ++i) {
         if (!inputs[i].slot || (processed & (1u << i))) continue;
@@ -2373,6 +2378,7 @@ uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffec
         frame.intensity = (std::min)(frame.intensity, 1.f);
         if (drawEffect(chain->second, inputs[i].slot, frame, nullptr)) replaced |= mask;
     }
+    weatherWind = nullptr;
     inEvent = false;
     sweepEffectVisuals(false, false);
     return replaced;

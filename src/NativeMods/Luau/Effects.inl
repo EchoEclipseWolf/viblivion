@@ -5,14 +5,21 @@ int dispatchEffect(lua_State* L)
 {
     const auto& call = *static_cast<ScriptEffect*>(lua_touserdata(L, 1));
     const auto& frame = *call.frame;
-    lua_getref(L, instance(L).effectRefs.at(call.slot));
-    lua_createtable(L, 0, 6);
+    auto& s = instance(L);
+    lua_getref(L, s.effectRefs.at(call.slot));
+    lua_createtable(L, 0, 7);
     lua_pushstring(L, call.slot); lua_setfield(L, -2, "slot");
     lua_pushvector(L, frame.anchor.x, frame.anchor.y, frame.anchor.z); lua_setfield(L, -2, "anchor");
     uintField(L, "worldId", frame.world_id);
     lua_pushnumber(L, frame.seconds); lua_setfield(L, -2, "dt");
     lua_pushnumber(L, frame.intensity); lua_setfield(L, -2, "intensity");
     lua_pushboolean(L, frame.restarted); lua_setfield(L, -2, "restarted");
+    VibEffectPoint wind;
+    if (s.effects11 && s.effects11->wind(s.host->context, &wind))
+    {
+        lua_pushvector(L, wind.x, wind.y, wind.z);
+        lua_setfield(L, -2, "wind");
+    }
     lua_call(L, 1, 0);
     return 0;
 }
@@ -86,5 +93,33 @@ int effectCast(lua_State* L)
     VibEffectPoint hit;
     if (!s.particles->cast(s.host->context, effectPoint(L, 1), effectPoint(L, 2), &hit)) lua_pushnil(L);
     else lua_pushvector(L, hit.x, hit.y, hit.z);
+    return 1;
+}
+
+int effectBlizzard(lua_State* L)
+{
+    auto& s = instance(L);
+    luaL_checktype(L, 1, LUA_TTABLE);
+    auto option = [L](const char* key) -> uint32_t {
+        lua_getfield(L, 1, key);
+        uint32_t value = integer(L, -1);
+        lua_pop(L, 1);
+        return value;
+    };
+    uint32_t thousands = option("particles");
+    VibBlizzardSettings config{thousands <= 200 ? thousands * 1000u : 0u,
+                               option("distance"),
+                               option("simulation"),
+                               option("collision"),
+                               option("quality"),
+                               option("budget"),
+                               option("height"),
+                               option("walltime"),
+                               option("view"),
+                               option("wind"),
+                               option("gusts"),
+                               option("density"),
+                               option("powder")};
+    lua_pushboolean(L, s.particles11->blizzard(s.host->context, &config));
     return 1;
 }

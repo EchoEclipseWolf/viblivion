@@ -105,6 +105,7 @@ static bool ShortcutPressed(uint32_t chord)
 #include "GameNavigation.inl"
 #include "GameWorldDraw.inl"
 #include "GameSceneParticles.inl"
+#include "GameBlizzard.inl"
 #include "OBSE/Commands_PathGrid.h"
 static TESObjectREFR* LoadedReference(uint32_t id)
 {
@@ -168,6 +169,7 @@ static const NativeMods::DisplayHooks gameDisplay{
     ActivateReference,
     [](const char* text, float seconds) { return Interface::ShowNotify(text, seconds, nullptr, nullptr); },
     PlayReferenceShader,
+    UpdateBlizzard,
     ReadMapFrame,
     DrawMapLayer,
     ShortcutHeld,

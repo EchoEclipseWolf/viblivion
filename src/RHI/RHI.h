@@ -35,6 +35,7 @@ enum Backend
 };
 
 class Device;
+struct BlizzardFrame;
 
 class Unknown
 {
@@ -292,6 +293,10 @@ public:
     // Named GPU work ranges (D3DPERF events / Vulkan debug labels and profiler passes). Nestable.
     virtual void BeginEvent(const char* pName) { (void)pName; }
     virtual void EndEvent() {}
+
+    // World-space weather, between the world and first-person passes.
+    virtual bool SupportsBlizzard() const { return false; }
+    virtual void DrawBlizzard(const BlizzardFrame&) {}
 };
 
 // The device the renderer created (for engine code that marks passes without access to the renderer).

@@ -82,7 +82,9 @@ struct Instance {
     const VibNavigationEditService* navEdit = nullptr;
     const VibWorldDrawService* worldDraw = nullptr;
     const VibEffectsService* effects = nullptr;
+    const VibEffectsService11* effects11 = nullptr;
     const VibSceneParticlesService* particles = nullptr;
+    const VibSceneParticlesService11* particles11 = nullptr;
     std::map<std::string, int> effectRefs;
     const VibShortcutService* shortcuts = nullptr;
     const VibShortcutService11* shortcuts11 = nullptr;
@@ -1120,8 +1122,12 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
             VIB_WORLD_DRAW_SERVICE_ID, 1, 0, sizeof(VibWorldDrawService)));
         s->effects = static_cast<const VibEffectsService*>(host->import_service(host->context,
             VIB_EFFECTS_SERVICE_ID, 1, 0, sizeof(VibEffectsService)));
+        s->effects11 = static_cast<const VibEffectsService11*>(
+            host->import_service(host->context, VIB_EFFECTS_SERVICE_ID, 1, 1, sizeof(VibEffectsService11)));
         s->particles = static_cast<const VibSceneParticlesService*>(host->import_service(host->context,
             VIB_SCENE_PARTICLES_SERVICE_ID, 1, 0, sizeof(VibSceneParticlesService)));
+        s->particles11 = static_cast<const VibSceneParticlesService11*>(host->import_service(
+            host->context, VIB_SCENE_PARTICLES_SERVICE_ID, 1, 1, sizeof(VibSceneParticlesService11)));
         s->overlay = static_cast<const VibOverlayService*>(host->import_service(host->context,
             VIB_OVERLAY_SERVICE_ID, 1, 0, sizeof(VibOverlayService)));
         s->shortcuts = static_cast<const VibShortcutService*>(host->import_service(host->context,
