@@ -6,7 +6,7 @@ as soon as you move outdoors and continues while the trail is hidden.
 
 ## Install
 
-Hero's Path needs a Viblivion build with `viblivion.world-map@1.1`. The Windows x64 and Switch bundles include a matching
+Hero's Path 1.2 needs a Viblivion build with `viblivion.world-map@1.2`. The Windows x64 and Switch bundles include a matching
 game executable and the plugin. Use them with an existing Viblivion installation
 and your own original Oblivion data. Choose one of the following packages.
 
@@ -48,13 +48,31 @@ At **1×**, replay uses the time you spent moving. It follows your actual pace
 on foot, in water, and on horseback. Use **0.5×** for detail or speed through
 long trips at up to **1024×**. A gold diamond marks your position in the replay.
 If the diamond moves offscreen, a gold arrow points toward it. You control the
-map the whole time. Only the buttons and time bar respond to clicks. The trail ignores clicks, so you can still pan,
-select destinations, and place markers. Closing the map or hiding the trail
-ends playback. Reopening it shows the full route.
+map the whole time. Pan as usual, or drag the time bar to explore a particular moment.
+
+## What you'll see during replay
+
+Locations appear when you first learned about them. If someone marked a
+place on your map before you went there, you'll see its undiscovered icon
+until you unlocked fast travel. The arrows show your active quest targets
+at that point, including entrances for indoor objectives. Red and green
+arrows at the edge point toward targets outside the visible area. Rewind
+to see earlier targets and discoveries again.
+
+Fast travel and scripted teleports to the outdoor map add a short pause
+and a ring of light at the destination. Walking through a cave and coming
+out another entrance only breaks the line. Scrubbing skips the effect.
+
+The historical view also applies while paused. It hides the live player
+arrow and custom pin. To choose a fast-travel destination, return to the
+full route by dragging the bar all the way right. Hiding the path or
+closing the map also restores the live map. Playback never changes your
+actual discoveries or active quest.
 
 Under **Mods → Hero's Path**, you can adjust line width and opacity.
-Version 1.1 uses journal buttons in place of the keyboard shortcuts from 1.0.
-Existing trail history is compatible.
+Routes from versions 1.0 and 1.1 still play. Those saves only recorded
+movement, so their earlier stretches have no historical icons or effects.
+The first outdoor recording with 1.2 starts the map history for that save.
 
 ## What gets recorded
 
@@ -63,6 +81,8 @@ the Imperial City districts. It pauses in buildings, caves, menus, other
 worlds, and unrecognized child worldspaces. You can still view your history
 wherever the journal shows the Cyrodiil world map. A load, world transition,
 or large jump starts a separate line. Waiting in place adds no replay time.
+Changes while stationary share one point on the timeline. Changes indoors
+are picked up when recording resumes outdoors.
 
 For an extra town that uses Tamriel's coordinate system, you can add
 `native-mods/heros-path/config.ini` with a section like the following.
@@ -83,8 +103,8 @@ History belongs to each save. Keep the matching `.ess` and `.obse` files
 together when copying or backing up saves. Loading an older save restores the
 route as it was then. A new character starts with a blank map.
 
-The plugin stores turns, pace changes, and timed endpoints in up to 1 MiB
-per save. It retains up to 131,072 points. When full it drops about the oldest
-sixteenth to make room for new travel. The number of hours depends on how
-often your speed and direction change. An unreadable or newer record is left
-untouched and the mod page shows a warning.
+The path and its icon changes share a 1 MiB limit per save. The plugin
+retains up to 131,072 points and tracks up to 2,048 simultaneous icons.
+When space runs low or the log reaches 16,384 changes, it drops the oldest
+part of the route and keeps the map as it looked at the new starting point.
+An unreadable or newer record is left untouched and the mod page shows a warning.

@@ -38,6 +38,9 @@ struct DisplayHooks {
     bool (*mapDraw)(const VibMapLayer&) = nullptr;
     bool (*held)(uint32_t chord) = nullptr;
     int (*mapPlayback)(const VibMapPlayback&, float&) = nullptr;
+    int (*mapSnapshot)(VibMapIcon*) = nullptr;
+    uint32_t (*mapTravel)() = nullptr;
+    bool (*mapReplay)(const VibMapReplay*) = nullptr; // nullptr restores the live map
 };
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);

@@ -71,6 +71,28 @@ struct MapMesh
         vertices.push_back({x - radius, y, 0, 1, color, 0, 0});
         indices.insert(indices.end(), {n, n + 1, n + 2, n, n + 2, n + 3});
     }
+    void arrival(float x, float y, float t, float dp)
+    {
+        // An expanding broken halo, with eight motes turning away from it.
+        const float fade = 1 - t * t;
+        const float radius = (9 + 20 * (1 - (1 - t) * (1 - t))) * dp;
+        const auto light = mapColor(0xd6ffff, fade), rim = mapColor(0x553394, .85f * fade);
+        for (int i = 0; i < 48; ++i)
+        {
+            const float a = i * .1308997f + t * 1.25f;
+            const float dx = std::cos(a), dy = std::sin(a);
+            if (i % 6 < 4)
+                line(x + radius * dx, y + radius * dy, x + radius * std::cos(a + .131f),
+                     y + radius * std::sin(a + .131f), 1.1f * dp, light, rim);
+            if (i % 6 == 0)
+            {
+                const float arm = radius + dp * (5 + (i % 12 ? 4 : 12) * t);
+                const float sx = x + arm * dx, sy = y + arm * dy;
+                diamond(sx, sy, 4 * dp * fade, mapColor(0x7248e6, .6f * fade));
+                diamond(sx, sy, 2 * dp * fade, light);
+            }
+        }
+    }
     void pointer(float x, float y, float dx, float dy, float radius, uint32_t color)
     {
         const int n = int(vertices.size());
@@ -109,12 +131,45 @@ void drawMapPath(const MapLayer& layer, const MapView& view, float dp)
                 [&](unsigned start, unsigned end) {
                     line(start, px(s.units * layer.points[end].x), py(s.units * layer.points[end].y));
                 });
+    auto inside = [&](float x, float y) { return x >= left && x <= right && y >= top && y <= bottom; };
+    const float cx = .5f * (left + right), cy = .5f * (top + bottom);
+    const bool room = std::min(right - left, bottom - top) > 64 * dp;
+    auto edgeScale = [&](float x, float y, float inset) {
+        return std::max(std::abs(x - cx) / (cx - left - inset * dp), std::abs(y - cy) / (cy - top - inset * dp));
+    };
+    auto pointer = [&](float x, float y, float inset, float size, uint32_t color) {
+        const float dx = x - cx, dy = y - cy, length = std::sqrt(dx * dx + dy * dy);
+        const float scale = edgeScale(x, y, inset);
+        const float tx = cx + dx / scale, ty = cy + dy / scale;
+        mesh.pointer(tx, ty, dx / length, dy / length, size * dp, 0xff102f29);
+        mesh.pointer(tx, ty, dx / length, dy / length, (size - 4) * dp, color);
+    };
+    if (&layer == mapLayers)
+    {
+        // Keep distant objectives readable without panning the journal away
+        // from the trail. Leave the outermost edge for the player's arrow.
+        for (unsigned i = 0; room && i < view.iconCount; ++i)
+        {
+            const auto& icon = view.icons[i];
+            if (icon.type != VIB_MAP_QUEST)
+                continue;
+            const float x = px(icon.x * 8.f), y = py(icon.y * 8.f);
+            if (!inside(x, y))
+                pointer(x, y, 31, 10, icon.state == 2 ? 0xffff7373 : 0xff70f691);
+        }
+        if (view.pulsePhase >= 0)
+        {
+            const float x = px(view.pulseX), y = py(view.pulseY);
+            const float scale = room && !inside(x, y) ? edgeScale(x, y, 15) : 1.f;
+            mesh.arrival(cx + (x - cx) / scale, cy + (y - cy) / scale, view.pulsePhase, dp);
+        }
+    }
     if (s.marker)
     {
         const float x = px(s.marker_x), y = py(s.marker_y);
         if (s.count)
             line(s.count - 1, x, y);
-        if (x >= left && x <= right && y >= top && y <= bottom)
+        if (inside(x, y))
         {
             mesh.diamond(x, y, 12 * dp, mapColor(s.rgb, .28f));
             mesh.diamond(x, y, 9 * dp, 0xff102f29);
@@ -122,16 +177,8 @@ void drawMapPath(const MapLayer& layer, const MapView& view, float dp)
             mesh.diamond(x, y, 4 * dp, 0xff164238);
             mesh.diamond(x, y, 2 * dp, 0xffffffff);
         }
-        else if (std::min(right - left, bottom - top) > 32 * dp)
-        {
-            // Point toward the replay without moving the user's map.
-            const float cx = .5f * (left + right), cy = .5f * (top + bottom);
-            const float dx = x - cx, dy = y - cy, length = std::sqrt(dx * dx + dy * dy);
-            const float scale = std::max(std::abs(dx) / (cx - left - 15 * dp), std::abs(dy) / (cy - top - 15 * dp));
-            const float tx = cx + dx / scale, ty = cy + dy / scale;
-            mesh.pointer(tx, ty, dx / length, dy / length, 12 * dp, 0xff102f29);
-            mesh.pointer(tx, ty, dx / length, dy / length, 8 * dp, 0xffffdc86);
-        }
+        else if (room)
+            pointer(x, y, 15, 12, 0xffffdc86);
     }
     mesh.flush();
     Clip(0, 0, -1, -1);

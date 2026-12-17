@@ -103,6 +103,8 @@ void FinishLoad(bool success)
 namespace NativeMods {
 namespace {
 const DisplayHooks* display;
+bool replaySubmitted = false;
+bool replayActive = false;
 std::vector<unsigned> chords;
 std::bitset<2048> pendingKeys, frameKeys;
 thread_local bool inFrame = false;
@@ -951,6 +953,29 @@ int VIB_MOD_CALL mapPlayback(void* context, const VibMapPlayback* state, float* 
     return display->mapPlayback(*state, *seek);
 }
 
+int VIB_MOD_CALL mapSnapshot(VibMapIcon* out)
+{
+    return inFrame && drawingPackage && out ? display->mapSnapshot(out) : -1;
+}
+
+uint32_t VIB_MOD_CALL mapTravel() { return inFrame && drawingPackage ? display->mapTravel() : 0; }
+
+int VIB_MOD_CALL mapReplay(void* context, const VibMapReplay* state)
+{
+    if (!inFrame || !context || drawingPackage != context || replaySubmitted || !state || !state->map_id ||
+        state->count > VIB_MAP_MAX_ICONS || (state->count && !state->icons) ||
+        !(state->pulse_phase <= 1 && std::abs(state->pulse_x) <= 1.e8f && std::abs(state->pulse_y) <= 1.e8f))
+        return 0;
+    for (uint32_t i = 0; i < state->count; ++i)
+    {
+        const auto& icon = state->icons[i];
+        if ((icon.type >= 90 && icon.type != VIB_MAP_QUEST) || icon.state < 1 || icon.state > 2)
+            return 0;
+    }
+    replaySubmitted = display->mapReplay(state);
+    return replaySubmitted;
+}
+
 int VIB_MOD_CALL submitPanel(void* context, const VibPanel* panel)
 {
     if (!inFrame || !context || !panel || panel->anchor > VIB_PANEL_ABOVE_POINT ||
@@ -1760,11 +1785,14 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
             provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts.v10);
         if (display->mapFrame && display->mapDraw)
         {
-            static const VibWorldMapService11 map{{readMapFrame, drawMapLayer}, mapPlayback};
-            if (display->mapPlayback)
-                provide(VIB_WORLD_MAP_SERVICE_ID, map, 1);
+            static const VibWorldMapService12 map{
+                {{readMapFrame, drawMapLayer}, mapPlayback}, mapSnapshot, mapTravel, mapReplay};
+            if (display->mapPlayback && display->mapSnapshot && display->mapTravel && display->mapReplay)
+                provide(VIB_WORLD_MAP_SERVICE_ID, map, 2);
+            else if (display->mapPlayback)
+                provide(VIB_WORLD_MAP_SERVICE_ID, map.v11, 1);
             else
-                provide(VIB_WORLD_MAP_SERVICE_ID, map.v10);
+                provide(VIB_WORLD_MAP_SERVICE_ID, map.v11.v10);
         }
         provide(VIB_OVERLAY_SERVICE_ID, overlay);
         if (display->scanNavigation) {
@@ -2384,6 +2412,14 @@ uint32_t RunEffectPass(const EffectInput* inputs, unsigned count, const VibEffec
     return replaced;
 }
 
+static void finishMapReplay()
+{
+    if (replayActive && !replaySubmitted && display && display->mapReplay)
+        display->mapReplay(nullptr);
+    replayActive = replaySubmitted;
+    replaySubmitted = false;
+}
+
 void Frame(bool worldReady)
 {
     if (std::this_thread::get_id() != mainThread || inFrame) return;
@@ -2396,6 +2432,7 @@ void Frame(bool worldReady)
     navigationUsed = false;
     navigation.nextFrame();
     if (!worldReady || frameListeners.empty()) {
+        finishMapReplay();
         if (!worldReady) {
             for (auto* p : frameListeners) p->suspendFrames();
             ClearEffectVisuals();
@@ -2428,6 +2465,7 @@ void Frame(bool worldReady)
         builder.open = false;
     }
     inFrame = false;
+    finishMapReplay();
     if (effectChainsDirty) rebuildEffectChains();
     for (const auto& [slot, emission] : emissions) {
         auto it = effectChains.find(slot);

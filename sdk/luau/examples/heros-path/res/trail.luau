@@ -1,11 +1,13 @@
 local host = require("viblivion.host")
+local history = require("./history")
 
 -- Each fix is two signed grid coordinates and cumulative moving milliseconds.
 -- Eight game units are about 1/30 of a pixel on the stock Cyrodiil map.
 -- Even a full buffer of 16-second segments fits in the 31-bit time field.
 local GRID, MOVE, CAPACITY, MAX_SPAN = 8, 0x80000000, 131072, 16000
-local data = buffer.create(CAPACITY * 8)
-local trail = {data = data, units = GRID, count = 0, duration = 0}
+-- Two scratch slots allow the first stride after loading a full older save.
+local data = buffer.create((CAPACITY + 2) * 8)
+local trail = {data = data, units = GRID, count = 0, duration = 0, history = history}
 local lastX, lastY, world, lastFrame
 local still, elapsed, startX, startY
 local anchorX, anchorY, anchorTime, lowX, highX, lowY, highY
@@ -27,12 +29,23 @@ end
 
 -- Leave room for the next stretch while staying inside the 1 MiB co-save.
 -- Rebase the surviving times and start with a pen lift, never a new chord.
-local function trim()
-    local drop = math.max(1, math.floor(trail.count / 16))
+local function trim(cut)
+    local drop = math.min(trail.count - 2, math.max(1, math.floor(trail.count / 16)))
+    while drop < trail.count - 2 and cut and time(drop) < cut do drop += 1 end
     while drop < trail.count - 1 and buffer.readu32(data, (drop + 1) * 8 + 4) >= MOVE do
         drop += 1
     end
     local base = time(drop)
+    -- A straight line may contain thousands of icon changes but only two
+    -- points. Split its final segment if the event budget fills up first.
+    if cut and cut > base then
+        base = math.min(cut, trail.duration - 1)
+        local _, pos = trail.seek(base)
+        write(drop, math.round(pos.x / GRID), math.round(pos.y / GRID), MOVE + base)
+        anchorTime = nil
+        startX, startY = point(trail.count - 1)
+    end
+    history.trim(base)
     trail.count -= drop
     buffer.copy(data, 0, data, drop * 8, trail.count * 8)
     buffer.writeu32(data, 4, MOVE)
@@ -70,10 +83,14 @@ end
 function trail.load()
     -- Also used on the first frame after a live F11 enable.
     trail.pause()
+    history.reset()
     trail.count, trail.duration, trail.error = 0, 0, nil
     local schema, bytes = host.readSave()
     if not schema then return end
-    if schema ~= 1 or not valid(bytes) then
+    local lastEvent = 0
+    if schema == 2 then bytes, lastEvent = history.load(bytes) end
+    if (schema ~= 1 and schema ~= 2) or not bytes or not valid(bytes) or lastEvent > time(#bytes / 8 - 1) then
+        history.reset()
         trail.error = "Unrecognized trail data. Original record preserved."
         host.log(trail.error)
         return
@@ -98,10 +115,6 @@ local function sample(x, y)
         return
     end
     local unchanged = trail.count
-    if trail.count >= CAPACITY - 1 then
-        trim()
-        unchanged = 0
-    end
     local stamp = math.max(trail.duration + 1, math.round(elapsed))
     if not anchorTime then
         if not continuing then
@@ -126,13 +139,7 @@ local function sample(x, y)
     highY = math.min(highY, (y - anchorY + 2) / dt)
     write(trail.count - 1, x, y, stamp)
     trail.duration = stamp
-    -- Publish just the changed tail on each moving frame. An immediate
-    -- quicksave sees the latest endpoint. Only game saves touch the disk.
-    unchanged = math.min(unchanged, trail.count - 1)
-    if not host.writeSave(1, data, trail.count * 8, unchanged * 8) then
-        trail.error = "Could not save the trail"
-        host.log(trail.error)
-    end
+    return math.min(unchanged, trail.count - 1)
 end
 
 local function begin(frame, x, y)
@@ -141,13 +148,7 @@ local function begin(frame, x, y)
     anchorTime = nil
 end
 
-function trail.record(frame)
-    if trail.error then return end
-    local x, y = math.round(frame.x / GRID), math.round(frame.y / GRID)
-    if x < -32768 or x > 32767 or y < -32768 or y > 32767 then
-        trail.pause()
-        return
-    end
+local function move(frame, x, y)
     if frame.worldId ~= world or frame.frame ~= lastFrame + 1 or frame.dt > .5 then
         trail.pause()
         begin(frame, x, y)
@@ -173,7 +174,55 @@ function trail.record(frame)
     end
     lastX, lastY, still = frame.x, frame.y, 0
     elapsed += dt * 1000
-    sample(x, y)
+    return sample(x, y)
+end
+
+function trail.record(frame, arrived)
+    if trail.error then return end
+    local x, y = math.round(frame.x / GRID), math.round(frame.y / GRID)
+    if x < -32768 or x > 32767 or y < -32768 or y > 32767 then
+        trail.pause()
+        return
+    end
+    local unchanged
+    if arrived then
+        -- Give the arrival its own short beat even if the player opens
+        -- the map immediately. A door or an ordinary pen lift never does.
+        trail.pause()
+        history.arrive(trail.duration, x, y)
+        history.observe(trail.duration)
+        write(trail.count, x, y, MOVE + trail.duration)
+        trail.duration += 650
+        write(trail.count + 1, x, y, trail.duration)
+        trail.count += 2
+        begin(frame, x, y)
+        continuing = true
+    else
+        unchanged = move(frame, x, y)
+        history.observe(trail.duration)
+    end
+    if trail.count == 0 or (not unchanged and not history.dirty) then return end
+
+    -- Both streams share the same save budget and time origin.
+    local cut = history.cut()
+    if cut or (trail.count + 2) * 8 + history.size() > CAPACITY * 8 then
+        trim(cut)
+    end
+    local prefix = history.size()
+    local same = if history.dirty then 0 else prefix + unchanged * 8
+    local size = prefix + trail.count * 8
+    local record = data
+    if prefix > 0 then
+        record = history.data
+        buffer.writeu32(record, 0, (prefix - 4) / 12)
+        local start = math.max(prefix, same)
+        buffer.copy(record, start, data, start - prefix, size - start)
+    end
+    if not host.writeSave(if prefix > 0 then 2 else 1, record, size, same) then
+        trail.error = "Could not save the trail"
+        host.log(trail.error)
+    end
+    history.dirty = false
 end
 
 -- Return the completed prefix and a continuous marker position. At equal

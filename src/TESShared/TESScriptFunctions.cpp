@@ -1,4 +1,5 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/TES Shared/TESScriptFunctions.cpp).
+#include "NativeMods/MapTravel.h"
 #ifdef VIBLIVION_OBSE
 #include "OBSE/Hooks.h"
 #endif
@@ -385,6 +386,7 @@ void Script::MoveToFunctionBase(TESObjectREFR* apMoveRef, TESObjectREFR* apTarge
             rotation.x = 0.0f;
             rotation.y = 0.0f;
             pPlayer->PositionPlayer(position, rotation, pCell, 1);
+            NativeMods::RecordMapTravel();
             apMoveRef->MoveHavok(0);
             pPlayer->bForceQuestTargetUpdate = 1;
         }
@@ -2666,6 +2668,8 @@ bool Script::SetPosFunction(SCRIPT_FUNCTION_ARGS)
             pos.z = fPos;
             break;
         }
+        if (apRefObject == pPlayer && (pos - apRefObject->GetLocationOnReference()).Length() > 192.f)
+            NativeMods::RecordMapTravel();
         apRefObject->SetLocationOnReference(pos);
         MobileObject* pmob = dynamic_cast<MobileObject*>(apRefObject);
         if (pmob)
@@ -7433,7 +7437,10 @@ bool Script::PositionWorldFunction(SCRIPT_FUNCTION_ARGS)
         if (pDistantLODLoader)
             pDistantLODLoader->CancelAllCellLoads();
         if (pCell || (pCell = pWorld->LoadCell(icellx, icelly)) != 0)
+        {
             pPlayer->PositionPlayer(position, rotation, pCell, 1);
+            NativeMods::RecordMapTravel();
+        }
     }
     else
     {
@@ -7476,7 +7483,10 @@ bool Script::PositionCellFunction(SCRIPT_FUNCTION_ARGS)
     if (apRefObject == pPlayer)
     {
         if (pCell)
+        {
             pPlayer->PositionPlayer(position, rotation, pCell, 1);
+            NativeMods::RecordMapTravel();
+        }
     }
     else
     {

@@ -82,8 +82,33 @@ static float JournalCursor(Tile* tile, bool horizontal)
     return pos;
 }
 
+// The compass reports the first door on a route. The journal instead uses
+// the door on this map nearest the destination, e.g. across a city district.
+static TESObjectREFR* JournalTargetDoor(TESWorldSpace* map, TESQuestTarget* target, TESObjectREFR* ref)
+{
+    bool oldLocks = AStarWorld::GetIgnoringLocks();
+    bool oldDisabled = AStarWorld::GetAllowDisabledDoors();
+    bool oldMinimal = AStarWorld::GetIgnoreMinimalUse();
+    AStarWorld::SetIgnoringLocks(target->GetIgnoreLocks());
+    AStarWorld::SetAllowDisabledDoors(true);
+    AStarWorld::SetIgnoreMinimalUse(false);
+    PathLow path;
+    path.BuildLowPathForActor(pPlayer, ref->GetLocationOnReference(), ref->GetParentCell(), ref->GetWorldSpace());
+    TESObjectREFR* door = path.FindWorldSpaceDoor(map, true);
+    if (!door)
+    {
+        path.BuildLowPathForActor(pPlayer, NiPoint3(FLT_MAX, FLT_MAX, FLT_MAX), 0, map);
+        door = path.FindWorldSpaceDoor(map, false);
+    }
+    AStarWorld::SetAllowDisabledDoors(oldDisabled);
+    AStarWorld::SetIgnoringLocks(oldLocks);
+    AStarWorld::SetIgnoreMinimalUse(oldMinimal);
+    return door;
+}
+
 #ifdef VIBLIVION
 #include "MapPlayback.inl"
+#include "MapHistory.inl"
 #endif
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
@@ -566,6 +591,7 @@ MapMenu::~MapMenu()
 {
 #ifdef VIBLIVION
     if (playbackUI.owner == this) playbackUI = {};
+    if (journalHistory.owner == this) journalHistory = {};
 #endif
     if (pMapMarkerList)
     {
@@ -763,6 +789,11 @@ void MapMenu::DoClick(SInt32 aiID, Tile* apTarget)
     }
     if (!apTarget)
         return;
+#ifdef VIBLIVION
+    // A historical discovery must never authorize travel in the live game.
+    if (journalHistory.active && apTarget->GetParent() == pWorldMap)
+        return;
+#endif
     if (apTarget->GetParent() == this->pWorldMap && apTarget->GetFloat(Tile::eUser6) == 2.0f && pPlayer->CanFastTravel())
     {
         DoLeave(0x2B, apTarget);
@@ -1865,6 +1896,14 @@ bool MapMenu::GetWorldMapView(settingsui::MapView& view)
     // canvas units of the map window. Keep the late overlay inside the paper.
     const float inset = window != map && window->GetFloat(Tile::eHeight) > 96.f ? 16.f : 0.f;
     view.id = menu->pWorldSpace->GetFormID();
+    if (journalHistory.active && journalHistory.owner == menu)
+    {
+        view.pulseX = journalHistory.pulseX;
+        view.pulseY = journalHistory.pulseY;
+        view.pulsePhase = journalHistory.phase;
+        view.icons = journalHistory.previous.data();
+        view.iconCount = unsigned(journalHistory.previous.size());
+    }
     view.left = margin + (window->GetRealX() + inset) * sx;
     view.top = margin + (window->GetRealY() + inset) * sy;
     view.right = view.left + (window->GetFloat(Tile::eWidth) - 2.f * inset) * sx;
@@ -1965,6 +2004,10 @@ Tile* MapMenu::UpdateWorldMap()
                 pme->pMapMarkerList = 0;
                 if (pCurrentWorld)
                     pme->pMapMarkerList = (BSSimpleList<TESObjectREFR*>*)pCurrentWorld->BuildMapMarkerList();
+#ifdef VIBLIVION
+                journalHistory = {};
+                journalHistory.owner = pme;
+#endif
                 for (NiTListItem<Tile*>* pNode = pme->pWorldMap->xChildren.m_pkHead; pNode;)
                 {
                     Tile* ptile = pme->pWorldMap->xChildren.GetNext(pNode);
@@ -2002,6 +2045,9 @@ Tile* MapMenu::UpdateWorldMap()
                     str[a] = 0;
                     pnew->SetName(str);
                     pos = pmarkref->GetLocationOnReference();
+#ifdef VIBLIVION
+                    journalHistory.location(pnew, pos, pmarkref->GetMapMarkerData());
+#endif
                     pos.x = (pos.x - pme->iWorldMapXMin) / (pme->iWorldMapXMax - pme->iWorldMapXMin) * pme->iWorldMapWidth;
                     pos.y = (1.0 - (pme->iWorldMapYMin - pos.y) / (pme->iWorldMapYMin - pme->iWorldMapYMax)) * pme->iWorldMapHeight;
                     pnew->Set(Tile::eUser0, (float)((pmarkref->GetMapMarkerData()->GetVisible() != 0) + 1));
@@ -2033,26 +2079,8 @@ Tile* MapMenu::UpdateWorldMap()
                     if (!pmarkworld || (pmarkworld != (TESWorldSpace*)pme->pWorldSpace
                         && pmarkworld->GetParent() != (TESWorldSpace*)pme->pWorldSpace))
                     {
-                        bool boldlock = AStarWorld::GetIgnoringLocks();
-                        AStarWorld::SetIgnoringLocks(ptarget->GetIgnoreLocks());
-                        bool bolddisable = AStarWorld::GetAllowDisabledDoors();
-                        AStarWorld::SetAllowDisabledDoors(true);
-                        bool boldminuse = AStarWorld::GetIgnoreMinimalUse();
-                        AStarWorld::SetIgnoreMinimalUse(false);
-                        PathLow temppath;
-                        temppath.BuildLowPathForActor(pPlayer, pmarkref->GetLocationOnReference(), pmarkref->GetParentCell(), pmarkworld);
-                        TESObjectREFR* pitem = temppath.FindWorldSpaceDoor((TESWorldSpace*)pme->pWorldSpace, true);
-                        if (pitem)
-                            pos = pitem->GetLocationOnReference();
-                        else
-                        {
-                            temppath.BuildLowPathForActor(pPlayer, NiPoint3(FLT_MAX, FLT_MAX, FLT_MAX), 0, (TESWorldSpace*)pme->pWorldSpace);
-                            pitem = temppath.FindWorldSpaceDoor((TESWorldSpace*)pme->pWorldSpace, false);
-                            pos = pitem ? pitem->GetLocationOnReference() : NiPoint3(NiPoint3::ZERO);
-                        }
-                        AStarWorld::SetAllowDisabledDoors(bolddisable);
-                        AStarWorld::SetIgnoringLocks(boldlock);
-                        AStarWorld::SetIgnoreMinimalUse(boldminuse);
+                        TESObjectREFR* door = JournalTargetDoor(pme->pWorldSpace, ptarget, pmarkref);
+                        pos = door ? door->GetLocationOnReference() : NiPoint3::ZERO;
                     }
                     Tile* pnew = pme->RenderTemplate(pme->pWorldMap, "map_world_icon", 0);
                     if (!pnew)
@@ -2070,11 +2098,17 @@ Tile* MapMenu::UpdateWorldMap()
                     pnew->Set(Tile::eUser10, (float)((bDirect != 0) + 1));
                     pnew->Set(Tile::eUser11, 2.0f);
                     pnew->Set(Tile::eUser12, 1.0f);
+#ifdef VIBLIVION
+                    journalHistory.live.push_back(pnew);
+#endif
                 }
                 Tile* pMarker = pme->RenderTemplate(pme->pWorldMap, "map_world_icon", 0);
                 if (pMarker)
                 {
                     pMarker->SetName("player_set_marker");
+#ifdef VIBLIVION
+                    journalHistory.live.push_back(pMarker);
+#endif
                     pMarker->Set(Tile::eUser0, 2.0f);
                     pMarker->Set(Tile::eUser1, 0.0f);
                     pMarker->Set(Tile::eUser2, 0.0f);
@@ -2137,6 +2171,9 @@ Tile* MapMenu::UpdateWorldMap()
                 if (parrow)
                 {
                     parrow->SetName("map_world_player");
+#ifdef VIBLIVION
+                    journalHistory.live.push_back(parrow);
+#endif
                     NiPoint3 pos = pPlayer->GetLocationOnReference();
                     TESWorldSpace* pworld = pPlayer->GetWorldSpace();
                     if (pworld && pworld->GetParent())

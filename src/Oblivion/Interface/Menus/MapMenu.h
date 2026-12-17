@@ -14,6 +14,8 @@ class TESWorldSpace;
 #ifdef VIBLIVION
 namespace settingsui { struct MapView; }
 struct VibMapPlayback;
+struct VibMapIcon;
+struct VibMapReplay;
 #endif
 
 class TESQuest;
@@ -159,6 +161,8 @@ public:
 #ifdef VIBLIVION
     static bool GetWorldMapView(settingsui::MapView& view);
     static int Playback(const VibMapPlayback&, float& seek);
+    static int Snapshot(VibMapIcon* out);
+    static bool Replay(const VibMapReplay* state);
 #endif
     // Switches to a tab of the journal.
     // Name & args src: OR PDB.

@@ -180,13 +180,16 @@ return {
 
 ## World map trails
 
-[Hero's Path](../../docs/heros-path.md) is a [portable example](examples/heros-path/res/main.luau) of recording timed movement and replaying it on the journal map. Declare `viblivion.world-map@1.1` and use the following functions in `onFrame`.
+[Hero's Path](../../docs/heros-path.md) is a [portable example](examples/heros-path/res/main.luau) of recording timed movement and replaying it on the journal map. Declare `viblivion.world-map@1.2` and use the following functions in `onFrame`.
 
 - `map.frame()` returns nil during loading or when no player is available. Otherwise the table contains `frame`, elapsed seconds `dt`, `paused`, exterior `x`, `y`, `worldId`, `parentId`, and `mapId`. World IDs are zero indoors. A nonzero `mapId` identifies the visible world map when it has focus. It can differ from the current worldspace.
 - `gamepad` selects the prompt layout. When true, `stickKey` and `faceKey` are labels for the active controller. Held `buttons` bits are left-stick click (1), the game's Y action (2), left (4), right (8), down (16), and up (32).
 - `map.draw({mapId = id, points = data, count = n, units = 8, color = 0x61FFBA})` submits a noninteractive line for this frame. Use an eight-byte little-endian record per point, with signed 16-bit x and y multiplied by `units`, then unsigned 32-bit flags. Set the high bit to begin a new stroke. The host ignores the other bits. Up to four layers and 131,072 points total can be submitted per frame. Map projection, clipping, and panning are automatic.
 - Optional style fields include `width` in dp (0.5–8), `opacity` (0–1), and `marker` (a vector in unscaled world coordinates). Supply a `title`, `status`, `progress` (0–1), and up to six `hints` pairs of key and action text for a read-only legend. Omit the title to hide it. `padChords = true` reserves left-stick click plus D-pad while the layer is visible.
 - In 1.1, `map.playback(title, expanded, playing, positionMs, durationMs, speed)` shows the journal controls and returns an action (`toggle`, `play`, `slower`, `faster`, `seek`) or nothing. For `seek`, the second result is a fraction from 0 to 1. Submit each frame, including when collapsed, so the expand button stays available.
+- In 1.2, `frame().travel` is a serial number. Compare consecutive observations within one game session to detect fast travel and scripted relocations. Ordinary load doors do not advance it.
+- `map.snapshot()` returns a binary string of current exterior map icons or nil if unavailable. Each eight-byte little-endian row holds signed 16-bit x and y in eight-unit steps, then unsigned 16-bit type and state. Locations use their icon index and state 1 (known) or 2 (discovered). Quest targets use type 99 with state 1 (direct) or 2 (through a door). Moving targets are rounded to 128 game units.
+- `map.replay(mapId, icons[, arrivalVector, phase])` displays up to 2,048 icons for this frame. An empty string hides all live icons. Omit the call to restore the live map. Historical icons cannot start fast travel. The optional effect uses exterior coordinates and a phase from 0 to 1, drawn with the map overlay.
 - With `viblivion.shortcuts@1.1`, `keys.held(key)` tests a sustained chord and `keys.label(key)` returns the current F11 binding label. Use `keys.pressed(key)` for a single press.
 
 ## Reading and drawing navigation

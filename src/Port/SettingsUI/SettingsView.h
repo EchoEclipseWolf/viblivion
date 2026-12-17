@@ -6,6 +6,7 @@
 
 struct VibPanel;
 struct VibMapLayer;
+struct VibMapIcon;
 namespace NativeMods { struct MenuPackage; }
 
 namespace settingsui {
@@ -28,6 +29,9 @@ struct MapView
     uint32_t id;
     float left, top, right, bottom;
     float originX, originY, scaleX, scaleY;
+    float pulseX = 0, pulseY = 0, pulsePhase = -1;
+    const VibMapIcon* icons = nullptr; // borrowed for the current map draw
+    unsigned iconCount = 0;
 };
 bool SubmitMapLayer(const VibMapLayer& layer, bool (*view)(MapView&));
 bool HasMapLayer();

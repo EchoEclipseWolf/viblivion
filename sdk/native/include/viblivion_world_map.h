@@ -91,3 +91,32 @@ typedef struct VibWorldMapService11
     VibWorldMapService v10;
     int(VIB_MOD_CALL* playback)(void* context, const VibMapPlayback* state, float* seek);
 } VibWorldMapService11;
+
+/* 1.2. Journal icons in eight-unit grid coordinates. Locations use the
+   journal's icon index and state 1 (known) or 2 (discovered). Quest arrows
+   use state 1 (direct) or 2 (through a door). No live reference is retained. */
+#define VIB_MAP_MAX_ICONS 2048u
+#define VIB_MAP_QUEST 99u
+typedef struct VibMapIcon
+{
+    int16_t x, y;
+    uint16_t type, state;
+} VibMapIcon;
+
+typedef struct VibMapReplay
+{
+    uint32_t map_id, count;
+    const VibMapIcon* icons;
+    float pulse_x, pulse_y, pulse_phase; /* game units, [0,1], negative disables */
+} VibMapReplay;
+
+typedef struct VibWorldMapService12
+{
+    VibWorldMapService11 v11;
+    /* Returns count or -1 when unavailable. Supply VIB_MAP_MAX_ICONS entries. */
+    int(VIB_MOD_CALL* snapshot)(VibMapIcon* out);
+    /* Changes on fast travel and scripted relocation, including across menus. */
+    uint32_t(VIB_MOD_CALL* travel_serial)(void);
+    /* Replace journal icons for one frame only. An empty list hides all icons. */
+    int(VIB_MOD_CALL* replay)(void* context, const VibMapReplay* state);
+} VibWorldMapService12;

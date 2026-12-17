@@ -1,4 +1,5 @@
 #include "Oblivion/Interface/Menus/MapMenu.h"
+#include "NativeMods/MapTravel.h"
 #include "TESShared/BSTimer.h"
 #ifdef VIBLIVION_SDL
 #include "Port/Platform.h"

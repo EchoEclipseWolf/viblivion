@@ -15,6 +15,8 @@ int mapFrame(lua_State* L)
     numberField(L, "y", f.y);
     numberField(L, "dt", f.seconds);
     uintField(L, "buttons", f.buttons);
+    if (auto* map = instance(L).worldMap12)
+        uintField(L, "travel", map->travel_serial());
     lua_pushboolean(L, f.paused);
     lua_setfield(L, -2, "paused");
     lua_pushboolean(L, f.gamepad);
@@ -26,6 +28,47 @@ int mapFrame(lua_State* L)
         lua_pushstring(L, f.gamepad == VIB_MAP_PAD_TRIANGLE ? "Triangle" : f.gamepad == VIB_MAP_PAD_X ? "X" : "Y");
         lua_setfield(L, -2, "faceKey");
     }
+    return 1;
+}
+
+int readMapIcons(lua_State* L)
+{
+    static_assert(sizeof(VibMapIcon) == 8, "map icons must be packed");
+    auto& s = instance(L);
+    s.mapIcons.resize(VIB_MAP_MAX_ICONS);
+    const int count = s.worldMap12->snapshot(s.mapIcons.data());
+    if (count < 0 || unsigned(count) > VIB_MAP_MAX_ICONS)
+        lua_pushnil(L);
+    else
+        lua_pushlstring(L, reinterpret_cast<const char*>(s.mapIcons.data()), count * sizeof(VibMapIcon));
+    return 1;
+}
+
+int replayMapIcons(lua_State* L)
+{
+    auto& s = instance(L);
+    VibMapReplay state{};
+    state.map_id = integer(L, 1);
+    size_t size;
+    const char* bytes = luaL_checklstring(L, 2, &size);
+    if (size % sizeof(VibMapIcon) || size > VIB_MAP_MAX_ICONS * sizeof(VibMapIcon))
+        luaL_argerror(L, 2, "invalid map icon list");
+    state.count = uint32_t(size / sizeof(VibMapIcon));
+    if (size)
+    {
+        s.mapIcons.resize(state.count);
+        std::memcpy(s.mapIcons.data(), bytes, size);
+        state.icons = s.mapIcons.data();
+    }
+    state.pulse_phase = -1;
+    if (!lua_isnoneornil(L, 3))
+    {
+        const auto* point = luaL_checkvector(L, 3);
+        state.pulse_x = point[0];
+        state.pulse_y = point[1];
+        state.pulse_phase = float(luaL_checknumber(L, 4));
+    }
+    lua_pushboolean(L, s.worldMap12->replay(s.host->context, &state));
     return 1;
 }
 

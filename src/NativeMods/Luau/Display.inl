@@ -177,7 +177,9 @@ void bindDisplay(lua_State* L)
                                {s.shortcuts11 ? "held" : nullptr, shortcutHeld},
                                {"label", shortcutLabel},
                                {nullptr, nullptr}};
-    const luaL_Reg map[] = {{"frame", mapFrame}, {"draw", drawMap}, {"playback", mapPlaybackUI}, {nullptr, nullptr}};
+    const luaL_Reg map[] = {{"frame", mapFrame},         {"draw", drawMap},
+                            {"playback", mapPlaybackUI}, {s.worldMap12 ? "snapshot" : nullptr, readMapIcons},
+                            {"replay", replayMapIcons},  {nullptr, nullptr}};
     if (s.worldMap)
         expose(VIB_WORLD_MAP_SERVICE_ID, map);
     const luaL_Reg nav[] = {{"cells", pathCells}, {"read", pathRead}, {nullptr, nullptr}};

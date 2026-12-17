@@ -21,6 +21,10 @@ float markerX, markerY, progress, opacity, width;
 
 std::vector<VibMapPoint> path;
 std::vector<uint8_t> bytes;
+unsigned savedSchema, travel;
+std::vector<VibMapIcon> current, replayed;
+bool historical;
+float phase = -1, pulseX, pulseY;
 
 void check(bool ok, const char* message)
 {
@@ -106,9 +110,12 @@ void setting(const char* key, int value)
 std::vector<uint8_t> saved()
 {
     bytes.clear();
-    WriteRecords([](const char* owner, uint32_t, const uint8_t* data, uint32_t n) {
+    WriteRecords([](const char* owner, uint32_t schema, const uint8_t* data, uint32_t n) {
         if (!std::strcmp(owner, id))
+        {
             bytes.assign(data, data + n);
+            savedSchema = schema;
+        }
     });
     return bytes;
 }
@@ -159,6 +166,129 @@ void checkProjection()
     check(spans == std::vector<std::pair<unsigned, unsigned>>{{0, 2}, {2, 3}, {4, 6}}, "merged a U-turn or a pen lift");
 }
 
+void checkHistory(const std::vector<uint8_t>& legacy)
+{
+    const VibMapIcon known{120, 180, 2, 1}, found{120, 180, 2, 2}, town{500, 330, 3, 2};
+    const VibMapIcon first{200, 40, VIB_MAP_QUEST, 1}, door{-180, 400, VIB_MAP_QUEST, 2};
+    auto has = [](VibMapIcon icon) {
+        return std::any_of(replayed.begin(), replayed.end(),
+                           [&](auto row) { return !std::memcmp(&row, &icon, sizeof(icon)); });
+    };
+    auto seek = [](float fraction) {
+        scrub = fraction;
+        frame(0, VIB_MAP_SEEK);
+        check(phase < 0, "seek replayed an arrival");
+    };
+    load();
+    player.world_id = cyrodiil;
+    player.parent_id = 0;
+    player.x = player.y = 0;
+    current = {first};
+    map(false);
+    walk(10, 8, 0);
+    current = {first, known, door};
+    frame();
+    walk(10, 8, 0);
+    current = {found, door};
+    frame();
+    walk(10, 8, 0);
+    current = {town};
+    frame();
+    walk(10, 8, 0);
+    const auto record = saved();
+    check(savedSchema == 2, "missing icon history");
+    load(record, 2);
+    map(true);
+    check(!historical && !marked, "full route overrode live icons");
+    seek(0);
+    check(historical && replayed.size() == 1 && has(first), "future marker or quest leaked");
+    seek(.25f);
+    check(replayed.size() == 3 && has(first) && has(known) && has(door), "known location or multiple targets");
+    seek(.5f);
+    check(replayed.size() == 2 && has(found) && has(door), "discovery or changed target");
+    seek(.9f);
+    check(replayed.size() == 1 && has(town), "removed location or cleared targets");
+    seek(.3f);
+    check(has(known) && !has(found) && has(first) && !has(town), "seeking back kept future state");
+    frame(0, VIB_MAP_TOGGLE);
+    check(!historical && !visible, "hide left historical icons active");
+    frame(0, VIB_MAP_TOGGLE);
+    seek(.3f);
+    map(false);
+    check(!historical && saved() == record, "closing map changed history");
+
+    // Different doors of an interior can be farther apart than a teleport.
+    player.world_id = 0;
+    frame();
+    player.x = -60000;
+    player.world_id = cyrodiil;
+    frame();
+    walk(10, 8, 0);
+    map(true);
+    seek(.79f);
+    frame(.1f, VIB_MAP_PLAY);
+    check(marked && markerX < -59000 && phase < 0, "cave exit emitted magic");
+    // A real travel event survives the intervening paused frames and load.
+    ++travel;
+    player.x = 32000;
+    player.y = -8000;
+    map(false);
+    const auto arrived = saved();
+    load(arrived, 2);
+    map(true);
+    check(playback.duration_ms == 3150 && path.back().x == 4000, "stationary arrival missing");
+    seek(.78f);
+    frame(.1f, VIB_MAP_PLAY);
+    check(phase == 0 && pulseX == 32000 && pulseY == -8000 && markerX == pulseX, "missed teleport");
+    frame(.1f);
+    check(phase > 0 && phase < 1, "arrival did not animate");
+    seek(.9f);
+    seek(.78f);
+    frame(.1f, VIB_MAP_PLAY);
+    check(phase == 0, "rewound travel did not fire again");
+    walk(8, 0, 0, .1f);
+    check(!marked && !historical && phase < 0, "end left replay active");
+    load(legacy);
+    map(false);
+    walk(10, 8, 0);
+    map(true);
+    seek(.5f);
+    check(historical && replayed.empty(), "invented icons on legacy route");
+    seek(.95f);
+    check(has(town), "missing migration baseline");
+    auto corrupt = record;
+    corrupt[14] = 5;
+    load(corrupt, 2);
+    map(false);
+    walk(5, 8, 0);
+    map(true);
+    check(path.empty() && saved() == corrupt, "invalid event overwritten");
+    // Stress icon rollover on a single compressed straight line. Retain
+    // the original place and the right target set at the new time origin.
+    load();
+    current = {town};
+    map(false);
+    for (short i = 1; i <= 20; ++i)
+    {
+        current.resize(1);
+        for (short x = 0; x < 512; ++x)
+            current.push_back({x, i, VIB_MAP_QUEST, 1});
+        walk(1, 8, 0);
+    }
+    const auto rolled = saved();
+    check(savedSchema == 2 && rolled.size() <= VIB_MOD_MAX_SAVE_BYTES, "oversized event record");
+    load(rolled, 2);
+    map(true);
+    check(path.size() >= 2 && playback.duration_ms > 0 && playback.duration_ms < 1000 &&
+              path.back().x * 8 == int(player.x) && (path.back().x - path.front().x) * 50 == playback.duration_ms,
+          "event rollover broke route");
+    seek(0);
+    check(has(town) && replayed.size() == 513 && !has({10, 20, VIB_MAP_QUEST, 1}), "lost rollover baseline");
+    seek(.98f);
+    check(has(town) && has({10, 19, VIB_MAP_QUEST, 1}), "lost retained targets");
+    current.clear();
+}
+
 void run()
 {
     checkProjection();
@@ -178,6 +308,25 @@ void run()
         return true;
     };
     hooks.mapDraw = draw;
+    hooks.mapSnapshot = [](VibMapIcon* out) {
+        std::copy(current.begin(), current.end(), out);
+        return int(current.size());
+    };
+    hooks.mapTravel = [] { return travel; };
+    hooks.mapReplay = [](const VibMapReplay* state) {
+        historical = state != nullptr;
+        replayed.clear();
+        phase = -1;
+        if (state)
+        {
+            if (state->count)
+                replayed.assign(state->icons, state->icons + state->count);
+            phase = state->pulse_phase;
+            pulseX = state->pulse_x;
+            pulseY = state->pulse_y;
+        }
+        return true;
+    };
     Start([](const char* line) { std::puts(line); }, lookup, nullptr, nullptr, nullptr, nullptr, &hooks);
     load();
     player.world_id = cyrodiil;
@@ -387,6 +536,7 @@ void run()
     load(saved());
     frame();
     check(visible && path.size() > 120000 && playback.duration_ms > 0, "invalid rollover record");
+    checkHistory(original);
 }
 } // namespace
 

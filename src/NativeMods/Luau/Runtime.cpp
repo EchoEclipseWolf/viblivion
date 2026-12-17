@@ -90,6 +90,8 @@ struct Instance {
     const VibShortcutService11* shortcuts11 = nullptr;
     const VibWorldMapService* worldMap = nullptr;
     const VibWorldMapService11* worldMap11 = nullptr;
+    const VibWorldMapService12* worldMap12 = nullptr;
+    std::vector<VibMapIcon> mapIcons;
     const VibWorldService* world;
     const VibWorldService11* world11;
     const VibGameplayService* gameplay;
@@ -1138,6 +1140,8 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
             host->import_service(host->context, VIB_WORLD_MAP_SERVICE_ID, 1, 0, sizeof(VibWorldMapService)));
         s->worldMap11 = static_cast<const VibWorldMapService11*>(
             host->import_service(host->context, VIB_WORLD_MAP_SERVICE_ID, 1, 1, sizeof(VibWorldMapService11)));
+        s->worldMap12 = static_cast<const VibWorldMapService12*>(
+            host->import_service(host->context, VIB_WORLD_MAP_SERVICE_ID, 1, 2, sizeof(VibWorldMapService12)));
         s->world = static_cast<const VibWorldService*>(host->import_service(host->context,
             VIB_WORLD_SERVICE_ID, 1, 0, sizeof(VibWorldService)));
         s->world11 = static_cast<const VibWorldService11*>(

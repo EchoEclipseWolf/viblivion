@@ -30,7 +30,7 @@ local districts = {
     0x02C107, 0x02C108, 0x02C109, 0x02C10A, 0x02C10B, 0x02C10C,
     0x02C10D, 0x02C10E, 0x02C10F, 0x04A250, 0x04A251, -- Imperial City
 }
-local tamriel, towns
+local tamriel, towns, lastTravel
 local lastSecond, lastCount, lastActive, lastError
 local cursor, playing, rate = nil, false, 2
 local rates = {.5, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024}
@@ -38,12 +38,13 @@ local previous, chord, hold, seeking = 0, false, 0, 0
 
 local function resetPlayback()
     cursor, playing, previous, chord, hold, seeking = nil, false, 0, false, 0, 0
+    trail.history.stop()
 end
 
 local function load()
     resetPlayback()
     trail.load()
-    lastSecond, towns = nil, {}
+    lastSecond, towns, lastTravel = nil, {}, nil
     local root = host.lookupForm("Oblivion.esm", 0x3C)
     tamriel = if root then root.id else 0
     for _, localId in districts do
@@ -89,7 +90,11 @@ local function controls(f)
         settings.toggle("visible")
         cursor, playing, hold, seeking = nil, false, 0, 0
     end
-    if options.visible == 0 or trail.duration == 0 then return end
+    if options.visible == 0 or trail.duration == 0 then
+        cursor, playing = nil, false
+        trail.history.stop()
+        return
+    end
 
     if action == "slower" or (ls and bit32.btest(pressed, 16)) then rate = math.max(rate - 1, 1) end
     if action == "faster" or (ls and bit32.btest(pressed, 32)) then rate = math.min(rate + 1, #rates) end
@@ -100,7 +105,10 @@ local function controls(f)
     elseif ls and bit32.btest(pressed, 2) then
         cursor, playing = nil, false
     elseif action == "play" or bit32.btest(pressed, 2) then
-        if not cursor or cursor >= trail.duration then cursor = 0 end
+        if not cursor or cursor >= trail.duration then
+            cursor = 0
+            trail.history.stop()
+        end
         playing = not playing
     end
 
@@ -116,18 +124,27 @@ local function controls(f)
             hold += f.dt
             if hold > .25 then step = math.max(1000, trail.duration / 8) * f.dt end
         end
-        local from = cursor or (if back then trail.duration else 0)
+        local from = cursor or (if back or seeking == direction then trail.duration else 0)
         cursor = math.clamp(from + step * direction, 0, trail.duration)
+        if cursor == trail.duration then cursor = nil end
     elseif playing then
-        cursor += math.min(f.dt, .25) * 1000 * rates[rate]
-        if cursor >= trail.duration then cursor, playing = nil, false end
+        cursor = math.min(trail.duration, cursor + math.min(f.dt, .25) * 1000 * rates[rate])
     end
     seeking = direction
 end
 
 local function draw(f)
     local count, marker = trail.count, nil
-    if cursor then count, marker = trail.seek(cursor) end
+    if cursor then
+        local icons, pulse, phase = trail.history.seek(cursor, playing, f.dt)
+        if cursor == trail.duration and not pulse then
+            cursor, playing = nil, false
+        else
+            count, marker = trail.seek(cursor)
+            map.replay(tamriel, icons, pulse, phase)
+        end
+    end
+    if not cursor then trail.history.stop() end
     local layer = {
         mapId = tamriel, points = trail.data, units = trail.units, count = count, marker = marker,
         width = options.width, opacity = options.opacity / 100, color = 0x61FFBA, padChords = true,
@@ -152,7 +169,9 @@ return {
             return
         end
         local onMap = tamriel ~= 0 and (f.worldId == tamriel or (towns[f.worldId] and f.parentId == tamriel))
-        if onMap and not f.paused then trail.record(f) else trail.pause() end
+        local arrived = lastTravel ~= nil and f.travel ~= lastTravel
+        lastTravel = f.travel
+        if onMap and (not f.paused or arrived) then trail.record(f, arrived) else trail.pause() end
         updateSummary(onMap)
         if tamriel == 0 or f.mapId ~= tamriel then
             resetPlayback()

@@ -173,7 +173,10 @@ static const NativeMods::DisplayHooks gameDisplay{
     ReadMapFrame,
     DrawMapLayer,
     ShortcutHeld,
-    MapMenu::Playback};
+    MapMenu::Playback,
+    MapMenu::Snapshot,
+    [] { return NativeMods::MapTravelSerial(); },
+    MapMenu::Replay};
 static auto* displayHooks = &gameDisplay;
 #else
 static const NativeMods::DisplayHooks* displayHooks = nullptr;

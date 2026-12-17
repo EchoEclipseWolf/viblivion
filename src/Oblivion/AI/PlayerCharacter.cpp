@@ -1,4 +1,5 @@
 #include "NativeMods/GameActions.h"
+#include "NativeMods/MapTravel.h"
 #include "Port/Platform.h"
 #include "Oblivion/Misc/controls.h"
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/AI/PlayerCharacter.cpp).
@@ -1767,7 +1768,10 @@ void PlayerCharacter::ReturnToOblivionEntryPoint()
 #endif
     TESWorldSpace* pworld = pextra->pOblivionEntryGate->GetWorldSpace();
     if (pworld)
+    {
         PositionPlayerExterior(placementcoord, angle, pworld, 0);
+        NativeMods::RecordMapTravel();
+    }
     else
     {
         TESObjectCELL* pcell = pextra->pOblivionEntryGate->GetParentCell();
@@ -6803,6 +6807,7 @@ bool PlayerCharacter::CenterOnCell(char* apCellID, TESObjectCELL* apCellIn)
     NiPoint3 rot = NiPoint3::ZERO;
     apCellIn->GetCOCPlacementInfo(pos, rot);
     PositionPlayer(pos, rot, apCellIn, 1);
+    NativeMods::RecordMapTravel();
     if (!apCellIn->GetInterior())
     {
         float z;
@@ -8128,6 +8133,7 @@ void PlayerCharacter::FastTravel(TESObjectREFR* apRef)
     Interface::bIsFastTraveling = true;
     NiPoint3* pPos = (NiPoint3*)&apRef->GetLocationOnReference();
     pPlayer->PositionPlayerExterior(*pPos, apRef->GetData()->Angle, apRef->GetWorldSpace(), 0);
+    NativeMods::RecordMapTravel();
     Interface::bIsFastTraveling = false;
     Sky::GetInstance()->SetFastTravel(false);
     if (TES::bSelectivePurgeUnusedOnFastTravel.uValue.b)

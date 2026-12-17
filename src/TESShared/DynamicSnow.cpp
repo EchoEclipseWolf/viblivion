@@ -9,7 +9,7 @@
 #include "Gamebryo2.0/CORELIBS/NiMain/NiGeometry.h"
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/AI/ProcessLists.h"
-#include "TESShared/Settings/Setting.h"
+#include "TESShared/Settings/XINISetting.h"
 #include "TESShared/TES.h"
 #include "TESShared/TESFlora.h"
 #include "TESShared/TESLand.h"
