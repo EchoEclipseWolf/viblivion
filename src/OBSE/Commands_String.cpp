@@ -830,6 +830,26 @@ static bool Cmd_GetFormIDString_Execute(COMMAND_ARGS)
 	return true;
 }
 
+// <Modified from original>
+// GetFormIDString and GetRawFormIDString must keep returning runtime handles.
+static bool Cmd_GetLocalFormIDString_Execute(COMMAND_ARGS)
+{
+	TESForm* form = nullptr;
+	ExtractArgsEx(paramInfo, arg1, opcodeOffset, scriptObj, eventList, &form);
+	if (!form)
+		form = thisObj;
+
+	char str[7] = {};
+	if (form)
+	{
+		const auto key = PluginFormID::Decode(form->GetFormID());
+		if (key.slot != PluginFormID::Invalid)
+			sprintf_s(str, sizeof(str), "%06X", key.local);
+	}
+	AssignToStringVar(PASS_COMMAND_ARGS, str);
+	return true;
+}
+
 static bool Cmd_GetRawFormIDString_Execute(COMMAND_ARGS)
 {
 	ExpressionEvaluator eval(PASS_COMMAND_ARGS);
@@ -1289,6 +1309,7 @@ CommandInfo kCommandInfo_ActorValueToStringC =
 
 DEFINE_COMMAND(GetKeyName, returns the name of a key given a scan code, 0, 1, kParams_OneInt);
 DEFINE_COMMAND(AsciiToChar, returns a single character string given an ASCII code, 0, 1, kParams_OneInt);
+DEFINE_COMMAND(GetLocalFormIDString, returns the six hex digits of a local FormID for GetFormFromMod, 0, 1, kParams_OneOptionalInventoryObject);
 DEFINE_COMMAND(GetFormIDString, returns a formID of a form as a hex string, 0, 1, kParams_OneOptionalInventoryObject);
 DEFINE_COMMAND(NumToHex, returns a number as a hex string of the specified width, 0, 2, kParams_OneInt_OneOptionalInt);
 

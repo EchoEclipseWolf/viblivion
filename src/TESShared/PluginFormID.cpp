@@ -1,7 +1,8 @@
 #include "TESShared/PluginSaveMap.h"
 #include <cstring>
 #include <mutex>
-#include <stdexcept>
+#include "Port/PortLog.h"
+#include <cstdlib>
 
 namespace
 {
@@ -33,7 +34,10 @@ namespace
         if (it != r.handles.end()) return it->second;
         if (!insert) return 0;
         if (r.keys.size() == HandleCount)
-            throw std::length_error("Extended plugins exceed the 16,777,215 distinct FormID handle limit");
+        {
+            PortLog("Extended plugins exceed the 16,777,215 distinct FormID handle limit (slot %u, local %06X).\n", slot, local);
+            std::abort();
+        }
         uint32_t handle = HandleBase + static_cast<uint32_t>(r.keys.size());
         r.keys.push_back({slot, local});
         try { r.handles.emplace(key, handle); }
@@ -64,17 +68,41 @@ void PluginFormID::Clear()
 }
 
 // <Modified from original>
-void PluginSaveMap::Write(const Writer& write, uint32_t count, const Name& name)
+bool PluginSaveMap::CanWriteOriginal(uint32_t count)
 {
-    write(&SaveMagic, sizeof(SaveMagic));
-    write(&count, sizeof(count));
+    if (count > PluginFormID::FirstExtended) return false;
+    auto& r = registry();
+    std::lock_guard<std::mutex> lock(r.mutex);
+    return r.keys.empty();
+}
+
+// <Modified from original>
+void PluginSaveMap::Write(const Writer& write, Format format, uint32_t count, const Name& name)
+{
+    if (format == Extended)
+    {
+        write(&SaveMagic, sizeof(SaveMagic));
+        write(&count, sizeof(count));
+    }
+    else
+    {
+        const auto legacyCount = static_cast<uint8_t>(count);
+        write(&legacyCount, sizeof(legacyCount));
+    }
     for (uint32_t i = 0; i < count; ++i)
     {
         const char* filename = name(i);
-        uint16_t length = static_cast<uint16_t>(std::strlen(filename));
-        write(&length, sizeof(length));
+        const auto length = static_cast<uint16_t>(std::strlen(filename));
+        if (format == OriginalESS)
+        {
+            const auto byteLength = static_cast<uint8_t>(length);
+            write(&byteLength, sizeof(byteLength));
+        }
+        else
+            write(&length, sizeof(length));
         write(filename, length);
     }
+    if (format != Extended) return;
     auto& r = registry();
     std::lock_guard<std::mutex> lock(r.mutex);
     uint32_t size = static_cast<uint32_t>(r.keys.size());
@@ -94,12 +122,29 @@ bool PluginSaveMap::Read(const Reader& read, Format format, const ResolveName& r
         (magic != SaveMagic && magic != DenseSaveMagic && magic != DenseImportedSaveMagic))) return false;
     next.sparseSlots = magic == SaveMagic;
     uint32_t count = 0;
-    if (!read(&count, next.extended ? 4 : 1) || !count || count > Created - next.sparseSlots) return false;
+    if (next.extended)
+    {
+        if (!read(&count, sizeof(count))) return false;
+    }
+    else
+    {
+        uint8_t byteCount;
+        if (!read(&byteCount, sizeof(byteCount))) return false;
+        count = byteCount;
+    }
+    if (!count || count > Created - next.sparseSlots) return false;
     for (uint32_t i = 0; i < count; ++i)
     {
         uint16_t length = 0;
         char name[260];
-        if (!read(&length, format == OriginalESS ? 1 : 2) || !length || length >= sizeof(name) ||
+        if (format == OriginalESS)
+        {
+            uint8_t byteLength;
+            if (!read(&byteLength, sizeof(byteLength))) return false;
+            length = byteLength;
+        }
+        else if (!read(&length, sizeof(length))) return false;
+        if (!length || length >= sizeof(name) ||
             !read(name, length) || std::memchr(name, 0, length)) return false;
         name[length] = 0;
         next.slots.push_back(resolve(name));

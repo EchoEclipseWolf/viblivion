@@ -313,10 +313,10 @@ void StringVarMap::Save(OBSESerializationInterface* intfc)
 
 		auto [string, len] = iter->second->GetCString();
 		const bool wide = len > UINT16_MAX;
-		intfc->OpenRecord('STVR', wide ? 2 : 1);
-		UInt32 modIndex = iter->second->GetOwningModIndex();
-
-		intfc->WriteRecordData(&modIndex, sizeof(modIndex));
+		const UInt32 modIndex = iter->second->GetOwningModIndex();
+		const bool legacy = !wide && Serialization::FitsLegacyOwner(modIndex);
+		intfc->OpenRecord('STVR', legacy ? 0 : wide ? 2 : 1);
+		Serialization::WriteOwnerIndex(intfc, modIndex, legacy);
 		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
 		if (wide)
 			intfc->WriteRecordData(&len, sizeof(len));

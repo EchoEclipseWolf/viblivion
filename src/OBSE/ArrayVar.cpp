@@ -1147,9 +1147,11 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 {
 	Clean();
 
-	intfc->OpenRecord('ARVS', 2);
-
-	std::map<UInt32, ArrayVar*> & vars = m_state->vars;
+	// Plan the record widths before writing the enclosing version markers.
+	struct Record { UInt32 id; const ArrayVar* array; UInt32 version; };
+	std::vector<Record> records;
+	UInt32 blockVersion = 1;
+	const auto& vars = m_state->vars;
 	for (auto iter = vars.begin(); iter != vars.end(); ++iter)
 	{
 		if (IsTemporary(iter->first))
@@ -1158,7 +1160,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 		const ArrayVar& array = *iter->second;
 		bool wide = false;
 		uint64_t stringCount = 0;
-		uint64_t recordSize = 18 + uint64_t(array.m_refs.size()) * 4;
+		uint64_t recordSize = 14; // ID, key type, packed flag, reference and element counts
 		auto countString = [&](const std::string& str) {
 			wide |= str.size() > UINT16_MAX;
 			++stringCount;
@@ -1176,37 +1178,48 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 				case kDataType_Form: case kDataType_Array: recordSize += sizeof(UInt32); break;
 			}
 		}
+		const bool legacy = !wide && Serialization::FitsLegacyOwner(array.m_owningModIndex) &&
+			std::all_of(array.m_refs.begin(), array.m_refs.end(), Serialization::FitsLegacyOwner);
+		recordSize += (1ull + array.m_refs.size()) * (legacy ? 1 : 4);
 		const UInt32 lengthBytes = wide ? 4 : 2;
 		if (recordSize + stringCount * lengthBytes > UINT32_MAX)
 		{
 			_MESSAGE("Array %u exceeds the co-save record size limit", iter->first);
 			continue;
 		}
+		if (!legacy) blockVersion = 2;
+		records.push_back({iter->first, &array, legacy ? 1u : wide ? kVersion : 2u});
+	}
+
+	intfc->OpenRecord('ARVS', blockVersion);
+	for (const auto& record : records)
+	{
+		const auto& array = *record.array;
+		const bool legacy = record.version == 1;
+		const UInt32 lengthBytes = record.version >= 3 ? 4 : 2;
 		auto writeString = [&](const std::string& str) {
 			UInt32 length = static_cast<UInt32>(str.size());
 			intfc->WriteRecordData(&length, lengthBytes);
 			if (length) intfc->WriteRecordData(str.data(), length);
 		};
-		intfc->OpenRecord('ARVR', wide ? kVersion : 2);
-		intfc->WriteRecordData(&iter->second->m_owningModIndex, sizeof(UInt32));
-		intfc->WriteRecordData(&iter->first, sizeof(UInt32));
-		intfc->WriteRecordData(&iter->second->m_keyType, sizeof(UInt8));
-		intfc->WriteRecordData(&iter->second->m_bPacked, sizeof(bool));
-		
-		UInt32 numRefs = iter->second->m_refs.size();
+		intfc->OpenRecord('ARVR', record.version);
+		Serialization::WriteOwnerIndex(intfc, array.m_owningModIndex, legacy);
+		intfc->WriteRecordData(&record.id, sizeof(record.id));
+		intfc->WriteRecordData(&array.m_keyType, sizeof(UInt8));
+		intfc->WriteRecordData(&array.m_bPacked, sizeof(bool));
+
+		const UInt32 numRefs = static_cast<UInt32>(array.m_refs.size());
 		intfc->WriteRecordData(&numRefs, sizeof(numRefs));
 		if (!numRefs)
 			_MESSAGE("ArrayVarMap::Save(): saving array with no references");
+		for (UInt32 ref : array.m_refs)
+			Serialization::WriteOwnerIndex(intfc, ref, legacy);
 
-		for (UInt32 i = 0; i < numRefs; i++)
-			intfc->WriteRecordData(&iter->second->m_refs[i], sizeof(UInt32));
+		const UInt32 numElements = static_cast<UInt32>(array.m_elements.size());
+		intfc->WriteRecordData(&numElements, sizeof(numElements));
 
-		UInt32 numElements = iter->second->Size();
-		intfc->WriteRecordData(&numElements, sizeof(UInt32));
-
-		const UInt8 keyType = iter->second->m_keyType;
-		for (auto elems = iter->second->m_elements.begin();
-			elems != iter->second->m_elements.end(); ++elems)
+		const UInt8 keyType = array.m_keyType;
+		for (auto elems = array.m_elements.begin(); elems != array.m_elements.end(); ++elems)
 		{
 			ArrayType key = elems->first.Key();
 			if (keyType == kDataType_Numeric)
@@ -1248,7 +1261,7 @@ void ArrayVarMap::Save(OBSESerializationInterface* intfc)
 		}
 	}
 
-	intfc->OpenRecord('ARVE', 2);
+	intfc->OpenRecord('ARVE', blockVersion);
 }
 
 // <Modified from original>
