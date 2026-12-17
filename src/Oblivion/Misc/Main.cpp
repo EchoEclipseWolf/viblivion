@@ -781,7 +781,7 @@ class NiAVObject;
 #ifdef VIBLIVION
 #include "BSShader/PrecipitationShader.h"
 #include "BSShader/ParticleShader.h"
-#include "BSShader/TallGrassShader.h"
+#include "BSShader/WaterShaderDisplacement.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h"
 #endif
 #include "TESShared/TESTerrainLODManager.h"
@@ -869,6 +869,11 @@ static void ShaderLogVarArgs(const char* apMessage, ...)
 }
 #endif
 
+#ifdef VIBLIVION
+// Visual sub-tick game-seconds lead set inside ScopedVisualClock outside simulation ticks.
+static float g_fVisualGameSecLead = 0.0f;
+#endif
+
 // Time value used by animated shaders: zero while paused, game seconds or real ticks.
 // Name src: FNV PDB.
 // FUNCTION PC1.2.1 - XB1.2.1 ? PC1.2 - PC1.1 0x00404AB0 PC1.0 0x00404A90 XB1.0 ?.
@@ -881,7 +886,14 @@ float ShaderTimer(bool abFrame)
             return appTimer.GetSeconds();
         return 0.0f;
     }
+#ifdef VIBLIVION
+    float fHourSec = appCalendar.GetHour() * 3600.0f;
+    if (!bhkWorld::InSimulationTick() && g_fVisualGameSecLead != 0.0f)
+        fHourSec += g_fVisualGameSecLead;
+    return fHourSec;
+#else
     return appCalendar.GetHour() * 3600.0f;
+#endif
 }
 #else
 // Name src: FNV PDB.
@@ -895,7 +907,16 @@ float ShaderTimer(bool abFrame, bool abGameTime)
         return 0.0f;
     }
     if (abGameTime)
+    {
+#ifdef VIBLIVION
+        double dHourSec = appCalendar.GetHour() * 60.0 * 60.0;
+        if (!bhkWorld::InSimulationTick() && g_fVisualGameSecLead != 0.0f)
+            dHourSec += (double)g_fVisualGameSecLead;
+        return (float)dHourSec;
+#else
         return appCalendar.GetHour() * 60.0 * 60.0;
+#endif
+    }
     return (float)appTimer.GetTime();
 }
 #endif
@@ -2354,100 +2375,241 @@ void Main::PopulateSimPlayerState(SimInterp::PlayerState& arState)
 
 namespace
 {
-// G-134: the rain fall timer and the cloud scroll advance only in Sky::Update, which runs inside the fixed 60 Hz
-// simulation tick (TES::UpdateCellAnimations). Above 60 FPS the frames between ticks drew them unchanged, so rain
-// and clouds moved at 60 Hz. The draw now leads both by the clock time banked since the last tick, at the rate of
-// the last tick, and puts the simulation values back afterwards. Nothing the simulation reads changes, and a frame
-// drawn right on a tick (every frame at 60 FPS) is left exactly as before.
-struct SkyVisualClock
+// Centralized visual presentation clock for shaders, sky, wind, temp effects, water displacement, and particle systems.
+// Fixed-rate simulation systems advance only on 60 Hz simulation ticks in Main::OnIdle; ScopedVisualClock inside
+// Main::DrawWorld(!apDestination) leads read-only visual clocks by the banked sub-tick alpha above 60 FPS (when
+// bFixedStepInterp is enabled), scopes WaterShaderDisplacement's 60 Hz step whenever high-FPS mode is active, and
+// restores every simulation global in ~ScopedVisualClock so nothing simulation reads is ever mutated.
+struct VisualClock
 {
     float fPrecipPerTick;
     float afCloudPerTick[2];
+    float fGameSecPerTick;
+    float fTempEffectSecPerTick;
+    float fWaterSimStepPending;
     float fFramePrecip;
     float afFrameCloud[2];
-    // G-152: the game clock the grass wind reads advances in the same tick (Calendar::Update); game seconds per tick.
-    float fGameSecPerTick;
-    float fFrameHour;
+    float fSmoothedFrameSec;
+    bool bHighFpsMode;
+    UInt32 uiSimTicksThisFrame;
 };
-SkyVisualClock g_kSkyVisualClock;
-// Set each frame before the draw: only frames shorter than 15 ms (above 60 FPS) lead the sky clocks. At 60 FPS or
-// below the draw stays exactly as before, whatever share of a tick the clock has banked.
-bool g_bSkyLeadFrame = false;
 
-// Before the frame's simulation ticks: note where the sky clocks start.
-void SkyVisualClock_BeginTicks()
+VisualClock g_kVisualClock = {0.0f, {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f, {0.0f, 0.0f}, 1.0f / 60.0f, false, 0};
+
+void VisualClock_BeginTicks(float afFixedStep)
 {
-    g_kSkyVisualClock.fFramePrecip = g_fPrecipitationTimer;
-    g_kSkyVisualClock.afFrameCloud[0] = g_afCloudScroll[0];
-    g_kSkyVisualClock.afFrameCloud[1] = g_afCloudScroll[1];
-    g_kSkyVisualClock.fFrameHour = appCalendar.GetHour();
+    g_kVisualClock.fFramePrecip = g_fPrecipitationTimer;
+    g_kVisualClock.afFrameCloud[0] = g_afCloudScroll[0];
+    g_kVisualClock.afFrameCloud[1] = g_afCloudScroll[1];
+    PSysFrameLead::BeginTicks(afFixedStep);
 }
 
-// After the frame's simulation ticks: keep the average step of one tick (zero if no tick ran or the world was
-// replaced).
-void SkyVisualClock_EndTicks(UInt32 auiTicksRun)
+void VisualClock_EndTicks(UInt32 auiSimTicksRun, UInt32 auiSkyTicksRun, UInt32 auiCalendarTicksRun,
+    UInt32 auiTempEffectTicksRun, float afFixedStep)
 {
-    SkyVisualClock& k = g_kSkyVisualClock;
-    if (!auiTicksRun)
+    VisualClock& k = g_kVisualClock;
+    k.uiSimTicksThisFrame = auiSimTicksRun;
+    if (auiSkyTicksRun > 0)
+    {
+        const float fInvSky = 1.0f / (float)auiSkyTicksRun;
+        const float fDPrecip = (g_fPrecipitationTimer - k.fFramePrecip) * fInvSky;
+        const float fDCloud0 = (g_afCloudScroll[0] - k.afFrameCloud[0]) * fInvSky;
+        const float fDCloud1 = (g_afCloudScroll[1] - k.afFrameCloud[1]) * fInvSky;
+        k.fPrecipPerTick = fabsf(fDPrecip) <= 1.0f ? fDPrecip : 0.0f;
+        k.afCloudPerTick[0] = fabsf(fDCloud0) <= 1.0f ? fDCloud0 : 0.0f;
+        k.afCloudPerTick[1] = fabsf(fDCloud1) <= 1.0f ? fDCloud1 : 0.0f;
+    }
+    else
     {
         k.fPrecipPerTick = 0.0f;
         k.afCloudPerTick[0] = 0.0f;
         k.afCloudPerTick[1] = 0.0f;
-        k.fGameSecPerTick = 0.0f;
-        return;
     }
-    const float fInv = 1.0f / (float)auiTicksRun;
-    // Hours run 0..24 and wrap at midnight; a step outside one hour back from a wrap (the hour was set) is not a lead.
-    float fHourStep = appCalendar.GetHour() - k.fFrameHour;
-    if (fHourStep < -12.0f)
-        fHourStep += 24.0f;
-    k.fGameSecPerTick = fHourStep > 0.0f && fHourStep < 1.0f ? fHourStep * 3600.0f * fInv : 0.0f;
-    k.fPrecipPerTick = (g_fPrecipitationTimer - k.fFramePrecip) * fInv;
-    k.afCloudPerTick[0] = (g_afCloudScroll[0] - k.afFrameCloud[0]) * fInv;
-    k.afCloudPerTick[1] = (g_afCloudScroll[1] - k.afFrameCloud[1]) * fInv;
+
+    const float fGameSec = auiCalendarTicksRun > 0 ? appCalendar.GetTimeScale() * afFixedStep : 0.0f;
+    k.fGameSecPerTick = fGameSec > 0.0f && fGameSec < 3600.0f ? fGameSec : 0.0f;
+    k.fTempEffectSecPerTick = auiTempEffectTicksRun > 0 ? afFixedStep : 0.0f;
+    k.fWaterSimStepPending
+        = (!Interface::GetMenuMode() && auiSimTicksRun > 0) ? (float)auiSimTicksRun * afFixedStep : 0.0f;
 }
 
-void SkyVisualClock_Reset()
+void VisualClock_OnZeroTickFrame()
 {
-    g_kSkyVisualClock.fPrecipPerTick = 0.0f;
-    g_kSkyVisualClock.afCloudPerTick[0] = 0.0f;
-    g_kSkyVisualClock.afCloudPerTick[1] = 0.0f;
-    g_kSkyVisualClock.fGameSecPerTick = 0.0f;
+    g_kVisualClock.uiSimTicksThisFrame = 0;
+    g_kVisualClock.fWaterSimStepPending = 0.0f;
 }
 
-// Leads the sky clocks for one world draw and restores the simulation values when the draw ends.
-class ScopedSkyVisualClock
+void VisualClock_BeginFrame(float afFrameSeconds, bool abAllowRetire)
+{
+    VisualClock& k = g_kVisualClock;
+    float fClamped = afFrameSeconds;
+    if (!(fClamped >= 0.0f))
+        fClamped = 0.0f;
+    else if (fClamped > 0.25f)
+        fClamped = 0.25f;
+
+    if (!(k.fSmoothedFrameSec > 0.0f))
+        k.fSmoothedFrameSec = fClamped > 0.0f ? fClamped : (1.0f / 60.0f);
+    else
+        k.fSmoothedFrameSec += (fClamped - k.fSmoothedFrameSec) * 0.2f;
+
+    if (!k.bHighFpsMode)
+    {
+        if (k.fSmoothedFrameSec < 0.0148f)
+            k.bHighFpsMode = true;
+    }
+    else if (k.fSmoothedFrameSec > 0.0160f)
+    {
+        k.bHighFpsMode = false;
+    }
+
+    if (!k.bHighFpsMode || Interface::GetMenuMode())
+        k.fWaterSimStepPending = 0.0f;
+
+    if (abAllowRetire)
+        PSysFrameLead::Retire();
+}
+
+// Tracks whether an EndUpdate_AddSignalRenderSemaTask() barrier has not yet been awaited on this frame.
+bool g_bRenderSemaPending = false;
+
+void VisualClock_Reset()
+{
+    g_kVisualClock.fPrecipPerTick = 0.0f;
+    g_kVisualClock.afCloudPerTick[0] = 0.0f;
+    g_kVisualClock.afCloudPerTick[1] = 0.0f;
+    g_kVisualClock.fGameSecPerTick = 0.0f;
+    g_kVisualClock.fTempEffectSecPerTick = 0.0f;
+    g_kVisualClock.fWaterSimStepPending = 0.0f;
+    g_kVisualClock.fFramePrecip = 0.0f;
+    g_kVisualClock.afFrameCloud[0] = 0.0f;
+    g_kVisualClock.afFrameCloud[1] = 0.0f;
+    g_kVisualClock.fSmoothedFrameSec = 1.0f / 60.0f;
+    g_kVisualClock.bHighFpsMode = false;
+    g_kVisualClock.uiSimTicksThisFrame = 0;
+}
+
+float ComputeVisualLeadAlpha(bool abLiveWorldDraw)
+{
+    if (!abLiveWorldDraw || !g_kVisualClock.bHighFpsMode || !bhkWorld::bFixedStepInterp)
+        return 0.0f;
+    float fAlpha = bhkWorld::fInterpAlpha;
+    if (!(fAlpha > 0.01f))
+        return 0.0f;
+    if (fAlpha > 1.0f)
+        fAlpha = 1.0f;
+    return fAlpha;
+}
+
+class ScopedVisualClock
 {
 public:
-    explicit ScopedSkyVisualClock(bool abEnable) : m_bActive(false)
+    ScopedVisualClock(bool abLiveWorldDraw, Sky* apSky, bool abAllowRetire)
+        : m_fAlpha(ComputeVisualLeadAlpha(abLiveWorldDraw))
+        , m_kPSysScope(!Interface::GetMenuMode() ? m_fAlpha : 0.0f, abAllowRetire)
+        , m_bRestoreWaterStep(false)
+        , m_bRestoreWind(false)
+        , m_bRestoreSky(false)
+        , m_bRestoreParticleLead(false)
+        , m_bRestoreGameSecLead(false)
+        , m_fSavedWaterStep(-1.0f)
+        , m_fSavedPrecip(0.0f)
+        , m_afSavedCloud{}
+        , m_fSavedParticleLead(0.0f)
+        , m_fSavedGameSecLead(0.0f)
+        , m_kSavedShadowProj{}
     {
-        float fAlpha = bhkWorld::fInterpAlpha;
-        if (!abEnable || !g_bSkyLeadFrame || !(fAlpha > 0.01f))
+        VisualClock& k = g_kVisualClock;
+        if (k.bHighFpsMode)
+        {
+            m_bRestoreWaterStep = true;
+            m_fSavedWaterStep = WaterShaderDisplacement::fSimStepOverride;
+            if (abLiveWorldDraw)
+            {
+                WaterShaderDisplacement::fSimStepOverride = k.fWaterSimStepPending;
+                k.fWaterSimStepPending = 0.0f;
+            }
+            else
+            {
+                WaterShaderDisplacement::fSimStepOverride = 0.0f;
+            }
+        }
+
+        if (!(m_fAlpha > 0.0f))
             return;
-        if (fAlpha > 1.0f)
-            fAlpha = 1.0f;
-        const SkyVisualClock& k = g_kSkyVisualClock;
-        m_bActive = true;
-        m_fPrecip = g_fPrecipitationTimer;
-        m_afCloud[0] = g_afCloudScroll[0];
-        m_afCloud[1] = g_afCloudScroll[1];
-        g_fPrecipitationTimer = m_fPrecip + k.fPrecipPerTick * fAlpha;
-        g_afCloudScroll[0] = m_afCloud[0] + k.afCloudPerTick[0] * fAlpha;
-        g_afCloudScroll[1] = m_afCloud[1] + k.afCloudPerTick[1] * fAlpha;
+
+        const bool bMenuMode = Interface::GetMenuMode() != 0;
+        const bool bInDialog = Interface::InDialog() != 0;
+        const bool bFading = pFaderManager && pFaderManager->IsFaderVisible(FADER_TO_BLACK);
+
+        if (!bMenuMode && k.fGameSecPerTick != 0.0f)
+        {
+            m_bRestoreGameSecLead = true;
+            m_fSavedGameSecLead = g_fVisualGameSecLead;
+            g_fVisualGameSecLead = k.fGameSecPerTick * m_fAlpha;
+
+            if (apSky)
+            {
+                m_bRestoreWind = true;
+                m_kSavedShadowProj = ShadowLightShader::ShadowProjTransform;
+                apSky->UpdateWind();
+            }
+        }
+
+        if (!bMenuMode || bInDialog)
+        {
+            m_bRestoreSky = true;
+            m_fSavedPrecip = g_fPrecipitationTimer;
+            m_afSavedCloud[0] = g_afCloudScroll[0];
+            m_afSavedCloud[1] = g_afCloudScroll[1];
+            g_fPrecipitationTimer = m_fSavedPrecip + k.fPrecipPerTick * m_fAlpha;
+            g_afCloudScroll[0] = m_afSavedCloud[0] + k.afCloudPerTick[0] * m_fAlpha;
+            g_afCloudScroll[1] = m_afSavedCloud[1] + k.afCloudPerTick[1] * m_fAlpha;
+        }
+
+        if ((!bMenuMode || bInDialog || bFading) && k.fTempEffectSecPerTick != 0.0f)
+        {
+            m_bRestoreParticleLead = true;
+            m_fSavedParticleLead = ParticleShader::fTimerLead;
+            ParticleShader::fTimerLead = k.fTempEffectSecPerTick * m_fAlpha;
+        }
     }
-    ~ScopedSkyVisualClock()
+
+    ~ScopedVisualClock()
     {
-        if (!m_bActive)
-            return;
-        g_fPrecipitationTimer = m_fPrecip;
-        g_afCloudScroll[0] = m_afCloud[0];
-        g_afCloudScroll[1] = m_afCloud[1];
+        if (m_bRestoreParticleLead)
+            ParticleShader::fTimerLead = m_fSavedParticleLead;
+        if (m_bRestoreSky)
+        {
+            g_fPrecipitationTimer = m_fSavedPrecip;
+            g_afCloudScroll[0] = m_afSavedCloud[0];
+            g_afCloudScroll[1] = m_afSavedCloud[1];
+        }
+        if (m_bRestoreWind)
+            ShadowLightShader::ShadowProjTransform = m_kSavedShadowProj;
+        if (m_bRestoreGameSecLead)
+            g_fVisualGameSecLead = m_fSavedGameSecLead;
+        if (m_bRestoreWaterStep)
+            WaterShaderDisplacement::fSimStepOverride = m_fSavedWaterStep;
     }
 
 private:
-    bool m_bActive;
-    float m_fPrecip;
-    float m_afCloud[2];
+    ScopedVisualClock(const ScopedVisualClock&);
+    ScopedVisualClock& operator=(const ScopedVisualClock&);
+
+    float m_fAlpha;
+    PSysFrameLead::ScopedLead m_kPSysScope;
+    bool m_bRestoreWaterStep;
+    bool m_bRestoreWind;
+    bool m_bRestoreSky;
+    bool m_bRestoreParticleLead;
+    bool m_bRestoreGameSecLead;
+    float m_fSavedWaterStep;
+    float m_fSavedPrecip;
+    float m_afSavedCloud[2];
+    float m_fSavedParticleLead;
+    float m_fSavedGameSecLead;
+    D3DXVECTOR4 m_kSavedShadowProj;
 };
 }  // namespace
 #endif
@@ -2540,6 +2702,8 @@ void Main::OnIdle()
         if (bhkWorld::ConsumeWorldReplaced())
         {
             SimInterp::Reset();
+            VisualClock_Reset();
+            PSysFrameLead::Reset();
             bhkWorld::ResetClock();
             ResetPhysicsInput();
             s_bClampNextFrameStep = true;
@@ -2709,7 +2873,7 @@ void Main::OnIdle()
     if (bhkWorld::ConsumeWorldReplaced())
     {
         SimInterp::Reset();
-        SkyVisualClock_Reset();
+        VisualClock_Reset();
         PSysFrameLead::Reset();
         bhkWorld::ResetClock();
         ResetPhysicsInput();
@@ -2723,13 +2887,19 @@ void Main::OnIdle()
     if (uiSimTicks > 0)
     {
         if (NiParallelUpdateTaskManager::ms_pkManager)
+        {
             NiParallelUpdateTaskManager::BeginUpdate_WaitRenderSema();
+            g_bRenderSemaPending = false;
+            PSysFrameLead::Retire();
+        }
         bhkWorld::SetInSimulationTick(true);
         static UInt32 s_uiSimFaceGenMs;
         static float s_fSimFaceGenRem;
-        SkyVisualClock_BeginTicks();
+        VisualClock_BeginTicks(fFixedStep);
+        UInt32 uiSimTicksRan = 0;
         UInt32 uiSkyTicksRun = 0;
-        PSysFrameLead::BeginTicks();
+        UInt32 uiCalendarTicksRun = 0;
+        UInt32 uiTempEffectTicksRun = 0;
         for (UInt32 uiTick = 0; uiTick < uiSimTicks; ++uiTick)
         {
             appTimer.fDelta = fFixedStep;
@@ -2747,6 +2917,7 @@ void Main::OnIdle()
                 if ((tes->bRunningCellTests || tes->CellTestRunning2()) && !tes->CellTestRunning2())
                     tes->TestAllCells(0, 0);
                 appCalendar.Update(appTimer.fDelta);
+                ++uiCalendarTicksRun;
                 tes->RunAnimations();
             }
             if (uiTick == 0)
@@ -2815,8 +2986,11 @@ void Main::OnIdle()
             if (!Interface::GetMenuMode() || Interface::InDialog() || pFaderManager->IsFaderVisible(FADER_TO_BLACK))
             {
                 g_processManager.UpdateTempEffects(appTimer.fDelta);
+                ++uiTempEffectTicksRun;
                 float fDelta = Interface::GetMenuMode() ? 0.0f : fAnimationMult.uValue.f * appTimer.fDelta;
                 tes->UpdateCellAnimations(fDelta);
+                if (!Interface::GetMenuMode() || Interface::InDialog())
+                    ++uiSkyTicksRun;
             }
             if (!Interface::GetMenuMode())
                 Main::pMagicProjectile->Update(appTimer.fDelta, true);
@@ -2825,6 +2999,7 @@ void Main::OnIdle()
             {
                 EndPhysicsInput();
                 SimInterp::Reset();
+                VisualClock_Reset();
                 PSysFrameLead::Reset();
                 bhkWorld::ResetClock();
                 ResetPhysicsInput();
@@ -2832,7 +3007,10 @@ void Main::OnIdle()
                 Main::PopulateSimPlayerState(kPostLoadState);
                 SimInterp::CaptureTick(kPostLoadState);
                 s_bClampNextFrameStep = true;
+                uiSimTicksRan = 0;
                 uiSkyTicksRun = 0;
+                uiCalendarTicksRun = 0;
+                uiTempEffectTicksRun = 0;
                 break;
             }
 
@@ -2841,18 +3019,22 @@ void Main::OnIdle()
             SimInterp::PlayerState kSimState;
             Main::PopulateSimPlayerState(kSimState);
             SimInterp::CaptureTick(kSimState);
-            ++uiSkyTicksRun;
+            ++uiSimTicksRan;
         }
-        SkyVisualClock_EndTicks(uiSkyTicksRun);
+        VisualClock_EndTicks(uiSimTicksRan, uiSkyTicksRun, uiCalendarTicksRun, uiTempEffectTicksRun, fFixedStep);
         PSysFrameLead::EndTicks();
         bhkWorld::SetClockStep(false);
         bhkWorld::SetInSimulationTick(false);
         appTimer.fDelta = fFrameSeconds;
         if (NiParallelUpdateTaskManager::ms_pkManager && NiParallelUpdateTaskManager::ms_pkManager->IsActive())
+        {
             NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
+            g_bRenderSemaPending = true;
+        }
     }
     else
     {
+        VisualClock_OnZeroTickFrame();
         bhkWorld::SetClockStep(false);
         bhkWorld::SetInSimulationTick(false);
         appTimer.fDelta = fFrameSeconds;
@@ -2988,25 +3170,14 @@ void Main::OnIdle()
     if (bhkWorld::ConsumeWorldReplaced())
     {
         SimInterp::Reset();
+        VisualClock_Reset();
+        PSysFrameLead::Reset();
         bhkWorld::ResetClock();
         ResetPhysicsInput();
         s_bClampNextFrameStep = true;
     }
+    VisualClock_BeginFrame(fFrameSeconds, !g_bRenderSemaPending);
     FpsUnlock::ProfMark(7);  // ui: debug text, Interface idle, loading-after-wait
-    g_bSkyLeadFrame = fFrameSeconds < 0.015f;  // G-134: lead the sky only above 60 FPS
-    {
-        // G-127: above 60 FPS (frames under 15 ms), particles and effect-shader particles drawn between fixed ticks
-        // lead by the share of a tick banked since the last, as the scene they run in (tick updates: cell animations
-        // unless in a menu; temp effects also in dialogue or a fade). At 60 FPS or below every frame runs a tick and
-        // is left as before, whatever share a past hitch left banked.
-        const float fAlpha
-            = fFrameSeconds < 0.015f && bhkWorld::fInterpAlpha > 0.01f ? bhkWorld::fInterpAlpha : 0.0f;
-        PSysFrameLead::Lead(Interface::GetMenuMode() ? 0.0f : fAlpha);
-        // G-152: the grass wind reads the game clock, which Calendar::Update advances once per tick.
-        TallGrassShader::fTimeLead = Interface::GetMenuMode() ? 0.0f : fAlpha * g_kSkyVisualClock.fGameSecPerTick;
-        ParticleShader::fTimerLead = !Interface::GetMenuMode() || Interface::InDialog()
-                || pFaderManager->IsFaderVisible(FADER_TO_BLACK) ? fAlpha * bhkWorld::QFixedStep() : 0.0f;
-    }
 #endif
     Swap();
 #ifdef VIBLIVION
@@ -3418,6 +3589,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         if (NiParallelUpdateTaskManager::ms_pkManager->IsActive())
             NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
         NiParallelUpdateTaskManager::WaitRenderSema(3);
+        g_bRenderSemaPending = false;
         bWaitedRenderSema = true;
     }
     SimInterp::PlayerState kSimDrawState;
@@ -3427,7 +3599,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         kSimDrawState = {};
     {
         SimInterp::ScopedPresentation kInterpScope(!apDestination, kSimDrawState);
-        ScopedSkyVisualClock kSkyClockScope(!apDestination);
+        ScopedVisualClock kVisualClockScope(!apDestination, Main::pSky, !g_bRenderSemaPending);
 #endif
     // Refraction and reflection of the water the camera sees.
     if (rhi::g_pActiveDevice)
@@ -3457,6 +3629,9 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         if (NiParallelUpdateTaskManager::ms_pkManager->IsActive())
             NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
         NiParallelUpdateTaskManager::WaitRenderSema(3);
+#ifdef VIBLIVION
+        g_bRenderSemaPending = false;
+#endif
     }
     if (rhi::g_pActiveDevice)
     {

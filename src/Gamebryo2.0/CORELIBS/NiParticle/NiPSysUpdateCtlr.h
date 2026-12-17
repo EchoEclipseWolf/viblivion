@@ -58,16 +58,29 @@ protected:
 };
 
 #ifdef VIBLIVION
-// G-127: under the fixed 60 Hz simulation tick (Main::OnIdle) particle systems moved only on frames that ran a tick.
-// The tick notes each system it updated; before each draw, main leads them by the share of a tick banked since, at the
-// rate of the last tick. Only the particles move: emission (NiPSysEmitterCtlr) stays on the tick, so spawn counts
-// are the tick's.
+// G-127: under the fixed 60 Hz simulation tick (Main::OnIdle) particle systems advance only on tick frames.
+// The tick notes each system it updated; Main::DrawWorld opens a ScopedLead around the world draw that leads
+// particle positions, ages, rotations, fade sizes, colors, and mesh-particle nodes forward by the banked
+// sub-tick alpha, and restores exact tick state in ~ScopedLead so simulation state, randomness, and emitter
+// lifetimes remain bit-identical to 60 Hz and never rewind m_fLastTime or trigger PerformSystemReset().
 namespace PSysFrameLead
 {
-    void BeginTicks();         // main, before a frame's ticks: notes this frame's ticks from now (the last list retires)
-    void EndTicks();           // main, after them
-    void Lead(float afAlpha);  // main, render thread idle: frees the retired, leads the noted (0: none)
-    void Reset();              // the world was replaced: forget the noted systems
+    void BeginTicks(float afMaxBaseTickStep);  // main thread, before simulation ticks
+    void EndTicks();                           // main thread, after simulation ticks
+    void Retire();                             // main thread, release retired systems when worker tasks are idle
+    void Reset();                              // world replaced: retire all noted systems
+
+    class ScopedLead
+    {
+    public:
+        ScopedLead(float afAlpha, bool abAllowRetire);
+        ~ScopedLead();
+
+    private:
+        ScopedLead(const ScopedLead&);
+        ScopedLead& operator=(const ScopedLead&);
+        bool m_bActive;
+    };
 }
 #endif
 
