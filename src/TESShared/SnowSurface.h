@@ -7,6 +7,7 @@
 #include <memory>
 #include <cstring>
 #include <initializer_list>
+#include <vector>
 
 namespace DynamicSnow
 {
@@ -245,6 +246,40 @@ struct Mark
     float time = 0;
 };
 
+// Flora limits the height of the bank itself. Keep it separate from dated
+// footprints so a stationary plant doesn't continually retessellate the snow
+// or leave a dark crater after harvesting.
+struct Plant
+{
+    int x, y, radius;
+
+    bool operator==(const Plant& other) const { return x == other.x && y == other.y && radius == other.radius; }
+};
+
+struct PlantTile
+{
+    std::vector<Plant> current, pending;
+    unsigned revision = 0;
+
+    float Cover(int x, int y) const
+    {
+        float cover = 1;
+        for (const Plant& plant : current)
+        {
+            float r2 = Square(float(x - plant.x)) + Square(float(y - plant.y));
+            if (r2 < Square(float(plant.radius)))
+            {
+                float taper = Smooth(plant.radius * 0.28f, float(plant.radius), sqrtf(r2));
+                if (taper < cover)
+                    cover = taper;
+            }
+        }
+        return cover;
+    }
+};
+
+enum class Pressure { Step, Fire, Body };
+
 struct Field
 {
     struct Tile
@@ -268,9 +303,36 @@ struct Field
     // The slot is reused only on a write and only for the matching world
     // coordinates. Empty terrain and untouched tiles allocate no samples.
     std::unique_ptr<Tile> tiles[Span][Span];
+    PlantTile plants[Span][Span];
     float now = 0;
     float lifetime = 100;
     unsigned revision = 1;
+
+    const PlantTile& PlantsAt(int x, int y) const { return plants[(y >> 7) & (Span - 1)][(x >> 7) & (Span - 1)]; }
+
+    void AddPlant(int x, int y, float boundRadius)
+    {
+        // Leave room for a line of sight over the bank even for tiny mushrooms.
+        Plant plant{x, y, int(Clamp(62 + 0.4f * boundRadius, 68, 104))};
+        int extent = plant.radius + Pitch; // include neighbouring normal samples
+        for (int j = (y - extent) >> 7; j <= (y + extent) >> 7; ++j)
+            for (int i = (x - extent) >> 7; i <= (x + extent) >> 7; ++i)
+                plants[j & (Span - 1)][i & (Span - 1)].pending.push_back(plant);
+    }
+
+    void FinishPlants()
+    {
+        for (auto& row : plants)
+            for (auto& tile : row)
+            {
+                if (tile.current != tile.pending)
+                {
+                    tile.current.swap(tile.pending);
+                    tile.revision = ++revision;
+                }
+                tile.pending.clear();
+            }
+    }
 
     // Preserve the fraction already filled in on a live settings change.
     // Scaling sample ages also keeps expired prints from coming back.
@@ -360,13 +422,14 @@ struct Field
 
     // A swept capsule avoids gaps at low frame rates. Repeated contacts
     // take the deepest imprint rather than adding depth every frame.
-    void Press(float x, float y, float endX, float endY, float radius, float strength, bool fire = false)
+    void Press(float x, float y, float endX, float endY, float radius, float strength, Pressure kind = Pressure::Step)
     {
         ++revision;
+        const bool fire = kind == Pressure::Fire;
         const float dx = endX - x, dy = endY - y;
         const float length2 = dx * dx + dy * dy;
         const float inv = length2 > 0 ? 1 / length2 : 0;
-        const float border = radius * 1.7f;
+        const float border = kind == Pressure::Body ? radius + 32 : radius * 1.7f;
         const int left = int(floorf(((dx < 0 ? endX : x) - border) / Pitch)) * Pitch;
         const int bottom = int(floorf(((dy < 0 ? endY : y) - border) / Pitch)) * Pitch;
         const float right = (dx < 0 ? x : endX) + border;
@@ -378,6 +441,14 @@ struct Field
                 float dist = Square(i - x - t * dx) + Square(j - y - t * dy);
                 if (dist >= border * border)
                     continue;
+                if (kind == Pressure::Body)
+                {
+                    // A resting body packs a broader floor without kicking up a lip.
+                    float taper = Smooth(0.46f * radius, border, sqrtf(dist));
+                    if (taper < 1)
+                        Write(i, j, strength * (1 - taper), 0);
+                    continue;
+                }
                 // Chunks of crust break off asymmetrically along the rim.
                 // Use world coordinates so retracing a step cannot churn
                 // a fresh random pattern every frame.

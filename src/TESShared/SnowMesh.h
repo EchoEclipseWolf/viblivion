@@ -79,6 +79,8 @@ struct Surface
                 return 16;
             return r2 < Square(1600) ? 8 : 4;
         }
+        if (r2 < Square(816) && !field.PlantsAt(x, y).current.empty())
+            return r2 < Square(472) ? 16 : 8;
         return r2 < Square(672) ? 8 : r2 < Square(1184) ? 4 : r2 < Square(2048) ? 2 : 1;
     }
 
@@ -90,6 +92,7 @@ struct Surface
         if (r2 >= Square(reach))
             return 0;
         float amount = mask.Amount(x, y) * (1 - Smooth(Square(FadeStart()), Square(reach), r2));
+        amount *= field.PlantsAt(x, y).Cover(x, y);
         if (amount <= 0)
             return 0;
         Mark mark = field.Filtered(x, y);
@@ -253,7 +256,7 @@ struct Patch
 
             // Border normals read a sample on both sides. Also expire
             // tiles when a neighbour's last impression has faded away.
-            unsigned revision = 0;
+            unsigned revision = field.PlantsAt(x, y).revision;
             bool fading = false;
             for (int ty = (y >> 7) - 1; ty <= (y >> 7) + 1; ++ty)
                 for (int tx = (x >> 7) - 1; tx <= (x >> 7) + 1; ++tx)

@@ -11,6 +11,7 @@
 #include "Oblivion/AI/ProcessLists.h"
 #include "TESShared/Settings/Setting.h"
 #include "TESShared/TES.h"
+#include "TESShared/TESFlora.h"
 #include "TESShared/TESLand.h"
 #include "TESShared/TESLandTexture.h"
 #include "TESShared/TESLight.h"
@@ -184,7 +185,7 @@ struct State
     float depth = 0;
     float reach = DefaultDistance;
     double clock = 0;
-    float nextFireScan = 0;
+    float nextScan = 0, nextStaticScan = 0;
     unsigned frame = 0;
     Field field;
     Map mask{};
@@ -239,13 +240,66 @@ static bool OnLand(const NiPoint3& pos, float tolerance)
     return land && land->GetLandHeight(pos, ground) && fabsf(ground - pos.z) <= tolerance;
 }
 
-// A lit, stationary fire keeps a shallow, thawed bowl in the snow. Walk
-// attached cells infrequently and don't hold references across streaming.
-static void MeltAroundFires(State& s)
+// The reference origin can be well above LAND, or several feet away from
+// the head after a ragdoll slides. Test each joint against the local slope.
+static void PressBody(State& s, Actor* actor, NiAVObject* root)
 {
-    if (s.field.now < s.nextFireScan)
+    const NiPoint3& pos = actor->GetLocationOnReference();
+    float scale = Clamp(actor->GetScale(), 0.6f, 1.6f);
+    float tolerance = s.depth + 18 * scale;
+    auto joint = [&](char* name) -> const NiPoint3* {
+        NiAVObject* bone = actor->GetActorBone(root, name);
+        if (!bone)
+            return nullptr;
+        const NiPoint3& p = bone->GetWorldTranslate();
+        if (!((p - pos).SqrLength() <= Square(240 * scale)) || !OnLand(p, tolerance))
+            return nullptr;
+        return &p;
+    };
+    auto press = [&](const NiPoint3* a, const NiPoint3* b, float radius) {
+        if (!b)
+            return;
+        if (!a)
+            a = b;
+        if (s.mask.HasSnow(int(a->x), int(a->y)) || s.mask.HasSnow(int(b->x), int(b->y)))
+            s.field.Press(a->x, a->y, b->x, b->y, radius * scale, 1, Pressure::Body);
+    };
+
+    const NiPoint3* hips = joint("Bip01 Pelvis");
+    const NiPoint3* chest = joint("Bip01 Spine1");
+    if (!chest)
+        chest = joint("Bip01 Spine");
+    const NiPoint3* head = joint("Bip01 Head");
+    if (hips || chest || head)
+    {
+        press(hips, chest ? chest : hips, 52);
+        press(chest ? chest : hips, head, 46);
+        press(hips, joint("Bip01 L Foot"), 34);
+        press(hips, joint("Bip01 R Foot"), 34);
+        press(chest, joint("Bip01 L Hand"), 34);
+        press(chest, joint("Bip01 R Hand"), 34);
         return;
-    s.nextFireScan = s.field.now + 1;
+    }
+
+    // Some creature and modded skeletons don't expose the biped joints.
+    const NiBound& bound = root->GetWorldBound();
+    const NiPoint3& center = bound.GetCenter();
+    if ((center - pos).SqrLength() < Square(192 * scale) && OnLand(center, tolerance))
+        press(nullptr, &center, Clamp(bound.GetRadius() / scale + 24, 52, 116));
+    else if (OnLand(pos, tolerance))
+        press(nullptr, &pos, 60);
+}
+
+// Include bodies which have already left the high-process walking list.
+// Only retain world coordinates, never references into streamed cells.
+static void GatherNearby(State& s)
+{
+    if (s.field.now < s.nextScan)
+        return;
+    s.nextScan = s.field.now + 0.25f;
+    bool stationary = s.field.now >= s.nextStaticScan;
+    if (stationary)
+        s.nextStaticScan = s.field.now + 1;
     constexpr int reach = 1280;
     for (int y = (s.y - reach) >> 12; y <= (s.y + reach) >> 12; ++y)
         for (int x = (s.x - reach) >> 12; x <= (s.x + reach) >> 12; ++x)
@@ -257,20 +311,46 @@ static void MeltAroundFires(State& s)
             {
                 TESObjectREFR* ref = node->m_item;
                 auto* base = ref ? ref->GetObjectReference() : nullptr;
-                if (!base ||
-                    (base->GetFormType() != LIGH_ID && base->GetFormType() != ACTI_ID &&
-                     base->GetFormType() != STAT_ID) ||
-                    !ref->Get3D() || ref->GetDeleted() || ref->GetDisabled() || ref->GetFireOff())
+                if (!base || ref->GetDeleted() || ref->GetDisabled())
+                    continue;
+                bool actor = ref->IsActor();
+                auto type = base->GetFormType();
+                if (!actor && (!stationary || (type != FLOR_ID && type != LIGH_ID && type != ACTI_ID && type != STAT_ID)))
                     continue;
                 const NiPoint3& p = ref->GetLocationOnReference();
-                if (Square(p.x - s.x) + Square(p.y - s.y) > Square(reach) ||
-                    (base->GetFormType() == LIGH_ID && static_cast<TESObjectLIGH*>(base)->GetCanCarry()))
+                if (Square(p.x - s.x) + Square(p.y - s.y) > Square(reach))
+                    continue;
+                NiAVObject* root = ref->Get3D();
+                if (!root)
+                    continue;
+                if (actor)
+                {
+                    Actor* body = static_cast<Actor*>(ref);
+                    if (body->IsDead(false) || body->IsKnockedOut())
+                        PressBody(s, body, root);
+                    continue;
+                }
+                if (type == FLOR_ID)
+                {
+                    if (!ref->GetEmpty() && static_cast<TESFlora*>(base)->GetFormIngredient() &&
+                        s.mask.HasSnow(int(p.x), int(p.y)) && OnLand(p, 64))
+                    {
+                        const NiBound& bound = root->GetWorldBound();
+                        const NiPoint3& center = bound.GetCenter();
+                        const NiPoint3& stem = (center - p).SqrLength() < Square(96) ? center : p;
+                        s.field.AddPlant(int(stem.x), int(stem.y), bound.GetRadius());
+                    }
+                    continue;
+                }
+                if (ref->GetFireOff() || (type == LIGH_ID && static_cast<TESObjectLIGH*>(base)->GetCanCarry()))
                     continue;
                 float radius = FireRadius(TESModel::GetModel(base)) * Clamp(ref->GetScale(), 0.5f, 2);
                 if (radius > 0 && OnLand(p, 80))
-                    s.field.Press(p.x, p.y, p.x, p.y, radius, 1, true);
+                    s.field.Press(p.x, p.y, p.x, p.y, radius, 1, Pressure::Fire);
             }
         }
+    if (stationary)
+        s.field.FinishPlants();
 }
 
 static bool Gather(State& s)
@@ -344,7 +424,7 @@ static void Track(State& s, Actor* actor)
     NiPoint3 pos = actor->GetLocationOnReference();
     if (!(Square(pos.x - s.x) + Square(pos.y - s.y) <= Square(1152)) || s.mask.Amount(int(pos.x), int(pos.y)) <= 0 ||
         actor->GetHorse() || actor->GetDisabled() || actor->IsInAir() || actor->IsSwimming() || actor->IsDead(false) ||
-        !OnLand(pos, 14))
+        actor->IsKnockedOut() || !OnLand(pos, 14))
         return;
     Walker* best = &s.actors[0];
     for (Walker& walker : s.actors)
@@ -440,7 +520,7 @@ void Update(PlayerCharacter* player, float seconds)
         pending = 0;
         return;
     }
-    MeltAroundFires(s);
+    GatherNearby(s);
     Track(s, player);
     auto* actors = g_processManager.GetReferenceProcessList(PROCESS_TYPE_HIGH);
     for (auto* node = actors->GetHead(); node; node = node->m_pkNext)
@@ -453,7 +533,7 @@ void Update(PlayerCharacter* player, float seconds)
     {
         const NiPoint3& p = hits[i].position;
         if (Square(p.x - s.x) + Square(p.y - s.y) < Square(1536) && OnLand(p, 40))
-            s.field.Press(p.x, p.y, p.x, p.y, hits[i].radius, 1, hits[i].fire);
+            s.field.Press(p.x, p.y, p.x, p.y, hits[i].radius, 1, hits[i].fire ? Pressure::Fire : Pressure::Step);
     }
     pending = 0;
 }

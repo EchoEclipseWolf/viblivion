@@ -72,7 +72,7 @@ void Contacts()
         Check(Near(f.Read(x, -128).depth, 0.9f), "gapless sweep across negative tile coordinates");
     f.Press(0, -128, 0, -128, 28, 0.55f);
     Check(Near(f.Read(0, -128).depth, 0.9f), "overlapping contacts do not fill or over-deepen");
-    f.Press(0, -128, 0, -128, 44, 1, true);
+    f.Press(0, -128, 0, -128, 44, 1, Pressure::Fire);
     Check(f.Read(0, -128).heat == 1 && f.Read(0, -128).depth == 1, "fire melts to ground level");
     f.now = 6.25f;
     Check(Near(f.Read(0, -128).heat, 0.5f), "gradual recovery");
@@ -120,6 +120,47 @@ void Contacts()
         for (int y : {724, 808})
             Check(f.Read(x, y).depth > 0.9f, "horse fallback plants four feet");
     Check(!f.Read(640, 768).depth, "no imprint beneath a stationary horse's belly");
+}
+
+void Clearance()
+{
+    Map mask{};
+    mask.x = -Quadrant;
+    for (auto& cell : mask.cells)
+        cell = {1, 1, 0, 1};
+    Field field;
+    field.SetLifetime(5);
+    Surface s{field, mask, 0, 256, 48};
+    // A wolf on its side, with the head lying across a tile boundary.
+    for (int i = 0; i <= 8; ++i)
+    {
+        field.now = float(i);
+        field.Press(-32, 256, 32, 320, 46, 1, Pressure::Body);
+        field.Press(-32, 256, 4, 236, 34, 1, Pressure::Body);
+        Check(!s.Height(-32, 256) && !s.Height(8, 280) && !s.Height(32, 320) && !s.Height(4, 236),
+              "resting body stays clear after earlier tracks expire");
+    }
+    Check(!field.Read(0, 288).heat && field.Read(-68, 256).depth > 0 && !field.Read(-116, 256).depth,
+          "body compresses cold snow with a local taper");
+    field.now += 5;
+    Check(s.Height(0, 288) > 32, "body impression recovers after removal");
+
+    float untouched = s.Height(128, 256);
+    field.AddPlant(-1, 256, 22);
+    field.FinishPlants();
+    unsigned revision = field.revision;
+    field.AddPlant(-1, 256, 22);
+    field.FinishPlants();
+    Check(field.revision == revision && !field.Find(0, 2), "static plant needs no repeated footprint writes");
+    Check(!s.Height(-8, 248) && !s.Height(8, 264) && s.Height(36, 256) > 0 && s.Height(36, 256) < 30 &&
+              s.Height(128, 256) == untouched,
+          "small plant tapers across four tiles at maximum depth");
+    Check(field.PlantsAt(Span * TileSize, 256).Cover(Span * TileSize, 256) == 1, "plant doesn't repeat at ring wrap");
+    field.Press(28, 256, 28, 256, 26, 1);
+    Check(!s.Height(0, 256), "a nearby raised lip cannot cover a plant");
+    field.FinishPlants();
+    Check(field.revision > revision && s.Height(0, 256) > 32 && !s.Height(28, 256),
+          "removed plant releases only its own clearance");
 }
 
 void Source(Vertex* vertices, int x)
@@ -230,7 +271,7 @@ void Meshes()
     s.focusY = 576;
     s.reach = DefaultDistance;
     field.Press(-400, 500, 32, 500, 28, 0.8f);
-    field.Press(-8, 640, -8, 640, 110, 1, true);
+    field.Press(-8, 640, -8, 640, 110, 1, Pressure::Fire);
     Check(s.Height(-8, 640) == 0 && s.Height(8, 640) == 0, "road preserved inside fire");
     Check(s.Height(-128, 500) < s.Height(-128, 400) * 0.4f, "compressed snow is lower than adjacent powder");
     Check(s.Height(0, 1000) > 0 && s.Height(1600, 576) == 0, "far terrain returns to vanilla");
@@ -243,6 +284,14 @@ void Meshes()
     Check(west.Update(a, true) && east.Update(b, true), "initial mesh");
     Check(!west.Update(a, false) && !east.Update(b, false), "stationary terrain is cached");
     Topology(a.previous, b.previous);
+    field.AddPlant(-12, 384, 46);
+    field.FinishPlants();
+    CheckCached(east, b, "flora refreshes the adjacent quadrant across a seam");
+    west.Update(a, false);
+    Topology(a.previous, b.previous);
+    field.FinishPlants();
+    CheckCached(east, b, "harvest refreshes the adjacent quadrant");
+    west.Update(a, false);
     for (const auto& v : b.previous.vertices)
     {
         if (v.data[1] != 640)
@@ -279,6 +328,7 @@ int main()
 {
     Materials();
     Contacts();
+    Clearance();
     Meshes();
     std::puts("Dynamic snow tests passed");
 }

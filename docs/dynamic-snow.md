@@ -29,6 +29,10 @@ The renderer uses the active exterior LAND record, including plugin edits, with 
 
 Grounded actors press down the powder. Humanoids use their animated feet and horses use all four hooves when those joints are available. First-person play, other creatures, and custom rigs without the expected joints use a distance-based stride. Fireballs melt the snow, lightning makes impact depressions, and nearby active open-fire models keep a larger area thawed. Collision, movement speed, and damage stay the same.
 
+Nearby fallen or unconscious actors keep the snow packed down around their torso, head, and limbs, even after their walking tracks refill. The indentation follows the body if it slides or is dragged. Creatures without recognizable joints use their model bounds. When the body moves away, the old impression refills over the configured track lifetime.
+
+Snow tapers around nearby unpicked plants and mushrooms with harvestable ingredients. This works before you aim at them. Picking a plant releases its clearance on the next scan, normally within a second. Both plant and body contact checks use loaded objects within 1,280 world units of the player and leave the original terrain, loot, and harvest rules intact.
+
 The layer follows the player and blends back to the original landscape at the selected distance (1,550 world units by default). The trail history is local and temporary. Loading a save, entering an interior, or changing worldspace clears it. Roofs, rocks, placed meshes, and distant terrain keep their regular rendering. An object placed over snow can still intersect a deep bank.
 
 ## Implementation and tests
@@ -36,7 +40,7 @@ The layer follows the player and blends back to the original landscape at the se
 The [Skyrim SE project](https://github.com/maglarnet/Dynamic_Terrain_Deformation_Skse) was a visual and behavioral reference. This implementation uses the game's own scene objects, simulation, and renderer.
 
 - `TESShared/DynamicSnow.cpp` attaches a small material mask to each snowy quadrant, gathers nearby contacts at the render synchronization point, and owns the replacement render buffers.
-- `TESShared/SnowSurface.h` computes coverage, maintains a bounded grid of pressure samples, and handles recovery.
+- `TESShared/SnowSurface.h` computes coverage, tracks nearby plant positions separately from pressure samples, and handles recovery.
 - `TESShared/SnowMesh.h` subdivides the original terrain triangles near the player. It joins edges across detail levels and refreshes changed tiles while reusing untouched geometry. Terrain collision and the original vertex buffers stay intact.
 
 Run the standalone checks from the repository root with a C++14 compiler. The tests use synthetic terrain and do not require game data.
