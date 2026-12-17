@@ -2387,7 +2387,14 @@ void TES::LoadGame()
         }
     }
     if (pSaveLoadGame->GetCurrentVersion() >= 0x32)
+    {
         pSaveLoadGame->LoadGameData(&fCellAppTime, 4);
+        // Sequence offsets are saved relative to this clock. Rebase on load,
+        // before restoring them, so a long playthrough cannot exhaust float
+        // precision (at 65536 seconds the step is already 7.8125 ms).
+        if (fCellAppTime >= 65536.0f)
+            fCellAppTime = fmodf(fCellAppTime, 4096.0f);
+    }
     LOAD_BLOCK_END(OBLIVION_SRC_LINE(0x16E4, 0x169F, 0x168B), "..\\TES Shared\\TES.cpp");
 }
 

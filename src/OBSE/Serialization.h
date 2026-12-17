@@ -40,7 +40,7 @@ UInt32 ResolveOwnerIndex(UInt32 index, UInt32 fieldWidth);
 bool	ResolveRefID(UInt32 refID, UInt32 * outRefID);
 
 // internal event handlers
-void	HandleSaveGame(const char * path);
+bool    StageSaveGame(const char* path, const char* pendingPath);
 void    AbortSave();
 void	HandleLoadGame(const char * path, OBSESerializationInterface::EventCallback PluginCallbacks::* callback = &PluginCallbacks::load);
 void	HandleDeleteGame(const char * path);
