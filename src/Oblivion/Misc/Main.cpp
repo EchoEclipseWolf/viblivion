@@ -6385,6 +6385,11 @@ bool Main::ResetDeviceCallback(bool abBeforeReset, void* apData)
 		if (pPool)
 			pPool->ClearAllQueries();
 
+#ifdef VIBLIVION
+		// Cell masks keep their locks across reset. Only the combined render target
+		// needs to be redrawn when the exterior is next visible.
+		GridCellArray::SetRecreateCanopyShadowMaskTexture(true);
+#else
 		SInt32 iSize = tes->GetGridCellA()->GetDimension();
 		for (SInt32 x = 0; x < iSize; x++)
 		{
@@ -6401,6 +6406,7 @@ bool Main::ResetDeviceCallback(bool abBeforeReset, void* apData)
 				}
 			}
 		}
+#endif
 
 		if (Main::spMenuBGTexture)
 		{
