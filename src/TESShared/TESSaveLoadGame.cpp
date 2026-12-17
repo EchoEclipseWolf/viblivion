@@ -259,6 +259,7 @@
 #include "TESShared/TESQuest.h"
 #include "TESShared/TESQuestTarget.h"
 #include "TESShared/TESSaveLoadGame.h"
+#include "TESShared/DynamicSnow.h"
 #include "TESShared/PluginSaveMap.h"
 #include <map>
 #include <string>
@@ -2186,6 +2187,7 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     Repro::OnWorldReplaced();
 #ifdef VIBLIVION
     bhkWorld::NotifyWorldReplaced();
+    DynamicSnow::Reset();
 #endif
     return true;
 }

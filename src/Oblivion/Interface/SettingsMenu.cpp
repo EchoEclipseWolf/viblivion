@@ -20,6 +20,7 @@
 #include "Oblivion/Interface/Menus/AudioMenu.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
 #include "Oblivion/Misc/Main.h"
+#include "TESShared/DynamicSnow.h"
 
 #ifdef VIBLIVION_SDL
 extern SettingT<INISettingCollection> bLowerStickRunThreshold;
@@ -382,6 +383,15 @@ void SettingsMenu::AddVideoItems()
     auto display = std::find_if(items.begin(), items.end(), [](const settingsui::Item& i) { return i.section == "Display"; });
     auto after = std::find_if(display, items.end(), [](const settingsui::Item& i) { return i.section != "Display"; });
     std::rotate(items.begin(), display, after);
+    items.push_back({"Deformable snow", false,
+        [] { return DynamicSnow::Enabled() ? "On" : "Off"; },
+        [](int) { DynamicSnow::Toggle(); VideoMenu::QueueSettingsSave(); }, {}, "Snow"});
+    items.push_back({"Snow depth", true,
+        [] { return std::to_string(int(DynamicSnow::Depth() + 0.5f)) + " units"; },
+        [](int dir) { DynamicSnow::AdjustDepth(dir); VideoMenu::QueueSettingsSave(); }, DynamicSnow::Enabled, "Snow"});
+    items.push_back({"Track lifetime", true,
+        [] { return std::to_string(int(DynamicSnow::Lifetime() + 0.5f)) + " s"; },
+        [](int dir) { DynamicSnow::AdjustLifetime(dir); VideoMenu::QueueSettingsSave(); }, DynamicSnow::Enabled, "Snow"});
 }
 
 bool SettingsMenu::DoKey(SInt32 key)

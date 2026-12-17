@@ -143,6 +143,12 @@ directory. Mod terrain meshes are checked against the active landscape, includin
 For missing or ambiguous distant terrain, the engine caches a coarse tile built from that
 world's landscape elevations, vertex colors, and ground materials for the current session.
 
+## Deformable snow
+
+Footsteps and spell impacts leave temporary tracks in existing landscape snow. Cleared paths
+and cobbles keep their original height. Open **F11 → Video → Snow** to adjust depth and track
+lifetime or turn the effect off. [Snow settings and implementation notes](docs/dynamic-snow.md)
+
 ## Settings
 
 Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:

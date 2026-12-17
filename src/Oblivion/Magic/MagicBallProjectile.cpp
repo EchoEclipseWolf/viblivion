@@ -1,5 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicBallProjectile.cpp).
 #include "BSHavok/bhkBlendCollisionObject.h"
+#include "TESShared/DynamicSnow.h"
 #include "BSHavok/bhkBlendController.h"
 #include "BSHavok/bhkCharacterController.h"
 #include "BSHavok/bhkCollisionFilter.h"
@@ -566,6 +567,10 @@ void MagicBallProjectile::Collide(NiPoint3 aContactPoint, bhkRigidBody* apTarget
     eState = MagicBallProjectile::BALL_STATE_EXPLODING;
     if (!noEffect)
     {
+#ifdef VIBLIVION
+        if (GetAVEffect() && GetDominantEffect() && GetAVEffect()->GetEffectID() == MagicSystem::FIRE_DAMAGE)
+            DynamicSnow::Impact(aContactPoint, (float)GetDominantEffect()->GetArea(), true);
+#endif
         MagicItem* item = GetSpell();
         MagicCaster* caster = GetCaster();
         caster->FindTargets(item, GetParentCell(), GetLocationOnReference(), this, apCollidee, 0, 1.0f, 1.0f);

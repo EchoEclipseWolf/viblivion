@@ -823,6 +823,7 @@ namespace port { void AudioCloseForExit(); }
 
 #ifdef VIBLIVION
 #include <hkbase/basesystem/hkBaseSystem.h>
+#include "TESShared/DynamicSnow.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -3289,6 +3290,7 @@ void Main::OnIdle()
     }
     FpsUnlock::ProfMark(7);  // ui: debug text, Interface idle, loading-after-wait
     RenderThreadSync();
+    DynamicSnow::Update(pPlayer, Interface::GetMenuMode() ? 0.0f : appTimer.fDelta);
     // Apply the gameplay preference only once a world is active and its menus are closed.
     const int iVSync = Renderer::iPresentInterval.uValue.u || !pPlayer || !pPlayer->GetParentCell() || Interface::GetMenuMode();
     if (rhi::GetVSync(0) != iVSync)
@@ -5605,6 +5607,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     ExitTrace("shutdown start");
 #endif
 #if defined(VIBLIVION) && !defined(XENON)
+    DynamicSnow::Reset();
     VideoMenu::FlushOverlayEdits(VideoMenu::BeforeShutdown);
 #endif
     Repro::Shutdown();   // a running repro script's settings must not reach the INI written below
@@ -6432,6 +6435,7 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     ExitTrace("shutdown start");
 #endif
 #if defined(VIBLIVION) && !defined(XENON)
+    DynamicSnow::Reset();
     VideoMenu::FlushOverlayEdits(VideoMenu::BeforeShutdown);
 #endif
     Repro::Shutdown();   // a running repro script's settings must not reach the INI written below

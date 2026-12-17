@@ -2,6 +2,7 @@
 #include <assert.h>
 #ifdef VIBLIVION
 #include "Gamebryo2.0/CORELIBS/NiMain/WorldSnap.h"
+#include "TESShared/DynamicSnow.h"
 #endif
 #include "BSShader/ImageSpaceManager.h"
 #include "BSShader/BSRenderedTexture.h"
@@ -887,6 +888,14 @@ void NiDX9Renderer::Do_OnlyRenderTristrips(NiTriStrips* pkTriStrips)
 
     m_pkRenderState->CommitShaderConstants();
 
+#ifdef VIBLIVION
+    if (pkBuffData && pkBuffData->GetVertCount() == DynamicSnow::LandVertexCount
+        && DynamicSnow::Draw(m_pkD3DDevice9, pkTriStrips, pkBuffData))
+    {
+        pkData->ClearRevisionID();
+        return;
+    }
+#endif
     if (bHWSkinned)
     {
         NiSkinPartition* pkSkinPartition = pkSkinInstance->GetSkinPartition();
@@ -3340,6 +3349,12 @@ void NiDX9Renderer::Do_EndBatch()
 
             m_pkRenderState->CommitShaderConstants();
 
+#ifdef VIBLIVION
+            if (pkBuffData->GetVertCount() == DynamicSnow::LandVertexCount
+                && DynamicSnow::Draw(m_pkD3DDevice9, pkGeometry, pkBuffData))
+                uiMetricDPCalls++;
+            else
+#endif
             if (pkBuffData->GetIB())
             {
                 unsigned int uiStartIndex = 0;
@@ -5618,6 +5633,12 @@ void NiDX9Renderer::DrawPrimitive(NiGeometry* pkGeometry, NiGeometryData* pkData
 
         m_pkRenderState->CommitShaderConstants();
 
+#ifdef VIBLIVION
+        if (pkBuffData->GetVertCount() == DynamicSnow::LandVertexCount
+            && DynamicSnow::Draw(m_pkD3DDevice9, pkGeometry, pkBuffData))
+            uiMetricDPCalls++;
+        else
+#endif
         if (pkBuffData->GetIB())
         {
             unsigned int uiStartIndex = 0;

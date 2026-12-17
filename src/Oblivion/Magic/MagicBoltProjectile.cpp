@@ -1,5 +1,6 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Magic/MagicBoltProjectile.cpp).
 #include "BSShader/BSShaderManager.h"
+#include "TESShared/DynamicSnow.h"
 #include "BSHavok/bhkConvert.h"
 #include "BSHavok/bhkBlendCollisionObject.h"
 #include "BSHavok/bhkCharacterController.h"
@@ -583,6 +584,10 @@ void MagicBoltProjectile::Collide(NiPoint3 aContactPoint, bhkRigidBody* apTarget
     UInt8 noEffect = abFizzle;
     if (!noEffect)
     {
+#ifdef VIBLIVION
+        if (GetDominantEffect())
+            DynamicSnow::Impact(aContactPoint, (float)GetDominantEffect()->GetArea(), false);
+#endif
         GetCaster()->FindTargets(GetSpell(), GetParentCell(), GetLocationOnReference(), this, apCollidee, 0, 1.0f, 1.0f);
     }
     pTarget = 0;

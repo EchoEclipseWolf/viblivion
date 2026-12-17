@@ -246,6 +246,7 @@
 #include "TESShared/TESIdleForm.h"
 #include "TESShared/TESKey.h"
 #include "TESShared/TESLand.h"
+#include "TESShared/DynamicSnow.h"
 #include "TESShared/TESLandTexture.h"
 #include "TESShared/TESLevCreature.h"
 #include "TESShared/TESLeveledList.h"
@@ -1395,6 +1396,10 @@ bool TESObjectLAND::InitLandscape()
             (pLoadedData->ppMesh)[uiQuad]->AddExtraData("tex %", pExtra);
         }
         BSShaderManager::PrepareObject((pLoadedData->ppMesh)[uiQuad], 1, 1, 1);
+#ifdef VIBLIVION
+        DynamicSnow::Attach((NiGeometry*)pLoadedData->ppMesh[uiQuad]->GetAt(0), pLoadedData->pDefQuadTexture[uiQuad],
+            pLoadedData->pQuadTextureArray[uiQuad], pLoadedData->ppPercentArrays[uiQuad]);
+#endif
         NiProperty* pProperty = (pLoadedData->ppMesh)[uiQuad]->GetAt(0)->GetProperty(NiProperty::SHADE);
         BOOL bLighting = pProperty && ((BSShaderProperty*)pProperty)->GetShaderPropertyType() >= 5
             && ((BSShaderProperty*)pProperty)->GetShaderPropertyType() <= 10;

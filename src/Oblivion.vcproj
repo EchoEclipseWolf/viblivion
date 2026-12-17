@@ -793,6 +793,10 @@
 				>
 			</File>
 			<File
+				RelativePath="TESShared\DynamicSnow.cpp"
+				>
+			</File>
+			<File
 				RelativePath="TESShared\TESLandData.cpp"
 				>
 			</File>
