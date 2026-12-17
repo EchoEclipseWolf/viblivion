@@ -7,7 +7,7 @@ local page = require("viblivion.mod-page")
 local options = {}
 assert(settings.add("distance", {
     label = "Distance between plants (units)",
-    minimum = 0, maximum = 50, step = 1, initial = 15,
+    minimum = 50, maximum = 1000, step = 25, initial = 150,
 }))
 assert(settings.bind("distance", options))
 assert(page.slider("distance"))
@@ -18,7 +18,9 @@ local function enqueue(id, baseId)
     if not batch then
         batch = {
             distance = options.distance, queue = {}, seen = {}, next = 1,
-            totals = {}, order = {}, shader = host.lookupForm("Oblivion.esm", 0x0C793E), -- effectSilence
+            totals = {}, order = {},
+            successShader = host.lookupForm("Oblivion.esm", 0x0C793E), -- effectSilence, green
+            failureShader = host.lookupForm("Oblivion.esm", 0x08B95F), -- effectDrain, red (visual only)
         }
     end
     local plant = batch.seen[id]
@@ -52,11 +54,13 @@ local function record(plant)
     local message = plant.message
     if not message then return end
     plant.message = nil
-    if message.setting == "sFloraFailureMessage" then
+    local failed = message.setting == "sFloraFailureMessage"
+    local shader = if failed then batch.failureShader else batch.successShader
+    if shader then world.playShader(plant.id, shader.id, 3) end
+    if failed then
         if not message.cancel then batch.failure = message.text end
         return
     end
-    if batch.shader then world.playShader(plant.id, batch.shader.id, 3) end
     if message.cancel then return end
     local total = batch.totals[message.itemId]
     if not total then
@@ -98,7 +102,6 @@ local function harvest()
         -- or already depleted reference never reaches the default action.
         if not plant.activated then continue end
         record(plant)
-        if batch.distance == 0 then continue end
         local nearby = world.nearby(batch.distance, {centerId = plant.id, type = "FLOR"})
         if not nearby then continue end
         for i = 1, #nearby do

@@ -122,9 +122,9 @@ With `viblivion.actions@1.3`, use `OnResolveMagicEffect` when a plugin needs to 
 
 ### Activations and HUD messages
 
-[Area Harvest](examples/area-harvest) is a portable Luau mod. Copy its folder into `native-mods` on a build with `viblivion.actions@1.4` and `viblivion.world@1.1`. In F11 → Mods → Area Harvest, set **Distance between plants** from 0 to 50 units. The default is 15. Zero picks only the selected plant.
+[Area Harvest](examples/area-harvest) is a portable Luau mod. Copy its folder into `native-mods` on a build with `viblivion.actions@1.4` and `viblivion.world@1.1`. In F11 → Mods → Area Harvest, set **Distance between plants** from 50 to 1,000 units in steps of 25. The default is 150.
 
-Each newly activated plant becomes a search center, even if its normal harvest roll fails. The mod visits each loaded plant at most once and skips depleted plants. Each successful pick glows green for three seconds. The HUD shows one total per ingredient, or one failure notice if every attempt fails.
+Each newly activated plant becomes a search center, even if its normal harvest roll fails. The mod visits each loaded plant at most once and skips depleted plants. For three seconds, plants that yielded an ingredient glow green and plants that yielded nothing glow red. The HUD shows one total per ingredient, or one failure notice if every attempt fails.
 
 `AfterActivate` observes a completed default activation. It supplies the activator's `selfId` and `selfIsPlayer`, the placed reference's `targetId`, its base `itemId` and four-character `recordType`. A script that fully handles activation without invoking the default action produces no event.
 

@@ -13,6 +13,7 @@ using namespace NativeMods;
 constexpr auto mod = "gameplay.area-harvest";
 constexpr uint32_t flora = VIB_RECORD('F', 'L', 'O', 'R');
 constexpr uint32_t tomato = 101, other = 102;
+constexpr uint32_t green = 0xFEABC123, red = 0xFEABC124;
 struct Plant
 {
     float x, y = 0, z = 0;
@@ -30,9 +31,9 @@ void check(bool ok, const char* why)
 }
 int VIB_MOD_CALL lookup(const char* file, uint32_t id, VibForm* out)
 {
-    if (std::strcmp(file, "Oblivion.esm") || id != 0x0C793E)
+    if (std::strcmp(file, "Oblivion.esm") || (id != 0x0C793E && id != 0x08B95F))
         return 0;
-    *out = {0xFEABC123, 0};
+    *out = {id == 0x0C793E ? green : red, 0};
     return 1;
 }
 void scan(ActorBatch& batch)
@@ -50,7 +51,8 @@ bool notify(const char* text, float duration)
 }
 bool glow(unsigned id, unsigned shader, float seconds)
 {
-    check(shader == 0xFEABC123 && seconds == 3 && lights.insert(id).second, "incorrect or duplicate shader");
+    check(shader == (field.at(id).ingredient ? green : red), "wrong color for harvest result");
+    check(seconds == 3 && lights.insert(id).second, "incorrect duration or duplicate shader");
     return true;
 }
 void activated(unsigned id, bool player, const char* type)
@@ -104,7 +106,8 @@ int areaHarvest()
         if (row.id == mod)
             for (const auto& opt : row.options)
                 if (opt.key == "distance")
-                    slider = opt.slider && opt.value == 15 && opt.minimum == 0 && opt.maximum == 50 && opt.step == 1;
+                    slider =
+                        opt.slider && opt.value == 150 && opt.minimum == 50 && opt.maximum == 1000 && opt.step == 25;
     check(slider, "missing distance slider");
     check(notify("rewrite", 1) && notices.back() == "edited twice" && !notify("hide", 1), "message composition");
     const char* subtitle = "subtitle";
@@ -113,9 +116,9 @@ int areaHarvest()
     check(notify("invalid", 1) && notices.back() == "invalid", "failed message edit leaked");
     reset();
     for (unsigned i = 1; i <= 20; ++i)
-        field[i] = {float(i * 15)};
-    field[21] = {300, 0, 15.01f};
-    field[22] = {22, 0, 0, tomato, VIB_RECORD('T', 'R', 'E', 'E')};
+        field[i] = {float(i * 150)};
+    field[21] = {3000, 0, 150.01f};
+    field[22] = {220, 0, 0, tomato, VIB_RECORD('T', 'R', 'E', 'E')};
     activated(1, false, "FLOR");
     activated(22, true, "TREE");
     Frame(true);
@@ -127,49 +130,59 @@ int areaHarvest()
           "connected field or summary");
     reset();
     field = {{1, {0, 0, 0, 0}},
-             {2, {12, 0, 0, other}},
-             {3, {12, 3, 0, other}},
-             {4, {26, 0, 0, 0}},
-             {5, {40}},
-             {6, {55, 0, 0, tomato, flora, true}},
-             {7, {70}}};
+             {2, {120, 0, 0, other}},
+             {3, {120, 30, 0, other}},
+             {4, {260, 0, 0, 0}},
+             {5, {400}},
+             {6, {550, 0, 0, tomato, flora, true}},
+             {7, {700}}};
     activate(1, 1001);
     notify("Unrelated", 1);
     Frame(true);
-    check(lights == std::set<unsigned>{2, 3, 5} && !attempts.count(7), "failed roll or depleted link");
+    check(lights == std::set<unsigned>{1, 2, 3, 4, 5} && !attempts.count(7), "failed roll or depleted link");
     check(notices == std::vector<std::string>{"Unrelated", "Recoges 2 Herb (A+).", "You successfully harvest Tomato."},
           "localized mixed results");
     reset();
-    check(SetLiveOption(mod, "distance", 50) && !SetLiveOption(mod, "distance", 51), "upper bound");
+    for (int distance = 50; distance <= 1000; distance += 25)
+        check(SetLiveOption(mod, "distance", distance), "valid distance step");
+    check(!SetLiveOption(mod, "distance", 1025) && !SetLiveOption(mod, "distance", 999), "upper bound or step");
+    field = {{1, {0, 0, 0, 0}}, {2, {1000, 0, 0, other}}};
+    activate(1, 1001);
+    Frame(true);
+    check(lights == std::set<unsigned>{1, 2} && notices == std::vector<std::string>{"Recoges Herb (A+)."},
+          "a failed first pick must reach the next plant");
+    reset();
     for (unsigned i = 1; i <= 100; ++i)
-        field[i] = {0, 0, float(i * 50), 0};
+        field[i] = {0, 0, float(i * 1000), 0};
     activate(1, 1001);
     for (int i = 0; i < 5; ++i)
         Frame(true);
-    check(attempts.size() == 100 && lights.empty() && notices == std::vector<std::string>{"Nothing."},
+    check(attempts.size() == 100 && lights == attempts && notices == std::vector<std::string>{"Nothing."},
           "multi-frame traversal or failed summary");
     reset();
-    check(SetLiveOption(mod, "distance", 0), "zero distance");
-    field = {{1, {0}}, {2, {0}}};
+    check(SetLiveOption(mod, "distance", 50) && !SetLiveOption(mod, "distance", 25) &&
+              !SetLiveOption(mod, "distance", 51),
+          "lower bound or step");
+    field = {{1, {0}}, {2, {50}}, {3, {101}}};
     activate(1, 1001);
     Frame(true);
-    check(attempts.size() == 1 && lights == attempts, "single pick");
+    check(attempts == std::set<unsigned>{1, 2} && lights == attempts, "minimum distance");
     reset();
-    check(SetLiveOption(mod, "distance", 15), "restore distance");
+    check(SetLiveOption(mod, "distance", 150), "restore distance");
     field = {{1, {0}}, {2, {1}}};
     activate(1, 1001);
     Dispatch({sizeof(VibEvent), VIB_EVENT_GAME_LOADED});
     Frame(true);
     check(attempts.size() == 1 && lights.empty() && notices.empty(), "cross-save work");
     unsigned refresh = 0;
-    check(SetLiveOption(mod, "distance", 35), "change persisted option");
+    check(SetLiveOption(mod, "distance", 75), "change persisted option");
     check(SetLiveEnabled(mod, false, refresh), "disable");
     activate(2, 1002);
     Frame(true);
     check(notices.size() == 1 && lights.empty(), "normal behavior when disabled");
     reset();
     check(SetLiveEnabled(mod, true, refresh), "enable");
-    field = {{1, {0}}, {2, {35}}, {3, {71}}};
+    field = {{1, {0}}, {2, {75}}, {3, {151}}};
     activate(1, 1001);
     Frame(true);
     check(lights == std::set<unsigned>{1, 2} && notices.size() == 1, "distance lost on re-enable");
