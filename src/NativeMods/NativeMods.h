@@ -3,6 +3,7 @@
 #include "../../sdk/native/include/viblivion_geography.h"
 #include "../../sdk/native/include/viblivion_overlay.h"
 #include "../../sdk/native/include/viblivion_world_draw.h"
+#include "../../sdk/native/include/viblivion_world_map.h"
 #include "../../sdk/native/include/viblivion_effects.h"
 #include <cstddef>
 #include <vector>
@@ -31,6 +32,10 @@ struct DisplayHooks {
     bool (*activate)(uint32_t reference, uint32_t expectedBase) = nullptr;
     bool (*notify)(const char* text, float seconds) = nullptr;
     bool (*playShader)(uint32_t reference, uint32_t shader, float seconds) = nullptr;
+    bool (*mapFrame)(VibMapFrame&) = nullptr;
+    bool (*mapDraw)(const VibMapLayer&) = nullptr;
+    bool (*held)(uint32_t chord) = nullptr;
+    int (*mapPlayback)(const VibMapPlayback&, float&) = nullptr;
 };
 using Log = void (*)(const char*);
 using LookupForm = decltype(VibHost::lookup_form);

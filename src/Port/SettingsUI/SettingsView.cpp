@@ -1,5 +1,7 @@
 #include "SettingsView.h"
 #include "../../../sdk/native/include/viblivion_overlay.h"
+#include "MapPolyline.h"
+#include <cstring>
 #include <map>
 #include "ModBrowser.h"
 #include "OnlineBrowser.h"
@@ -235,7 +237,7 @@ bool ModTextKey(unsigned key) { return currentTab == Action::Mods && (online::Ac
 bool WaitingForKey() { return currentTab == Action::Mods && modbrowser::WaitingForKey(); }
 void BindKey(unsigned chord) { modbrowser::BindKey(chord); }
 bool IsOpen() { return context != nullptr; }
-bool IsVisible() { return context ? foreground : submissions || hud; }
+bool IsVisible() { return context ? foreground : submissions || HasMapLayer() || hud; }
 void SetForeground(bool visible) { foreground = visible; }
 
 void Populate(Action tab, const std::vector<Item>& newItems)

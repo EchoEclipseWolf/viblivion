@@ -21,6 +21,8 @@ add_executable(mod_probe probe.cpp editable.cpp mod_page.cpp diagnostics.cpp fra
 target_compile_features(mod_probe PRIVATE cxx_std_17)
 target_sources(mod_probe PRIVATE weather_effects.cpp)
 target_sources(mod_probe PRIVATE area_harvest.cpp)
+target_sources(mod_probe PRIVATE heros_path.cpp)
+add_test(NAME heros_path COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/heros_path.py" "$<TARGET_FILE:mod_probe>")
 add_test(NAME area_harvest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/area_harvest.py" "$<TARGET_FILE:mod_probe>")
 add_test(NAME weather_effects COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/weather_effects.py" "$<TARGET_FILE:mod_probe>")
 target_compile_definitions(mod_probe PRIVATE VIBLIVION)

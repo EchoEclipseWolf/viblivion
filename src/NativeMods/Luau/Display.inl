@@ -143,7 +143,22 @@ int shortcutPressed(lua_State* L)
     return 1;
 }
 
+int shortcutHeld(lua_State* L)
+{
+    auto& s = instance(L);
+    lua_pushboolean(L, s.shortcuts11->held(s.host->context, textArg(L, 1, 96)));
+    return 1;
+}
+
+int shortcutLabel(lua_State* L)
+{
+    auto& s = instance(L);
+    lua_pushstring(L, s.shortcuts11->label(s.host->context, textArg(L, 1, 96)));
+    return 1;
+}
+
 #include "WorldDraw.inl"
+#include "WorldMap.inl"
 
 void bindDisplay(lua_State* L)
 {
@@ -156,8 +171,15 @@ void bindDisplay(lua_State* L)
     const luaL_Reg activity[] = {{"sample", sampleActivity}, {nullptr, nullptr}};
     const luaL_Reg details[] = {{"inspect", inspectActor}, {"anchor", anchorActor}, {nullptr, nullptr}};
     const luaL_Reg overlay[] = {{"project", projectPoint}, {"panel", showPanel}, {nullptr, nullptr}};
-    const luaL_Reg inputs[] = {{"add", addShortcut}, {"pressed", shortcutPressed}, {nullptr, nullptr}};
     auto& s = instance(L);
+    const luaL_Reg inputs[] = {{"add", addShortcut},
+                               {"pressed", shortcutPressed},
+                               {s.shortcuts11 ? "held" : nullptr, shortcutHeld},
+                               {"label", shortcutLabel},
+                               {nullptr, nullptr}};
+    const luaL_Reg map[] = {{"frame", mapFrame}, {"draw", drawMap}, {"playback", mapPlaybackUI}, {nullptr, nullptr}};
+    if (s.worldMap)
+        expose(VIB_WORLD_MAP_SERVICE_ID, map);
     const luaL_Reg nav[] = {{"cells", pathCells}, {"read", pathRead}, {nullptr, nullptr}};
     const luaL_Reg edit[] = {{"setEdge", pathSetEdge}, {nullptr, nullptr}};
     const luaL_Reg draw[] = {{"group", drawGroup}, {"line", drawLine}, {"triangle", drawTriangle}, {nullptr, nullptr}};

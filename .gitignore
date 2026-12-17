@@ -23,6 +23,8 @@ build/macos-deps/
 /toolchain/tests/native-mods/*
 !/toolchain/tests/native-mods/area_harvest.cpp
 !/toolchain/tests/native-mods/area_harvest.py
+!/toolchain/tests/native-mods/heros_path.cpp
+!/toolchain/tests/native-mods/heros_path.py
 !/toolchain/tests/native-mods/weather_effects.cpp
 !/toolchain/tests/native-mods/weather_effects.py
 /.worktrees/

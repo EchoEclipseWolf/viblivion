@@ -55,17 +55,21 @@ typedef struct VibHost {
     /* ABI 1 package-qualified lookup. Use import_service for service-based dependencies. */
     const void* (VIB_MOD_CALL *find_service)(void* context, const char* provider, const char* name,
                                             uint32_t major, uint32_t minor, uint32_t bytes);
-    /* Use in an event callback. local_id is the low 24 bits of a record from an active ESM or ESP. */
+    /* Events and frames. local_id is the low 24 bits of a record from an active ESM or ESP. */
     int (VIB_MOD_CALL *lookup_form)(const char* filename, uint32_t local_id, VibForm* result);
     /* Returns a session-lifetime string from this package's config.ini, or NULL if absent. */
     const char* (VIB_MOD_CALL *get_config)(void* context, const char* section, const char* key);
-    /* Event callbacks only. Borrowed until this package writes again or the world changes. */
+    /* Events and frames. Borrowed until this package writes again or the world changes. */
     int (VIB_MOD_CALL *get_save_data)(void* context, VibSaveData* result);
     /* Copies 1..VIB_MOD_MAX_SAVE_BYTES with a nonzero schema. (0, NULL, 0) clears the record. */
     int (VIB_MOD_CALL *set_save_data)(void* context, uint32_t schema, const void* data, uint32_t size);
     /* Resolve a declared service import by ID, exact major, minimum minor and table size. */
     const void* (VIB_MOD_CALL *import_service)(void* context, const char* id, uint32_t major,
                                               uint32_t min_minor, uint32_t min_bytes);
+    /* Optional. Same as set_save_data for a complete buffer with an unchanged
+       prefix. Only bytes [unchanged, size) are copied. Check size on older hosts. */
+    int(VIB_MOD_CALL* set_save_buffer)(void* context, uint32_t schema, const void* data, uint32_t size,
+                                       uint32_t unchanged);
 } VibHost;
 
 typedef struct VibCallbacks {

@@ -51,10 +51,13 @@ int checkModPage(bool restored);
 int editableSystems();
 int weatherEffects();
 int areaHarvest();
+int herosPath();
 const NativeMods::RecordHooks& fixtureRecordHooks();
 
 int main(int argc, char** argv)
 {
+    if (argc == 2 && !std::strcmp(argv[1], "heros-path"))
+        return herosPath();
     if (argc == 2 && !std::strcmp(argv[1], "area-harvest"))
         return areaHarvest();
     if (argc == 2 && !std::strcmp(argv[1], "weather-effects")) return weatherEffects();

@@ -11,6 +11,7 @@
 #include "Oblivion/Interface/Tile.h"
 #include "Oblivion/Misc/Main.h"
 #include "Port/Platform.h"
+#include "Port/SettingsUI/SettingsView.h"
 #include "TESShared/BSTimer.h"
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +30,7 @@ static const float kfRepeatSlow = 0.12f;
 static const float kfRepeatFast = 0.05f;
 static const float kfRepeatRamp = 1.5f;
 
-struct DirRepeat { bool bHeld; float fHeld; float fNext; };
+struct DirRepeat { bool bHeld, bMapChord; float fHeld; float fNext; };
 static DirRepeat s_akDir[4];   // up, down, right, left
 
 static const Interface::enumGamepadButtons kaeDir[4] = {
@@ -128,10 +129,15 @@ void GamepadUI::Dispatch(InterfaceManager* apManager)
     if (iMag >= kiStickOn || (iMag >= kiStickOff && s_akDir[iStick].bHeld))
         abStick[iStick] = true;
     static const SInt32 kaiPad[4] = { PAD_UP, PAD_DOWN, PAD_RIGHT, PAD_LEFT };
+    const bool bMapChord = (auiState[PAD_LS] & 1) && settingsui::MapPadChords();
     for (SInt32 i = 0; i < 4; i++)
     {
         DirRepeat& rDir = s_akDir[i];
-        bool bDown = !bQuickKeys && ((auiState[kaiPad[i]] & 1) || abStick[i]);
+        // Keep a map chord's D-pad press out of tab navigation until the
+        // direction itself is released, even when the stick lets go first.
+        const bool bPadDown = (auiState[kaiPad[i]] & 1) != 0;
+        rDir.bMapChord = bPadDown && (bMapChord || rDir.bMapChord);
+        bool bDown = !bQuickKeys && ((bPadDown && !rDir.bMapChord) || abStick[i]);
         if (!bDown)
         {
             rDir.bHeld = false;

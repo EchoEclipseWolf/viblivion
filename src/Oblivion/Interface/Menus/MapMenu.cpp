@@ -20,6 +20,10 @@
 #endif
 #include "Oblivion/Interface/Menus/HUDMainMenu.h"
 #include "Oblivion/Interface/Menus/MapMenu.h"
+#ifdef VIBLIVION
+#include <cmath>
+#include "Port/SettingsUI/SettingsView.h"
+#endif
 #ifdef XENON
 #include "Oblivion/Misc/XFileCache.h"
 #endif
@@ -61,6 +65,26 @@
 #include "TESShared/TESWorldSpace.h"
 #include <time.h>
 #include "Types.h"
+
+// The journal is fitted about the canvas centre. Keep drag deltas and
+// marker placement in the same coordinates as the menu tiles.
+static float JournalCursor(Tile* tile, bool horizontal)
+{
+    auto* manager = InterfaceManager::Instance(false, true);
+    const float pos = float(horizontal ? manager->GetCursorX() : manager->GetCursorY());
+#ifdef VIBLIVION
+    const float fit = InterfaceManager::QMenuFit(tile);
+    if (fit != 1.f) {
+        const float center = .5f * (horizontal ? InterfaceManager::GetScreenWidth() : InterfaceManager::GetScreenHeight());
+        return center + (pos - center) / fit;
+    }
+#endif
+    return pos;
+}
+
+#ifdef VIBLIVION
+#include "MapPlayback.inl"
+#endif
 
 // ---- settings this TU defines (OR PDB; initializer order) ----
 // INIT PC1.2.1 0x009FC5A0 XB1.2.1 ? PC1.2 0x009FC2C0 PC1.1 - PC1.0 - XB1.0 ?.
@@ -187,11 +211,13 @@ void MapMenu::AttachTileByID(SInt32 aiID, Tile* apTile)
 // FUNCTION PC1.2.1 0x005B68F0 XB1.2.1 0x8232B8B0 PC1.2 0x005B6700 PC1.1 0x005A8120 PC1.0 0x005A8420 XB1.0 ?.
 void MapMenu::DoDownClick(SInt32 aiID, Tile* apTarget)
 {
+#ifdef VIBLIVION
+    if (playbackUI.press(this, apTarget, false)) return;
+#endif
     if (aiID == 0x29 || aiID == 0x2D || (apTarget && apTarget->GetParent() == pWorldMap))
     {
-        InterfaceManager* pim = InterfaceManager::Instance(false, true);
-        iMouseDownX = (float)pim->GetCursorX();
-        iMouseDownY = (float)pim->GetCursorY();
+        iMouseDownX = (float)JournalCursor(pMenu, true);
+        iMouseDownY = (float)JournalCursor(pMenu, false);
         fWorlMapStartX = this->pWorldMap->GetFloat(Tile::eCropx);
         fWorlMapStartY = this->pWorldMap->GetFloat(Tile::eCropy);
     }
@@ -211,10 +237,15 @@ inline void MapMenu::SetMapPosition(float afX, float afY, bool abWorldMap)
 // FUNCTION PC1.2.1 0x005B69B0 XB1.2.1 0x8232BA08 PC1.2 0x005B67C0 PC1.1 0x005A8850 PC1.0 0x005A8B50 XB1.0 ?.
 void MapMenu::DoStillDown(SInt32 aiID, Tile* apTarget)
 {
+#ifdef VIBLIVION
+    if (playbackUI.owner == this && apTarget && apTarget == playbackUI.bar) {
+        playbackUI.scrub();
+        return;
+    }
+#endif
     if (aiID == 0xC)
     {
-        InterfaceManager* pim = InterfaceManager::Instance(false, true);
-        float imarker = ((float)pim->GetCursorY() - pScrollBar->GetRealY()) / pScrollMarker->GetFloat(Tile::eUser8);
+        float imarker = ((float)JournalCursor(pMenu, false) - pScrollBar->GetRealY()) / pScrollMarker->GetFloat(Tile::eUser8);
         this->pScrollMarker->Set(Tile::eUser9, -1000000000.0f);
         this->pScrollMarker->Set(Tile::eUser9, (float)(SInt32)(imarker / this->pScrollBar->GetFloat(Tile::eUser3)));
         this->pScrollMarker->Set(Tile::eUser9, 0.0f);
@@ -222,21 +253,19 @@ void MapMenu::DoStillDown(SInt32 aiID, Tile* apTarget)
     else if (aiID == 0x29 || (apTarget && apTarget->GetParent() == pWorldMap))
     {
         DoLeave(aiID, apTarget);
-        InterfaceManager* pim = InterfaceManager::Instance(false, true);
-        float fx = iMouseDownX - pim->GetCursorX();
-        float fy = iMouseDownY - pim->GetCursorY();
+        float fx = iMouseDownX - JournalCursor(pMenu, true);
+        float fy = iMouseDownY - JournalCursor(pMenu, false);
         Tile* map = pWorldMap;
         map->Set(Tile::eUser10, map->GetFloat(Tile::eUser12) + fx);
         map->Set(Tile::eUser11, map->GetFloat(Tile::eUser13) + fy);
-        this->iMouseDownX = pim->GetCursorX();
-        this->iMouseDownY = pim->GetCursorY();
+        this->iMouseDownX = JournalCursor(pMenu, true);
+        this->iMouseDownY = JournalCursor(pMenu, false);
     }
     else if (aiID == 0x2D)
     {
         DoLeave(aiID, apTarget);
-        InterfaceManager* pim = InterfaceManager::Instance(false, true);
-        float fx = iMouseDownX - pim->GetCursorX();
-        float fy = iMouseDownY - pim->GetCursorY();
+        float fx = iMouseDownX - JournalCursor(pMenu, true);
+        float fy = iMouseDownY - JournalCursor(pMenu, false);
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
         Tile* layout = pLocalLayout;
         layout->Set(Tile::eUser10, layout->GetFloat(Tile::eUser12) - fx);
@@ -244,8 +273,8 @@ void MapMenu::DoStillDown(SInt32 aiID, Tile* apTarget)
 #else
         CenterMapAt(-fx, -fy, 0);
 #endif
-        iMouseDownX = pim->GetCursorX();
-        iMouseDownY = pim->GetCursorY();
+        iMouseDownX = JournalCursor(pMenu, true);
+        iMouseDownY = JournalCursor(pMenu, false);
     }
 }
 
@@ -387,6 +416,10 @@ bool MapMenu::DoGamepad(Interface::enumGamepadButtons aiButton, float afValue)
 // FUNCTION PC1.2.1 0x005B70F0 XB1.2.1 0x8232D770 PC1.2 0x005B6F00 PC1.1 0x005A85F0 PC1.0 0x005A88F0 XB1.0 ?.
 void MapMenu::DoIdle()
 {
+#ifdef VIBLIVION
+    if (playbackUI.owner == this && playbackUI.root && Main::QFrameCount() - playbackUI.frame > 1)
+        playbackUI.hide();
+#endif
     if (Interface::IsTopMenuID(Interface::eMapMenu) && QuickKeysMenu::bMenuVisible)
         QuickKeysMenu::HideSelectionMenu();
     if (!cDelayFocusHide && pFocus)
@@ -531,6 +564,9 @@ extern SettingT<GameSettingCollection> sMapMarkerNotFound;
 // FUNCTION PC1.2.1 0x005B7490 XB1.2.1 ? PC1.2 0x005B72A0 PC1.1 0x005A9F60 PC1.0 0x005AA260 XB1.0 ?.
 MapMenu::~MapMenu()
 {
+#ifdef VIBLIVION
+    if (playbackUI.owner == this) playbackUI = {};
+#endif
     if (pMapMarkerList)
     {
         this->pMapMarkerList->RemoveAll();
@@ -547,6 +583,9 @@ MapMenu::~MapMenu()
 // FUNCTION PC1.2.1 0x005BB880 XB1.2.1 0x8232BBB0 PC1.2 0x005BB690 PC1.1 0x005ACC10 PC1.0 0x005ACF20 XB1.0 ?.
 void MapMenu::DoClick(SInt32 aiID, Tile* apTarget)
 {
+#ifdef VIBLIVION
+    if (playbackUI.press(this, apTarget, true)) return;
+#endif
     if (aiID == 0x15)
     {
         if (!pLastWorldFocus)
@@ -641,8 +680,8 @@ void MapMenu::DoClick(SInt32 aiID, Tile* apTarget)
             {
                 DoLeave(aiID, apTarget);
                 bIsLocalMarker = 0;
-                fMarkerX = (float)(InterfaceManager::Instance(false, true)->GetCursorX() - this->pWorldMap->GetRealX() + this->pWorldMap->GetFloat(Tile::eCropx));
-                fMarkerY = (float)(InterfaceManager::Instance(false, true)->GetCursorY() - this->pWorldMap->GetRealY() + this->pWorldMap->GetFloat(Tile::eCropy));
+                fMarkerX = (float)(JournalCursor(pMenu, true) - this->pWorldMap->GetRealX() + this->pWorldMap->GetFloat(Tile::eCropx));
+                fMarkerY = (float)(JournalCursor(pMenu, false) - this->pWorldMap->GetRealY() + this->pWorldMap->GetFloat(Tile::eCropy));
                 if (pPlayer->GetPlayerWorldMapMarkerLoc() == NiPoint3::ZERO)
                     Interface::CreateMessageMenu(sSetMarkerQuestion.uValue.str, MarkerSetFunc, 1, sYes.uValue.str, sNo.uValue.str, 0);
                 else
@@ -656,8 +695,8 @@ void MapMenu::DoClick(SInt32 aiID, Tile* apTarget)
             {
                 DoLeave(aiID, apTarget);
                 this->bIsLocalMarker = 1;
-                this->fMarkerX = (float)(InterfaceManager::Instance(false, true)->GetCursorX() - pLocalMap->GetRealX() + pLocalMap->GetFloat(Tile::eCropx));
-                this->fMarkerY = (float)(InterfaceManager::Instance(false, true)->GetCursorY() - this->pLocalMap->GetRealY() + this->pLocalMap->GetFloat(Tile::eCropy));
+                this->fMarkerX = (float)(JournalCursor(pMenu, true) - pLocalMap->GetRealX() + pLocalMap->GetFloat(Tile::eCropx));
+                this->fMarkerY = (float)(JournalCursor(pMenu, false) - this->pLocalMap->GetRealY() + this->pLocalMap->GetFloat(Tile::eCropy));
                 if (pPlayer->GetPlayerWorldMapMarkerLoc() == NiPoint3::ZERO)
                     Interface::CreateMessageMenu(sSetMarkerQuestion.uValue.str, MarkerSetFunc, 1, sYes.uValue.str, sNo.uValue.str, 0);
                 else
@@ -1799,6 +1838,48 @@ bool MapMenu::IsWellFormedMenu()
         return true;
     return false;
 }
+
+#ifdef VIBLIVION
+bool MapMenu::GetWorldMapView(settingsui::MapView& view)
+{
+    if (!Interface::GetMenuMode() || !Interface::IsTopMenuID(Interface::eMapMenu) ||
+        settingsui::IsOpen() || Interface::IsConsoleVisible())
+        return false;
+    Tile* root = Tile::GetMenuByClass(Interface::eMapMenu);
+    auto* menu = root && root->IsVisible() ? static_cast<MapMenu*>(root->GetMenu()) : nullptr;
+    if (!menu || !menu->pBackground || menu->pBackground->GetFloat(Tile::eUser0) != eWorldTab ||
+        !menu->pWorldSpace || !menu->pWorldMap || !menu->pWorldMap->IsVisible() ||
+        !menu->iWorldMapWidth || !menu->iWorldMapHeight ||
+        menu->iWorldMapXMax <= menu->iWorldMapXMin || menu->iWorldMapYMax <= menu->iWorldMapYMin)
+        return false;
+
+    // Use the actual marker bounds, crop and menu fit. Map art, zoom, and
+    // journal layout can all change independently of the back buffer size.
+    Tile* map = menu->pWorldMap;
+    Tile* window = menu->pWorldMapWindow ? menu->pWorldMapWindow : map;
+    const float fit = InterfaceManager::QMenuFit(root);
+    const float sx = fit / InterfaceManager::GetScreenWidth();
+    const float sy = fit / InterfaceManager::GetScreenHeight();
+    const float margin = (1.f - fit) * .5f;
+    // The stock journal draws its torn-paper frame over the outer 16
+    // canvas units of the map window. Keep the late overlay inside the paper.
+    const float inset = window != map && window->GetFloat(Tile::eHeight) > 96.f ? 16.f : 0.f;
+    view.id = menu->pWorldSpace->GetFormID();
+    view.left = margin + (window->GetRealX() + inset) * sx;
+    view.top = margin + (window->GetRealY() + inset) * sy;
+    view.right = view.left + (window->GetFloat(Tile::eWidth) - 2.f * inset) * sx;
+    view.bottom = view.top + (window->GetFloat(Tile::eHeight) - 2.f * inset) * sy;
+    view.scaleX = sx * menu->iWorldMapWidth / (menu->iWorldMapXMax - menu->iWorldMapXMin);
+    view.scaleY = -sy * menu->iWorldMapHeight / (menu->iWorldMapYMax - menu->iWorldMapYMin);
+    view.originX = margin + (map->GetRealX() - map->GetFloat(Tile::eCropx)) * sx - view.scaleX * menu->iWorldMapXMin;
+    view.originY = margin + (map->GetRealY() - map->GetFloat(Tile::eCropy)) * sy - view.scaleY * menu->iWorldMapYMax;
+    return view.left < view.right && view.top < view.bottom &&
+           view.left < 1 && view.top < 1 && view.right > 0 && view.bottom > 0 &&
+           std::isfinite(view.left + view.right) && std::isfinite(view.top + view.bottom) &&
+           std::isfinite(view.originX) && std::isfinite(view.originY) &&
+           std::isfinite(view.scaleX) && std::isfinite(view.scaleY);
+}
+#endif
 
 // Refreshes the world map page: picks the map world space (the current root world space, else the default one)
 // and its map bounds, places a "map_world_icon" for each known map marker, one for each quest target (at the door

@@ -765,6 +765,25 @@ int VIB_MOD_CALL setSaveData(void* context, uint32_t schema, const void* data, u
     return 1;
 }
 
+int VIB_MOD_CALL setSaveBuffer(void* context, uint32_t schema, const void* data, uint32_t size, uint32_t unchanged)
+{
+    if (!unchanged)
+        return setSaveData(context, schema, data, size);
+    if (!inEvent || !context || !data || !schema || unchanged > size || size > VIB_MOD_MAX_SAVE_BYTES)
+        return 0;
+    auto it = worldRecords.find(static_cast<Package*>(context)->id);
+    if (it == worldRecords.end() || it->second.schema != schema || it->second.data.size() < unchanged)
+        return 0;
+    auto& record = it->second.data;
+    // The input spans the complete new record. A previous borrowed view can
+    // therefore only alias the destination on an equal-size or shrinking write.
+    if (size > record.size())
+        record.resize(size);
+    std::memmove(record.data() + unchanged, static_cast<const uint8_t*>(data) + unchanged, size - unchanged);
+    record.resize(size);
+    return 1;
+}
+
 int VIB_MOD_CALL publish(void* context, const char* name, uint32_t major, uint32_t minor, const void* table, uint32_t bytes)
 {
     auto& p = *static_cast<Package*>(context);
@@ -871,14 +890,65 @@ int VIB_MOD_CALL registerShortcut(void* context, const char* key, const char* la
     return 1;
 }
 
-int VIB_MOD_CALL shortcutPressed(void* context, const char* key)
+uint32_t shortcutChord(void* context, const char* key)
 {
     if (!inFrame || drawingPackage != context || !context || !key) return 0;
     const auto* p = static_cast<Package*>(context);
     const auto found = p->settings.find(key);
-    if (found == p->settings.end() || !found->second.binding || !frameKeys.test(found->second.value)) return 0;
+    return found != p->settings.end() && found->second.binding ? found->second.value : 0;
+}
+
+int VIB_MOD_CALL shortcutPressed(void* context, const char* key)
+{
+    const auto chord = shortcutChord(context, key);
+    if (!chord || !frameKeys.test(chord))
+        return 0;
+    const auto* p = static_cast<Package*>(context);
     const auto ignored = keysBeforeEnable.find(p);
-    return ignored == keysBeforeEnable.end() || !ignored->second.test(found->second.value);
+    return ignored == keysBeforeEnable.end() || !ignored->second.test(chord);
+}
+
+int VIB_MOD_CALL shortcutHeld(void* context, const char* key)
+{
+    const auto chord = shortcutChord(context, key);
+    return chord && display->held(chord);
+}
+
+const char* VIB_MOD_CALL shortcutLabel(void* context, const char* key)
+{
+    static thread_local std::string label;
+    label = chordLabel(shortcutChord(context, key));
+    return label.c_str();
+}
+
+int VIB_MOD_CALL readMapFrame(VibMapFrame* out)
+{
+    if (!inFrame || !drawingPackage || !out)
+        return 0;
+    *out = {};
+    return display->mapFrame(*out) && std::isfinite(out->seconds) && out->seconds >= 0 && std::isfinite(out->x) &&
+           std::isfinite(out->y);
+}
+
+int VIB_MOD_CALL drawMapLayer(void* context, const VibMapLayer* layer)
+{
+    if (!inFrame || !context || drawingPackage != context || !layer || !layer->map_id ||
+        layer->count > VIB_MAP_MAX_POINTS || (layer->count && !layer->points) ||
+        !(layer->units > 0 && layer->units <= 4096 && layer->width >= .5f && layer->width <= 8 && layer->opacity >= 0 &&
+          layer->opacity <= 1 && layer->progress >= 0 && layer->progress <= 1) ||
+        layer->rgb > 0xffffff || layer->hint_count > 6 || (layer->hint_count && !layer->hints) ||
+        (layer->marker && !(std::abs(layer->marker_x) <= 1.e8f && std::abs(layer->marker_y) <= 1.e8f)))
+        return 0;
+    return display->mapDraw(*layer);
+}
+
+int VIB_MOD_CALL mapPlayback(void* context, const VibMapPlayback* state, float* seek)
+{
+    if (!inFrame || !context || drawingPackage != context || !state || !seek || !state->title || !*state->title ||
+        std::strlen(state->title) > 48 || state->position_ms > state->duration_ms ||
+        !(state->speed > 0 && state->speed <= 4096))
+        return VIB_MAP_NONE;
+    return display->mapPlayback(*state, *seek);
 }
 
 int VIB_MOD_CALL submitPanel(void* context, const VibPanel* panel)
@@ -1026,7 +1096,8 @@ void activate(Package& p)
     NativeLibrary temporary;
     if (!readConfig(p, error)) { reject(p, error); return; }
     p.state = State::Loading;
-    p.host = {sizeof(VibHost), VIB_MOD_ABI, &p, modLog, publish, findService, lookup, getConfig, getSaveData, setSaveData, importService};
+    p.host = {sizeof(VibHost), VIB_MOD_ABI, &p,          modLog,      publish,       findService,
+              lookup,          getConfig,   getSaveData, setSaveData, importService, setSaveBuffer};
     if (!p.runtimeImport.first.empty()) {
         const auto& key = p.runtimeImport;
         const Package* provider = p.imports.at(key).provider;
@@ -1669,7 +1740,7 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
             static const VibSceneParticlesService particles{submitSprite, castSegment};
             provide(VIB_SCENE_PARTICLES_SERVICE_ID, particles);
         }
-        static const VibShortcutService shortcuts{registerShortcut, shortcutPressed};
+        static const VibShortcutService11 shortcuts{{registerShortcut, shortcutPressed}, shortcutHeld, shortcutLabel};
         static const VibOverlayService overlay{project, submitPanel};
         static const VibActorDetailsService11 details{{inspectActor, actorAnchor},
             [](uint32_t id, VibActorProfile* out) {
@@ -1680,7 +1751,18 @@ void Start(Log log, LookupForm formLookup, ReadActor actorLookup, ScanActors sca
             [](uint32_t id, float* out) {
                 return int(inEvent && out && display->skills && display->skills(id, out));
             }};
-        provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts);
+        if (display->held)
+            provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts, 1);
+        else
+            provide(VIB_SHORTCUTS_SERVICE_ID, shortcuts.v10);
+        if (display->mapFrame && display->mapDraw)
+        {
+            static const VibWorldMapService11 map{{readMapFrame, drawMapLayer}, mapPlayback};
+            if (display->mapPlayback)
+                provide(VIB_WORLD_MAP_SERVICE_ID, map, 1);
+            else
+                provide(VIB_WORLD_MAP_SERVICE_ID, map.v10);
+        }
         provide(VIB_OVERLAY_SERVICE_ID, overlay);
         if (display->scanNavigation) {
             static const VibNavigationService nav{listPathCells, readPathCell};

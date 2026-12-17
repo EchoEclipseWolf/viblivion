@@ -11,6 +11,14 @@ typedef struct VibShortcutService {
     int(VIB_MOD_CALL* pressed)(void* context, const char* key);
 } VibShortcutService;
 
+typedef struct VibShortcutService11
+{
+    VibShortcutService v10;
+    int(VIB_MOD_CALL* held)(void* context, const char* key);
+    /* The label is borrowed until the next label call. */
+    const char*(VIB_MOD_CALL* label)(void* context, const char* key);
+} VibShortcutService11;
+
 typedef struct VibPanelLine {
     const char *label, *value;
     float fraction; /* [0,1] shows a bar; negative omits it */

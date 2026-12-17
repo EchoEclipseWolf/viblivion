@@ -178,6 +178,17 @@ return {
 | `viblivion.overlay` | `project(x, y, z)` returns two normalized coordinates or nil. `panel(id, x, y, above, title, caption, lines)` takes rows of `{label, value, optionalFraction}`. Set `above` to true for a tag above a projected point. |
 | `viblivion.shortcuts` | `add(key, label, chord)` and `pressed(key)` return booleans. Add 256 for Shift, 512 for Ctrl and 1024 for Alt to the scan code. Players can edit bindings under F11 → Mods. |
 
+## World map trails
+
+[Hero's Path](../../docs/heros-path.md) is a [portable example](examples/heros-path/res/main.luau) of recording timed movement and replaying it on the journal map. Declare `viblivion.world-map@1.1` and use the following functions in `onFrame`.
+
+- `map.frame()` returns nil during loading or when no player is available. Otherwise the table contains `frame`, elapsed seconds `dt`, `paused`, exterior `x`, `y`, `worldId`, `parentId`, and `mapId`. World IDs are zero indoors. A nonzero `mapId` identifies the visible world map when it has focus. It can differ from the current worldspace.
+- `gamepad` selects the prompt layout. When true, `stickKey` and `faceKey` are labels for the active controller. Held `buttons` bits are left-stick click (1), the game's Y action (2), left (4), right (8), down (16), and up (32).
+- `map.draw({mapId = id, points = data, count = n, units = 8, color = 0x61FFBA})` submits a noninteractive line for this frame. Use an eight-byte little-endian record per point, with signed 16-bit x and y multiplied by `units`, then unsigned 32-bit flags. Set the high bit to begin a new stroke. The host ignores the other bits. Up to four layers and 131,072 points total can be submitted per frame. Map projection, clipping, and panning are automatic.
+- Optional style fields include `width` in dp (0.5–8), `opacity` (0–1), and `marker` (a vector in unscaled world coordinates). Supply a `title`, `status`, `progress` (0–1), and up to six `hints` pairs of key and action text for a read-only legend. Omit the title to hide it. `padChords = true` reserves left-stick click plus D-pad while the layer is visible.
+- In 1.1, `map.playback(title, expanded, playing, positionMs, durationMs, speed)` shows the journal controls and returns an action (`toggle`, `play`, `slower`, `faster`, `seek`) or nothing. For `seek`, the second result is a fraction from 0 to 1. Submit each frame, including when collapsed, so the expand button stays available.
+- With `viblivion.shortcuts@1.1`, `keys.held(key)` tests a sustained chord and `keys.label(key)` returns the current F11 binding label. Use `keys.pressed(key)` for a single press.
+
 ## Reading and drawing navigation
 
 The [Path Grid Viewer](examples/path-grid-viewer/res/main.luau) imports the read-only navigation service and the independent world drawing service. The [Path Edge Probe](examples/path-edge-probe/res/main.luau) imports navigation and its separate editing service. Add each service a package uses to its manifest as `requires_service = <service-id>@1.0`.
@@ -284,9 +295,10 @@ Use `require("./format")` for a sibling `format.luau`. Paths are relative to the
 | --- | --- |
 | `host.log(message)` | Writes to `obse.log` under the script's package ID. |
 | `host.config(section, key)` | The package's own `config.ini` string value, or nil. |
-| `host.lookupForm(filename, localId)` | During an event, returns a copy containing `id` and `type`, or nil. |
-| `host.readSave()` | During an event, returns the package's schema number and binary Luau string when present. |
-| `host.writeSave(schema, bytes)` | During an event, replaces up to 1 MiB under this package's ID. Returns a boolean. Use `host.writeSave(0, nil)` to clear. Changes reach disk on the next game save. |
+| `host.lookupForm(filename, localId)` | During an event or frame, returns a copy containing `id` and `type`, or nil. |
+| `host.readSave()` | During an event or frame, returns the package's schema number and binary Luau string when present. |
+| `host.writeSave(schema, bytes)` | During an event or frame, replaces up to 1 MiB under this package's ID. Returns a boolean. Use `host.writeSave(0, nil)` to clear. Changes reach disk on the next game save. |
+| `host.writeSave(schema, buffer, size, unchanged)` | Pass a complete Luau buffer. The optional byte count defaults to its length. The optional unchanged prefix length defaults to zero. A positive prefix requires an existing record of that schema with at least that many bytes. Only the changed suffix needs copying. |
 | `actors.read(referenceId)` | During an event, returns a copy containing `name`, `health`, `baseId` and `cellId`, or nil. Resolve IDs again after changing worlds. |
 
 `viblivion.host` is built in. Declare `viblivion.actors@1.0` to import the actors module. If your mod can operate without it, declare `optional_service` and use `pcall(require, "viblivion.actors")` during activation. Native service tables need an explicit Luau binding before a script can call them.

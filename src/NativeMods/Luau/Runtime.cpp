@@ -1,4 +1,5 @@
 #include "../../../sdk/native/include/viblivion_overlay.h"
+#include "../../../sdk/native/include/viblivion_world_map.h"
 #include "../../../sdk/native/include/viblivion_activity.h"
 #include "../../../sdk/native/include/viblivion_actor_details.h"
 #include "Runtime.h"
@@ -84,6 +85,9 @@ struct Instance {
     const VibSceneParticlesService* particles = nullptr;
     std::map<std::string, int> effectRefs;
     const VibShortcutService* shortcuts = nullptr;
+    const VibShortcutService11* shortcuts11 = nullptr;
+    const VibWorldMapService* worldMap = nullptr;
+    const VibWorldMapService11* worldMap11 = nullptr;
     const VibWorldService* world;
     const VibWorldService11* world11;
     const VibGameplayService* gameplay;
@@ -474,8 +478,34 @@ int writeSave(lua_State* L)
     const auto* host = instance(L).host;
     const uint32_t schema = integer(L, 1);
     size_t size = 0;
-    const char* data = lua_isnoneornil(L, 2) ? nullptr : luaL_checklstring(L, 2, &size);
-    lua_pushboolean(L, size <= VIB_MOD_MAX_SAVE_BYTES && host->set_save_data(host->context, schema, data, static_cast<uint32_t>(size)));
+    const void* data = nullptr;
+    uint32_t unchanged = 0;
+    if (lua_type(L, 2) == LUA_TBUFFER)
+    {
+        data = luaL_checkbuffer(L, 2, &size);
+        if (!lua_isnoneornil(L, 3))
+        {
+            const auto length = integer(L, 3);
+            if (length > size)
+                luaL_argerror(L, 3, "length exceeds buffer size");
+            size = length;
+        }
+        if (!lua_isnoneornil(L, 4))
+        {
+            unchanged = integer(L, 4);
+            if (unchanged > size)
+                luaL_argerror(L, 4, "unchanged prefix exceeds record size");
+        }
+    }
+    else if (!lua_isnoneornil(L, 2))
+    {
+        data = luaL_checklstring(L, 2, &size);
+    }
+    const bool incremental = unchanged && host->size >= sizeof(VibHost) && host->set_save_buffer;
+    lua_pushboolean(
+        L, size <= static_cast<size_t>(VIB_MOD_MAX_SAVE_BYTES) &&
+               (incremental ? host->set_save_buffer(host->context, schema, data, static_cast<uint32_t>(size), unchanged)
+                            : host->set_save_data(host->context, schema, data, static_cast<uint32_t>(size))));
     return 1;
 }
 
@@ -746,17 +776,24 @@ int subscribe(lua_State* L)
 int requireModule(lua_State* L)
 {
     std::string name = textArg(L, 1, 256);
-    if ((name == VIB_RECORDS_SERVICE_ID && instance(L).records) || (name == VIB_MOD_PAGE_SERVICE_ID && instance(L).page) || (name == VIB_ACTIONS_SERVICE_ID && instance(L).actions) || name == "viblivion.host" || (name == "viblivion.actors" && instance(L).actors) ||
+    if ((name == VIB_RECORDS_SERVICE_ID && instance(L).records) ||
+        (name == VIB_MOD_PAGE_SERVICE_ID && instance(L).page) ||
+        (name == VIB_ACTIONS_SERVICE_ID && instance(L).actions) || name == "viblivion.host" ||
+        (name == "viblivion.actors" && instance(L).actors) ||
         (name == VIB_ACTIVITY_SERVICE_ID && instance(L).activity) ||
         (name == VIB_ACTOR_DETAILS_SERVICE_ID && instance(L).details) ||
         (name == VIB_OVERLAY_SERVICE_ID && instance(L).overlay) ||
+        (name == VIB_WORLD_MAP_SERVICE_ID && instance(L).worldMap) ||
         (name == VIB_NAVIGATION_SERVICE_ID && instance(L).navigation) ||
         (name == VIB_NAVIGATION_EDIT_SERVICE_ID && instance(L).navEdit) ||
         (name == VIB_WORLD_DRAW_SERVICE_ID && instance(L).worldDraw) ||
         (name == VIB_EFFECTS_SERVICE_ID && instance(L).effects) ||
         (name == VIB_SCENE_PARTICLES_SERVICE_ID && instance(L).particles) ||
         (name == VIB_SHORTCUTS_SERVICE_ID && instance(L).shortcuts) ||
-        (name == VIB_WORLD_SERVICE_ID && instance(L).world) || (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay) || (name == VIB_SETTINGS_SERVICE_ID && instance(L).settings)) {
+        (name == VIB_WORLD_SERVICE_ID && instance(L).world) ||
+        (name == VIB_GAMEPLAY_SERVICE_ID && instance(L).gameplay) ||
+        (name == VIB_SETTINGS_SERVICE_ID && instance(L).settings))
+    {
         lua_getfield(L, LUA_REGISTRYINDEX, name.c_str());
         return 1;
     }
@@ -1089,6 +1126,12 @@ void* VIB_MOD_CALL create(const VibHost* host, const char* resources)
             VIB_OVERLAY_SERVICE_ID, 1, 0, sizeof(VibOverlayService)));
         s->shortcuts = static_cast<const VibShortcutService*>(host->import_service(host->context,
             VIB_SHORTCUTS_SERVICE_ID, 1, 0, sizeof(VibShortcutService)));
+        s->shortcuts11 = static_cast<const VibShortcutService11*>(
+            host->import_service(host->context, VIB_SHORTCUTS_SERVICE_ID, 1, 1, sizeof(VibShortcutService11)));
+        s->worldMap = static_cast<const VibWorldMapService*>(
+            host->import_service(host->context, VIB_WORLD_MAP_SERVICE_ID, 1, 0, sizeof(VibWorldMapService)));
+        s->worldMap11 = static_cast<const VibWorldMapService11*>(
+            host->import_service(host->context, VIB_WORLD_MAP_SERVICE_ID, 1, 1, sizeof(VibWorldMapService11)));
         s->world = static_cast<const VibWorldService*>(host->import_service(host->context,
             VIB_WORLD_SERVICE_ID, 1, 0, sizeof(VibWorldService)));
         s->world11 = static_cast<const VibWorldService11*>(

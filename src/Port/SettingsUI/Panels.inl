@@ -37,6 +37,23 @@ div { display:block; }
 .tag { width:260dp; padding:5dp 9dp; background-color:#141812df; }
 .tag .head { font-size:17dp; line-height:20dp; }
 .tag .caption { margin-bottom:1dp; }
+.map-legend { position:absolute; padding:8dp 17dp 11dp; color:#f4eed9; pointer-events:none;
+    background-color:#0e2523ed; border:1dp #bda86e; border-radius:8dp; }
+.map-row, .map-hints, .map-hint { display:flex; flex-direction:row; align-items:center;
+    justify-content:space-between; white-space:nowrap; overflow:hidden; }
+.map-title { font-family:Fira Sans Condensed; font-weight:bold; font-size:22dp; color:#ffe4a4; }
+.map-status { color:#d5f9e7; font-size:16dp; }
+.map-rail { height:4dp; margin:6dp 0 9dp; background-color:#54635b; border-radius:2dp; }
+.map-fill { height:4dp; background-color:#66ffba; border-radius:2dp; }
+.map-hint { font-size:15dp; }
+.map-key { color:#12312c; background-color:#a4f6d2; border-radius:4dp; min-width:15dp;
+    text-align:center; font-family:Fira Sans Condensed; font-weight:bold; font-size:15dp;
+    padding:1dp 5dp; margin-right:6dp; }
+.map-legend.compact { padding:4dp 11dp 6dp; }
+.compact .map-rail { margin:3dp 0 5dp; }
+.compact .map-title { font-size:18dp; }
+.compact .map-hint, .compact .map-status, .compact .map-key { font-size:14dp; }
+.compact .map-key { margin-right:4dp; }
 </style></head><body></body></rml>)";
 
 std::string panelText(const char* text)
@@ -64,9 +81,17 @@ void setContents(Panel& p)
     p.changed = false;
 }
 
+} // namespace
+
+#include "MapOverlay.inl"
+
+namespace
+{
 void releasePanels()
 {
     panels.clear();
+    for (auto& layer : mapLayers)
+        layer.legend = nullptr;
     if (!hud) return;
     Rml::RemoveContext("panels");
     sheet = nullptr;
@@ -79,7 +104,8 @@ struct Box {
 };
 void drawPanels()
 {
-    if (!submissions) {
+    if (!submissions && !HasMapLayer())
+    {
         releasePanels();
         return;
     }
@@ -96,6 +122,7 @@ void drawPanels()
     const float scale = std::max(.6f, std::min(screenW / 1000.f, screenH / 860.f));
     if (hud->GetDimensions() != Rml::Vector2i(screenW, screenH)) hud->SetDimensions({screenW, screenH});
     if (hud->GetDensityIndependentPixelRatio() != scale) hud->SetDensityIndependentPixelRatio(scale);
+    drawMaps(scale);
     for (auto it = panels.begin(); it != panels.end();) {
         auto& p = it->second;
         if (p.frame != panelFrame) {
@@ -142,6 +169,8 @@ void ClearPanels()
 {
     ++panelFrame;
     submissions = 0;
+    mapCount = 0;
+    mapPoints = 0;
 }
 
 void SubmitPanel(const char* owner, const VibPanel& panel)

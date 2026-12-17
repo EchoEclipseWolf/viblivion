@@ -5,6 +5,7 @@
 #include <cstdint>
 
 struct VibPanel;
+struct VibMapLayer;
 namespace NativeMods { struct MenuPackage; }
 
 namespace settingsui {
@@ -21,6 +22,16 @@ enum class Key { Up, Down, Left, Right, Confirm, SwitchTab, PreviousTab };
 
 void ClearPanels();
 void SubmitPanel(const char* owner, const VibPanel& panel);
+// Normalized viewport and affine transform, sampled again after menu input.
+struct MapView
+{
+    uint32_t id;
+    float left, top, right, bottom;
+    float originX, originY, scaleX, scaleY;
+};
+bool SubmitMapLayer(const VibMapLayer& layer, bool (*view)(MapView&));
+bool HasMapLayer();
+bool MapPadChords();
 bool WaitingForKey();
 bool ModTextKey(unsigned key);
 void BindKey(unsigned chord);

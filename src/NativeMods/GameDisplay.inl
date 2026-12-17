@@ -13,6 +13,7 @@
 #include "TESShared/TESClass.h"
 #include "TESShared/TESActorBase.h"
 #include "GameGeography.inl"
+#include "GameWorldMap.inl"
 
 static int VIB_MOD_CALL ActorProfile(uint32_t id, VibActorProfile* out)
 {
@@ -166,7 +167,11 @@ static const NativeMods::DisplayHooks gameDisplay{
     ReadActorPose,
     ActivateReference,
     [](const char* text, float seconds) { return Interface::ShowNotify(text, seconds, nullptr, nullptr); },
-    PlayReferenceShader};
+    PlayReferenceShader,
+    ReadMapFrame,
+    DrawMapLayer,
+    ShortcutHeld,
+    MapMenu::Playback};
 static auto* displayHooks = &gameDisplay;
 #else
 static const NativeMods::DisplayHooks* displayHooks = nullptr;

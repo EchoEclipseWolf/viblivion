@@ -11,6 +11,10 @@
 
 class TESObjectREFR;
 class TESWorldSpace;
+#ifdef VIBLIVION
+namespace settingsui { struct MapView; }
+struct VibMapPlayback;
+#endif
 
 class TESQuest;
 class TESQuestTarget;
@@ -152,6 +156,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x005B91E0 XB1.2.1 0x8232DFA0 PC1.2 0x005B8FF0 PC1.1 0x005AA810 PC1.0 0x005AAB10 XB1.0 ?.
     static Tile* UpdateWorldMap();
+#ifdef VIBLIVION
+    static bool GetWorldMapView(settingsui::MapView& view);
+    static int Playback(const VibMapPlayback&, float& seek);
+#endif
     // Switches to a tab of the journal.
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x005BB210 XB1.2.1 0x823313D8 PC1.2 0x005BB020 PC1.1 0x005AC5E0 PC1.0 0x005AC8F0 XB1.0 ?.
