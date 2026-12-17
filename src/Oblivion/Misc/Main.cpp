@@ -781,7 +781,6 @@ class NiAVObject;
 #ifdef VIBLIVION
 #include "BSShader/PrecipitationShader.h"
 #include "BSShader/ParticleShader.h"
-#include "BSShader/WaterShaderDisplacement.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h"
 #endif
 #include "TESShared/TESTerrainLODManager.h"
@@ -2375,18 +2374,17 @@ void Main::PopulateSimPlayerState(SimInterp::PlayerState& arState)
 
 namespace
 {
-// Centralized visual presentation clock for shaders, sky, wind, temp effects, water displacement, and particle systems.
+// Centralized visual presentation clock for shaders, sky, wind, temp effects, and particle systems.
 // Fixed-rate simulation systems advance only on 60 Hz simulation ticks in Main::OnIdle; ScopedVisualClock inside
 // Main::DrawWorld(!apDestination) leads read-only visual clocks by the banked sub-tick alpha above 60 FPS (when
-// bFixedStepInterp is enabled), scopes WaterShaderDisplacement's 60 Hz step whenever high-FPS mode is active, and
-// restores every simulation global in ~ScopedVisualClock so nothing simulation reads is ever mutated.
+// bFixedStepInterp is enabled) and restores every simulation global in ~ScopedVisualClock so nothing simulation reads
+// is ever mutated.
 struct VisualClock
 {
     float fPrecipPerTick;
     float afCloudPerTick[2];
     float fGameSecPerTick;
     float fTempEffectSecPerTick;
-    float fWaterSimStepPending;
     float fFramePrecip;
     float afFrameCloud[2];
     float fSmoothedFrameSec;
@@ -2394,7 +2392,7 @@ struct VisualClock
     UInt32 uiSimTicksThisFrame;
 };
 
-VisualClock g_kVisualClock = {0.0f, {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f, {0.0f, 0.0f}, 1.0f / 60.0f, false, 0};
+VisualClock g_kVisualClock = {0.0f, {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, {0.0f, 0.0f}, 1.0f / 60.0f, false, 0};
 
 void VisualClock_BeginTicks(float afFixedStep)
 {
@@ -2429,14 +2427,11 @@ void VisualClock_EndTicks(UInt32 auiSimTicksRun, UInt32 auiSkyTicksRun, UInt32 a
     const float fGameSec = auiCalendarTicksRun > 0 ? appCalendar.GetTimeScale() * afFixedStep : 0.0f;
     k.fGameSecPerTick = fGameSec > 0.0f && fGameSec < 3600.0f ? fGameSec : 0.0f;
     k.fTempEffectSecPerTick = auiTempEffectTicksRun > 0 ? afFixedStep : 0.0f;
-    k.fWaterSimStepPending
-        = (!Interface::GetMenuMode() && auiSimTicksRun > 0) ? (float)auiSimTicksRun * afFixedStep : 0.0f;
 }
 
 void VisualClock_OnZeroTickFrame()
 {
     g_kVisualClock.uiSimTicksThisFrame = 0;
-    g_kVisualClock.fWaterSimStepPending = 0.0f;
 }
 
 void VisualClock_BeginFrame(float afFrameSeconds, bool abAllowRetire)
@@ -2463,9 +2458,6 @@ void VisualClock_BeginFrame(float afFrameSeconds, bool abAllowRetire)
         k.bHighFpsMode = false;
     }
 
-    if (!k.bHighFpsMode || Interface::GetMenuMode())
-        k.fWaterSimStepPending = 0.0f;
-
     if (abAllowRetire)
         PSysFrameLead::Retire();
 }
@@ -2480,7 +2472,6 @@ void VisualClock_Reset()
     g_kVisualClock.afCloudPerTick[1] = 0.0f;
     g_kVisualClock.fGameSecPerTick = 0.0f;
     g_kVisualClock.fTempEffectSecPerTick = 0.0f;
-    g_kVisualClock.fWaterSimStepPending = 0.0f;
     g_kVisualClock.fFramePrecip = 0.0f;
     g_kVisualClock.afFrameCloud[0] = 0.0f;
     g_kVisualClock.afFrameCloud[1] = 0.0f;
@@ -2507,12 +2498,10 @@ public:
     ScopedVisualClock(bool abLiveWorldDraw, Sky* apSky, bool abAllowRetire)
         : m_fAlpha(ComputeVisualLeadAlpha(abLiveWorldDraw))
         , m_kPSysScope(!Interface::GetMenuMode() ? m_fAlpha : 0.0f, abAllowRetire)
-        , m_bRestoreWaterStep(false)
         , m_bRestoreWind(false)
         , m_bRestoreSky(false)
         , m_bRestoreParticleLead(false)
         , m_bRestoreGameSecLead(false)
-        , m_fSavedWaterStep(-1.0f)
         , m_fSavedPrecip(0.0f)
         , m_afSavedCloud{}
         , m_fSavedParticleLead(0.0f)
@@ -2520,21 +2509,6 @@ public:
         , m_kSavedShadowProj{}
     {
         VisualClock& k = g_kVisualClock;
-        if (k.bHighFpsMode)
-        {
-            m_bRestoreWaterStep = true;
-            m_fSavedWaterStep = WaterShaderDisplacement::fSimStepOverride;
-            if (abLiveWorldDraw)
-            {
-                WaterShaderDisplacement::fSimStepOverride = k.fWaterSimStepPending;
-                k.fWaterSimStepPending = 0.0f;
-            }
-            else
-            {
-                WaterShaderDisplacement::fSimStepOverride = 0.0f;
-            }
-        }
-
         if (!(m_fAlpha > 0.0f))
             return;
 
@@ -2589,8 +2563,6 @@ public:
             ShadowLightShader::ShadowProjTransform = m_kSavedShadowProj;
         if (m_bRestoreGameSecLead)
             g_fVisualGameSecLead = m_fSavedGameSecLead;
-        if (m_bRestoreWaterStep)
-            WaterShaderDisplacement::fSimStepOverride = m_fSavedWaterStep;
     }
 
 private:
@@ -2599,12 +2571,10 @@ private:
 
     float m_fAlpha;
     PSysFrameLead::ScopedLead m_kPSysScope;
-    bool m_bRestoreWaterStep;
     bool m_bRestoreWind;
     bool m_bRestoreSky;
     bool m_bRestoreParticleLead;
     bool m_bRestoreGameSecLead;
-    float m_fSavedWaterStep;
     float m_fSavedPrecip;
     float m_afSavedCloud[2];
     float m_fSavedParticleLead;
