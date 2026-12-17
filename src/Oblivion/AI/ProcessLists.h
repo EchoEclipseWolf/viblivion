@@ -328,6 +328,9 @@ public:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0067ACA0 XB1.2.1 0x8242C258 PC1.2 0x0067A6E0 PC1.1 0x00664D50 PC1.0 0x00664EC0 XB1.0 ?.
     void UpdateTempEffects(float afDelta);
+#ifdef VIBLIVION
+    const BSSimpleList<NiPointer<BSTempEffect> >* GetMagicEffects() const { return &MagicEffectList; }
+#endif
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00679480 XB1.2.1 0x8242D380 PC1.2 0x00679020 PC1.1 0x00663D50 PC1.0 0x00663EC0 XB1.0 ?.
     UInt32 GetTempEffectsListSaveSize();

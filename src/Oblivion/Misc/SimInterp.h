@@ -28,6 +28,7 @@
 #include "Oblivion/AI/ProcessLists.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/Tile.h"
+#include "Oblivion/Magic/MagicModelHitEffect.h"
 #include "Oblivion/Magic/MagicProjectile.h"
 #include "Oblivion/Misc/Main.h"
 #include "Oblivion/Misc/SceneGraph.h"
@@ -659,14 +660,21 @@ namespace SimInterp
             }
         }
 
-        inline bool HasCapturedRef(const Snapshot& arSnap, TESObjectREFR* apRef, bool ab1stPerson)
+        // Self-cast hit models live under the cell, outside both player skeletons.
+        // Walk the live list for each pass so expired models are never dereferenced.
+        template <class Visitor>
+        inline void ForEachPlayerHitModel(Visitor visit)
         {
-            for (size_t i = 0; i < arSnap.entities.size(); ++i)
+            for (const auto* p = g_processManager.GetMagicEffects(); p; p = p->m_pkNext)
             {
-                if (arSnap.entities[i].ref == apRef && arSnap.entities[i].is1stPerson == ab1stPerson)
-                    return true;
+                BSTempEffect* pEffect = p->m_item;
+                if (!pEffect || pEffect->GetType() != MAGIC_HIT_EFFECT_MODEL)
+                    continue;
+                auto* pHit = static_cast<MagicModelHitEffect*>(pEffect);
+                NiAVObject* pRoot = pHit->GetEffectModel();
+                if (pHit->GetTarget() == pPlayer && pRoot && pRoot->GetParent())
+                    visit(pRoot);
             }
-            return false;
         }
 
         inline const EntityPose* FindEntityPose(const Snapshot& arSnap, TESObjectREFR* apRef, UInt32 uiFormID,
@@ -686,7 +694,8 @@ namespace SimInterp
         {
             if (!apRef || !apRoot || apRef->GetDeleted() || apRef->GetDisabled())
                 return;
-            if (HasCapturedRef(arSnap, apRef, ab1stPerson))
+            // A reference can have several independent hit models in addition to its own 3D.
+            if (FindEntityPose(arSnap, apRef, apRef->GetFormID(), apRoot, ab1stPerson))
                 return;
 
             State& kState = GetState();
@@ -975,6 +984,10 @@ namespace SimInterp
         if (arState.firstPerson3D)
             detail::CaptureEntity(kSnap, pPlayer, arState.firstPerson3D, true);
 
+        detail::ForEachPlayerHitModel([&](NiAVObject* pRoot) {
+            detail::CaptureEntity(kSnap, pPlayer, pRoot, false);
+        });
+
         // Capture active high-process NPCs, creatures, and projectiles.
         ReferenceProcessList* pHigh = g_processManager.GetReferenceProcessList(PROCESS_TYPE_HIGH);
         if (pHigh)
@@ -1121,6 +1134,14 @@ namespace SimInterp
 
                 if (bInterpEntities)
                 {
+                    if (!pPlayer->GetDeleted() && !pPlayer->GetDisabled())
+                    {
+                        detail::ForEachPlayerHitModel([&](NiAVObject* pRoot) {
+                            PresentEntity(pPlayer, pRoot, false, false, 0, fAlpha, bHavePair, kPrevSnap, kCurrSnap,
+                                0.0f, 0.0f);
+                        });
+                    }
+
                     ReferenceProcessList* pHigh = g_processManager.GetReferenceProcessList(PROCESS_TYPE_HIGH);
                     if (pHigh)
                     {
