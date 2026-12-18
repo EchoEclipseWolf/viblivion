@@ -163,6 +163,25 @@ Footsteps and spell impacts leave temporary tracks in existing landscape snow. C
 and cobbles keep their original height. Open **F11 → Video → Snow** to adjust depth, visible
 distance and track lifetime or turn the effect off. [Snow settings and implementation notes](docs/dynamic-snow.md)
 
+## Item and spell shortcuts
+
+Hold a modifier while choosing an item to skip the quantity and trade prompts. Either side of the
+keyboard works for Ctrl, Shift and Alt. The controller examples use Xbox button names.
+
+| Action | Keyboard and mouse | Controller |
+| --- | --- | --- |
+| Move, buy or sell one | Ctrl + click | LB + Confirm |
+| Move, buy or sell the full stack | Shift + click | RB + Confirm |
+| Drop one from Inventory | Shift + Ctrl + click | Left stick press + Drop |
+| Drop the full stack from Inventory | Shift + Alt + click | RB + Drop |
+| Buy a spell | Ctrl or Shift + click | LB or RB + Confirm |
+
+Change the four **Trade / Move** and **Drop** modifiers at the bottom of the binding list in
+**Options → Controls**. The lower-right hints follow the current bindings and the last input device used.
+On Xbox controllers, Confirm is **A** and Drop is **X**. Spells use either Trade / Move binding.
+Inventory still requires Shift-click or the controller's Drop button. With both modifiers held,
+one item takes priority. **Take Stack** only takes the selected stack.
+
 ## Settings
 
 Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys added by the port:

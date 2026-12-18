@@ -1046,6 +1046,22 @@ static void PadSet(int aiButton, bool abTrigger, bool abDown)
         port::InputVirtualPadButton(aiButton, abDown);
 }
 
+// Inject all the scan codes in a chord on the same poll, including modified mouse clicks.
+static void HarnessKeys(const char* part)
+{
+    while (part && *part)
+    {
+        char* end = nullptr;
+        unsigned long scan = strtoul(part, &end, 16);
+        if (end == part || scan > 255)
+            break;
+        port::InputVirtualKey((UInt8)scan);
+        if (*end != '+')
+            break;
+        part = end + 1;
+    }
+}
+
 static void HarnessQuit();
 
 // Runs sHarnessPadScript, one step at a time; each press is held 0.1 s and given 0.4 s to settle before the focus
@@ -1193,24 +1209,20 @@ static void HarnessPadScript(LONGLONG aiNow)
         s_iUntil = aiNow + (LONGLONG)(0.2 * fFreq);
         return;
     }
-    if (!_stricmp(acName, "mouse") && pArg)  // mouse:down; cursor:X:Y; mouse:up
+    if (!_stricmp(acName, "mouse") && pArg)  // mouse:down; cursor:X:Y; mouse:up+2a+1d (Shift-Ctrl-click)
     {
+        char* keys = strchr(pArg, '+');
+        if (keys)
+            *keys++ = 0;
         port::InputVirtualMouseLeft(!_stricmp(pArg, "down"));
+        HarnessKeys(keys);
         s_iUntil = aiNow + (LONGLONG)(0.15 * fFreq);
         return;
     }
     if (!_stricmp(acName, "key") && pArg)   // key:DIK (hex): a key press, which hands the menus back to the keyboard
     {
         // key:1d+44 presses Ctrl and F10 during the same input poll.
-        const char* part = pArg;
-        while (*part) {
-            char* end = nullptr;
-            unsigned long scan = strtoul(part, &end, 16);
-            if (end == part || scan > 255) break;
-            port::InputVirtualKey((UInt8)scan);
-            if (*end != '+') break;
-            part = end + 1;
-        }
+        HarnessKeys(pArg);
         s_iUntil = aiNow + (LONGLONG)(0.5 * fFreq);
         s_iButton = -1;
         GamepadUI::Describe(acFocus, sizeof(acFocus));

@@ -21,6 +21,7 @@ build/macos-deps/
 /reports/
 /toolchain/tests/*
 !/toolchain/tests/dynamic_snow.cpp
+!/toolchain/tests/menu_shortcuts.py
 !/toolchain/tests/native-mods/
 /toolchain/tests/native-mods/*
 !/toolchain/tests/native-mods/area_harvest.cpp

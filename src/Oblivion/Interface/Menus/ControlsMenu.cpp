@@ -2,6 +2,7 @@
 #include <mbstring.h>
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/MenuShortcuts.h"
 #include "Oblivion/Interface/Menus/BookMenu.h"
 #include "Oblivion/Interface/Menus/ContainerMenu.h"
 #include "Oblivion/Interface/Menus/ControlsMenu.h"
@@ -31,7 +32,16 @@
 #include <math.h>
 #endif
 extern SettingT<GameSettingCollection> sNo;
+#ifndef XENON
+static const int kBindingRows = USERACTIONS_TOTAL_CONTROLS + MenuShortcuts::Count;
+#endif
 #ifdef VIBLIVION_SDL
+static bool IsBindingCell(SInt32 id)
+{
+    return (id >= ControlsMenu::CELL_KEYS && id < ControlsMenu::CELL_KEYS + kBindingRows) ||
+           (id >= ControlsMenu::CELL_PAD && id < ControlsMenu::CELL_PAD + kBindingRows);
+}
+
 // A UI mod's loose controls_menu.xml is up: the retail per-device pages run on it instead of the built-in table.
 static bool s_bModLayout;
 // The built-in first page's stick look slider and its marker (horiz_floating_scroll's user6).
@@ -135,7 +145,7 @@ void ControlsMenu::DoClick(SInt32 aiID, Tile* apTarget)
 #ifdef VIBLIVION_SDL
     if (aiID > 0xD && !s_bModLayout)
     {
-        if (aiID < CELL_END && !bSuppress)
+        if (IsBindingCell(aiID) && !bSuppress)
             BeginBinding(apTarget);
         return;
     }
@@ -269,7 +279,7 @@ bool ControlsMenu::DoGamepad(Interface::enumGamepadButtons aeButton, float afVal
     }
     Tile* pFocus = InterfaceManager::Instance(false, true)->GetCurrentFocusTarget();
     SInt32 iID = pFocus && pFocus->GetMenu() == this ? (SInt32)pFocus->GetFloat(Tile::eID) : 0;
-    bool bCell = iID >= CELL_KEYS && iID < CELL_END;
+    bool bCell = IsBindingCell(iID);
     if (aeButton == Interface::eButtonX)
     {
         if (bCell)
@@ -434,6 +444,50 @@ extern SettingT<GameSettingCollection> sKeyLocked;
 // GLOBAL PC1.2.1 0x00B3B28C XB1.2.1 ? PC1.2 0x00B3B28C PC1.1 0x00AFBD18 PC1.0 0x00AE2770 XB1.0 ?. Name src: inferred
 UInt32 g_uiNextJoystickBindTime;
 
+#ifndef XENON
+// The last rows are menu-only modifiers. Never index the gameplay arrays with their row IDs.
+static MenuShortcuts::Action ShortcutForRow(int row)
+{
+    return (MenuShortcuts::Action)(row - USERACTIONS_TOTAL_CONTROLS);
+}
+
+static const char* BindingLabel(int row)
+{
+    if (row >= USERACTIONS_TOTAL_CONTROLS)
+        return MenuShortcuts::Label(ShortcutForRow(row));
+    return psUserActions[row] ? *psUserActions[row] : 0;
+}
+
+static UInt8 GetBinding(int row, DEVICE device)
+{
+    if (row < 0 || row >= kBindingRows)
+        return 0xFF;
+    if (row >= USERACTIONS_TOTAL_CONTROLS)
+        return MenuShortcuts::Get(ShortcutForRow(row), device);
+    return appMain->GetControls()->GetControl((USERACTIONS)row, device);
+}
+
+static bool SetBinding(int row, DEVICE device, UInt8 button)
+{
+    if (row < 0 || row >= kBindingRows)
+        return false;
+    if (row >= USERACTIONS_TOTAL_CONTROLS)
+    {
+        // These inputs close the menu before a modified click can arrive.
+        Controls* controls = appMain->GetControls();
+        if (device != DEVICE_JOYSTICK && button != 0xFF &&
+            (button == controls->GetControl(UACTN_MENUMODE, device) ||
+             (ShortcutForRow(row) < MenuShortcuts::DropOne && button == controls->GetControl(UACTN_ACTIVATE, device))))
+            return false;
+        return MenuShortcuts::Set(ShortcutForRow(row), device, button);
+    }
+    if (button != 0xFF)
+        return appMain->GetControls()->SetControl((USERACTIONS)row, device, button);
+    appMain->GetControls()->SetActionMapping((USERACTIONS)row, device, button);
+    return true;
+}
+#endif
+
 // Name src: OR PDB.
 // FUNCTION PC1.2.1 0x0059BD80 XB1.2.1 0x823030F8 PC1.2 0x0059BCA0 PC1.1 0x0058E810 PC1.0 0x0058EA10 XB1.0 ?.
 void ControlsMenu::DoIdle()
@@ -505,11 +559,13 @@ void ControlsMenu::DoIdle()
         for (NiTListIterator node = pTiles[3]->xChildren.GetHeadPos(); node;)
         {
             Tile* pchild = pTiles[3]->xChildren.GetNext(node);
-            USERACTIONS eaction = (USERACTIONS)((SInt32)pchild->GetFloat(Tile::eID) - 0xE);
-            UInt8 ucControl = appMain->GetControls()->cControlMap[this->eCurrentDevice][eaction];
+            SInt32 eaction = (SInt32)pchild->GetFloat(Tile::eID) - 0xE;
+            UInt8 ucControl = GetBinding(eaction, eCurrentDevice);
             BSStringT<char> strControl;
             if (ucControl == 0xFF)
                 strControl.Set("--", 0);
+            else if (eCurrentDevice == DEVICE_KEYBOARD && eaction >= USERACTIONS_TOTAL_CONTROLS && MenuShortcuts::ModifierName(ucControl))
+                strControl.Set(MenuShortcuts::ModifierName(ucControl), 0);
             else if (eCurrentDevice == DEVICE_KEYBOARD && ucControl < 0xEE && psKeyboard[ucControl])
                 strControl.SPrintF("%s", psKeyboard[ucControl]->uValue.str);
             else if (eCurrentDevice == DEVICE_MOUSE && ucControl < 9 && psMouse[ucControl])
@@ -564,7 +620,7 @@ void ControlsMenu::DoIdle()
     if (!this->pActive)
         return;
     ((Tile*)this->pActive)->Set(Tile::eMouseOver, 1.0f);
-    USERACTIONS eaction = (USERACTIONS)((SInt32)((Tile*)this->pActive)->GetFloat(Tile::eID) - 0xE);
+    SInt32 eaction = (SInt32)pActive->GetFloat(Tile::eID) - 0xE;
     switch (eCurrentDevice)
     {
     case DEVICE_JOYSTICK:
@@ -577,14 +633,14 @@ void ControlsMenu::DoIdle()
             if (appMain->GetControls()->GetJoystickButton(0, nButton, 1))
 #endif
             {
-                this->bUpdate = appMain->GetControls()->SetControl(eaction, DEVICE_JOYSTICK, nButton);
+                this->bUpdate = SetBinding(eaction, DEVICE_JOYSTICK, nButton);
                 InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
             }
         }
         for (SInt32 nDIKey = 0; !this->bUpdate && nDIKey < appMain->GetControls()->GetHatCount(0); nDIKey++)
         {
             SInt32 nHat = appMain->GetControls()->GetJoystickHat(0, nDIKey);
-            this->bUpdate = (nHat != -1 && GetTickCount() >= g_uiNextJoystickBindTime && appMain->GetControls()->SetControl(eaction, DEVICE_JOYSTICK, nHat)) ? 1 : 0;
+            this->bUpdate = (nHat != -1 && GetTickCount() >= g_uiNextJoystickBindTime && SetBinding(eaction, DEVICE_JOYSTICK, nHat)) ? 1 : 0;
             InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
             if (this->bUpdate)
                 g_uiNextJoystickBindTime = GetTickCount() + 100;
@@ -592,7 +648,7 @@ void ControlsMenu::DoIdle()
         if (!appMain->GetControls()->GetUserAction(UACTN_OPTIONSMENU, TF_PRESSED))
             return;
         this->bUpdate = 1;
-        appMain->GetControls()->SetActionMapping(eaction, DEVICE_JOYSTICK, 0xFF);
+        SetBinding(eaction, DEVICE_JOYSTICK, 0xFF);
         InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
         return;
     }
@@ -604,13 +660,13 @@ void ControlsMenu::DoIdle()
             if (appMain->GetControls()->GetMouseButton(nButton, 1))
             {
                 InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
-                this->bUpdate = appMain->GetControls()->SetControl(eaction, DEVICE_MOUSE, nButton);
+                this->bUpdate = SetBinding(eaction, DEVICE_MOUSE, nButton);
             }
         }
         if (appMain->GetControls()->GetUserAction(UACTN_OPTIONSMENU, TF_PRESSED))
         {
             this->bUpdate = 1;
-            appMain->GetControls()->SetActionMapping(eaction, DEVICE_MOUSE, 0xFF);
+            SetBinding(eaction, DEVICE_MOUSE, 0xFF);
             InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
         }
         if (this->bUpdate && nButton == 1)
@@ -623,7 +679,7 @@ void ControlsMenu::DoIdle()
         {
             if (appMain->GetControls()->GetKeyboardButton(ucControl, 1))
             {
-                this->bUpdate = (appMain->GetControls()->SetControl(eaction, DEVICE_KEYBOARD, ucControl) || ucControl == 1) ? 1 : 0;
+                this->bUpdate = (ucControl == 1 || SetBinding(eaction, DEVICE_KEYBOARD, ucControl)) ? 1 : 0;
                 InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
                 if (!this->bUpdate)
                     Interface::CreateMessageMenu(sKeyLocked.String(), 0, 1, sOk.String(), 0);
@@ -1355,10 +1411,14 @@ static const char kacControlsXML[] = R"XML(
 				<image name="controls_template_pad_icon">
 					<visible> <copy src="parent()" trait="_icon"/> </visible>
 					<filename> <copy src="parent()" trait="_icon_file"/> </filename>
+					<red> <copy src="parent()" trait="red"/> <mul> 0.2 </mul> </red>
+					<green> <copy src="parent()" trait="green"/> <mul> 0.2 </mul> </green>
+					<blue> <copy src="parent()" trait="blue"/> <mul> 0.2 </mul> </blue>
 					<clips> &true; </clips>
 					<depth> 3 </depth>
-					<width> 32 </width>
-					<height> 32 </height>
+					<zoom> 150 </zoom>
+					<width> 48 </width>
+					<height> 48 </height>
 					<x> <copy src="parent()" trait="width"/> <sub src="me()" trait="width"/> <div> 2 </div> </x>
 					<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
 				</image>
@@ -1419,14 +1479,14 @@ void ControlsMenu::RefreshBindings()
     for (NiTListIterator node = pTiles[eListRect]->xChildren.GetHeadPos(); node;)
     {
         Tile* pRow = pTiles[eListRect]->xChildren.GetNext(node);
-        USERACTIONS eAction = (USERACTIONS)(SInt32)pRow->GetFloat(Tile::eUser8);
-        UInt8 ucKey = pControls->GetControl(eAction, DEVICE_KEYBOARD);
-        UInt8 ucMouse = pControls->GetControl(eAction, DEVICE_MOUSE);
+        SInt32 eAction = (SInt32)pRow->GetFloat(Tile::eUser8);
+        UInt8 ucKey = GetBinding(eAction, DEVICE_KEYBOARD);
+        UInt8 ucMouse = GetBinding(eAction, DEVICE_MOUSE);
         char acKey[16];
-        const char* pKey = 0;
-        if (ucKey < 0xEE && psKeyboard[ucKey] && *psKeyboard[ucKey]->uValue.str)
+        const char* pKey = eAction >= USERACTIONS_TOTAL_CONTROLS ? MenuShortcuts::ModifierName(ucKey) : 0;
+        if (!pKey && ucKey < 0xEE && psKeyboard[ucKey] && *psKeyboard[ucKey]->uValue.str)
             pKey = psKeyboard[ucKey]->uValue.str;
-        else if (ucKey != 0xFF)
+        else if (!pKey && ucKey != 0xFF)
         {
             sprintf(acKey, "%d", ucKey);
             pKey = acKey;
@@ -1439,7 +1499,7 @@ void ControlsMenu::RefreshBindings()
             strKeys.Set(pKey ? pKey : pMouse ? pMouse : "--", 0);
         pRow->Set(Tile::eUser3, strKeys.m_data);
 
-        UInt8 ucPad = pControls->GetControl(eAction, DEVICE_JOYSTICK);
+        UInt8 ucPad = GetBinding(eAction, DEVICE_JOYSTICK);
         const char* pIcon = 0;
         BSStringT<char> strPad;
         if (ucPad == 0xFF && eAction <= UACTN_SLDRIGHT)
@@ -1544,7 +1604,7 @@ void ControlsMenu::IdleBindings()
     {
         Tile* pOver = InterfaceManager::Instance(false, true)->GetCurrentFocusTarget();
         SInt32 iID = pOver && pOver->GetMenu() == this ? (SInt32)pOver->GetFloat(Tile::eID) : 0;
-        if (iID >= CELL_KEYS && iID < CELL_END && pMenu->GetFloat(Tile::eUser0) == 2.0f && pControls->GetKeyboardButton(0xD3, 1))
+        if (IsBindingCell(iID) && pMenu->GetFloat(Tile::eUser0) == 2.0f && pControls->GetKeyboardButton(0xD3, 1))
             ClearBinding(pOver);   // Delete
         return;
     }
@@ -1552,44 +1612,47 @@ void ControlsMenu::IdleBindings()
     SInt32 iID = (SInt32)pActive->GetFloat(Tile::eID);
     if (iID >= CELL_PAD)
     {
-        USERACTIONS eAction = (USERACTIONS)(iID - CELL_PAD);
-        bool bXboxPad = port::InputPadIsController(0);
-        if (pControls->GetKeyboardButton(0x01, 1) || (bXboxPad && pControls->GetJoystickButton(0, kiPadStart, 1)))
+        SInt32 eAction = iID - CELL_PAD;
+        const int pad = GameplayJoystickIndex(pControls);
+        bool bXboxPad = port::InputPadIsController(pad);
+        if (pControls->GetKeyboardButton(0x01, 1) || (bXboxPad && pControls->GetJoystickButton(pad, kiPadStart, 1)))
         {
             bUpdate = 1;   // Escape or Start: no change
             InterfaceManager::PlayMenuSound(MENU_SOUND_CANCEL);
             return;
         }
-        if (GetTickCount() < g_uiNextJoystickBindTime)
+        if (GetTickCount() < g_uiNextJoystickBindTime || pad >= pControls->GetJoystickCount())
             return;
-        for (SInt32 nButton = 0; nButton < pControls->GetButtonCount(0); nButton++)
+        for (SInt32 nButton = 0; nButton < pControls->GetButtonCount(pad); nButton++)
         {
-            if (pControls->GetJoystickButton(0, nButton, 1) && !(bXboxPad && nButton == kiPadStart))
+            if (pControls->GetJoystickButton(pad, nButton, 1) && !(bXboxPad && nButton == kiPadStart))
             {
-                bUpdate = pControls->SetControl(eAction, DEVICE_JOYSTICK, (UInt8)nButton);
-                InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
+                bUpdate = SetBinding(eAction, DEVICE_JOYSTICK, (UInt8)nButton);
+                InterfaceManager::PlayMenuSound(bUpdate ? MENU_SOUND_MESSAGE : MENU_SOUND_CANCEL);
                 return;
             }
         }
-        for (SInt32 nHat = 0; nHat < pControls->GetHatCount(0); nHat++)
+        if (eAction >= USERACTIONS_TOTAL_CONTROLS)
+            return; // the D-pad navigates the item list
+        for (SInt32 nHat = 0; nHat < pControls->GetHatCount(pad); nHat++)
         {
-            HAT_POSITION eHat = pControls->GetJoystickHat(0, nHat);
+            HAT_POSITION eHat = pControls->GetJoystickHat(pad, nHat);
             if (eHat != HAT_NONE)
             {
-                bUpdate = pControls->SetControl(eAction, DEVICE_JOYSTICK, (UInt8)eHat);
+                bUpdate = SetBinding(eAction, DEVICE_JOYSTICK, (UInt8)eHat);
                 InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
                 return;
             }
         }
         return;
     }
-    USERACTIONS eAction = (USERACTIONS)(iID - CELL_KEYS);
+    SInt32 eAction = iID - CELL_KEYS;
     for (SInt32 nButton = 0; nButton < pControls->GetMouseButtonCount(); nButton++)
     {
         if (pControls->GetMouseButton(nButton, 1))
         {
-            bUpdate = pControls->SetControl(eAction, DEVICE_MOUSE, (UInt8)nButton);
-            InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
+            bUpdate = SetBinding(eAction, DEVICE_MOUSE, (UInt8)nButton);
+            InterfaceManager::PlayMenuSound(bUpdate ? MENU_SOUND_MESSAGE : MENU_SOUND_CANCEL);
             if (!nButton)
                 bSuppress = 1;   // its release would click the cell again
             return;
@@ -1599,7 +1662,7 @@ void ControlsMenu::IdleBindings()
     {
         if (pControls->GetKeyboardButton(nKey, 1))
         {
-            bUpdate = (nKey == 0x01 || pControls->SetControl(eAction, DEVICE_KEYBOARD, (UInt8)nKey)) ? 1 : 0;
+            bUpdate = (nKey == 0x01 || SetBinding(eAction, DEVICE_KEYBOARD, (UInt8)nKey)) ? 1 : 0;
             InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
             if (!bUpdate)
                 Interface::CreateMessageMenu(sKeyLocked.String(), 0, 1, sOk.String(), 0);
@@ -1651,6 +1714,16 @@ void ControlsMenu::BeginBinding(Tile* apCell)
     acDevice[sizeof(acDevice) - 1] = 0;
     BSStringT<char> strInstructions;
     strInstructions.SPrintF("%s %s %s  (%s)", sInstructions1.String(), acDevice, sInstructions2.String(), pCancel);
+    const SInt32 row = (SInt32)pRow->GetFloat(Tile::eUser8);
+    if (row >= USERACTIONS_TOTAL_CONTROLS)
+    {
+        const bool drop = ShortcutForRow(row) >= MenuShortcuts::DropOne;
+        if (apCell->GetFloat(Tile::eID) >= CELL_PAD)
+            strInstructions.SPrintF("%s + %s  (%s)", drop ? "Right bumper or stick click" : "Bumper or stick click",
+                drop ? "Drop" : "Confirm", pCancel);
+        else
+            strInstructions.SPrintF("%s  (%s)", drop ? "Hold with Shift-click to drop." : "Hold on item or spell clicks.", pCancel);
+    }
     pTiles[eInstructions]->Set(Tile::eString, strInstructions.m_data);
     pActive = apCell;
 }
@@ -1660,13 +1733,12 @@ void ControlsMenu::ClearBinding(Tile* apCell)
     if (!apCell || apCell->GetFloat(Tile::eTarget) != 2.0f)
         return;
     SInt32 iID = (SInt32)apCell->GetFloat(Tile::eID);
-    Controls* pControls = appMain->GetControls();
     if (iID >= CELL_PAD)
-        pControls->SetActionMapping((USERACTIONS)(iID - CELL_PAD), DEVICE_JOYSTICK, 0xFF);
+        SetBinding(iID - CELL_PAD, DEVICE_JOYSTICK, 0xFF);
     else
     {
-        pControls->SetActionMapping((USERACTIONS)(iID - CELL_KEYS), DEVICE_KEYBOARD, 0xFF);
-        pControls->SetActionMapping((USERACTIONS)(iID - CELL_KEYS), DEVICE_MOUSE, 0xFF);
+        SetBinding(iID - CELL_KEYS, DEVICE_KEYBOARD, 0xFF);
+        SetBinding(iID - CELL_KEYS, DEVICE_MOUSE, 0xFF);
     }
     InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
     bUpdate = 1;
@@ -1797,7 +1869,7 @@ bool ControlsMenu::Create()
             pMenu->pTiles[7]->Set(Tile::eTarget, 1.0f);
         SInt32 iRow = 0;
 #ifdef VIBLIVION_SDL  // every action, a cell per device
-        for (SInt32 i = 0; i < 0x1D && !s_bModLayout; i++)
+        for (SInt32 i = 0; i < kBindingRows && !s_bModLayout; i++)
         {
             Tile* pRow = pMenu->RenderTemplate(pMenu->pTiles[3], "controls_template", 0);
             if (!pRow)
@@ -1805,7 +1877,7 @@ bool ControlsMenu::Create()
             pRow->Set(Tile::eUser8, (float)i);
             pRow->Set(Tile::eUser0, (float)iRow);
             iRow++;
-            pRow->Set(Tile::eUser1, psUserActions[i] ? *psUserActions[i] : 0);
+            pRow->Set(Tile::eUser1, BindingLabel(i));
             pRow->Set(Tile::eHeight, pTile->GetFloat(Tile::eUser1));
             Tile* pKeys = pRow->GetChildByName("controls_template_keys");
             Tile* pPad = pRow->GetChildByName("controls_template_pad");
@@ -1829,12 +1901,12 @@ bool ControlsMenu::Create()
             pPadSlider->Set(Tile::eUser5, fPos < 0.0f ? 0.0f : fPos > 100.0f ? 100.0f : fPos);
             pPadSlider->Set(Tile::eUser5, 0.0f);
         }
-        for (SInt32 i = 0; i < 0x1D && s_bModLayout; i++)
+        for (SInt32 i = 0; i < kBindingRows && s_bModLayout; i++)
 #else
-        for (SInt32 i = 0; i < 0x1D; i++)
+        for (SInt32 i = 0; i < kBindingRows; i++)
 #endif
         {
-            if (!(UInt8)IsRemappableControl(i))
+            if (i < USERACTIONS_TOTAL_CONTROLS && !IsRemappableControl(i))
                 continue;
             Tile* pList = pMenu->pTiles[3];
             Tile* pRow = pMenu->RenderTemplate(pList, "controls_template", 0);
@@ -1843,7 +1915,7 @@ bool ControlsMenu::Create()
             pRow->Set(Tile::eID, (float)(i + 0xE));
             pRow->Set(Tile::eUser0, (float)iRow);
             iRow++;
-            pRow->Set(Tile::eUser1, psUserActions[i] ? *psUserActions[i] : 0);
+            pRow->Set(Tile::eUser1, BindingLabel(i));
             pRow->Set(Tile::eHeight, pTile->GetFloat(Tile::eUser1));
             pRow->Set(Tile::eRed, pTile->GetFloat(Tile::eRed));
             pRow->Set(Tile::eGreen, pTile->GetFloat(Tile::eGreen));
