@@ -1,6 +1,7 @@
 // File src: OR PDB (W:/Altar/Oblivion/Sources/Oblivion/Interface/Menus/ControlsMenu.cpp).
 #include <mbstring.h>
 #include "Oblivion/AI/PlayerCharacter.h"
+#include "Oblivion/Interface/GamepadUI.h"
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/MenuShortcuts.h"
 #include "Oblivion/Interface/Menus/BookMenu.h"
@@ -27,6 +28,7 @@
 #include <windows.h>
 #include "TESShared/MenuGameSettings.h"
 #ifdef VIBLIVION_SDL
+#include "Port/PadSelection.h"
 #include "Port/Platform.h"
 #include "TESShared/FileIO/FileFinder.h"
 #include <math.h>
@@ -445,6 +447,48 @@ extern SettingT<GameSettingCollection> sKeyLocked;
 UInt32 g_uiNextJoystickBindTime;
 
 #ifndef XENON
+// Both layouts follow the active menu controller. Its buttons are available
+// through XInput even when a legacy INI disables joystick polling for gameplay.
+struct BindingPad
+{
+    Controls* controls;
+    SInt32 index = 0;
+    bool controller = false;
+
+    explicit BindingPad(Controls* input) : controls(input)
+    {
+#ifdef VIBLIVION_SDL
+        controller = input->bPadConnected;
+        if (controller)
+            index = port::InputXPadJoystick(input->uiActivePad);
+#endif
+    }
+
+    SInt32 ButtonCount() const
+    {
+        if (controller)
+            return 12;
+        return index < controls->GetJoystickCount() ? controls->GetButtonCount(index) : 0;
+    }
+
+    bool Pressed(SInt32 button) const
+    {
+#ifdef VIBLIVION_SDL
+        if (controller)
+            return (controls->GetPadButtonState(GamepadUI::PadButton((UInt8)button)) & 0x10) != 0;
+#endif
+        return controls->GetJoystickButton(index, button, TF_PRESSED) != 0;
+    }
+
+    SInt32 HatCount() const { return index < controls->GetJoystickCount() ? controls->GetHatCount(index) : 0; }
+};
+
+static void BindingLocked(bool& update)
+{
+    update = true;
+    Interface::CreateMessageMenu(sKeyLocked.String(), 0, 1, sOk.String(), 0);
+}
+
 // The last rows are menu-only modifiers. Never index the gameplay arrays with their row IDs.
 static MenuShortcuts::Action ShortcutForRow(int row)
 {
@@ -472,15 +516,7 @@ static bool SetBinding(int row, DEVICE device, UInt8 button)
     if (row < 0 || row >= kBindingRows)
         return false;
     if (row >= USERACTIONS_TOTAL_CONTROLS)
-    {
-        // These inputs close the menu before a modified click can arrive.
-        Controls* controls = appMain->GetControls();
-        if (device != DEVICE_JOYSTICK && button != 0xFF &&
-            (button == controls->GetControl(UACTN_MENUMODE, device) ||
-             (ShortcutForRow(row) < MenuShortcuts::DropOne && button == controls->GetControl(UACTN_ACTIVATE, device))))
-            return false;
-        return MenuShortcuts::Set(ShortcutForRow(row), device, button);
-    }
+        return MenuShortcuts::Set(appMain->GetControls(), ShortcutForRow(row), device, button);
     if (button != 0xFF)
         return appMain->GetControls()->SetControl((USERACTIONS)row, device, button);
     appMain->GetControls()->SetActionMapping((USERACTIONS)row, device, button);
@@ -552,6 +588,7 @@ void ControlsMenu::DoIdle()
         return;
     }
 #endif
+    const BindingPad pad(appMain->GetControls());
     if (bUpdate)
     {
         const char** control = psDevice[eCurrentDevice];
@@ -574,11 +611,11 @@ void ControlsMenu::DoIdle()
             {
 #ifdef VIBLIVION_SDL  // an Xbox-layout pad names its buttons (Port/SDL/InputSDL.cpp order)
                 static const char* const kapPadButton[12] = { "A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "LT", "RT" };
-                if (port::InputPadIsController(0) && ucControl < 12)
+                if (pad.controller && ucControl < 12)
                     strControl.Set(kapPadButton[ucControl], 0);
                 else
 #endif
-                if (ucControl < appMain->GetControls()->GetButtonCount(0))
+                if (ucControl < pad.ButtonCount())
                     strControl.SPrintF("%s %d", sButton.String(), ucControl + 1);
                 else if (ucControl >= 0x20 && ucControl < 0x28 && psJoystick[ucControl - 0x20])
                     strControl.SPrintF("%s", psJoystick[ucControl - 0x20]->uValue.str);
@@ -625,21 +662,21 @@ void ControlsMenu::DoIdle()
     {
     case DEVICE_JOYSTICK:
     {
-        for (SInt32 nButton = 0; !this->bUpdate && nButton < appMain->GetControls()->GetButtonCount(0); nButton++)
+        for (SInt32 nButton = 0; !this->bUpdate && nButton < pad.ButtonCount(); nButton++)
         {
 #ifdef VIBLIVION_SDL  // not the pad press that picked the row
-            if (appMain->GetControls()->GetJoystickButton(0, nButton, 1) && GetTickCount() >= g_uiNextJoystickBindTime)
+            if (pad.Pressed(nButton) && GetTickCount() >= g_uiNextJoystickBindTime)
 #else
-            if (appMain->GetControls()->GetJoystickButton(0, nButton, 1))
+            if (pad.Pressed(nButton))
 #endif
             {
                 this->bUpdate = SetBinding(eaction, DEVICE_JOYSTICK, nButton);
                 InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
             }
         }
-        for (SInt32 nDIKey = 0; !this->bUpdate && nDIKey < appMain->GetControls()->GetHatCount(0); nDIKey++)
+        for (SInt32 nDIKey = 0; !this->bUpdate && nDIKey < pad.HatCount(); nDIKey++)
         {
-            SInt32 nHat = appMain->GetControls()->GetJoystickHat(0, nDIKey);
+            SInt32 nHat = appMain->GetControls()->GetJoystickHat(pad.index, nDIKey);
             this->bUpdate = (nHat != -1 && GetTickCount() >= g_uiNextJoystickBindTime && SetBinding(eaction, DEVICE_JOYSTICK, nHat)) ? 1 : 0;
             InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
             if (this->bUpdate)
@@ -661,6 +698,8 @@ void ControlsMenu::DoIdle()
             {
                 InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
                 this->bUpdate = SetBinding(eaction, DEVICE_MOUSE, nButton);
+                if (!bUpdate)
+                    BindingLocked(bUpdate);
             }
         }
         if (appMain->GetControls()->GetUserAction(UACTN_OPTIONSMENU, TF_PRESSED))
@@ -682,7 +721,7 @@ void ControlsMenu::DoIdle()
                 this->bUpdate = (ucControl == 1 || SetBinding(eaction, DEVICE_KEYBOARD, ucControl)) ? 1 : 0;
                 InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
                 if (!this->bUpdate)
-                    Interface::CreateMessageMenu(sKeyLocked.String(), 0, 1, sOk.String(), 0);
+                    BindingLocked(bUpdate);
                 return;
             }
         }
@@ -759,6 +798,10 @@ static inline UInt32 IsSchemeAvailable(Controls* apInput, SInt32 aiScheme)
         return apInput->pMouseDevice != 0;
 #endif
     case 2:
+#ifdef VIBLIVION_SDL
+        if (apInput->bPadConnected)
+            return 1;
+#endif
         return apInput->GetJoystickCount();
     }
     return 0;
@@ -1389,6 +1432,8 @@ static const char kacControlsXML[] = R"XML(
 				<_text> <copy src="parent()" trait="user4"/> </_text>
 				<_icon_file> <copy src="parent()" trait="user5"/> </_icon_file>
 				<_icon> <copy src="parent()" trait="user6"/> </_icon>
+				<_brightness> <copy src="parent()" trait="user7"/> </_brightness>
+				<_opacity> <copy src="parent()" trait="user9"/> </_opacity>
 				<image name="controls_template_pad_floating">
 					<visible> <copy src="parent()" trait="mouseover"/> <gt> 0 </gt> </visible>
 					<filename> Menus\Dialog\dialog_selection_full.dds </filename>
@@ -1411,9 +1456,10 @@ static const char kacControlsXML[] = R"XML(
 				<image name="controls_template_pad_icon">
 					<visible> <copy src="parent()" trait="_icon"/> </visible>
 					<filename> <copy src="parent()" trait="_icon_file"/> </filename>
-					<red> <copy src="parent()" trait="red"/> <mul> 0.2 </mul> </red>
-					<green> <copy src="parent()" trait="green"/> <mul> 0.2 </mul> </green>
-					<blue> <copy src="parent()" trait="blue"/> <mul> 0.2 </mul> </blue>
+					<alpha> <copy src="parent()" trait="_opacity"/> </alpha>
+					<red> <copy src="parent()" trait="_brightness"/> </red>
+					<green> <copy src="parent()" trait="_brightness"/> </green>
+					<blue> <copy src="parent()" trait="_brightness"/> </blue>
 					<clips> &true; </clips>
 					<depth> 3 </depth>
 					<zoom> 150 </zoom>
@@ -1435,7 +1481,7 @@ static const char kacControlsXML[] = R"XML(
 						<sub src="me()" trait="width"/>
 						<div> 2 </div>
 						<onlyifnot src="parent()" trait="_icon"/>
-						<add> <copy src="parent()" trait="width"/> <div> 2 </div> <add> 20 </add> <onlyif src="parent()" trait="_icon"/> </add>
+						<add> <copy src="parent()" trait="width"/> <div> 2 </div> <add> 28 </add> <onlyif src="parent()" trait="_icon"/> </add>
 					</x>
 					<y> <copy src="parent()" trait="height"/> <sub src="me()" trait="height"/> <div> 2 </div> </y>
 				</text>
@@ -1475,6 +1521,10 @@ static bool IsHotkeyAction(SInt32 aiAction)
 void ControlsMenu::RefreshBindings()
 {
     Controls* pControls = appMain->GetControls();
+    const BindingPad pad(pControls);
+    // Keep retail button colours. The alternate sheets have white glyphs
+    // that need contrast on parchment, independent of the text's ink colour.
+    const float brightness = port::InputPadFamily(pControls->uiActivePad) == port::PAD_FAMILY_XBOX ? 255.0f : 64.0f;
     bool bLeftMoves = iJoystickMoveLeftRight.uValue.i == 1;
     for (NiTListIterator node = pTiles[eListRect]->xChildren.GetHeadPos(); node;)
     {
@@ -1511,7 +1561,7 @@ void ControlsMenu::RefreshBindings()
             strPad.Set("--", 0);
         else if (ucPad < 12)   // the Xbox layout numbering; the glyph art follows the pad (GamepadUI::GlyphTexture)
             pIcon = kapPadIcon[ucPad];
-        else if (ucPad < pControls->GetButtonCount(0))
+        else if (ucPad < pad.ButtonCount())
             strPad.SPrintF("%s %d", sButton.String(), ucPad + 1);
         else if (ucPad >= HAT_UP && ucPad < HAT_UP + 8 && psJoystick[ucPad - HAT_UP])
             strPad.Set(psJoystick[ucPad - HAT_UP]->uValue.str, 0);
@@ -1520,6 +1570,8 @@ void ControlsMenu::RefreshBindings()
         pRow->Set(Tile::eUser4, strPad.m_data ? strPad.m_data : "");
         pRow->Set(Tile::eUser5, pIcon ? pIcon : "");
         pRow->Set(Tile::eUser6, pIcon ? 2.0f : 1.0f);
+        pRow->Set(Tile::eUser7, brightness);
+        pRow->Set(Tile::eUser9, 255.0f);
 
         Tile* pKeys = pRow->GetChildByName("controls_template_keys");
         Tile* pPad = pRow->GetChildByName("controls_template_pad");
@@ -1572,7 +1624,7 @@ static void FitColumns(Tile* apMenuTile, Tile* apList)
         Tile* pPadText = pPad ? pPad->GetChildByName("controls_template_pad_text") : 0;
         float afWidth[3] = { pLabel ? pLabel->GetFloat(Tile::eWidth) + 24.0f : 0.0f,
                              pKeysText ? pKeysText->GetFloat(Tile::eWidth) + 40.0f : 0.0f,
-                             pPadText ? pPadText->GetFloat(Tile::eWidth) * 2.0f + 116.0f : 0.0f };   // glyph centred, label beside it
+                             pPadText ? pPadText->GetFloat(Tile::eWidth) * 2.0f + 132.0f : 0.0f };   // glyph centred, label beside it
         for (SInt32 i = 0; i < 3; i++)
         {
             if (afWidth[i] > afNeed[i])
@@ -1613,19 +1665,18 @@ void ControlsMenu::IdleBindings()
     if (iID >= CELL_PAD)
     {
         SInt32 eAction = iID - CELL_PAD;
-        const int pad = GameplayJoystickIndex(pControls);
-        bool bXboxPad = port::InputPadIsController(pad);
-        if (pControls->GetKeyboardButton(0x01, 1) || (bXboxPad && pControls->GetJoystickButton(pad, kiPadStart, 1)))
+        const BindingPad pad(pControls);
+        if (pControls->GetKeyboardButton(0x01, 1) || (pad.controller && pad.Pressed(kiPadStart)))
         {
             bUpdate = 1;   // Escape or Start: no change
             InterfaceManager::PlayMenuSound(MENU_SOUND_CANCEL);
             return;
         }
-        if (GetTickCount() < g_uiNextJoystickBindTime || pad >= pControls->GetJoystickCount())
+        if (GetTickCount() < g_uiNextJoystickBindTime)
             return;
-        for (SInt32 nButton = 0; nButton < pControls->GetButtonCount(pad); nButton++)
+        for (SInt32 nButton = 0; nButton < pad.ButtonCount(); nButton++)
         {
-            if (pControls->GetJoystickButton(pad, nButton, 1) && !(bXboxPad && nButton == kiPadStart))
+            if (pad.Pressed(nButton) && !(pad.controller && nButton == kiPadStart))
             {
                 bUpdate = SetBinding(eAction, DEVICE_JOYSTICK, (UInt8)nButton);
                 InterfaceManager::PlayMenuSound(bUpdate ? MENU_SOUND_MESSAGE : MENU_SOUND_CANCEL);
@@ -1634,9 +1685,9 @@ void ControlsMenu::IdleBindings()
         }
         if (eAction >= USERACTIONS_TOTAL_CONTROLS)
             return; // the D-pad navigates the item list
-        for (SInt32 nHat = 0; nHat < pControls->GetHatCount(pad); nHat++)
+        for (SInt32 nHat = 0; nHat < pad.HatCount(); nHat++)
         {
-            HAT_POSITION eHat = pControls->GetJoystickHat(pad, nHat);
+            HAT_POSITION eHat = pControls->GetJoystickHat(pad.index, nHat);
             if (eHat != HAT_NONE)
             {
                 bUpdate = SetBinding(eAction, DEVICE_JOYSTICK, (UInt8)eHat);
@@ -1655,6 +1706,8 @@ void ControlsMenu::IdleBindings()
             InterfaceManager::PlayMenuSound(bUpdate ? MENU_SOUND_MESSAGE : MENU_SOUND_CANCEL);
             if (!nButton)
                 bSuppress = 1;   // its release would click the cell again
+            if (!bUpdate)
+                BindingLocked(bUpdate);
             return;
         }
     }
@@ -1665,7 +1718,7 @@ void ControlsMenu::IdleBindings()
             bUpdate = (nKey == 0x01 || SetBinding(eAction, DEVICE_KEYBOARD, (UInt8)nKey)) ? 1 : 0;
             InterfaceManager::PlayMenuSound(MENU_SOUND_MESSAGE);
             if (!bUpdate)
-                Interface::CreateMessageMenu(sKeyLocked.String(), 0, 1, sOk.String(), 0);
+                BindingLocked(bUpdate);
             return;
         }
     }
@@ -1691,6 +1744,7 @@ void ControlsMenu::BeginBinding(Tile* apCell)
             pChild->Set(Tile::eRed, 128.0f);
             pChild->Set(Tile::eGreen, 128.0f);
             pChild->Set(Tile::eBlue, 128.0f);
+            pChild->Set(Tile::eUser9, 128.0f);
         }
     }
     fSaveValue[0] = pTiles[eVerticalScrollBar]->GetFloat(Tile::eUser3);
@@ -1865,7 +1919,7 @@ bool ControlsMenu::Create()
 #endif
         pMenu->pTiles[4]->Set(Tile::eUser5, 0.0f);
         pMenu->SetOnOffText(pMenu->pTiles[6], bInvertYValues.uValue.b);
-        if (!appMain->GetControls()->GetJoystickCount())
+        if (!IsSchemeAvailable(appMain->GetControls(), DEVICE_JOYSTICK))
             pMenu->pTiles[7]->Set(Tile::eTarget, 1.0f);
         SInt32 iRow = 0;
 #ifdef VIBLIVION_SDL  // every action, a cell per device

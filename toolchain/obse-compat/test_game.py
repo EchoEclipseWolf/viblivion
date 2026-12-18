@@ -39,7 +39,8 @@ def stage_game(game, binary, save, stage):
         if (game / name).is_file():
             shutil.copy2(game / name, stage / name)
     for name in ("viblivion", "VkShaders", "glyphs"):
-        shutil.copytree(game / name, stage / name)
+        if (game / name).is_dir():
+            shutil.copytree(game / name, stage / name)
         source = binary.parent / name
         if source.is_dir() and source.resolve() != (game / name).resolve():
             shutil.copytree(source, stage / name, dirs_exist_ok=True)
@@ -48,7 +49,10 @@ def stage_game(game, binary, save, stage):
     shutil.copy2(save, stage / "Saves/GuestInput.ess")
     if save.with_suffix(".obse").is_file():
         shutil.copy2(save.with_suffix(".obse"), stage / "Saves/GuestInput.obse")
-    return (game / "Oblivion.ini").read_text(encoding="latin1").replace("\n", "\r\n")
+    ini = game / "Oblivion.ini"
+    if not ini.is_file():
+        ini = game / "Oblivion_default.ini"
+    return ini.read_text(encoding="latin1").replace("\n", "\r\n")
 
 
 def run_game(stage, base_ini, name, dll, save, script_body, markers, write_save=None,

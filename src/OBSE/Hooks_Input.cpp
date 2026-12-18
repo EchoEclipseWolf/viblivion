@@ -287,8 +287,8 @@ UInt32 ReadJoystickControls(const UInt8* mappings)
     Controls* controls = appMain ? appMain->GetControls() : nullptr;
     UInt64 buttons = 0;
     UInt32 held = 0;
-    if (controls && controls->GetJoystickCount()) {
-        const int joystick = GameplayJoystickIndex(controls);
+    const int joystick = controls ? GameplayJoystickIndex(controls) : 0;
+    if (controls && joystick < controls->GetJoystickCount()) {
         for (int i = 0; i < controls->GetButtonCount(joystick) && i < 32; ++i)
             if (controls->GetJoystickButton(joystick, i, TF_NORMAL)) buttons |= UInt64(1) << i;
         const int hat = controls->GetJoystickHat(joystick, 0);

@@ -915,35 +915,46 @@ void Controls::ForceUserAction(USERACTIONS aeAction)
 // Escape, console, screenshot and the fixed number and function keys.
 static bool ReservedControlKey(UInt8 key)
 {
-    return (key >= 1 && key <= 9) || key == 0x29 || key == 0xB7 || (key >= 0x3B && key <= 0x3E);
+    return (key >= 1 && key <= 9) || key == 0x29 || key == iConsoleKey.uValue.u ||
+        key == 0xB7 || (key >= 0x3B && key <= 0x3E);
 }
 
 namespace MenuShortcuts
 {
     // DirectInput scan codes and SDL joystick button indices, as in the Controls menu.
     enum { Ctrl = 0x1D, Shift = 0x2A, Alt = 0x38, LB = 4, RB = 5, LS = 8, RS = 9, Unbound = 0xFF };
-    static const struct {
+    struct Shortcut
+    {
         const char* iniKey;
         const char* label;
-        UInt8 defaults[DEVICE_COUNT];
-    } actions[Count] = {
-        { "MenuTransferOne", "Trade / Move One", { Ctrl, Unbound, LB } },
-        { "MenuTransferAll", "Trade / Move All", { Shift, Unbound, RB } },
-        { "MenuDropOne", "Drop One", { Ctrl, Unbound, LS } },
-        { "MenuDropAll", "Drop All", { Alt, Unbound, RB } }
+        const UInt8 defaults[DEVICE_COUNT];
+        UInt8 buttons[DEVICE_COUNT];
+
+        constexpr Shortcut(const char* name, const char* text, UInt8 key, UInt8 pad)
+            : iniKey(name), label(text), defaults{key, Unbound, pad}, buttons{key, Unbound, pad} {}
     };
-    static UInt8 bindings[Count][DEVICE_COUNT];
+    static Shortcut actions[Count] = {
+        { "MenuTransferOne", "Trade / Move One", Ctrl, LB },
+        { "MenuTransferAll", "Trade / Move All", Shift, RB },
+        { "MenuDropOne", "Drop One", Ctrl, LS },
+        { "MenuDropAll", "Drop All", Alt, RB }
+    };
 
     static void Reset(SInt32 scheme)
     {
         for (int i = 0; i < Count; ++i)
             for (int d = 0; d < DEVICE_COUNT; ++d)
                 if (scheme == DEVICE_COUNT || scheme == d)
-                    bindings[i][d] = actions[i].defaults[d];
+                    actions[i].buttons[d] = actions[i].defaults[d];
     }
 
-    const char* Label(Action action) { return actions[action].label; }
-    UInt8 Get(Action action, DEVICE device) { return bindings[action][device]; }
+    const char* Label(Action action) { return (unsigned)action < Count ? actions[action].label : ""; }
+    UInt8 Get(Action action, DEVICE device)
+    {
+        if ((unsigned)action >= Count || (unsigned)device >= DEVICE_COUNT)
+            return Unbound;
+        return actions[action].buttons[device];
+    }
 
     static UInt8 OtherSide(UInt8 key)
     {
@@ -967,21 +978,53 @@ namespace MenuShortcuts
         }
     }
 
-    bool Set(Action action, DEVICE device, UInt8 button)
+    static UInt8 CanonicalKey(UInt8 key)
     {
+        if (key == OtherSide(Ctrl)) return Ctrl;
+        if (key == OtherSide(Shift)) return Shift;
+        if (key == OtherSide(Alt)) return Alt;
+        return key;
+    }
+
+    // The menu consumes these inputs before a modified click can arrive.
+    static bool Conflicts(Controls* controls, Action action, DEVICE device, UInt8 button)
+    {
+        if (device == DEVICE_JOYSTICK || button == Unbound)
+            return false;
+        const auto matches = [=](USERACTIONS control) {
+            const UInt8 key = controls->GetControl(control, device);
+            return button == (device == DEVICE_KEYBOARD ? CanonicalKey(key) : key);
+        };
+        return matches(UACTN_MENUMODE) || (action < DropOne && matches(UACTN_ACTIVATE)) ||
+            (device == DEVICE_KEYBOARD && button == CanonicalKey((UInt8)iConsoleKey.uValue.u));
+    }
+
+    // Gameplay binds can swap two keys. Check the resulting map, including
+    // defaults left in place when a legacy INI omits the shortcut entries.
+    static void ClearConflicts(Controls* controls, DEVICE device)
+    {
+        for (int i = 0; i < Count; ++i)
+            if (Conflicts(controls, (Action)i, device, actions[i].buttons[device]))
+                actions[i].buttons[device] = Unbound;
+    }
+
+    bool Set(Controls* controls, Action action, DEVICE device, UInt8 button)
+    {
+        if (!controls || (unsigned)action >= Count || (unsigned)device >= DEVICE_COUNT)
+            return false;
         const bool drop = action == DropOne || action == DropAll;
         if (button != Unbound)
         {
             if (device == DEVICE_KEYBOARD)
             {
-                if (button == OtherSide(Ctrl)) button = Ctrl;
-                if (button == OtherSide(Shift)) button = Shift;
-                if (button == OtherSide(Alt)) button = Alt;
+                button = CanonicalKey(button);
                 // Shift already initiates a drop. Keep navigation, hotkeys and the console available.
                 if ((drop && button == Shift) || ReservedControlKey(button) || !button || button == 0x0F || button == 0x1C ||
-                    button == 0xC8 || button == 0xCB || button == 0xCD || button == 0xD0)
+                    button == 0x9C || button == 0xC8 || button == 0xCB || button == 0xCD || button == 0xD0)
                     return false;
             }
+            if (Conflicts(controls, action, device, button))
+                return false;
             if (device == DEVICE_MOUSE && (button == 0 || button >= 8))
                 return false;
             // The triggers switch views. Inventory also uses LB to grab the focused item.
@@ -989,11 +1032,11 @@ namespace MenuShortcuts
                 return false;
 
             // Swap conflicts only within the same pair of menu actions.
-            UInt8& other = bindings[action ^ 1][device];
+            UInt8& other = actions[action ^ 1].buttons[device];
             if (other == button)
-                other = bindings[action][device];
+                other = actions[action].buttons[device];
         }
-        bindings[action][device] = button;
+        actions[action].buttons[device] = button;
         return true;
     }
 
@@ -1006,13 +1049,13 @@ namespace MenuShortcuts
 
     static bool Held(Controls* controls, Action action)
     {
-        const UInt8* buttons = bindings[action];
+        const UInt8* buttons = actions[action].buttons;
 #ifdef VIBLIVION_SDL
         if (controls->IsPadInUse())
         {
-            const int pad = GameplayJoystickIndex(controls);
-            return pad < controls->GetJoystickCount() && buttons[DEVICE_JOYSTICK] != Unbound &&
-                controls->GetJoystickButton(pad, buttons[DEVICE_JOYSTICK], TF_NORMAL);
+            // Menu input is polled even with bUse Joystick=0.
+            const UInt8 button = buttons[DEVICE_JOYSTICK];
+            return button != Unbound && (controls->GetPadButtonState(GamepadUI::PadButton(button)) & 1);
         }
 #endif
         return KeyHeld(controls, buttons[DEVICE_KEYBOARD]) ||
@@ -1082,6 +1125,7 @@ void Controls::ResetControlMap(SInt32 scheme)
         cControlMap[0][26] = 63;
         cControlMap[0][27] = 67;
         cControlMap[0][28] = 44;
+        MenuShortcuts::ClearConflicts(this, DEVICE_KEYBOARD);
     }
     if (scheme == 1 || scheme == 3)
     {
@@ -1431,6 +1475,7 @@ void Controls::SetActionMapping(USERACTIONS aeAction, DEVICE aeDevice, UInt8 acK
         return;
     ClearControlButton(aeDevice, acKeyOrButton);
     cControlMap[aeDevice][aeAction] = acKeyOrButton;
+    MenuShortcuts::ClearConflicts(this, aeDevice);
 }
 
 #ifdef XENON
@@ -1554,7 +1599,8 @@ SInt32 Controls::GetMouseButton(SInt32 buttonNumber, SInt32 toggleFlags)
 int GameplayJoystickIndex(const Controls* controls)
 {
 #ifdef VIBLIVION_SDL
-    return static_cast<int>(port::InputXPadJoystick(controls->uiActivePad));
+    // Gameplay still supports a raw joystick when there is no menu controller.
+    return controls->bPadConnected ? (int)port::InputXPadJoystick(controls->uiActivePad) : 0;
 #else
     return 0;
 #endif
@@ -1786,6 +1832,7 @@ bool Controls::SetControl(USERACTIONS aeAction, DEVICE aeDevice, UInt8 ucControl
         }
     }
     cControlMap[aeDevice][aeAction] = ucControlValue;
+    MenuShortcuts::ClearConflicts(this, aeDevice);
     return true;
 }
 
@@ -2044,6 +2091,8 @@ void Controls::LoadControls()
                     LoadControl((USERACTIONS)control, strtol(message, &pstop, 16));
                 }
             }
+            MenuShortcuts::ClearConflicts(this, DEVICE_KEYBOARD);
+            MenuShortcuts::ClearConflicts(this, DEVICE_MOUSE);
             for (int i = 0; i < MenuShortcuts::Count; ++i)
             {
                 if (!GetPrivateProfileString("Controls", MenuShortcuts::actions[i].iniKey, 0, message, sizeof(message), piniPath))
@@ -2051,7 +2100,7 @@ void Controls::LoadControls()
                 UInt32 value = strtoul(message, &pstop, 16);
                 if (pstop != message && !*pstop && value <= 0xFFFFFF)
                     for (int d = 0; d < DEVICE_COUNT; ++d)
-                        MenuShortcuts::Set((MenuShortcuts::Action)i, (DEVICE)d, (UInt8)(value >> (16 - d * 8)));
+                        MenuShortcuts::Set(this, (MenuShortcuts::Action)i, (DEVICE)d, (UInt8)(value >> (16 - d * 8)));
             }
         }
         pCollection->Close();
@@ -2163,7 +2212,7 @@ void Controls::SaveControls()
         }
         for (int i = 0; i < MenuShortcuts::Count; ++i)
         {
-            const UInt8* buttons = MenuShortcuts::bindings[i];
+            const UInt8* buttons = MenuShortcuts::actions[i].buttons;
             sprintf(message, "%08X", (buttons[0] << 16) | (buttons[1] << 8) | buttons[2]);
             WritePrivateProfileString("Controls", MenuShortcuts::actions[i].iniKey, message, piniPath);
         }
@@ -2394,6 +2443,8 @@ extern "C" const DIDATAFORMAT c_dfDIMouse2 = {sizeof(DIDATAFORMAT), sizeof(DIOBJ
 // FUNCTION PC1.2.1 0x00402F50 XB1.2.1 ? PC1.2 0x00402F60 PC1.1 0x00402F10 PC1.0 0x00402E70 XB1.0 ?.
 SInt32 Controls::GetJoystickAxis(SInt32 joystickNumber, SInt32 axisFlag)
 {
+    if (joystickNumber < 0 || joystickNumber >= joystickCount)
+        return 0;
     DIJOYSTATE* newState = &joystickState[joystickNumber][0];
     switch (axisFlag)
     {

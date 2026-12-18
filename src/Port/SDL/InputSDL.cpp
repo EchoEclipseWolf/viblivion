@@ -142,9 +142,11 @@ namespace port
 
     static UInt8 s_aucHarnessKey[256];   // InputVirtualKey: pressed for one poll, focus or not
 
-    void InputVirtualKey(UInt8 aucDik)
+    void InputVirtualKey(UInt8 aucDik, bool abBuffered)
     {
         s_aucHarnessKey[aucDik] = 1;
+        if (!abBuffered)
+            return;
         for (int i = 0; i < 2 && s_uiKeyCount < 32; ++i)
         {
             KeyEvent& k = s_akKeys[(s_uiKeyHead + s_uiKeyCount++) & 31];
@@ -294,7 +296,7 @@ namespace port
                 if (s_akPads[i].pController == s_apXPad[pad]) return i;
             }
         }
-        return 0;
+        return s_uiPadCount;
     }
 
     bool InputPadIsController(UInt32 auiPad)

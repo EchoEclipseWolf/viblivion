@@ -378,8 +378,6 @@ bool g_bGiveAwayConfirm;
 SInt32 ivaluestolen;
 // GLOBAL PC1.2.1 0x00B3B280 XB1.2.1 ? PC1.2 0x00B3B280 PC1.1 0x00AFBCB4 PC1.0 0x00AE270C XB1.0 ?. Name src: OR PDB
 Tile* pBarterTile;
-// GLOBAL PC1.2.1 0x00B3B284 XB1.2.1 ? PC1.2 0x00B3B284 PC1.1 0x00AFBCB8 PC1.0 0x00AE2710 XB1.0 ?. Name src: OR PDB
-UInt32 iID;
 
 // GLOBAL PC1.2.1 0x00B13E94 XB1.2.1 ? PC1.2 0x00B13E94 PC1.1 0x00AD4950 PC1.0 0x00ABF360 XB1.0 ?. Name src: OR PDB
 SInt32 ContainerMenu::iNumberItemschoose = -1;
@@ -391,8 +389,6 @@ inline void ContainerMenu::ResetQuantities()
     ContainerMenu::iNumberItemschoose = -1;
 }
 
-// Name src: OR PDB.
-// FUNCTION PC1.2.1 0x00597B10 XB1.2.1 0x822FC9B8 PC1.2 0x00597A70 PC1.1 0x0058A6F0 PC1.0 0x0058A8D0 XB1.0 ?.
 static struct {
     UInt32 item, merchant;
     bool buy, valid;
@@ -408,26 +404,34 @@ static float BarterTotal(float unit, SInt32 count)
     return total > 2147483520.0 ? 2147483520.0f : float(total);
 }
 
-void ContainerMenu::SetAgreedTo()
+static void ClearBarter()
 {
-    FinishBarter(Interface::GetMessageMenuResult() == 1);
-}
-
-void ContainerMenu::FinishBarter(bool accepted)
-{
-    if (accepted)
-    {
-        bAgreedtobuy = true;
-        Tile* tile = (Tile*)Tile::GetMenuByClass(Interface::eContainerMenu);
-        Menu* baseMenu = tile->GetMenu();
-        ContainerMenu* menu = dynamic_cast<ContainerMenu*>(baseMenu);
-        menu->DoClick(iID, pBarterTile);
-        menu->bBarterWasMade = true;
-    }
+    pBarterTile = nullptr;
     confirmedQuote.valid = false;
     g_bGiveAwayConfirm = false;
     bAgreedtobuy = false;
     ContainerMenu::iNumberItemschoose = -1;
+}
+
+// Name src: OR PDB.
+// FUNCTION PC1.2.1 0x00597B10 XB1.2.1 0x822FC9B8 PC1.2 0x00597A70 PC1.1 0x0058A6F0 PC1.0 0x0058A8D0 XB1.0 ?.
+void ContainerMenu::SetAgreedTo()
+{
+    const bool accepted = Interface::GetMessageMenuResult() == 1;
+    Tile* tile = Tile::GetMenuByClass(Interface::eContainerMenu);
+    auto* menu = tile ? dynamic_cast<ContainerMenu*>(tile->GetMenu()) : nullptr;
+    if (accepted && menu && pBarterTile)
+        menu->FinishBarter(pBarterTile);
+    else
+        ClearBarter();
+}
+
+void ContainerMenu::FinishBarter(Tile* target)
+{
+    bAgreedtobuy = true;
+    DoClick(eItem, target);
+    bBarterWasMade = true;
+    ClearBarter();
 }
 
 template <class T> class SettingT;
@@ -724,12 +728,10 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                         NativeMods::HasActions(VIB_ON_BARTER_PRICE, VIB_ON_BARTER_PRICE), unit};
                     const float fvalue = BarterTotal(unit, iNumberItemschoose);
                     g_bGiveAwayConfirm = !buy && fvalue < 1.0f;
-                    pBarterTile = apTarget;
-                    iID = eItem;
                     if (shortcut > 0)
                     {
                         delete pitem;
-                        FinishBarter(true);
+                        FinishBarter(apTarget);
                         return;
                     }
                     if (psource == pPlayer)
@@ -757,6 +759,7 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                             message.SPrintF("%s %i %s %s %i %s?", sBuy.String(), icount, pitem->GetFullName(),
                                 sFor.String(), (SInt32)FloorValue(fvalue), sGold.String());
                     }
+                    pBarterTile = apTarget;
                     Interface::CreateMessageMenu(message.m_data, ContainerMenu::SetAgreedTo, 1, sYes.uValue.str, sNo.uValue.str, 0);
                     delete pitem;
                     return;
