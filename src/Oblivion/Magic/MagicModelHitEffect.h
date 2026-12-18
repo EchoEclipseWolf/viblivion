@@ -86,7 +86,7 @@ public:
     // FUNCTION PC1.2.1 INLINEE XB1.2.1 ? PC1.2 INLINEE PC1.1 INLINEE PC1.0 INLINEE XB1.0 ?.
     const char* GetFilename() { return pFilename; }
 #ifdef VIBLIVION
-    NiAVObject* GetEffectModel() const { return spObject; }
+    NiAVObject* GetObject() const { return spObject; }
 #endif
 };
 
