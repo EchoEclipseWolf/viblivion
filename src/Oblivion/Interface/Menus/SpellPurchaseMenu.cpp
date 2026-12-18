@@ -323,6 +323,9 @@ void SpellPurchaseMenu::DoEnter(SInt32 aiID, Tile* apTarget)
     InterfaceManager::Instance(false, true);
     Tile* menuTile = this->GetMenuTile();
     float fbottom = InterfaceManager::GetScreenHeight() - menuTile->GetFloat(Tile::eUser12);
+#ifdef VIBLIVION_SDL
+    fbottom += 44.0f; // leave one row for the Buy Spell shortcut on either input device
+#endif
     Interface::ShowMagicPopupMenu(ptemp, fposx, apTarget->GetRealY(), fbottom, 0, fdepth);
 }
 

@@ -1,6 +1,7 @@
 #ifndef OBLIVION_MENUSHORTCUTS_H
 #define OBLIVION_MENUSHORTCUTS_H
 
+#include "Types.h"
 #include "Oblivion/Misc/controls.h"
 
 class Controls;
@@ -13,7 +14,7 @@ namespace MenuShortcuts
     const char* Label(Action action);
     const char* ModifierName(UInt8 key);
     UInt8 Get(Action action, DEVICE device);
-    bool Set(Action action, DEVICE device, UInt8 button);
+    bool Set(Controls* controls, Action action, DEVICE device, UInt8 button);
 
     // Same sentinel as the quantity menus. A manual selection takes precedence.
     SInt32 TransferCount(Controls* controls, SInt32 stack);

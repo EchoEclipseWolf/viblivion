@@ -3,6 +3,7 @@
 
 #ifdef VIBLIVION_SDL
 #include "Oblivion/AI/PlayerCharacter.h"
+#include "Oblivion/Interface/Font.h"
 #include "Oblivion/Interface/Interface.h"
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/Menu.h"
@@ -25,6 +26,12 @@
 enum { PAD_UP = 1, PAD_DOWN = 2, PAD_RIGHT = 4, PAD_LEFT = 5, PAD_START = 6, PAD_BACK = 7, PAD_LS = 8, PAD_RS = 9,
        PAD_A = 10, PAD_B = 11, PAD_X = 12, PAD_Y = 13, PAD_RB = 14, PAD_LB = 15, PAD_LT = 16, PAD_RT = 17,
        PAD_LY = 18, PAD_LX = 21 };
+
+SInt32 GamepadUI::PadButton(UInt8 button)
+{
+    static const UInt8 buttons[] = { PAD_A, PAD_B, PAD_X, PAD_Y, PAD_LB, PAD_RB, PAD_BACK, PAD_START, PAD_LS, PAD_RS, PAD_LT, PAD_RT };
+    return button < 12 ? buttons[button] : PAD_A;
+}
 
 // Stick past half travel counts as a direction; it lets go below a third.
 static const SInt32 kiStickOn = 16000;
@@ -442,14 +449,24 @@ static Tile* HintButton(Tile* row, const char* name, int center)
     return image;
 }
 
-static Tile* HintRow(Tile* menu, const char* name)
+static Tile* DirectChild(Tile* parent, const char* name)
 {
-    // Only search the menu root, never the potentially large inventory tree.
-    for (auto* node = menu->xChildren.m_pkHead; node; node = node->m_pkNext)
-        if (node->m_element && !strcmp(node->m_element->GetName(), name))
-            return node->m_element;
+    // The hint tiles are appended last. Never descend into a mod's item list.
+    for (auto* node = parent->xChildren.m_pkTail; node; node = node->m_pkPrev)
+    {
+        Tile* child = node->m_element;
+        if (child && child->GetName() && !strcmp(child->GetName(), name))
+            return child;
+    }
+    return nullptr;
+}
+
+static Tile* HintRow(Tile* parent, const char* name)
+{
+    if (Tile* existing = DirectChild(parent, name))
+        return existing;
     Tile* row = new TileRect;
-    row->Init(menu, name, 0);
+    row->Init(parent, name, 0);
     row->Set(Tile::eLocus, 2);
     row->Set(Tile::eDepth, 5);
     HintText(row, "action", 40);
@@ -480,6 +497,15 @@ static void ModifierText(Action action, char* out, size_t size)
         snprintf(out, size, "%s", keyName ? keyName : "");
 }
 
+// TileText updates its width later in the frame. Measure font 2 when the
+// binding or label changes so the first visible frame is already positioned.
+static float HintWidth(const char* text)
+{
+    float width, height;
+    FontManager::Instance()->GetFont(1)->GetStringDimensions(text, width, height, -1, 2147483648.0f, false, 0);
+    return width;
+}
+
 static bool FillHint(Tile* row, Hint context, Action action, bool pad, const char* label)
 {
     const bool spell = context == Hint::Spell;
@@ -503,22 +529,23 @@ static bool FillHint(Tile* row, Hint context, Action action, bool pad, const cha
     row->Set(Tile::eVisible, binding(primary) == unbound ? 1 : 2);
     if (binding(primary) == unbound)
         return false;
-    row->GetChildByName("action")->Set(Tile::eString, label);
-    row->GetChildByName("modifier")->Set(Tile::eVisible, pad ? 2 : 1);
-    row->GetChildByName("plus")->Set(Tile::eVisible, pad ? 2 : 1);
-    row->GetChildByName("press")->Set(Tile::eVisible, pad ? 2 : 1);
-    row->GetChildByName("alternate")->Set(Tile::eVisible, pad && both ? 2 : 1);
-    row->GetChildByName("either")->Set(Tile::eVisible, pad && both ? 2 : 1);
-    Tile* keys = row->GetChildByName("keys");
+    row->Set(Tile::eUser3, HintWidth(label));
+    DirectChild(row, "action")->Set(Tile::eString, label);
+    DirectChild(row, "modifier")->Set(Tile::eVisible, pad ? 2 : 1);
+    DirectChild(row, "plus")->Set(Tile::eVisible, pad ? 2 : 1);
+    DirectChild(row, "press")->Set(Tile::eVisible, pad ? 2 : 1);
+    DirectChild(row, "alternate")->Set(Tile::eVisible, pad && both ? 2 : 1);
+    DirectChild(row, "either")->Set(Tile::eVisible, pad && both ? 2 : 1);
+    Tile* keys = DirectChild(row, "keys");
     keys->Set(Tile::eVisible, pad ? 1 : 2);
     if (pad)
     {
         // LB, RB, LS and RS are columns 6 through 9 on each pad family's sheet.
         const auto crop = [](Action a) { int b = Get(a, DEVICE_JOYSTICK); return 64 * (b < 8 ? b + 2 : b); };
-        row->GetChildByName("press")->Set(Tile::eCropx, drop ? 0 : 128); // X or A
-        row->GetChildByName("modifier")->Set(Tile::eCropx, crop(both ? other : primary));
+        DirectChild(row, "press")->Set(Tile::eCropx, drop ? 0 : 128); // X or A
+        DirectChild(row, "modifier")->Set(Tile::eCropx, crop(both ? other : primary));
         if (both)
-            row->GetChildByName("alternate")->Set(Tile::eCropx, crop(primary));
+            DirectChild(row, "alternate")->Set(Tile::eCropx, crop(primary));
     }
     else
     {
@@ -528,12 +555,15 @@ static bool FillHint(Tile* row, Hint context, Action action, bool pad, const cha
             ModifierText(other, second, sizeof(second));
         snprintf(chord, sizeof(chord), "%s%s%s%s", drop ? "Shift+" : "", first, both ? "/" : "", second);
         keys->Set(Tile::eString, chord);
+        keys->Set(Tile::eX, 20 - HintWidth(chord));
     }
     return true;
 }
 
 void UpdateHints(Tile* menu, Hint context)
 {
+    if (!menu)
+        return;
     static const char* const labels[][2] = {
         {"Drop One", "Drop All"}, {"Store One", "Store All"}, {"Take One", "Take Stack"},
         {"Sell One", "Sell All"}, {"Buy One", "Buy All"}, {"Buy Spell", 0}
@@ -542,33 +572,44 @@ void UpdateHints(Tile* menu, Hint context)
     const bool drop = context == Hint::Drop;
     const char* const* text = labels[int(context)];
     Tile* screen = InterfaceManager::Instance(false, true)->GetMenusRoot();
-    const float right = screen->GetFloat(Tile::eWidth) - 2 * screen->GetFloat(Tile::eCropx);
-    float bottom = screen->GetFloat(Tile::eHeight) - 2 * screen->GetFloat(Tile::eCropy) + 15;
+    if (!screen)
+        return;
+    // Keep the menu as owner, but put the rows below a zero-size parent at
+    // (0,0) so their positions cannot change the extent used by QMenuFit.
+    Tile* hints = DirectChild(menu, "shortcut_hints");
+    if (!hints)
+    {
+        hints = new TileRect;
+        hints->Init(menu, "shortcut_hints", 0);
+        hints->Set(Tile::eLocus, 2);
+    }
+    // Menu fitting scales about the canvas centre. Convert the screen's
+    // safe edges to local coordinates before applying the row spacing.
+    const float fit = InterfaceManager::QMenuFit(menu);
+    const float cx = screen->GetFloat(Tile::eWidth) * 0.5f;
+    const float cy = screen->GetFloat(Tile::eHeight) * 0.5f;
+    const float right = cx + (cx - 2 * screen->GetFloat(Tile::eCropx)) / fit;
+    float bottom = cy + (cy - 2 * screen->GetFloat(Tile::eCropy)) / fit + 15;
     float x = right - 40;
     if (drop && pad)
     {
-        if (Tile* original = menu->GetChildByName("inv_xbox_hints"))
+        if (Tile* original = DirectChild(menu, "inv_xbox_hints"))
         {
             x = original->GetFloat(Tile::eX);
             bottom = original->GetFloat(Tile::eY);
         }
     }
-    Tile* rows[2] = { HintRow(menu, "shortcut_one"), text[1] ? HintRow(menu, "shortcut_all") : nullptr };
+    Tile* rows[2] = { HintRow(hints, "shortcut_one"), text[1] ? HintRow(hints, "shortcut_all") : nullptr };
     for (int i = 1; i >= 0; --i)
     {
         Tile* row = rows[i];
         if (!row || !FillHint(row, context, Action((drop ? DropOne : TransferOne) + i), pad, text[i]))
             continue;
-        const float limit = right - 40 - row->GetChildByName("action")->GetFloat(Tile::eWidth);
+        const float limit = right - 40 - row->GetFloat(Tile::eUser3);
         if (x > limit)
             x = limit;
         bottom -= 44;
         row->Set(Tile::eY, bottom);
-        if (!pad)
-        {
-            Tile* keys = row->GetChildByName("keys");
-            keys->Set(Tile::eX, 20 - keys->GetFloat(Tile::eWidth));
-        }
     }
     for (Tile* row : rows)
         if (row)
