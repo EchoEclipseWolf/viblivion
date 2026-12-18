@@ -174,6 +174,10 @@ namespace port
         memset(s_aucKeyLatch, 0, sizeof(s_aucKeyLatch));
     }
 
+    static bool s_bHarnessLeft;
+
+    void InputVirtualMouseLeft(bool abDown) { s_bHarnessLeft = abDown; }
+
     void InputPollMouse(MouseState& akState)
     {
         memset(&akState, 0, sizeof(akState));
@@ -182,6 +186,8 @@ namespace port
         SInt32 iWheel = s_iWheel;
         s_uiButtonLatch = 0;
         s_iWheel = 0;
+        if (s_bHarnessLeft)
+            akState.aucButtons[0] = 0x80;
         if (!IsWindowActive())
             return;
         akState.lX = iX;
@@ -274,6 +280,19 @@ namespace port
         }
         memset(s_akPads, 0, sizeof(s_akPads));
         s_uiPadCount = 0;
+    }
+
+    UInt32 InputXPadJoystick(UInt32 auiPad)
+    {
+        if (auiPad < 4 && s_apXPad[auiPad])
+        {
+            for (UInt32 i = 0; i < s_uiPadCount; ++i)
+            {
+                if (s_akPads[i].pController == s_apXPad[auiPad])
+                    return i;
+            }
+        }
+        return 0;
     }
 
     bool InputPadIsController(UInt32 auiPad)

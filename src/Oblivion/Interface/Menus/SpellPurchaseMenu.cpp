@@ -4,6 +4,7 @@
 #include "Oblivion/AI/PlayerCharacter.h"
 #include "TESShared/MenuGameSettings.h"
 #include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/MenuShortcuts.h"
 #include "Oblivion/Interface/Menus/DialogMenu.h"
 #include "Oblivion/Interface/Menus/MagicPopupMenu.h"
 #include "Oblivion/Interface/Menus/NegotiateMenu.h"
@@ -232,6 +233,13 @@ void SpellPurchaseMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 {
                     iNextIndex = (SInt32)apTarget->GetFloat(Tile::eListIndex);
                     pSpell = pspell;
+                    if (MenuShortcuts::TransferCount(appMain->GetControls(), 1) > 0)
+                    {
+                        DoLeave(aiID, apTarget);
+                        InterfaceManager::Instance(false, true)->SetCurrentFocusTarget(0, 0xFDD, 0);
+                        FinishPurchase(true);
+                        return; // UpdateSpellList replaces both the clicked tile and the list being walked
+                    }
                     const char* pGold = sGold.uValue.str;
                     const char* pFor = sFor.uValue.str;
                     sprintf(buffer, "%s %s %s %d %s?", sConfirmBuySpell.uValue.str, item->GetFullName(), pFor, igoldamount, pGold);
@@ -387,32 +395,34 @@ void SpellPurchaseMenu::DoAction()
     SpellPurchaseMenu* pMenu = dynamic_cast<SpellPurchaseMenu*>(pBase);
     if (!pMenu || !pMenu->pSpell)
         return;
-    if (Interface::GetMessageMenuResult() == 1)
+    pMenu->FinishPurchase(Interface::GetMessageMenuResult() == 1);
+}
+
+void SpellPurchaseMenu::FinishPurchase(bool accepted)
+{
+    if (accepted)
     {
-        if (pMenu->igoldamount >= 1 && !((Actor*)pMenu->pActor)->WillBuyObject(pPlayer))
+        if (igoldamount >= 1 && !pActor->WillBuyObject(pPlayer))
         {
             appMain->GetAudioManager()->KillAllVoices();
             TESTopic* pTopic = TESTopic::GetTopic(DT_SERVICE, 2);
-            ((Actor*)pMenu->pActor)->VoiceSoundFunction(pTopic, pPlayer, false, false, 0);
+            pActor->VoiceSoundFunction(pTopic, pPlayer, false, false, 0);
             Interface::ShowText(sOfferRefused.uValue.str, 0, 1, -1.0f);
-            return;
         }
-        pPlayer->AddSpell(pMenu->pSpell);
-        InventoryChanges* pChanges = pPlayer->GetExtra()->GetContainerChanges();
-        pChanges->RemoveGold(pPlayer, pMenu->igoldamount, 0);
-        pMenu->UpdateSpellList();
-        pMenu->pSpell = 0;
-        pMenu->igoldamount = 0;
-        InterfaceManager::PlayMenuSound(MENU_SOUND_FADE);
-        if (pPlayer->ibuypercent > 0)
-            pPlayer->UseSkill(ActorValue::MERCANTILE, SA_BARGAIN, (float)(pPlayer->ibuypercent / 100));
-        pMenu->bBarterWasMade = 1;
+        else
+        {
+            pPlayer->AddSpell(pSpell);
+            InventoryChanges* pChanges = pPlayer->GetExtra()->GetContainerChanges();
+            pChanges->RemoveGold(pPlayer, igoldamount, 0);
+            UpdateSpellList();
+            InterfaceManager::PlayMenuSound(MENU_SOUND_FADE);
+            if (pPlayer->ibuypercent > 0)
+                pPlayer->UseSkill(ActorValue::MERCANTILE, SA_BARGAIN, (float)(pPlayer->ibuypercent / 100));
+            bBarterWasMade = 1;
+        }
     }
-    else
-    {
-        pMenu->pSpell = 0;
-        pMenu->igoldamount = 0;
-    }
+    pSpell = 0;
+    igoldamount = 0;
 }
 
 // GLOBAL PC1.2.1 0x00B37FE0 XB1.2.1 ? PC1.2 0x00B37FE0 PC1.1 0x00AF7370 PC1.0 0x00ADE4C8 XB1.0 ?. Name src: OR PDB
@@ -504,6 +514,9 @@ void SpellPurchaseMenu::UpdateSpellList()
 // FUNCTION PC1.2.1 F0x005CEB50 XB1.2.1 ? PC1.2 0x005D8AE0 PC1.1 0x005C9250 PC1.0 F0x005C15A0 XB1.0 ?.
 void SpellPurchaseMenu::DoIdle()
 {
+#ifdef VIBLIVION_SDL
+    MenuShortcuts::UpdateHints(pMenu, MenuShortcuts::Hint::Spell);
+#endif
     appMain->GetAudioManager()->UpdateAudio(1, 1);
 }
 

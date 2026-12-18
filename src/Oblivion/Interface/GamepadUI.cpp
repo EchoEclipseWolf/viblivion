@@ -7,11 +7,17 @@
 #include "Oblivion/Interface/InterfaceManager.h"
 #include "Oblivion/Interface/Menu.h"
 #include "Oblivion/Interface/MenuManager.h"
+#include "Oblivion/Interface/MenuShortcuts.h"
 #include "Oblivion/Interface/Menus/MessageMenu.h"
 #include "Oblivion/Interface/Tile.h"
+#include "Oblivion/Interface/TileImage.h"
+#include "Oblivion/Interface/TileRect.h"
+#include "Oblivion/Interface/TileText.h"
 #include "Oblivion/Misc/Main.h"
 #include "Port/Platform.h"
 #include "TESShared/BSTimer.h"
+#include "TESShared/MenuGameSettings.h"
+#include "TESShared/Settings/Setting.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -405,6 +411,169 @@ void GamepadUI::UpdateHints(Tile* apRoot, bool abForce)
 bool GamepadUI::HintsShown()
 {
     return s_iHintsShown == 1;
+}
+
+namespace MenuShortcuts
+{
+// The same 44-unit lines, font and button sheet as xbox_floating_hint.xml. The
+// menu owns the non-interactive tiles, so a page change hides them with it.
+static Tile* HintText(Tile* row, const char* name, int x)
+{
+    Tile* text = new TileText(0);
+    text->Init(row, name, 0);
+    text->Set(Tile::eFont, 2);
+    text->Set(Tile::eRed, 240);
+    text->Set(Tile::eGreen, 240);
+    text->Set(Tile::eBlue, 240);
+    text->Set(Tile::eX, x);
+    text->Set(Tile::eDepth, 1);
+    return text;
+}
+
+static Tile* HintButton(Tile* row, const char* name, int center)
+{
+    Tile* image = new TileImage;
+    image->Init(row, name, 0);
+    image->Set(Tile::eFilename, "Menus\\Shared\\all_xbox_buttons.dds");
+    image->Set(Tile::eWidth, 64);
+    image->Set(Tile::eHeight, 64);
+    image->Set(Tile::eX, center - 32);
+    image->Set(Tile::eY, -14);
+    return image;
+}
+
+static Tile* HintRow(Tile* menu, const char* name)
+{
+    // Only search the menu root, never the potentially large inventory tree.
+    for (auto* node = menu->xChildren.m_pkHead; node; node = node->m_pkNext)
+        if (node->m_element && !strcmp(node->m_element->GetName(), name))
+            return node->m_element;
+    Tile* row = new TileRect;
+    row->Init(menu, name, 0);
+    row->Set(Tile::eLocus, 2);
+    row->Set(Tile::eDepth, 5);
+    HintText(row, "action", 40);
+    HintText(row, "keys", 0);
+    HintButton(row, "modifier", -76);
+    HintText(row, "plus", -47)->Set(Tile::eString, "+");
+    HintButton(row, "press", 0);
+    HintButton(row, "alternate", -166);
+    HintText(row, "either", -139)->Set(Tile::eString, "or");
+    return row;
+}
+
+static void ModifierText(Action action, char* out, size_t size)
+{
+    const UInt8 key = Get(action, DEVICE_KEYBOARD), mouse = Get(action, DEVICE_MOUSE);
+    const char* keyName = ModifierName(key);
+    if (!keyName && key < 238 && psKeyboard[key])
+        keyName = psKeyboard[key]->uValue.str;
+    char number[16];
+    if (key != 0xFF && (!keyName || !*keyName))
+    {
+        snprintf(number, sizeof(number), "%u", key);
+        keyName = number;
+    }
+    if (mouse != 0xFF)
+        snprintf(out, size, "%s%sM%u", keyName ? keyName : "", keyName ? "/" : "", mouse + 1);
+    else
+        snprintf(out, size, "%s", keyName ? keyName : "");
+}
+
+static bool FillHint(Tile* row, Hint context, Action action, bool pad, const char* label)
+{
+    const bool spell = context == Hint::Spell;
+    const bool drop = context == Hint::Drop;
+    const Action other = spell ? TransferAll : action;
+    // Cache the displayed bindings on the row. A switch of device, trade side
+    // or binding refreshes it without formatting strings every frame.
+    const auto binding = [pad](Action a) {
+        return pad ? Get(a, DEVICE_JOYSTICK) : Get(a, DEVICE_KEYBOARD) * 256 + Get(a, DEVICE_MOUSE);
+    };
+    const int mode = 1 + int(context) * 2 + int(pad);
+    if (row->GetFloat(Tile::eUser0) == mode && row->GetFloat(Tile::eUser1) == binding(action) &&
+        row->GetFloat(Tile::eUser2) == binding(other))
+        return row->GetFloat(Tile::eVisible) == 2;
+    row->Set(Tile::eUser0, mode);
+    row->Set(Tile::eUser1, binding(action));
+    row->Set(Tile::eUser2, binding(other));
+    const int unbound = pad ? 0xFF : 0xFFFF;
+    const bool both = spell && binding(action) != unbound && binding(other) != unbound;
+    const Action primary = binding(action) == unbound ? other : action;
+    row->Set(Tile::eVisible, binding(primary) == unbound ? 1 : 2);
+    if (binding(primary) == unbound)
+        return false;
+    row->GetChildByName("action")->Set(Tile::eString, label);
+    row->GetChildByName("modifier")->Set(Tile::eVisible, pad ? 2 : 1);
+    row->GetChildByName("plus")->Set(Tile::eVisible, pad ? 2 : 1);
+    row->GetChildByName("press")->Set(Tile::eVisible, pad ? 2 : 1);
+    row->GetChildByName("alternate")->Set(Tile::eVisible, pad && both ? 2 : 1);
+    row->GetChildByName("either")->Set(Tile::eVisible, pad && both ? 2 : 1);
+    Tile* keys = row->GetChildByName("keys");
+    keys->Set(Tile::eVisible, pad ? 1 : 2);
+    if (pad)
+    {
+        // LB, RB, LS and RS are columns 6 through 9 on each pad family's sheet.
+        const auto crop = [](Action a) { int b = Get(a, DEVICE_JOYSTICK); return 64 * (b < 8 ? b + 2 : b); };
+        row->GetChildByName("press")->Set(Tile::eCropx, drop ? 0 : 128); // X or A
+        row->GetChildByName("modifier")->Set(Tile::eCropx, crop(both ? other : primary));
+        if (both)
+            row->GetChildByName("alternate")->Set(Tile::eCropx, crop(primary));
+    }
+    else
+    {
+        char first[64], second[64] = {}, chord[160];
+        ModifierText(primary, first, sizeof(first));
+        if (both)
+            ModifierText(other, second, sizeof(second));
+        snprintf(chord, sizeof(chord), "%s%s%s%s", drop ? "Shift+" : "", first, both ? "/" : "", second);
+        keys->Set(Tile::eString, chord);
+    }
+    return true;
+}
+
+void UpdateHints(Tile* menu, Hint context)
+{
+    static const char* const labels[][2] = {
+        {"Drop One", "Drop All"}, {"Store One", "Store All"}, {"Take One", "Take Stack"},
+        {"Sell One", "Sell All"}, {"Buy One", "Buy All"}, {"Buy Spell", 0}
+    };
+    const bool pad = Controls::PadUI();
+    const bool drop = context == Hint::Drop;
+    const char* const* text = labels[int(context)];
+    Tile* screen = InterfaceManager::Instance(false, true)->GetMenusRoot();
+    const float right = screen->GetFloat(Tile::eWidth) - 2 * screen->GetFloat(Tile::eCropx);
+    float bottom = screen->GetFloat(Tile::eHeight) - 2 * screen->GetFloat(Tile::eCropy) + 15;
+    float x = right - 40;
+    if (drop && pad)
+    {
+        if (Tile* original = menu->GetChildByName("inv_xbox_hints"))
+        {
+            x = original->GetFloat(Tile::eX);
+            bottom = original->GetFloat(Tile::eY);
+        }
+    }
+    Tile* rows[2] = { HintRow(menu, "shortcut_one"), text[1] ? HintRow(menu, "shortcut_all") : nullptr };
+    for (int i = 1; i >= 0; --i)
+    {
+        Tile* row = rows[i];
+        if (!row || !FillHint(row, context, Action((drop ? DropOne : TransferOne) + i), pad, text[i]))
+            continue;
+        const float limit = right - 40 - row->GetChildByName("action")->GetFloat(Tile::eWidth);
+        if (x > limit)
+            x = limit;
+        bottom -= 44;
+        row->Set(Tile::eY, bottom);
+        if (!pad)
+        {
+            Tile* keys = row->GetChildByName("keys");
+            keys->Set(Tile::eX, 20 - keys->GetFloat(Tile::eWidth));
+        }
+    }
+    for (Tile* row : rows)
+        if (row)
+            row->Set(Tile::eX, x);
+}
 }
 
 float GamepadUI::StickScale()

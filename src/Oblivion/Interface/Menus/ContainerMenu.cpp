@@ -12,6 +12,7 @@
 #include "TESShared/MenuGameSettings.h"
 #include "Oblivion/Misc/calendar.h"
 #include "Oblivion/Interface/InterfaceManager.h"
+#include "Oblivion/Interface/MenuShortcuts.h"
 #include "Oblivion/Interface/Menus/ContainerMenu.h"
 #include "Oblivion/Interface/Menus/DialogMenu.h"
 #include "Oblivion/Interface/Menus/InventoryMenu.h"
@@ -173,6 +174,11 @@ void ContainerMenu::DoWheelMove(SInt32 aiID, Tile* apTarget)
 // FUNCTION PC1.2.1 0x00598710 XB1.2.1 0x822FFA80 PC1.2 0x00598630 PC1.1 0x0058B300 PC1.0 0x0058B560 XB1.0 ?.
 void ContainerMenu::DoIdle()
 {
+#ifdef VIBLIVION_SDL
+    using MenuShortcuts::Hint;
+    MenuShortcuts::UpdateHints(pMenu, bIsBarter ? (bContainerShown ? Hint::Buy : Hint::Sell)
+                                               : (bContainerShown ? Hint::Take : Hint::Store));
+#endif
     if ((appMain->GetControls()->GetUserAction(UACTN_ACTIVATE, TF_PRESSED) && appMain->GetControls()->cControlMap[0][5] != 0x1C
 #ifdef VIBLIVION_SDL
             && !PAD_UI()   // a pad's Activate is the same button that takes the selected item
@@ -388,7 +394,12 @@ inline void ContainerMenu::ResetQuantities()
 // FUNCTION PC1.2.1 0x00597B10 XB1.2.1 0x822FC9B8 PC1.2 0x00597A70 PC1.1 0x0058A6F0 PC1.0 0x0058A8D0 XB1.0 ?.
 void ContainerMenu::SetAgreedTo()
 {
-    if (Interface::GetMessageMenuResult() == 1)
+    FinishBarter(Interface::GetMessageMenuResult() == 1);
+}
+
+void ContainerMenu::FinishBarter(bool accepted)
+{
+    if (accepted)
     {
         bAgreedtobuy = true;
         Tile* tile = (Tile*)Tile::GetMenuByClass(Interface::eContainerMenu);
@@ -397,6 +408,7 @@ void ContainerMenu::SetAgreedTo()
         menu->DoClick(iID, pBarterTile);
         menu->bBarterWasMade = true;
     }
+    g_bGiveAwayConfirm = false;
     bAgreedtobuy = false;
     ContainerMenu::iNumberItemschoose = -1;
 }
@@ -651,6 +663,11 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                     pPlayer->PlayPickUpSound(pitem->GetItemChangeObject(), true, 0);
             }
             SInt32 icount = 1;
+            // QuantityMenu and the barter confirmation both re-enter DoClick with a chosen count.
+            const SInt32 shortcut = !bAgreedtobuy && iNumberItemschoose == -1
+                ? MenuShortcuts::TransferCount(appMain->GetControls(), pitem->GetCount()) : -1;
+            if (shortcut > 0)
+                iNumberItemschoose = shortcut;
             if (ContainerMenu::iNumberItemschoose != -1)
                 icount = ContainerMenu::iNumberItemschoose;
             else if (pdest == pPlayer && (TESContainer::IsGold(pitem->pContainerObj) || (!this->bIsBarter && pitem->pContainerObj == pLockpick)))
@@ -669,15 +686,22 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 if (!bAgreedtobuy)
                 {
                     BSStringT<char> message;
-                    float fvalue;
+                    const bool buy = psource != pPlayer;
+                    const float unit = pitem->GetValueforMenuCol1(true, pact, buy);
+                    const float fvalue = iNumberItemschoose == -1 ? unit : iNumberItemschoose * unit;
+                    g_bGiveAwayConfirm = !buy && fvalue < 1.0f;
+                    pBarterTile = apTarget;
+                    iID = eItem;
+                    if (shortcut > 0)
+                    {
+                        delete pitem;
+                        FinishBarter(true);
+                        return;
+                    }
                     if (psource == pPlayer)
                     {
-                        fvalue = pitem->GetValueforMenuCol1(1, pact, 0);
-                        if (ContainerMenu::iNumberItemschoose != -1)
-                            fvalue = ContainerMenu::iNumberItemschoose * fvalue;
-                        if (fvalue < 1.0f)
+                        if (g_bGiveAwayConfirm)
                         {
-                            g_bGiveAwayConfirm = true;
                             if (icount > 1)
                                 message.SPrintF("%s %i %s?", sGiveAway.String(), icount, pitem->GetFullName());
                             else
@@ -692,9 +716,6 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                     }
                     else
                     {
-                        fvalue = pitem->GetValueforMenuCol1(1, pact, 1);
-                        if (ContainerMenu::iNumberItemschoose != -1)
-                            fvalue = ContainerMenu::iNumberItemschoose * fvalue;
                         if (icount == 1)
                             message.SPrintF("%s %s %s %i %s?", sBuy.String(), pitem->GetFullName(), sFor.String(),
                                 (SInt32)FloorValue(fvalue), sGold.String());
@@ -702,8 +723,6 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                             message.SPrintF("%s %i %s %s %i %s?", sBuy.String(), icount, pitem->GetFullName(),
                                 sFor.String(), (SInt32)FloorValue(fvalue), sGold.String());
                     }
-                    pBarterTile = apTarget;
-                    iID = 0x33;
                     Interface::CreateMessageMenu(message.m_data, ContainerMenu::SetAgreedTo, 1, sYes.uValue.str, sNo.uValue.str, 0);
                     delete pitem;
                     return;
@@ -844,6 +863,7 @@ void ContainerMenu::DoClick(SInt32 aiID, Tile* apTarget)
                     if (pContainer->IsNPC() && !pContainer->IsDead(0) && fweight > 0.0f)
                     {
                         Interface::CreateMessageMenu(sInvalidPickpocket.uValue.str, 0, 1, sOk.uValue.str, 0);
+                        ResetQuantities();
                         delete pitem;
                         return;
                     }

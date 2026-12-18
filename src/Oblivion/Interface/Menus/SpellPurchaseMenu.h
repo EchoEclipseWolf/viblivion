@@ -88,6 +88,7 @@ public:
     static void DoAction();
 
 private:
+    void FinishPurchase(bool accepted);
     Tile* pBackground; // 28. Name src: OR PDB
     Tile* pListofSpells; // 2C. Name src: OR PDB
     Tile* pNegotiateButton; // 30. Name src: OR PDB

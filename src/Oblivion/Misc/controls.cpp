@@ -4,6 +4,7 @@
 #endif
 #include "BSHavok/bhkBlendController.h"
 #include "Port/Platform.h"
+#include "Oblivion/Interface/MenuShortcuts.h"
 #ifdef VIBLIVION_SDL
 #include "Oblivion/Interface/GamepadUI.h"
 #endif
@@ -521,10 +522,129 @@ void Controls::ForceUserAction(USERACTIONS aeAction)
     }
 }
 
+// Escape, console, screenshot and the fixed number and function keys.
+static bool ReservedControlKey(UInt8 key)
+{
+    return (key >= 1 && key <= 9) || key == 0x29 || key == 0xB7 || (key >= 0x3B && key <= 0x3E);
+}
+
+namespace MenuShortcuts
+{
+    // DirectInput scan codes and SDL joystick button indices, as in the Controls menu.
+    enum { Ctrl = 0x1D, Shift = 0x2A, Alt = 0x38, LB = 4, RB = 5, LS = 8, RS = 9, Unbound = 0xFF };
+    static const struct {
+        const char* iniKey;
+        const char* label;
+        UInt8 defaults[DEVICE_COUNT];
+    } actions[Count] = {
+        { "MenuTransferOne", "Trade / Move One", { Ctrl, Unbound, LB } },
+        { "MenuTransferAll", "Trade / Move All", { Shift, Unbound, RB } },
+        { "MenuDropOne", "Drop One", { Ctrl, Unbound, LS } },
+        { "MenuDropAll", "Drop All", { Alt, Unbound, RB } }
+    };
+    static UInt8 bindings[Count][DEVICE_COUNT];
+
+    static void Reset(SInt32 scheme)
+    {
+        for (int i = 0; i < Count; ++i)
+            for (int d = 0; d < DEVICE_COUNT; ++d)
+                if (scheme == DEVICE_COUNT || scheme == d)
+                    bindings[i][d] = actions[i].defaults[d];
+    }
+
+    const char* Label(Action action) { return actions[action].label; }
+    UInt8 Get(Action action, DEVICE device) { return bindings[action][device]; }
+
+    static UInt8 OtherSide(UInt8 key)
+    {
+        switch (key)
+        {
+        case Ctrl: return 0x9D;
+        case Shift: return 0x36;
+        case Alt: return 0xB8;
+        default: return Unbound;
+        }
+    }
+
+    const char* ModifierName(UInt8 key)
+    {
+        switch (key)
+        {
+        case Ctrl: return "Ctrl";
+        case Shift: return "Shift";
+        case Alt: return "Alt";
+        default: return 0;
+        }
+    }
+
+    bool Set(Action action, DEVICE device, UInt8 button)
+    {
+        const bool drop = action == DropOne || action == DropAll;
+        if (button != Unbound)
+        {
+            if (device == DEVICE_KEYBOARD)
+            {
+                if (button == OtherSide(Ctrl)) button = Ctrl;
+                if (button == OtherSide(Shift)) button = Shift;
+                if (button == OtherSide(Alt)) button = Alt;
+                // Shift already initiates a drop. Keep navigation, hotkeys and the console available.
+                if ((drop && button == Shift) || ReservedControlKey(button) || !button || button == 0x0F || button == 0x1C ||
+                    button == 0xC8 || button == 0xCB || button == 0xCD || button == 0xD0)
+                    return false;
+            }
+            if (device == DEVICE_MOUSE && (button == 0 || button >= 8))
+                return false;
+            // The triggers switch views. Inventory also uses LB to grab the focused item.
+            if (device == DEVICE_JOYSTICK && button != LS && button != RS && button != RB && (drop || button != LB))
+                return false;
+
+            // Swap conflicts only within the same pair of menu actions.
+            UInt8& other = bindings[action ^ 1][device];
+            if (other == button)
+                other = bindings[action][device];
+        }
+        bindings[action][device] = button;
+        return true;
+    }
+
+    static bool KeyHeld(Controls* controls, UInt8 key)
+    {
+        const UInt8 other = OtherSide(key);
+        return key != Unbound && (controls->GetKeyboardButton(key, TF_NORMAL) ||
+            (other != Unbound && controls->GetKeyboardButton(other, TF_NORMAL)));
+    }
+
+    static bool Held(Controls* controls, Action action)
+    {
+        const UInt8* buttons = bindings[action];
+#ifdef VIBLIVION_SDL
+        if (controls->IsPadInUse())
+        {
+            const int pad = port::InputXPadJoystick(controls->uiActivePad);
+            return pad < controls->GetJoystickCount() && buttons[DEVICE_JOYSTICK] != Unbound &&
+                controls->GetJoystickButton(pad, buttons[DEVICE_JOYSTICK], TF_NORMAL);
+        }
+#endif
+        return KeyHeld(controls, buttons[DEVICE_KEYBOARD]) ||
+            (buttons[DEVICE_MOUSE] != Unbound && controls->GetMouseButton(buttons[DEVICE_MOUSE], TF_NORMAL));
+    }
+
+    SInt32 TransferCount(Controls* controls, SInt32 stack)
+    {
+        return Held(controls, TransferOne) ? 1 : Held(controls, TransferAll) ? stack : -1;
+    }
+
+    SInt32 DropCount(Controls* controls, SInt32 stack)
+    {
+        return Held(controls, DropOne) ? 1 : Held(controls, DropAll) ? stack : -1;
+    }
+}
+
 // Name src: inferred.
 // FUNCTION PC1.2.1 0x00403960 XB1.2.1 ? PC1.2 0x00403970 PC1.1 0x004036D0 PC1.0 0x00403630 XB1.0 ?.
 void Controls::ResetControlMap(SInt32 scheme)
 {
+    MenuShortcuts::Reset(scheme);
     for (SInt32 i = 0; i < 0x1D; ++i)
     {
         if (scheme >= 0)
@@ -1234,9 +1354,7 @@ void Controls::EnableJoysticks(bool abEnable)
 bool Controls::SetControl(USERACTIONS aeAction, DEVICE aeDevice, UInt8 ucControlValue)
 {
     // Escape, the console key and the hotkeys stay bound on the keyboard.
-    if (aeDevice == DEVICE_KEYBOARD && (ucControlValue == 1 || ucControlValue == 0x29 || ucControlValue == 0xB7 || ucControlValue == 2 || ucControlValue == 3 || ucControlValue == 4
-        || ucControlValue == 5 || ucControlValue == 6 || ucControlValue == 7 || ucControlValue == 8 || ucControlValue == 9 || ucControlValue == 0x3B
-        || ucControlValue == 0x3C || ucControlValue == 0x3D || ucControlValue == 0x3E))
+    if (aeDevice == DEVICE_KEYBOARD && ReservedControlKey(ucControlValue))
         return false;
     for (SInt32 eAction = 0; eAction < 0x1D; eAction++)
     {
@@ -1502,6 +1620,15 @@ void Controls::LoadControls()
                     LoadControl((USERACTIONS)control, strtol(message, &pstop, 16));
                 }
             }
+            for (int i = 0; i < MenuShortcuts::Count; ++i)
+            {
+                if (!GetPrivateProfileString("Controls", MenuShortcuts::actions[i].iniKey, 0, message, sizeof(message), piniPath))
+                    continue;
+                UInt32 value = strtoul(message, &pstop, 16);
+                if (pstop != message && !*pstop && value <= 0xFFFFFF)
+                    for (int d = 0; d < DEVICE_COUNT; ++d)
+                        MenuShortcuts::Set((MenuShortcuts::Action)i, (DEVICE)d, (UInt8)(value >> (16 - d * 8)));
+            }
         }
         pCollection->Close();
     }
@@ -1609,6 +1736,12 @@ void Controls::SaveControls()
 #else
             WritePrivateProfileString("Controls", userActionKeys[i], message, piniPath);
 #endif
+        }
+        for (int i = 0; i < MenuShortcuts::Count; ++i)
+        {
+            const UInt8* buttons = MenuShortcuts::bindings[i];
+            sprintf(message, "%08X", (buttons[0] << 16) | (buttons[1] << 8) | buttons[2]);
+            WritePrivateProfileString("Controls", MenuShortcuts::actions[i].iniKey, message, piniPath);
         }
         pCollection->Close();
     }
