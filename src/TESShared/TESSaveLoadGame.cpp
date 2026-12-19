@@ -938,8 +938,11 @@ struct SavePart
     {
         if (!existed)
             return true;
-        // Do not overwrite a recovery file left by an interrupted save.
-        hasCopy = CopyFileA(path.c_str(), previous.c_str(), TRUE) != 0;
+        // A leftover recovery file must not block the slot: keep the newest aside, then copy.
+        const bool stale = GetFileAttributesA(previous.c_str()) != INVALID_FILE_ATTRIBUTES && !ReplaceSaveFile(previous, path + ".recovered");
+        hasCopy = CopyFileA(path.c_str(), previous.c_str(), FALSE) != 0;
+        if (!hasCopy && !stale)
+            DeleteFileA(previous.c_str());
         return hasCopy;
     }
 
@@ -1577,12 +1580,6 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     m_bReconstructedAllObjects = false;
     if (m_pSaveLoadStats)
         m_pSaveLoadStats->AddExtraStat(isize, "Save Game Header");
-    // Old change buffers still contain indices into the outgoing save. Keep
-    // their table alive until the last unmatched reference has been reverted.
-    std::unique_ptr<NiTLargeArray<UInt32>> outgoingIDs(m_pNumericIDArray);
-    m_pNumericIDArray = new NiTLargeArray<UInt32>(100, 50);
-    CleanupMaps();
-    m_pNewChanges = new ChangesMap();
     UInt32 inumericIDArrayOffset;
     {
         UInt32 componentSize = 1;
@@ -1604,10 +1601,15 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
         if (m_pSaveGameList)
             m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
         delete pNewFile;
-        delete m_pNewChanges;
-        m_pNewChanges = 0;
         return false;
     }
+    // A rejected save returns above with the session's tables untouched.
+    // Old change buffers still contain indices into the outgoing save. Keep
+    // their table alive until the last unmatched reference has been reverted.
+    std::unique_ptr<NiTLargeArray<UInt32>> outgoingIDs(m_pNumericIDArray);
+    m_pNumericIDArray = new NiTLargeArray<UInt32>(100, 50);
+    CleanupMaps();
+    m_pNewChanges = new ChangesMap();
 #ifdef VIBLIVION_OBSE
     OBSEHooks::PreLoadGame(pNewFile->pFileName);
 #endif
