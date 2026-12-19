@@ -415,28 +415,7 @@ void BSTreeManager::Update(NiCamera* apCamera, bool abMenuMode)
 {
     if (!abMenuMode)
     {
-#ifdef VIBLIVION
-        static double s_dSpeedTreeTimeRemainder = 0.0;
-        static float s_fPrevSpeedTreeTime = 0.0f;
-        float fDt = appTimer.GetSeconds();
-        if (g_fSpeedTreeTime != s_fPrevSpeedTreeTime)
-            s_dSpeedTreeTimeRemainder = 0.0;
-        if (!_finite(g_fSpeedTreeTime) || g_fSpeedTreeTime < 0.0f || g_fSpeedTreeTime >= 65536.0f)
-        {
-            g_fSpeedTreeTime = (_finite(g_fSpeedTreeTime) && g_fSpeedTreeTime >= 0.0f) ? fmodf(g_fSpeedTreeTime, 65536.0f) : 0.0f;
-            s_dSpeedTreeTimeRemainder = 0.0;
-        }
-        if (_finite(fDt) && fDt > 0.0f)
-        {
-            double dExact = (double)g_fSpeedTreeTime + (s_dSpeedTreeTimeRemainder + (double)fDt);
-            float fNext = (float)dExact;
-            s_dSpeedTreeTimeRemainder = dExact - (double)fNext;
-            g_fSpeedTreeTime = fNext;
-        }
-        s_fPrevSpeedTreeTime = g_fSpeedTreeTime;
-#else
         g_fSpeedTreeTime += appTimer.GetSeconds();
-#endif
         CSpeedTreeRT::SetTime(g_fSpeedTreeTime);
     }
     float fcamDir[3];

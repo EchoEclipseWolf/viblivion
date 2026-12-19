@@ -407,10 +407,6 @@ void SpeedTreeLeafShader::UpdatePipelineForInstance(NiGeometry* apGeometry, cons
     memcpy(pLeafMaps, pstlsprop->GetLeafMaps(), sizeof(pLeafMaps));
     float fLeaf18 = pstlsprop->GetLeafData()->fRockSpeed;
 #ifdef VIBLIVION
-    if (fRockTime != s_fPrevRockTime)
-        s_dRockTime = _finite(fRockTime) ? (double)fRockTime : 0.0;
-    if (fRustleTime != s_fPrevRustleTime)
-        s_dRustleTime = _finite(fRustleTime) ? (double)fRustleTime : 0.0;
     double dRock = _finite(fLeaf18) ? fmod((double)fLeaf18 * s_dRockTime, kLeafShaderExppPeriod) : 0.0;
     if (dRock < 0.0)
         dRock += kLeafShaderExppPeriod;
