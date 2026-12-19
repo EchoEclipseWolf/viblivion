@@ -2196,7 +2196,21 @@ namespace
         }
     }
 
-    static void ShiftSceneSubtreeTime(NiAVObject* apObj, float afOldTime, float afNewTime, double adShift, NiControllerManager* apTrackMgr = 0, bool* apbSawMgr = 0)
+    // The 3D root of an actor other than apOwner: a rider under its horse, which its own Animation rebases.
+    static bool IsOtherActorRoot(NiAVObject* apObj, TESObjectREFR* apOwner)
+    {
+        for (UInt16 i = 0; i < apObj->GetExtraDataSize(); i++)
+        {
+            if (NiIsKindOf(TESObjectExtraData, apObj->GetExtraDataAt(i)))
+            {
+                TESObjectREFR* pRef = TESObjectREFR::FindReferenceFor3D(apObj);
+                return pRef && pRef != apOwner && pRef->IsActor();
+            }
+        }
+        return false;
+    }
+
+    static void ShiftSceneSubtreeTime(NiAVObject* apObj, float afOldTime, float afNewTime, double adShift, NiControllerManager* apTrackMgr = 0, bool* apbSawMgr = 0, TESObjectREFR* apOwner = 0)
     {
         if (!apObj)
             return;
@@ -2248,8 +2262,8 @@ namespace
             for (UInt32 i = 0; i < uiChildren; i++)
             {
                 NiAVObject* pkChild = pkNode->GetAt(i);
-                if (pkChild)
-                    ShiftSceneSubtreeTime(pkChild, afOldTime, afNewTime, adShift, apTrackMgr, apbSawMgr);
+                if (pkChild && !(apOwner && IsOtherActorRoot(pkChild, apOwner)))
+                    ShiftSceneSubtreeTime(pkChild, afOldTime, afNewTime, adShift, apTrackMgr, apbSawMgr, apOwner);
             }
         }
     }
@@ -2350,7 +2364,8 @@ void BSShiftSceneSubtreeAppTime(NiAVObject* apObj, float afOldTime, float afNewT
     double dShift = (double)afNewTime - (double)afOldTime;
     bool bSawMgr = false;
     if (apObj)
-        ShiftSceneSubtreeTime(apObj, afOldTime, afNewTime, dShift, apExtraMgr, &bSawMgr);
+        ShiftSceneSubtreeTime(apObj, afOldTime, afNewTime, dShift, apExtraMgr, &bSawMgr,
+                              TESObjectREFR::FindReferenceFor3D(apObj));
     if (apExtraMgr && !bSawMgr)
     {
         NiTimeControllerRebase::Shift(apExtraMgr, dShift);
