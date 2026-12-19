@@ -509,7 +509,8 @@ void TESObjectREFR::MoveRefToNewSpace(TESObjectREFR* apRef, TESObjectCELL* apInt
     if (apRef->GetRefPersists())
     {
         TESObjectCELL* pPersistCell = apRef->m_Extra.GetPersistentCell();
-        if (pPersistCell)
+        // The global persistent cell has no worldspace: keep the parent cell's.
+        if (pPersistCell && pPersistCell->GetWorldSpace())
             pOldPersistWorld = pPersistCell->GetWorldSpace();
     }
 #else
