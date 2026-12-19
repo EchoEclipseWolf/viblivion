@@ -92,7 +92,11 @@
 #include <hkdynamics/motion/hkMotion.h>
 #include <hkdynamics/Phantom/hkPhantom.h>
 #include <hkdynamics/world/hkWorld.h>
+#ifdef VIBLIVION
+#include <atomic>
+#include <float.h>
 #include <hkdynamics/world/hkSimulationIsland.h>
+#endif
 #include <hkdynamics/world/hkWorldObject.h>
 #include <hkdynamics/world/util/hkWorldOperationUtil.h>
 #include <hkinternal/collide/broadphase/hkBroadPhase.h>
@@ -104,7 +108,6 @@
 #include <hkutilities/visualdebugger/hkPhysicsContext.h>
 #include <hkvisualize/hkDebugDisplay.h>
 #include <hkvisualize/hkVisualDebugger.h>
-#include <float.h>
 #include <intrin.h>
 #include <math.h>
 #include <new>
@@ -159,8 +162,10 @@ float bhkWorld::fTimeRemainder;
 bool bhkWorld::bFixedStepInterp;
 float bhkWorld::fInterpAlpha;
 static double s_clockRemainder = 0.0;
-static bool s_inSimulationTick = false;
+static thread_local bool s_inSimulationTick = false;
 static bool s_bWorldReplaced = false;
+static std::atomic<UInt32> s_uiSimTickSeq{0};
+static std::atomic<UInt32> s_uiWorldSimTickSeq{0};
 
 static NiBound TransformWorldBound(const NiTransform& arOldWorld, const NiTransform& arNewWorld,
     const NiBound& arOldBound)
@@ -344,6 +349,31 @@ bool bhkWorld::InSimulationTick()
 void bhkWorld::SetInSimulationTick(bool abActive)
 {
     s_inSimulationTick = abActive;
+}
+
+UInt32 bhkWorld::QSimTickSeq()
+{
+    return s_uiSimTickSeq.load(std::memory_order_acquire);
+}
+
+UInt32 bhkWorld::QWorldSimTickSeq()
+{
+    return s_uiWorldSimTickSeq.load(std::memory_order_acquire);
+}
+
+void bhkWorld::AdvanceSimTickSeq(bool abWorldSimActive)
+{
+    UInt32 uiNext = s_uiSimTickSeq.load(std::memory_order_relaxed) + 1u;
+    if (uiNext == 0u)
+        uiNext = 1u;
+    s_uiSimTickSeq.store(uiNext, std::memory_order_release);
+    if (abWorldSimActive)
+    {
+        UInt32 uiWorldNext = s_uiWorldSimTickSeq.load(std::memory_order_relaxed) + 1u;
+        if (uiWorldNext == 0u)
+            uiWorldNext = 1u;
+        s_uiWorldSimTickSeq.store(uiWorldNext, std::memory_order_release);
+    }
 }
 
 // Temporarily presents interpolated rigid-body/ragdoll transforms from Havok's swept motion state at t = T_{n-1} +

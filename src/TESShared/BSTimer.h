@@ -85,6 +85,10 @@ protected:
     UInt32 uiSimTickCount;
     float fSimTickStepMs;
     bool bInSimTicks;
+    UInt32 iDisableTickStart;
+    long long iHiResLast;
+    long long iHiResDisableStart;
+    bool bHiResLastValid;
 #endif
 };
 

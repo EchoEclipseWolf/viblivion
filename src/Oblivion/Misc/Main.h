@@ -120,7 +120,11 @@ public:
     static class NiCamera* WorldRootCamera();
     static bool LostDeviceCallback(void* apData);
     static void ResetFrameCounter();
+#ifdef VIBLIVION
     static UInt32 QFrameCount() { return iFrameCounter; }
+#else
+    static UInt32 QFrameCount();
+#endif
     static TESObjectREFR* GetDebugTextRef();
     static NiNode* SkyRootNode();
     static NiNode* ObjectLODNode();

@@ -483,38 +483,270 @@ extern SettingT<INISettingCollection> fJoystickLookAccelTime;
 
 namespace
 {
+    static const UInt8 kQueuedStateActiveBit = 0x80u;
+
+    struct ActivateAimSample
+    {
+        bool valid;
+        UInt32 seq;
+        PhysicsActivateAim aim;
+    };
+
+    struct ButtonEdgeQueue
+    {
+        UInt8 bits;
+        UInt8 count;
+        UInt8 active;
+        ActivateAimSample aims[8];
+        ActivateAimSample activeAim;
+    };
+
+    struct WheelAxisQueue
+    {
+        SInt32 values[16];
+        UInt32 head;
+        UInt32 count;
+    };
+
+    struct WheelButtonSample
+    {
+        UInt8 mask;
+        ActivateAimSample aims[2];
+    };
+
+    struct WheelButtonQueue
+    {
+        WheelButtonSample entries[16];
+        UInt32 head;
+        UInt32 count;
+    };
+
     struct PhysicsInputEdges
     {
-        UInt8 keyboard[256];
-        UInt8 mouseButtons[10];
-        UInt8 joystickButtons[8][32];
-        UInt8 joystickHat[8][HAT_POSITION_COUNT - HAT_UP];
-        SInt32 mouseAxes[3];
+        ButtonEdgeQueue keyboard[256];
+        ButtonEdgeQueue mouseButtons[8];
+        ButtonEdgeQueue joystickButtons[8][32];
+        ButtonEdgeQueue joystickHat[8][HAT_POSITION_COUNT - HAT_UP];
+        WheelButtonQueue wheelButtonQueue;
+        WheelAxisQueue wheelQueue;
+        UInt8 mouseDoubleClicks;
+        SInt32 mouseAxes[2];
     };
 
     PhysicsInputEdges s_physicsInputEdges;
+    UInt8 s_physicsTickWheelButtons;
+    ActivateAimSample s_physicsTickWheelAims[2];
+    UInt8 s_physicsTickMouseDoubleClicks;
     SInt32 s_physicsTickAxes[3];
-    SInt32 s_postVanityExitAxes[3];
+    SInt32 s_postVanityExitAxes[2];
+    WheelAxisQueue s_postVanityWheelQueue;
     SInt32 s_postVanityExitTickAxes[3];
     bool s_physicsInputActive;
-    bool s_physicsInputFirst;
     bool s_vanityExitLatched;
     HAT_POSITION s_physicsInputPreviousHat[8];
     bool s_physicsInputPreviousHatValid;
     float s_stickLookHeld;
+    float s_presentedLookYaw;
+    float s_presentedLookPitch;
+    UInt32 s_activateAimSeq;
+    bool s_hasTickActivateAim;
+    PhysicsActivateAim s_tickActivateAim;
 
-    UInt8 InputEdges(bool pressed, bool released)
+    void PushWheelAxis(WheelAxisQueue& aqQueue, SInt32 aiDelta)
     {
-        return (pressed ? 1 << TF_PRESSED : 0) | (released ? 1 << TF_RELEASED : 0);
+        if (aiDelta == 0)
+            return;
+        if (aqQueue.count < 16u)
+        {
+            aqQueue.values[(aqQueue.head + aqQueue.count) & 15u] = aiDelta;
+            ++aqQueue.count;
+        }
+        else
+        {
+            aqQueue.values[(aqQueue.head + 15u) & 15u] += aiDelta;
+        }
     }
 
-    bool PhysicsButtonEdge(UInt8 pending, SInt32 toggleFlags)
+    SInt32 PopWheelAxis(WheelAxisQueue& aqQueue)
     {
-        if (!s_physicsInputFirst)
+        if (aqQueue.count == 0)
+            return 0;
+        const SInt32 iVal = aqQueue.values[aqQueue.head];
+        aqQueue.head = (aqQueue.head + 1u) & 15u;
+        --aqQueue.count;
+        return iVal;
+    }
+
+    void DrainWheelAxisQueue(WheelAxisQueue& aqSrc, WheelAxisQueue& aqDst)
+    {
+        while (aqSrc.count > 0)
+            PushWheelAxis(aqDst, PopWheelAxis(aqSrc));
+    }
+
+    void PushWheelButtonSample(WheelButtonQueue& aqQueue, const WheelButtonSample& arSample)
+    {
+        if (arSample.mask == 0)
+            return;
+        if (aqQueue.count < 16u)
+        {
+            aqQueue.entries[(aqQueue.head + aqQueue.count) & 15u] = arSample;
+            ++aqQueue.count;
+        }
+        else
+        {
+            WheelButtonSample& kTail = aqQueue.entries[(aqQueue.head + 15u) & 15u];
+            kTail.mask |= arSample.mask;
+            for (UInt32 i = 0; i < 2u; ++i)
+            {
+                if (!kTail.aims[i].valid && arSample.aims[i].valid)
+                    kTail.aims[i] = arSample.aims[i];
+            }
+        }
+    }
+
+    bool PopWheelButtonSample(WheelButtonQueue& aqQueue, WheelButtonSample& arOut)
+    {
+        if (aqQueue.count == 0)
             return false;
-        if (toggleFlags == TF_CHANGED)
-            return (pending & ((1 << TF_PRESSED) | (1 << TF_RELEASED))) != 0;
-        return (pending & (1 << toggleFlags)) != 0;
+        arOut = aqQueue.entries[aqQueue.head];
+        aqQueue.head = (aqQueue.head + 1u) & 15u;
+        --aqQueue.count;
+        return true;
+    }
+
+    bool PushButtonEdge(ButtonEdgeQueue& aqQueue, bool abDown, const ActivateAimSample* apAim = 0)
+    {
+        const UInt8 ucBit = abDown ? 1u : 0u;
+        if (aqQueue.count > 0)
+        {
+            const UInt8 ucLast = (UInt8)((aqQueue.bits >> (aqQueue.count - 1u)) & 1u);
+            if (ucLast == ucBit)
+                return false;
+        }
+        if (aqQueue.count >= 8u)
+        {
+            // Drop the oldest down/up pair so transition alternation and final held/released state remain intact.
+            aqQueue.bits >>= 2;
+            for (UInt32 i = 2u; i < aqQueue.count; ++i)
+                aqQueue.aims[i - 2u] = aqQueue.aims[i];
+            aqQueue.aims[6] = {};
+            aqQueue.aims[7] = {};
+            aqQueue.count -= 2u;
+        }
+        if (ucBit)
+            aqQueue.bits |= (UInt8)(1u << aqQueue.count);
+        else
+            aqQueue.bits &= (UInt8)~(1u << aqQueue.count);
+        aqQueue.aims[aqQueue.count] = (abDown && apAim) ? *apAim : ActivateAimSample{};
+        ++aqQueue.count;
+        return true;
+    }
+
+    void StepButtonEdge(ButtonEdgeQueue& aqQueue)
+    {
+        if (aqQueue.count > 0)
+        {
+            const bool bDown = (aqQueue.bits & 1u) != 0;
+            aqQueue.activeAim = aqQueue.aims[0];
+            aqQueue.bits >>= 1;
+            for (UInt32 i = 1u; i < aqQueue.count; ++i)
+                aqQueue.aims[i - 1u] = aqQueue.aims[i];
+            aqQueue.aims[aqQueue.count - 1u] = {};
+            --aqQueue.count;
+            aqQueue.active = (UInt8)(kQueuedStateActiveBit
+                | (bDown ? ((1u << TF_PRESSED) | (1u << TF_NORMAL) | (1u << TF_CHANGED))
+                         : ((1u << TF_RELEASED) | (1u << TF_CHANGED))));
+        }
+        else
+        {
+            aqQueue.active = 0;
+            aqQueue.activeAim = {};
+        }
+    }
+
+    bool QueueHasReleaseBit(const ButtonEdgeQueue& aqQueue)
+    {
+        for (UInt8 i = 0; i < aqQueue.count; ++i)
+        {
+            if (((aqQueue.bits >> i) & 1u) == 0u)
+                return true;
+        }
+        return false;
+    }
+
+    bool HasQueuedTogglePovRelease(Controls* apControls)
+    {
+        if (!apControls)
+            return false;
+        const UInt8 ucKey = apControls->GetControl(UACTN_TOGGLEPOV, DEVICE_KEYBOARD);
+        if (ucKey != 0xFF && QueueHasReleaseBit(s_physicsInputEdges.keyboard[ucKey]))
+            return true;
+        const UInt8 ucMouse = apControls->GetControl(UACTN_TOGGLEPOV, DEVICE_MOUSE);
+        if (ucMouse < 8 && QueueHasReleaseBit(s_physicsInputEdges.mouseButtons[ucMouse]))
+            return true;
+        const UInt8 ucJoy = apControls->GetControl(UACTN_TOGGLEPOV, DEVICE_JOYSTICK);
+        if (ucJoy < 0x20 && QueueHasReleaseBit(s_physicsInputEdges.joystickButtons[0][ucJoy]))
+            return true;
+        if (ucJoy >= HAT_UP && ucJoy < HAT_POSITION_COUNT
+            && QueueHasReleaseBit(s_physicsInputEdges.joystickHat[0][ucJoy - HAT_UP]))
+            return true;
+        return false;
+    }
+
+    ActivateAimSample CaptureCurrentActivateAim()
+    {
+        ActivateAimSample kSample = {};
+        if (!pPlayer)
+            return kSample;
+        kSample.valid = true;
+        kSample.seq = ++s_activateAimSeq;
+        if (kSample.seq == 0u)
+            kSample.seq = ++s_activateAimSeq;
+        kSample.aim.baseMobileHeading = pPlayer->MobileObject::GetHeading();
+        kSample.aim.baseTotalHeading = pPlayer->GetHeading();
+        kSample.aim.basePitch = pPlayer->GetAngleX();
+        kSample.aim.lookYaw = s_presentedLookYaw;
+        kSample.aim.lookPitch = s_presentedLookPitch;
+        return kSample;
+    }
+
+    bool QueryPhysicsButton(const ButtonEdgeQueue& aqQueue, SInt32 aiToggleFlags, SInt32& aiOut)
+    {
+        if (aiToggleFlags >= TF_PRESSED && aiToggleFlags <= TF_CHANGED)
+        {
+            aiOut = (aqQueue.active & (UInt8)(1u << aiToggleFlags)) ? 1 : 0;
+            return true;
+        }
+        if (aiToggleFlags == TF_NORMAL && (aqQueue.active & kQueuedStateActiveBit))
+        {
+            aiOut = (aqQueue.active & (UInt8)(1u << TF_NORMAL)) ? 1 : 0;
+            return true;
+        }
+        return false;
+    }
+
+    bool IsNormalPresentationLookAllowed()
+    {
+        if (!pPlayer || Interface::GetMenuMode() != 0 || pPlayer->GetControlsDisabled()
+            || pPlayer->GetUnderAIControl() != 0 || pPlayer->IsDead(false) || pPlayer->GetLifeState() != 0
+            || pPlayer->GetAnimAction() == ANIM_ACTION_STAGGER)
+            return false;
+        const bool bPendingVanityExit = IsPhysicsManualVanityExitPending();
+        const bool bEffectiveVanity = (GetVanityMode() != 0) && !(bPendingVanityExit && pPlayer->Is3rdPerson());
+        return !bEffectiveVanity;
+    }
+
+    void UpdatePresentedLookSnapshot()
+    {
+        if (!IsNormalPresentationLookAllowed())
+        {
+            s_presentedLookYaw = 0.0f;
+            s_presentedLookPitch = 0.0f;
+            return;
+        }
+        float fVanityYaw = 0.0f;
+        float fVanityPitch = 0.0f;
+        GetPendingPhysicsLook(s_presentedLookYaw, s_presentedLookPitch, fVanityYaw, fVanityPitch);
     }
 
     // Auto-move and analog movement temporarily mark buttons held during a gameplay tick.
@@ -522,6 +754,8 @@ namespace
     {
         UInt8* buttons[14];
         UInt8 previousButtons[14];
+        UInt8* queueActives[14];
+        UInt8 previousQueueActives[14];
         SInt32 buttonCount;
         UInt32* hat;
         UInt32 previousHat;
@@ -529,21 +763,21 @@ namespace
 
     ForcedInput s_forcedInput;
 
-    void RememberForcedButton(UInt8& button)
+    void RememberForcedButton(UInt8& button, UInt8* apQueueActive = 0)
     {
-        if (!s_physicsInputActive || (button & 0x80) || s_forcedInput.buttonCount == 14)
+        if (!s_physicsInputActive || s_forcedInput.buttonCount == 14)
+            return;
+        const bool bNeedStateForce = !(button & 0x80);
+        const bool bNeedQueueOverride = apQueueActive && (*apQueueActive & kQueuedStateActiveBit);
+        if (!bNeedStateForce && !bNeedQueueOverride)
             return;
         const SInt32 index = s_forcedInput.buttonCount++;
         s_forcedInput.buttons[index] = &button;
         s_forcedInput.previousButtons[index] = button;
-    }
-
-    void ClearPhysicsEdgeButtons()
-    {
-        memset(s_physicsInputEdges.keyboard, 0, sizeof(s_physicsInputEdges.keyboard));
-        memset(s_physicsInputEdges.mouseButtons, 0, sizeof(s_physicsInputEdges.mouseButtons));
-        memset(s_physicsInputEdges.joystickButtons, 0, sizeof(s_physicsInputEdges.joystickButtons));
-        memset(s_physicsInputEdges.joystickHat, 0, sizeof(s_physicsInputEdges.joystickHat));
+        s_forcedInput.queueActives[index] = apQueueActive;
+        s_forcedInput.previousQueueActives[index] = apQueueActive ? *apQueueActive : 0;
+        if (apQueueActive)
+            *apQueueActive &= (UInt8)~kQueuedStateActiveBit;
     }
 
     void SampleRightStickRate(Controls* apControls, float& afRateX, float& afRateY)
@@ -573,20 +807,28 @@ namespace
 void ResetPhysicsInput()
 {
     s_physicsInputEdges = {};
+    s_physicsTickWheelButtons = 0;
+    s_physicsTickWheelAims[0] = {};
+    s_physicsTickWheelAims[1] = {};
+    s_physicsTickMouseDoubleClicks = 0;
     s_physicsTickAxes[0] = 0;
     s_physicsTickAxes[1] = 0;
     s_physicsTickAxes[2] = 0;
     s_postVanityExitAxes[0] = 0;
     s_postVanityExitAxes[1] = 0;
-    s_postVanityExitAxes[2] = 0;
+    s_postVanityWheelQueue = {};
     s_postVanityExitTickAxes[0] = 0;
     s_postVanityExitTickAxes[1] = 0;
     s_postVanityExitTickAxes[2] = 0;
     s_physicsInputActive = false;
-    s_physicsInputFirst = false;
     s_vanityExitLatched = false;
     s_physicsInputPreviousHatValid = false;
     s_stickLookHeld = 0.0f;
+    s_presentedLookYaw = 0.0f;
+    s_presentedLookPitch = 0.0f;
+    s_activateAimSeq = 0;
+    s_hasTickActivateAim = false;
+    s_tickActivateAim = {};
 }
 
 void CapturePhysicsInput(bool abEnabled)
@@ -598,50 +840,81 @@ void CapturePhysicsInput(bool abEnabled)
         return;
     }
 
-    // Keep presses and releases independently when several render frames precede the next tick.
+    const UInt8 ucActivateKey = controls->GetControl(UACTN_ACTIVATE, DEVICE_KEYBOARD);
+    const UInt8 ucActivateMouse = controls->GetControl(UACTN_ACTIVATE, DEVICE_MOUSE);
+    const UInt8 ucActivateJoy = controls->GetControl(UACTN_ACTIVATE, DEVICE_JOYSTICK);
+
+    // Queue press and release transitions in chronological order across render frames between 60 Hz ticks, binding
+    // each Activate press edge to its exact absolute press-time aim so queued multi-presses and mixed devices stay
+    // locked to the displayed target at the moment of the press.
     for (SInt32 key = 0; key < 256; ++key)
-        s_physicsInputEdges.keyboard[key] |= InputEdges(controls->GetKeyboardButton(key, TF_PRESSED) != 0,
-            controls->GetKeyboardButton(key, TF_RELEASED) != 0);
+    {
+        const bool bIsActivate = key == (SInt32)ucActivateKey;
+        const bool bPressed = controls->GetKeyboardButton(key, TF_PRESSED) != 0;
+        const bool bReleased = controls->GetKeyboardButton(key, TF_RELEASED) != 0;
+        if (bPressed)
+        {
+            const ActivateAimSample kAim = bIsActivate ? CaptureCurrentActivateAim() : ActivateAimSample{};
+            PushButtonEdge(s_physicsInputEdges.keyboard[key], true, bIsActivate ? &kAim : 0);
+        }
+        if (bReleased)
+            PushButtonEdge(s_physicsInputEdges.keyboard[key], false, 0);
+    }
     for (SInt32 button = 0; button < 8; ++button)
     {
-        s_physicsInputEdges.mouseButtons[button] |= InputEdges(controls->GetMouseButton(button, TF_PRESSED) != 0,
-            controls->GetMouseButton(button, TF_RELEASED) != 0);
+        const bool bIsActivate = button == (SInt32)ucActivateMouse;
+        const bool bPressed = controls->GetMouseButton(button, TF_PRESSED) != 0;
+        const bool bReleased = controls->GetMouseButton(button, TF_RELEASED) != 0;
+        if (bPressed)
+        {
+            const ActivateAimSample kAim = bIsActivate ? CaptureCurrentActivateAim() : ActivateAimSample{};
+            PushButtonEdge(s_physicsInputEdges.mouseButtons[button], true, bIsActivate ? &kAim : 0);
+        }
+        if (bReleased)
+            PushButtonEdge(s_physicsInputEdges.mouseButtons[button], false, 0);
         if (controls->GetMouseButton(button, TF_DOUBLE_CLICKED))
-            s_physicsInputEdges.mouseButtons[button] |= 1 << TF_DOUBLE_CLICKED;
+            s_physicsInputEdges.mouseDoubleClicks |= (UInt8)(1u << button);
     }
-    for (SInt32 wheel = 8; wheel < 10; ++wheel)
     {
-        if (controls->GetMouseButton(wheel, TF_PRESSED))
-            s_physicsInputEdges.mouseButtons[wheel] = 1 << TF_PRESSED;
+        WheelButtonSample kWheelBtns = {};
+        for (SInt32 wheel = 8; wheel < 10; ++wheel)
+        {
+            if (controls->GetMouseButton(wheel, TF_PRESSED))
+            {
+                const UInt32 uiSlot = (UInt32)(wheel - 8);
+                kWheelBtns.mask |= (UInt8)(1u << uiSlot);
+                if (wheel == (SInt32)ucActivateMouse)
+                    kWheelBtns.aims[uiSlot] = CaptureCurrentActivateAim();
+            }
+        }
+        if (kWheelBtns.mask != 0)
+            PushWheelButtonSample(s_physicsInputEdges.wheelButtonQueue, kWheelBtns);
     }
     const bool bSimManualVanity = pPlayer && GetVanityMode() != 0 && !PlayerCharacter::QAutoVanityMode();
+    const SInt32 iWheelDelta = controls->GetMouseAxis(3);
     if (!bSimManualVanity)
     {
-        for (SInt32 axis = 0; axis < 3; ++axis)
+        for (SInt32 axis = 0; axis < 2; ++axis)
         {
             s_physicsInputEdges.mouseAxes[axis] += s_postVanityExitAxes[axis] + controls->GetMouseAxis(axis + 1);
             s_postVanityExitAxes[axis] = 0;
         }
+        DrainWheelAxisQueue(s_postVanityWheelQueue, s_physicsInputEdges.wheelQueue);
+        PushWheelAxis(s_physicsInputEdges.wheelQueue, iWheelDelta);
         s_vanityExitLatched = false;
     }
     else
     {
         const bool bTogglePovHeld = controls->GetUserAction((USERACTIONS)UACTN_TOGGLEPOV, (TOGGLE_FLAGS)TF_PRESSED) != 0
             || controls->GetUserAction(UACTN_TOGGLEPOV, TF_NORMAL) != 0;
-        if (bTogglePovHeld && s_vanityExitLatched)
-        {
-            for (SInt32 axis = 0; axis < 3; ++axis)
-            {
-                s_physicsInputEdges.mouseAxes[axis] += s_postVanityExitAxes[axis];
-                s_postVanityExitAxes[axis] = 0;
-            }
-            s_vanityExitLatched = false;
-        }
-        for (SInt32 axis = 0; axis < 3; ++axis)
+        // Once a POV release latches vanity exit between 60 Hz ticks, keep routing post-release look/wheel into the
+        // post-exit accumulator even if POV is re-pressed on a later render frame before the queued release tick runs.
+        for (SInt32 axis = 0; axis < 2; ++axis)
         {
             SInt32* pTarget = s_vanityExitLatched ? s_postVanityExitAxes : s_physicsInputEdges.mouseAxes;
             pTarget[axis] += controls->GetMouseAxis(axis + 1);
         }
+        PushWheelAxis(s_vanityExitLatched ? s_postVanityWheelQueue : s_physicsInputEdges.wheelQueue, iWheelDelta);
         if (!bTogglePovHeld)
             s_vanityExitLatched = true;
     }
@@ -653,18 +926,31 @@ void CapturePhysicsInput(bool abEnabled)
         s_physicsInputPreviousHat[joystick] = hat;
         if (s_physicsInputPreviousHatValid && hat != previousHat)
         {
-            if (hat >= HAT_UP && hat < HAT_POSITION_COUNT)
-                s_physicsInputEdges.joystickHat[joystick][hat - HAT_UP] |= 1 << TF_PRESSED;
             if (previousHat >= HAT_UP && previousHat < HAT_POSITION_COUNT)
-                s_physicsInputEdges.joystickHat[joystick][previousHat - HAT_UP] |= 1 << TF_RELEASED;
+                PushButtonEdge(s_physicsInputEdges.joystickHat[joystick][previousHat - HAT_UP], false, 0);
+            if (hat >= HAT_UP && hat < HAT_POSITION_COUNT)
+            {
+                const bool bIsActivate = joystick == 0 && (UInt8)hat == ucActivateJoy;
+                const ActivateAimSample kAim = bIsActivate ? CaptureCurrentActivateAim() : ActivateAimSample{};
+                PushButtonEdge(
+                    s_physicsInputEdges.joystickHat[joystick][hat - HAT_UP], true, bIsActivate ? &kAim : 0);
+            }
         }
         if (connected)
         {
             for (SInt32 button = 0; button < 32; ++button)
             {
-                s_physicsInputEdges.joystickButtons[joystick][button] |= InputEdges(
-                    controls->GetJoystickButton(joystick, button, TF_PRESSED) != 0,
-                    controls->GetJoystickButton(joystick, button, TF_RELEASED) != 0);
+                const bool bIsActivate = joystick == 0 && button == (SInt32)ucActivateJoy;
+                const bool bPressed = controls->GetJoystickButton(joystick, button, TF_PRESSED) != 0;
+                const bool bReleased = controls->GetJoystickButton(joystick, button, TF_RELEASED) != 0;
+                if (bPressed)
+                {
+                    const ActivateAimSample kAim = bIsActivate ? CaptureCurrentActivateAim() : ActivateAimSample{};
+                    PushButtonEdge(
+                        s_physicsInputEdges.joystickButtons[joystick][button], true, bIsActivate ? &kAim : 0);
+                }
+                if (bReleased)
+                    PushButtonEdge(s_physicsInputEdges.joystickButtons[joystick][button], false, 0);
             }
         }
     }
@@ -675,16 +961,94 @@ void CapturePhysicsInput(bool abEnabled)
     SampleRightStickRate(controls, fRateX, fRateY);
     if (fRateX == 0.0f && fRateY == 0.0f)
         s_stickLookHeld = 0.0f;
+
+    // If no simulation tick runs on this render frame, DrawWorld will present this pending look offset.
+    if (bhkWorld::QSteps() == 0)
+        UpdatePresentedLookSnapshot();
 }
 
 void BeginPhysicsInput(UInt32 auiTickIndex, UInt32 auiTotalTicks)
 {
     s_physicsInputActive = true;
-    s_physicsInputFirst = (auiTickIndex == 0);
+    Controls* controls = appMain ? appMain->GetControls() : 0;
+
+    for (SInt32 key = 0; key < 256; ++key)
+        StepButtonEdge(s_physicsInputEdges.keyboard[key]);
+    s_physicsTickMouseDoubleClicks = 0;
+    for (SInt32 button = 0; button < 8; ++button)
+    {
+        StepButtonEdge(s_physicsInputEdges.mouseButtons[button]);
+        const UInt8 ucBit = (UInt8)(1u << button);
+        if ((s_physicsInputEdges.mouseDoubleClicks & ucBit)
+            && !(s_physicsInputEdges.mouseButtons[button].active & (UInt8)(1u << TF_RELEASED))
+            && (auiTickIndex == 0 || (s_physicsInputEdges.mouseButtons[button].active & (UInt8)(1u << TF_PRESSED))))
+        {
+            s_physicsTickMouseDoubleClicks |= ucBit;
+            s_physicsInputEdges.mouseDoubleClicks &= (UInt8)~ucBit;
+        }
+    }
+    for (SInt32 joystick = 0; joystick < 8; ++joystick)
+    {
+        for (SInt32 hatIdx = 0; hatIdx < (HAT_POSITION_COUNT - HAT_UP); ++hatIdx)
+            StepButtonEdge(s_physicsInputEdges.joystickHat[joystick][hatIdx]);
+        for (SInt32 button = 0; button < 32; ++button)
+            StepButtonEdge(s_physicsInputEdges.joystickButtons[joystick][button]);
+    }
+    {
+        WheelButtonSample kWheelBtns = {};
+        if (PopWheelButtonSample(s_physicsInputEdges.wheelButtonQueue, kWheelBtns))
+        {
+            s_physicsTickWheelButtons = kWheelBtns.mask;
+            s_physicsTickWheelAims[0] = kWheelBtns.aims[0];
+            s_physicsTickWheelAims[1] = kWheelBtns.aims[1];
+        }
+        else
+        {
+            s_physicsTickWheelButtons = 0;
+            s_physicsTickWheelAims[0] = {};
+            s_physicsTickWheelAims[1] = {};
+        }
+    }
+
+    s_hasTickActivateAim = false;
+    s_tickActivateAim = {};
+    if (controls)
+    {
+        const UInt8 ucActivateKey = controls->GetControl(UACTN_ACTIVATE, DEVICE_KEYBOARD);
+        const UInt8 ucActivateMouse = controls->GetControl(UACTN_ACTIVATE, DEVICE_MOUSE);
+        const UInt8 ucActivateJoy = controls->GetControl(UACTN_ACTIVATE, DEVICE_JOYSTICK);
+        UInt32 uiBestSeq = 0;
+        const auto ConsiderAim = [&](const ActivateAimSample& arSample) {
+            if (!arSample.valid)
+                return;
+            if (!s_hasTickActivateAim || arSample.seq < uiBestSeq)
+            {
+                s_hasTickActivateAim = true;
+                uiBestSeq = arSample.seq;
+                s_tickActivateAim = arSample.aim;
+            }
+        };
+
+        if (ucActivateKey != 0xFF
+            && (s_physicsInputEdges.keyboard[ucActivateKey].active & (UInt8)(1u << TF_PRESSED)))
+            ConsiderAim(s_physicsInputEdges.keyboard[ucActivateKey].activeAim);
+        if (ucActivateMouse < 8
+            && (s_physicsInputEdges.mouseButtons[ucActivateMouse].active & (UInt8)(1u << TF_PRESSED)))
+            ConsiderAim(s_physicsInputEdges.mouseButtons[ucActivateMouse].activeAim);
+        else if (ucActivateMouse >= 8 && ucActivateMouse < 10
+            && (s_physicsTickWheelButtons & (UInt8)(1u << (ucActivateMouse - 8))))
+            ConsiderAim(s_physicsTickWheelAims[ucActivateMouse - 8]);
+        if (ucActivateJoy < 0x20
+            && (s_physicsInputEdges.joystickButtons[0][ucActivateJoy].active & (UInt8)(1u << TF_PRESSED)))
+            ConsiderAim(s_physicsInputEdges.joystickButtons[0][ucActivateJoy].activeAim);
+        else if (ucActivateJoy >= HAT_UP && ucActivateJoy < HAT_POSITION_COUNT
+            && (s_physicsInputEdges.joystickHat[0][ucActivateJoy - HAT_UP].active & (UInt8)(1u << TF_PRESSED)))
+            ConsiderAim(s_physicsInputEdges.joystickHat[0][ucActivateJoy - HAT_UP].activeAim);
+    }
 
     const UInt32 uiRemaining = (auiTotalTicks > auiTickIndex) ? (auiTotalTicks - auiTickIndex) : 1u;
     const UInt32 uiPrimaryDiv = IsPhysicsManualVanityExitPending() ? 1u : uiRemaining;
-    for (SInt32 axis = 0; axis < 3; ++axis)
+    for (SInt32 axis = 0; axis < 2; ++axis)
     {
         const SInt32 iRem = s_physicsInputEdges.mouseAxes[axis];
         const SInt32 iSlice = iRem / (SInt32)uiPrimaryDiv;
@@ -696,9 +1060,13 @@ void BeginPhysicsInput(UInt32 auiTickIndex, UInt32 auiTotalTicks)
         s_postVanityExitTickAxes[axis] = iPostSlice;
         s_postVanityExitAxes[axis] = iPostRem - iPostSlice;
     }
+    // Pop at most one discrete mouse-wheel poll sample per simulation tick so consecutive high-FPS wheel polls
+    // execute in order across ticks instead of summing/cancelling across the 1st/3rd-person boundary, while a single
+    // detent at 15/30 FPS still executes once on tick 0 and 0 on catch-up ticks 1..N.
+    s_physicsTickAxes[2] = PopWheelAxis(s_physicsInputEdges.wheelQueue);
+    s_postVanityExitTickAxes[2] = PopWheelAxis(s_postVanityWheelQueue);
 
 #ifdef VIBLIVION_SDL
-    Controls* controls = appMain ? appMain->GetControls() : 0;
     float fRateX = 0.0f;
     float fRateY = 0.0f;
     SampleRightStickRate(controls, fRateX, fRateY);
@@ -716,30 +1084,78 @@ void BeginPhysicsInput(UInt32 auiTickIndex, UInt32 auiTotalTicks)
 
 void EndPhysicsInput()
 {
+    Controls* controls = appMain ? appMain->GetControls() : 0;
     for (SInt32 index = 0; index < s_forcedInput.buttonCount; ++index)
+    {
         *s_forcedInput.buttons[index] = s_forcedInput.previousButtons[index];
+        if (s_forcedInput.queueActives[index])
+            *s_forcedInput.queueActives[index] = s_forcedInput.previousQueueActives[index];
+    }
     if (s_forcedInput.hat)
         *s_forcedInput.hat = s_forcedInput.previousHat;
     s_forcedInput = {};
-    if (s_physicsInputFirst)
-        ClearPhysicsEdgeButtons();
+    for (SInt32 key = 0; key < 256; ++key)
+    {
+        s_physicsInputEdges.keyboard[key].active = 0;
+        s_physicsInputEdges.keyboard[key].activeAim = {};
+    }
+    for (SInt32 button = 0; button < 8; ++button)
+    {
+        s_physicsInputEdges.mouseButtons[button].active = 0;
+        s_physicsInputEdges.mouseButtons[button].activeAim = {};
+    }
+    for (SInt32 joystick = 0; joystick < 8; ++joystick)
+    {
+        for (SInt32 hatIdx = 0; hatIdx < (HAT_POSITION_COUNT - HAT_UP); ++hatIdx)
+        {
+            s_physicsInputEdges.joystickHat[joystick][hatIdx].active = 0;
+            s_physicsInputEdges.joystickHat[joystick][hatIdx].activeAim = {};
+        }
+        for (SInt32 button = 0; button < 32; ++button)
+        {
+            s_physicsInputEdges.joystickButtons[joystick][button].active = 0;
+            s_physicsInputEdges.joystickButtons[joystick][button].activeAim = {};
+        }
+    }
+    s_physicsTickWheelButtons = 0;
+    s_physicsTickWheelAims[0] = {};
+    s_physicsTickWheelAims[1] = {};
+    s_physicsTickMouseDoubleClicks = 0;
     s_physicsTickAxes[0] = 0;
     s_physicsTickAxes[1] = 0;
     s_physicsTickAxes[2] = 0;
     s_postVanityExitTickAxes[0] = 0;
     s_postVanityExitTickAxes[1] = 0;
     s_postVanityExitTickAxes[2] = 0;
-    s_physicsInputFirst = false;
+    s_hasTickActivateAim = false;
+    s_tickActivateAim = {};
     s_physicsInputActive = false;
-    if (s_vanityExitLatched && (!pPlayer || GetVanityMode() == 0 || PlayerCharacter::QAutoVanityMode()))
+    if (s_vanityExitLatched)
     {
-        for (SInt32 axis = 0; axis < 3; ++axis)
+        const bool bLeftManualVanity = !pPlayer || GetVanityMode() == 0 || PlayerCharacter::QAutoVanityMode();
+        const bool bRawTogglePovHeld = controls
+            && (controls->GetUserAction((USERACTIONS)UACTN_TOGGLEPOV, (TOGGLE_FLAGS)TF_PRESSED) != 0
+                || controls->GetUserAction(UACTN_TOGGLEPOV, TF_NORMAL) != 0);
+        if (bLeftManualVanity || (!HasQueuedTogglePovRelease(controls) && bRawTogglePovHeld))
         {
-            s_physicsInputEdges.mouseAxes[axis] += s_postVanityExitAxes[axis];
-            s_postVanityExitAxes[axis] = 0;
+            for (SInt32 axis = 0; axis < 2; ++axis)
+            {
+                s_physicsInputEdges.mouseAxes[axis] += s_postVanityExitAxes[axis];
+                s_postVanityExitAxes[axis] = 0;
+            }
+            DrainWheelAxisQueue(s_postVanityWheelQueue, s_physicsInputEdges.wheelQueue);
+            s_vanityExitLatched = false;
         }
-        s_vanityExitLatched = false;
     }
+    UpdatePresentedLookSnapshot();
+}
+
+bool GetPendingActivateAim(PhysicsActivateAim& arOut)
+{
+    if (!s_physicsInputActive || !s_hasTickActivateAim)
+        return false;
+    arOut = s_tickActivateAim;
+    return true;
 }
 
 bool IsPhysicsManualVanityExitPending()
@@ -865,28 +1281,43 @@ void Controls::ForceUserAction(USERACTIONS aeAction)
     {
     case 0:
 #ifdef VIBLIVION
-        RememberForcedButton(reinterpret_cast<UInt8&>(keyboardState[0][*pBinding]));
-#endif
+        RememberForcedButton(reinterpret_cast<UInt8&>(keyboardState[0][*pBinding]),
+            &s_physicsInputEdges.keyboard[*pBinding].active);
         keyboardState[0][*pBinding] |= 0x80;
+#else
+        keyboardState[0][cControlMap[iDevice][aeAction]] |= 0x80;
+#endif
         break;
     case 1:
 #ifdef VIBLIVION
         if (s_physicsInputActive && *pBinding >= 8)
             break;
-        RememberForcedButton(mouseState[0].rgbButtons[*pBinding]);
-#endif
+        {
+            UInt8 ucLogicalMouse = *pBinding;
+            if (mouseButtonsSwapped && ucLogicalMouse <= 1)
+                ucLogicalMouse ^= 1u;
+            RememberForcedButton(mouseState[0].rgbButtons[*pBinding],
+                ucLogicalMouse < 8 ? &s_physicsInputEdges.mouseButtons[ucLogicalMouse].active : 0);
+        }
         mouseState[0].rgbButtons[*pBinding] |= 0x80;
+#else
+        mouseState[0].rgbButtons[cControlMap[iDevice][aeAction]] |= 0x80;
+#endif
         break;
     case 0xFF:
         break;
     default:
+#ifdef VIBLIVION
         if (*pBinding < 0x20)
         {
-#ifdef VIBLIVION
-            RememberForcedButton(joystickState[0][0].rgbButtons[*pBinding]);
-#endif
+            RememberForcedButton(joystickState[0][0].rgbButtons[*pBinding],
+                &s_physicsInputEdges.joystickButtons[0][*pBinding].active);
             joystickState[0][0].rgbButtons[*pBinding] |= 0x80;
         }
+#else
+        if (*pBinding < 0x20)
+            joystickState[0][0].rgbButtons[cControlMap[iDevice][aeAction]] |= 0x80;
+#endif
         else
         {
             SInt32 hatValue = (cControlMap[iDevice][aeAction] - 0x20) * 4500;
@@ -904,6 +1335,15 @@ void Controls::ForceUserAction(USERACTIONS aeAction)
             {
                 s_forcedInput.hat = reinterpret_cast<UInt32*>(&joystickState[0][0].rgdwPOV[0]);
                 s_forcedInput.previousHat = joystickState[0][0].rgdwPOV[0];
+            }
+            if (s_physicsInputActive)
+            {
+                const UInt8 ucForcedHat = (UInt8)(hatValue / 4500 + 0x20);
+                if (ucForcedHat >= HAT_UP && ucForcedHat < HAT_POSITION_COUNT)
+                {
+                    RememberForcedButton(joystickState[0][0].rgbButtons[0],
+                        &s_physicsInputEdges.joystickHat[0][ucForcedHat - HAT_UP].active);
+                }
             }
 #endif
             joystickState[0][0].rgdwPOV[0] = hatValue;
@@ -1550,9 +1990,12 @@ SInt32 Controls::GetMouseButton(SInt32 buttonNumber, SInt32 toggleFlags)
     if (s_physicsInputActive && buttonNumber >= 0 && buttonNumber < 10)
     {
         if (buttonNumber >= 8)
-            return PhysicsButtonEdge(s_physicsInputEdges.mouseButtons[buttonNumber], TF_PRESSED);
-        if (toggleFlags >= TF_PRESSED && toggleFlags <= TF_DOUBLE_CLICKED)
-            return PhysicsButtonEdge(s_physicsInputEdges.mouseButtons[buttonNumber], toggleFlags);
+            return (s_physicsTickWheelButtons & (UInt8)(1u << (buttonNumber - 8))) ? 1 : 0;
+        if (toggleFlags == TF_DOUBLE_CLICKED)
+            return (s_physicsTickMouseDoubleClicks & (UInt8)(1u << buttonNumber)) ? 1 : 0;
+        SInt32 iQueued = 0;
+        if (QueryPhysicsButton(s_physicsInputEdges.mouseButtons[buttonNumber], toggleFlags, iQueued))
+            return iQueued;
     }
 #endif
     SInt32 returnFlag = 0;
@@ -1643,9 +2086,12 @@ SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLA
     if (ucKey < 0x20)
         return GetJoystickButton(iJoystick, ucKey, aeToggleFlags);
 #ifdef VIBLIVION
-    if (s_physicsInputActive && iJoystick >= 0 && iJoystick < 8 && ucKey >= HAT_UP && ucKey < HAT_POSITION_COUNT
-        && aeToggleFlags >= TF_PRESSED && aeToggleFlags <= TF_CHANGED)
-        return PhysicsButtonEdge(s_physicsInputEdges.joystickHat[iJoystick][ucKey - HAT_UP], aeToggleFlags);
+    if (s_physicsInputActive && iJoystick >= 0 && iJoystick < 8 && ucKey >= HAT_UP && ucKey < HAT_POSITION_COUNT)
+    {
+        SInt32 iQueued = 0;
+        if (QueryPhysicsButton(s_physicsInputEdges.joystickHat[iJoystick][ucKey - HAT_UP], aeToggleFlags, iQueued))
+            return iQueued;
+    }
 #endif
     return GetJoystickHat(iJoystick, 0) == ucKey;
 }
@@ -1655,9 +2101,12 @@ SInt32 Controls::GetMappedActionPerformed(DEVICE aeDevice, UInt8 key, TOGGLE_FLA
 SInt32 Controls::GetKeyboardButton(SInt32 buttonNumber, SInt32 toggleFlags)
 {
 #ifdef VIBLIVION
-    if (s_physicsInputActive && buttonNumber >= 0 && buttonNumber < 256
-        && toggleFlags >= TF_PRESSED && toggleFlags <= TF_CHANGED)
-        return PhysicsButtonEdge(s_physicsInputEdges.keyboard[buttonNumber], toggleFlags);
+    if (s_physicsInputActive && buttonNumber >= 0 && buttonNumber < 256)
+    {
+        SInt32 iQueued = 0;
+        if (QueryPhysicsButton(s_physicsInputEdges.keyboard[buttonNumber], toggleFlags, iQueued))
+            return iQueued;
+    }
 #endif
     SInt32 returnFlag = 0;
     switch (toggleFlags)
@@ -2494,9 +2943,12 @@ SInt32 Controls::GetJoystickAxis(SInt32 joystickNumber, SInt32 axisFlag)
 SInt32 Controls::GetJoystickButton(SInt32 joystickNumber, SInt32 buttonNumber, SInt32 toggleFlags)
 {
 #ifdef VIBLIVION
-    if (s_physicsInputActive && joystickNumber >= 0 && joystickNumber < 8 && buttonNumber >= 0 && buttonNumber < 32
-        && toggleFlags >= TF_PRESSED && toggleFlags <= TF_CHANGED)
-        return PhysicsButtonEdge(s_physicsInputEdges.joystickButtons[joystickNumber][buttonNumber], toggleFlags);
+    if (s_physicsInputActive && joystickNumber >= 0 && joystickNumber < 8 && buttonNumber >= 0 && buttonNumber < 32)
+    {
+        SInt32 iQueued = 0;
+        if (QueryPhysicsButton(s_physicsInputEdges.joystickButtons[joystickNumber][buttonNumber], toggleFlags, iQueued))
+            return iQueued;
+    }
 #endif
     BYTE* newState = joystickState[joystickNumber][0].rgbButtons;
     BYTE* oldState = joystickState[joystickNumber][1].rgbButtons;

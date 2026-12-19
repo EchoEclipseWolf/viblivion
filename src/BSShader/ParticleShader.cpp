@@ -208,7 +208,11 @@ UInt32 ParticleShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstan
         fVars[4] = pParticle->ColorTime1;
         fVars[5] = pParticle->ColorTime2;
         fVars[6] = pParticle->ColorTime3;
+#ifdef VIBLIVION
+        fVars[7] = ParticleShader::GetEffectiveFOVAdjust();
+#else
         fVars[7] = ParticleShader::fFOVAdjust;
+#endif
         fVars[8] = pParticle->Scale1;
         fVars[9] = pParticle->Scale2;
         fVars[10] = pParticle->ScaleTime1;

@@ -97,6 +97,9 @@
 #include "TESShared/TESObjectTREE.h"
 #include "Types.h"
 #include <windows.h>
+#ifdef VIBLIVION
+#include "BSHavok/bhkWorld.h"
+#endif
 // Removes the absorb effect object from the scene.
 // GLOBAL PC1.2.1 0x00B46900 XB1.2.1 0x82A8B068 PC1.2 0x00BA2480 PC1.1 0x00B6C8A8 PC1.0 0x00B52C20 XB1.0 ?. Name src: inferred
 static SInt32 g_iBoltLoadedCount;
@@ -183,8 +186,12 @@ UInt32 BoltShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* 
 #ifdef VIBLIVION
         // Causally interpolate bolt timer, short/long extension distances, and per-segment Y travel into BoltShader's
         // upload scratch buffer at t_render = T_{n-1} + alpha * dT without mutating BoltShaderProperty state.
+        // Only interpolate when pBolt updated on the current world simulation tick so post-impact ticks that skip
+        // UpdateBolt hold the impact pose steady instead of oscillating at 60 Hz.
         const float fInterpAlpha = ParticleShader::fInterpAlpha;
-        const bool bInterpBolt = pBolt->bHasPrevBoltTick && fInterpAlpha < 1.0f - 1e-5f;
+        const UInt32 uiWorldTickSeq = bhkWorld::QWorldSimTickSeq();
+        const bool bInterpBolt = pBolt->bHasPrevBoltTick && uiWorldTickSeq != 0
+            && pBolt->uiLastUpdateTickSeq == uiWorldTickSeq && fInterpAlpha < 1.0f - 1e-5f;
         fVars[0] = bInterpBolt ? (pBolt->fPrevTimer + (pBolt->fTimer - pBolt->fPrevTimer) * fInterpAlpha)
                                : pBolt->fTimer;
 #else
@@ -218,9 +225,9 @@ UInt32 BoltShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* 
 #endif
         CoreColor = pBolt->CoreColor;
         GlowColor = pBolt->GlowColor;
+#ifdef VIBLIVION
         const UInt32 uiMaxSegs = GetBoltMaxSegments();
         memcpy(pSegmentData, pBolt->pSegmentData, uiMaxSegs << 4);
-#ifdef VIBLIVION
         if (bInterpBolt && pBolt->fLastSegmentMoveDelta != 0.0f && pBolt->iSegmentsPerBolt > 0)
         {
             const float fBackMove = pBolt->fLastSegmentMoveDelta * (1.0f - fInterpAlpha);
@@ -242,6 +249,8 @@ UInt32 BoltShader::UpdatePipeline(NiGeometry* apGeometry, const NiSkinInstance* 
                 }
             }
         }
+#else
+        memcpy(pSegmentData, pBolt->pSegmentData, GetBoltMaxSegments() << 4);
 #endif
         m_kPasses.SetAt(m_uiPassCount, spBoltPass);
         ++m_uiPassCount;

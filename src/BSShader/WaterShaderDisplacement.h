@@ -113,15 +113,13 @@ public:
     float afTime[4];                      // 110. Name src: inferred
     float afUpdateTimer[2];                    // 120. Name src: inferred
 #ifdef VIBLIVION
-    // Fixed-rate rain (40 Hz) wave simulation with temporal GPU heightmap blending: spRainPrevHeightMap holds H_{n-1},
-    // *appSource holds H_n, and WATERDISPLACE006.pso (BLEND_HEIGHTMAPS with fDamp = 0.8, fBlendAmount = alpha) blends
-    // them into spInterpHeightMap in 16-bit UNORM before normal-map generation so ripples propagate smoothly at every
-    // display refresh rate without variable-dt PDE damping drift or sub-LSB deadbands.
-    NiPointer<BSRenderedTexture> spRainPrevHeightMap;
+    // Per-actor wading wakes (30 Hz) blend (H_{n-1}, H_n) into spInterpHeightMap via WATERDISPLACE006.pso (fDamp = 0.8),
+    // while rain ripples advance unblended on a self-contained 60 Hz 2-pass cadence matching retail 60 FPS contrast
+    // across all display refresh rates.
     NiPointer<BSRenderedTexture> spInterpHeightMap;
     float fRainDropTime;
     float fRainUpdateTimer;
-    float fWadingUpdateTimer;
+    float fRainTickAccum;
     void BlendHeightMaps(NiGeometry* apGeometry, const NiRect<float>& arRect, UInt32 auiClear,
         BSRenderedTexture* apPrev, BSRenderedTexture* apCurr, float afAlpha, BSRenderedTexture* apOut);
 #endif

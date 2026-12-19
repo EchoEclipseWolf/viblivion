@@ -5004,6 +5004,11 @@ void PlayerCharacter::Update(float afDelta)
         g_processManager.SortActorsCloseToPlayer();
         fSortActorDistanceTimer = fSortActorDistanceListTimer.uValue.f;
     }
+#ifdef VIBLIVION
+    const float fTickStartMobileHeading = MobileObject::GetHeading();
+    const float fTickStartSitHeadingDelta = fSitHeadingDelta;
+    const float fTickStartAngleX = data.Angle.x;
+#endif
     InterfaceManager::Instance(false, true)->SetPickDistance(iActivatePickLength.uValue.u);
     InterfaceManager::Instance(false, true)->RefreshActivateREFR();
     if (bReturnToLastKnownGoodPosition)
@@ -5285,7 +5290,11 @@ void PlayerCharacter::Update(float afDelta)
         if (imouseY)
             ModLooking(imouseY * fMouseSensitivity.uValue.f);
 #endif
+#ifdef VIBLIVION
         if ((!bVanityMode || pCurrentProcess->GetFadeState()) && static_cast<HighProcess*>(pCurrentProcess)->FadeUpdate(this))
+#else
+        if (static_cast<HighProcess*>(pCurrentProcess)->FadeUpdate(this))
+#endif
         {
             if (spGrabSpring)
                 DestroyMouseSpring();
@@ -5765,9 +5774,79 @@ void PlayerCharacter::Update(float afDelta)
                 g_fVanityModeTimer = 0.0f;
                 handled = true;
             }
+#ifdef VIBLIVION
+            else if (g_fVanityModeTimer != 0.0f)
+                g_fVanityModeTimer = 0.0f;
+#endif
             if (pControls->GetUserAction(UACTN_ACTIVATE, TF_PRESSED) && !Interface::GetMenuMode() && !bControlsDisabled && !IsParalyzed() && !swimStep)
             {
+#ifdef VIBLIVION
                 TESObjectREFR* pref = Interface::GetActivateREFR();
+                PhysicsActivateAim kActAim = {};
+                if (GetPendingActivateAim(kActAim) && !bUFOMode)
+                {
+                    const float fSavedMobileHeading = MobileObject::GetHeading();
+                    const float fSavedSitHeadingDelta = fSitHeadingDelta;
+                    const float fSavedAngleX = data.Angle.x;
+
+                    SetHeading(kActAim.baseMobileHeading);
+                    if (fabsf(kActAim.baseMobileHeading - fTickStartMobileHeading) <= 1e-5f)
+                        fSitHeadingDelta = fTickStartSitHeadingDelta;
+                    else
+                    {
+                        float fSitDiff
+                            = fmodf(kActAim.baseTotalHeading - kActAim.baseMobileHeading, 6.2831854820251465f);
+                        if (fSitDiff > 3.1415927410125732f)
+                            fSitDiff -= 6.2831854820251465f;
+                        else if (fSitDiff < -3.1415927410125732f)
+                            fSitDiff += 6.2831854820251465f;
+                        fSitHeadingDelta = fSitDiff;
+                    }
+                    data.Angle.x = kActAim.basePitch;
+
+                    if (!GetLifeState() && GetAnimAction() != ANIM_ACTION_STAGGER && !GetUnderAIControl()
+                        && kActAim.lookYaw != 0.0f)
+                    {
+                        const UInt32 uiSitState = pCurrentProcess ? pCurrentProcess->GetSitSleepState() : 0;
+                        if (uiSitState == 4)
+                        {
+                            float fSit = fSitHeadingDelta + kActAim.lookYaw;
+                            if (fSit < -1.5707963705062866)
+                                fSit = -1.5707964f;
+                            else if (fSit > 1.5707963705062866)
+                                fSit = 1.5707964f;
+                            fSitHeadingDelta = fSit;
+                        }
+                        else if (uiSitState == 0)
+                            ModHeading(kActAim.lookYaw);
+                    }
+                    if (kActAim.lookPitch != 0.0f)
+                        ModLooking(kActAim.lookPitch);
+
+                    float fHeadDiff = fmodf(MobileObject::GetHeading() - fTickStartMobileHeading, 6.2831854820251465f);
+                    if (fHeadDiff > 3.1415927410125732f)
+                        fHeadDiff -= 6.2831854820251465f;
+                    else if (fHeadDiff < -3.1415927410125732f)
+                        fHeadDiff += 6.2831854820251465f;
+                    const bool bNeedRepick = fabsf(fHeadDiff) > 1e-5f
+                        || fabsf(fSitHeadingDelta - fTickStartSitHeadingDelta) > 1e-5f
+                        || fabsf(data.Angle.x - fTickStartAngleX) > 1e-5f;
+                    if (bNeedRepick)
+                    {
+                        InterfaceManager::Instance(false, true)->SetPickDistance(iActivatePickLength.uValue.u);
+                        InterfaceManager::Instance(false, true)->RefreshActivateREFR();
+                        pref = Interface::GetActivateREFR();
+                    }
+
+                    SetHeading(fSavedMobileHeading);
+                    fSitHeadingDelta = fSavedSitHeadingDelta;
+                    data.Angle.x = fSavedAngleX;
+                    if (bNeedRepick)
+                        InterfaceManager::Instance(false, true)->RefreshActivateREFR();
+                }
+#else
+                TESObjectREFR* pref = Interface::GetActivateREFR();
+#endif
                 if (GetActorValue(ActorValue::INVISIBILITY) > 0)
                     MagicTarget::Dispel(MagicSystem::INVISIBILITY, (MagicCaster*)0);
                 bool skip = false;
@@ -8860,12 +8939,9 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
         }
         else
         {
-            const float fdt = appTimer.GetSeconds();
 #ifdef VIBLIVION
+            const float fdt = appTimer.GetSeconds();
             if (fdt > 0.0f && (bhkWorld::InSimulationTick() || Interface::InDialog()))
-#else
-            if (fdt > 0.0f)
-#endif
             {
                 NiPoint3 chaseDelta = cameraLocation - chaseCameraPos;
                 float fDeltaLength = chaseDelta.Length();
@@ -8887,6 +8963,31 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
                 else
                     chaseCameraPos += chaseDelta;
             }
+#else
+            NiPoint3 chaseDelta = cameraLocation - chaseCameraPos;
+            float fDeltaLength = chaseDelta.Length();
+            if (bVanityMode)
+            {
+                if (bAutoVanityMode)
+                {
+                    chaseDelta *= appTimer.GetSeconds() * fChase3rdPersonVanityXYMult.uValue.f;
+                }
+                else
+                {
+                    chaseDelta = NiPoint3::ZERO;
+                    chaseCameraPos = cameraLocation;
+                }
+            }
+            else
+            {
+                chaseDelta *= fChase3rdPersonXYMult.uValue.f * appTimer.GetSeconds();
+            }
+            // Never step past the chased point.
+            if (chaseDelta.Length() >= fDeltaLength)
+                chaseCameraPos = cameraLocation;
+            else
+                chaseCameraPos += chaseDelta;
+#endif
             cameraLocation = chaseCameraPos;
         }
     }
@@ -8918,10 +9019,10 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
         = (bhkWorld::InSimulationTick() || Interface::InDialog() || Interface::IsMenuIDVisible(Interface::eRaceSexMenu, 0))
         ? appTimer.GetSeconds()
         : 0.0f;
-#else
-    const float fChaseStepDt = appTimer.GetSeconds();
-#endif
     float fZoom = fChase3rdPersonZUnitsPerSecond.uValue.f * fChaseStepDt;
+#else
+    float fZoom = fChase3rdPersonZUnitsPerSecond.uValue.f * appTimer.GetSeconds();
+#endif
     if (fhitDistance <= fChaseDistance)
         fChaseDistance = fhitDistance;
     else if (fChaseDistance + fZoom > fhitDistance)
@@ -8961,10 +9062,18 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
     {
         if (fPlayerCameraAlpha > 0.0f)
         {
+#ifdef VIBLIVION
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
             fPlayerCameraAlpha = fPlayerCameraAlpha - fChaseStepDt * 4.0f;
 #else
             fPlayerCameraAlpha = fPlayerCameraAlpha - fChaseStepDt * 4.0;
+#endif
+#else
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+            fPlayerCameraAlpha = fPlayerCameraAlpha - appTimer.GetSeconds() * 4.0f;
+#else
+            fPlayerCameraAlpha = fPlayerCameraAlpha - appTimer.GetSeconds() * 4.0;
+#endif
 #endif
             if (fPlayerCameraAlpha < 0.0f)
                 fPlayerCameraAlpha = 0.0f;
@@ -8979,10 +9088,18 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
     }
     else if (fPlayerCameraAlpha < 1.0f)
     {
+#ifdef VIBLIVION
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
         fPlayerCameraAlpha = fPlayerCameraAlpha + fChaseStepDt * 4.0f;
 #else
         fPlayerCameraAlpha = fPlayerCameraAlpha + fChaseStepDt * 4.0;
+#endif
+#else
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+        fPlayerCameraAlpha = fPlayerCameraAlpha + appTimer.GetSeconds() * 4.0f;
+#else
+        fPlayerCameraAlpha = fPlayerCameraAlpha + appTimer.GetSeconds() * 4.0;
+#endif
 #endif
         if (fPlayerCameraAlpha > 1.0f)
             fPlayerCameraAlpha = 1.0f;
@@ -8997,10 +9114,18 @@ void PlayerCharacter::UpdateChaseCamera(NiPoint3* apCameraPos, NiPoint3* apTarge
     // A horse the player dismounted fades back in on its own.
     if (!phorse && pHorseAlpha)
     {
+#ifdef VIBLIVION
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
         fHorseAlpha = fHorseAlpha + fChaseStepDt * 4.0f;
 #else
         fHorseAlpha = fHorseAlpha + fChaseStepDt * 4.0;
+#endif
+#else
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+        fHorseAlpha = fHorseAlpha + appTimer.GetSeconds() * 4.0f;
+#else
+        fHorseAlpha = fHorseAlpha + appTimer.GetSeconds() * 4.0;
+#endif
 #endif
         if (fHorseAlpha > 1.0f)
             fHorseAlpha = 1.0f;
@@ -11003,12 +11128,9 @@ void PlayerCharacter::UpdateCamera(bool abForce)
     SceneGraph* pWorldRoot = Main::spWorldRoot;
     if (IsDead(false))
     {
-        const float fdt = appTimer.GetSeconds();
 #ifdef VIBLIVION
+        const float fdt = appTimer.GetSeconds();
         if (fdt > 0.0f && (bhkWorld::InSimulationTick() || Interface::InDialog()))
-#else
-        if (fdt > 0.0f)
-#endif
         {
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
             fEyeHeight = (1.0f - fdt * 0.25f) * fEyeHeight;
@@ -11016,6 +11138,13 @@ void PlayerCharacter::UpdateCamera(bool abForce)
             fEyeHeight = (1.0 - fdt * 0.25) * fEyeHeight;
 #endif
         }
+#else
+#if OBLIVION_VERSION < OBLIVION_1_2_0214
+        fEyeHeight = (1.0f - appTimer.GetSeconds() * 0.25f) * fEyeHeight;
+#else
+        fEyeHeight = (1.0 - appTimer.GetSeconds() * 0.25) * fEyeHeight;
+#endif
+#endif
     }
     NiMatrix3 cameraRot;
     NiMatrix3 rotMod;

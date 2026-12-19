@@ -534,6 +534,9 @@ public:
     static bool ConsumeWorldReplaced();
     static bool InSimulationTick();
     static void SetInSimulationTick(bool abActive);
+    static UInt32 QSimTickSeq();
+    static UInt32 QWorldSimTickSeq();
+    static void AdvanceSimTickSeq(bool abWorldSimActive);
     static void SyncInterpolatedBodies(
         bhkWorld* apWorld, PSAVEINTERPNODEFUNC apSaveFn = 0, void* apSaveCtx = 0);
 #endif

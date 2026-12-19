@@ -20,8 +20,23 @@ void BSTimer::Enable()
     if (cDisableCounter && --cDisableCounter == 0)
     {
         UInt32 itickCount = GetTickCount();
+#ifdef VIBLIVION
+        // Advance only iFirstTime and the QPC baseline by the paused span so GetTime() stays strictly monotonic during
+        // ReplaceModel() and resuming after Alt-Tab neither adds paused time nor drops active intra-frame time.
+        iFirstTime += itickCount - iDisableTickStart;
+        if (bHiResLastValid)
+        {
+            LARGE_INTEGER know;
+            QueryPerformanceCounter(&know);
+            if (know.QuadPart > iHiResDisableStart)
+                iHiResLast += know.QuadPart - iHiResDisableStart;
+            if (iHiResLast > know.QuadPart)
+                iHiResLast = know.QuadPart;
+        }
+#else
         iLastTime = itickCount - iLastTime;
         iFirstTime = itickCount - iFirstTime;
+#endif
     }
 }
 
@@ -32,8 +47,15 @@ void BSTimer::Disable()
     if (cDisableCounter++ == 0)
     {
         UInt32 itickCount = GetTickCount();
+#ifdef VIBLIVION
+        iDisableTickStart = itickCount;
+        LARGE_INTEGER know;
+        QueryPerformanceCounter(&know);
+        iHiResDisableStart = know.QuadPart;
+#else
         iLastTime = itickCount - iLastTime;
         iFirstTime = itickCount - iFirstTime;
+#endif
     }
 }
 
@@ -53,6 +75,10 @@ void BSTimer::Init(UInt32 aiTime)
     uiSimTickCount = 0;
     fSimTickStepMs = 1000.0f / 60.0f;
     bInSimTicks = false;
+    iDisableTickStart = aiTime;
+    iHiResLast = 0;
+    iHiResDisableStart = 0;
+    bHiResLastValid = false;
 #endif
 }
 
@@ -65,7 +91,6 @@ static UInt32 s_uiMonotonicSimTimeMs = 0;
 void BSTimer::UpdateHiRes()
 {
     static LARGE_INTEGER s_kFreq;
-    static LARGE_INTEGER s_kLast;
     static UInt32 s_uiHiResClockMs;
     static double s_dHiResClockRemMs;
     static bool s_bHiResClockInit;
@@ -76,12 +101,25 @@ void BSTimer::UpdateHiRes()
     LARGE_INTEGER know;
     QueryPerformanceCounter(&know);
     if (!s_kFreq.QuadPart)
-    {
         QueryPerformanceFrequency(&s_kFreq);
-        s_kLast = know;
+    if (!bHiResLastValid)
+    {
+        if (!QEnabled())
+        {
+            if (!iHiResDisableStart)
+                iHiResDisableStart = know.QuadPart;
+            iHiResLast = iHiResDisableStart;
+        }
+        else
+            iHiResLast = know.QuadPart;
+        bHiResLastValid = true;
     }
-    double dseconds = (double)(know.QuadPart - s_kLast.QuadPart) / (double)s_kFreq.QuadPart;
-    s_kLast = know;
+    double dseconds = 0.0;
+    if (QEnabled())
+    {
+        dseconds = (double)(know.QuadPart - iHiResLast) / (double)s_kFreq.QuadPart;
+        iHiResLast = know.QuadPart;
+    }
 
     UInt32 iscaleTime = GetTickCount() - iFirstTime;
     if (!s_bHiResClockInit)

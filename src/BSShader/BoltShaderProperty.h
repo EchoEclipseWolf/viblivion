@@ -105,6 +105,7 @@ public:
     float fPrevDistanceShort;
     float fPrevDistanceLong;
     float fLastSegmentMoveDelta;
+    UInt32 uiLastUpdateTickSeq;
     bool bHasPrevBoltTick;
 #endif
     // Name src: OR PDB.

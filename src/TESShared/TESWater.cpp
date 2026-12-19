@@ -1291,6 +1291,8 @@ void TESWaterSystem::UpdateWadingWaterGeometry(WadingWaterData* apData, bool abR
         (BSRenderedTexture*)apData->spSimHeightMap.m_pObject);
     SetDeviceThreadMode(2);
     apData->spSimHeightMap = WaterShaderDisplacement::pSource;
+    WaterShaderDisplacement::spRenderToNormalMap = 0;
+    WaterShaderDisplacement::bIsMoving = false;
 #ifdef VIBLIVION
     apData->spPrevSimHeightMap = WaterShaderDisplacement::spWadingPrevHeightMap;
     apData->fSimUpdateTimer = WaterShaderDisplacement::fActiveWadingTimer;
@@ -1301,8 +1303,6 @@ void TESWaterSystem::UpdateWadingWaterGeometry(WadingWaterData* apData, bool abR
 #else
     apData->fLastDisplaceOffset = WaterShaderDisplacement::fDisplaceOffset;
 #endif
-    WaterShaderDisplacement::spRenderToNormalMap = 0;
-    WaterShaderDisplacement::bIsMoving = false;
 }
 
 // GLOBAL PC1.2.1 0x00B06A2C XB1.2.1 0x82A704CC PC1.2 0x00B06A2C PC1.1 0x00AEF1F0 PC1.0 0x00AD84C0 XB1.0 ?. Name src: OR PDB

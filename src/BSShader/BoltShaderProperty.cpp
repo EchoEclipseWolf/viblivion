@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "BSShader/BoltShader.h"
+#ifdef VIBLIVION
+#include "BSHavok/bhkWorld.h"
+#endif
 
 // FUNCTION PC1.2.1 0x007F3090 XB1.2.1 ? PC1.2 0x00802320 PC1.1 0x00898AA0 PC1.0 0x00898840 XB1.0 ?.
 
@@ -20,11 +23,21 @@ NiImplementRTTI(BoltShaderProperty, BSShaderProperty);
 void BoltShaderProperty::UpdateBolt(float afTimeDelta, float afDesiredBoltDistance, float afSpeed, bool abCleanup)
 {
 #ifdef VIBLIVION
-    fPrevTimer = fTimer;
-    fPrevDistanceShort = fDistanceShort;
-    fPrevDistanceLong = fDistanceLong;
-    fLastSegmentMoveDelta = 0.0f;
-    bHasPrevBoltTick = true;
+    const UInt32 uiTickSeq = bhkWorld::QWorldSimTickSeq();
+    if (afTimeDelta > 0.0f && uiTickSeq != 0 && uiLastUpdateTickSeq != uiTickSeq)
+    {
+        fPrevTimer = fTimer;
+        fPrevDistanceShort = fDistanceShort;
+        fPrevDistanceLong = fDistanceLong;
+        fLastSegmentMoveDelta = 0.0f;
+        uiLastUpdateTickSeq = uiTickSeq;
+        bHasPrevBoltTick = true;
+    }
+    else if (afTimeDelta <= 0.0f)
+    {
+        fLastSegmentMoveDelta = 0.0f;
+        bHasPrevBoltTick = false;
+    }
 #endif
     if (!abCleanup)
     {
@@ -121,6 +134,7 @@ BoltShaderProperty::BoltShaderProperty()
     fPrevDistanceShort = 0.0f;
     fPrevDistanceLong = 0.0f;
     fLastSegmentMoveDelta = 0.0f;
+    uiLastUpdateTickSeq = 0;
     bHasPrevBoltTick = false;
 #endif
 }
@@ -341,11 +355,21 @@ void BoltShaderProperty::ExtendBolt(float afTimeDelta, float afDesiredBoltDistan
 void BoltShaderProperty::UpdateAndMoveBolt(float afTimeDelta, float afDesiredBoltDistance, float afSpeed, bool abCleanup)
 {
 #ifdef VIBLIVION
-    fPrevTimer = fTimer;
-    fPrevDistanceShort = fDistanceShort;
-    fPrevDistanceLong = fDistanceLong;
-    fLastSegmentMoveDelta = 0.0f;
-    bHasPrevBoltTick = true;
+    const UInt32 uiTickSeq = bhkWorld::QWorldSimTickSeq();
+    if (afTimeDelta > 0.0f && uiTickSeq != 0 && uiLastUpdateTickSeq != uiTickSeq)
+    {
+        fPrevTimer = fTimer;
+        fPrevDistanceShort = fDistanceShort;
+        fPrevDistanceLong = fDistanceLong;
+        fLastSegmentMoveDelta = 0.0f;
+        uiLastUpdateTickSeq = uiTickSeq;
+        bHasPrevBoltTick = true;
+    }
+    else if (afTimeDelta <= 0.0f)
+    {
+        fLastSegmentMoveDelta = 0.0f;
+        bHasPrevBoltTick = false;
+    }
 #endif
     float fDelta = (0.1f < afTimeDelta) ? 0.1f : afTimeDelta;
     fDelta = fDelta * afSpeed;
@@ -429,6 +453,7 @@ void BoltShaderProperty::InitSegmentData()
     fPrevDistanceShort = fDistanceShort;
     fPrevDistanceLong = fDistanceLong;
     fLastSegmentMoveDelta = 0.0f;
+    uiLastUpdateTickSeq = 0;
     bHasPrevBoltTick = false;
 #endif
 }

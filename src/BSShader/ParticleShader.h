@@ -118,6 +118,12 @@ public:
     // fInterpAlpha in [0, 1] drives causal lerp(prev, curr, alpha) on effect membranes and lightning bolts.
     static float fTimerOffset;
     static float fInterpAlpha;
+    static float ComputeFOVAdjust(float afFOV);
+    static void MarkCurrentThreadAsRenderThread(bool abIsRenderThread);
+    static void SnapshotRenderThreadFOV();
+    static void SetPresentationFOV(float afFOV);
+    static void ClearPresentationFOV();
+    static float GetEffectiveFOVAdjust();
 #endif
 public:
     // Name src: FNV PDB.

@@ -791,9 +791,7 @@ class NiAVObject;
 #include "NativeMods/GameBlizzard.h"
 #include "Oblivion/Interface/SettingsMenu.h"
 #include "Oblivion/Interface/Menus/VideoMenu.h"
-#endif
 #include "Oblivion/Misc/SimInterp.h"
-#ifdef VIBLIVION
 #include "BSShader/PrecipitationShader.h"
 #include "BSShader/ParticleShader.h"
 #include "Gamebryo2.0/CORELIBS/NiParticle/NiPSysUpdateCtlr.h"
@@ -851,11 +849,13 @@ namespace
     std::condition_variable g_kRtCv;
     bool g_bRtJob, g_bRtReleased, g_bRtStarted, g_bRtStop;
     std::atomic<bool> g_bRtBusy;  // written under the mutex, read without it to skip the wait
+    std::atomic<bool> g_bRtDrawWorldBusy{false};  // true until DrawWorld(0) finishes world passes + scope restores
     HANDLE g_hRtThread;
     std::thread::id g_kRtThreadId;
     void RenderThreadMain()
     {
         g_kRtThreadId = std::this_thread::get_id();
+        ParticleShader::MarkCurrentThreadAsRenderThread(true);
         alignas(16) static UInt8 s_acRtHkStack[0x20000];
         hkThreadMemory* pRtHkMem = 0;
 #ifdef __SWITCH__
@@ -903,6 +903,7 @@ namespace
             }
             {
                 std::lock_guard<std::mutex> kLock(g_kRtMutex);
+                g_bRtDrawWorldBusy.store(false, std::memory_order_release);
                 g_bRtBusy = false;
                 g_bRtReleased = true;
             }
@@ -920,12 +921,14 @@ static std::vector<NiRefObject*> g_kRtFirstPersonHeld;
 // The first person root the render thread hid for the scene cull: shown again on release, before main goes on.
 static NiAVObject* g_pRtFirstPersonRoot;
 // Active presentation interpolation scope on the render thread: restored before releasing main so simulation never
-// observes interpolated transforms.
+// observes interpolated transforms, while shader FOV stays active until DrawWorld finishes drawing particles.
 static SimInterp::ScopedPresentation* g_pRtInterpScope;
-// True while the render thread is drawing with ScopedVisualClock / PSysFrameLead::ScopedLead active.
-static std::atomic<bool> g_bRtVisualLeadActive{false};
-// Snapshot of this frame's display delta for ShaderTimer(abFrame=true) on the render thread after RenderThreadRelease().
+// Snapshots captured in Main::Swap() before RenderThreadRelease() for ShaderTimer on the render thread.
 static float g_fRtFrameDelta = 0.0f;
+static float g_fRtTimeMs = 0.0f;
+static double g_dRtGameHourSec = 0.0;
+// Armed whenever a world replace or synchronous LoadingMenu exit completes so the next gameplay frame clamps to 1 tick.
+static std::atomic<bool> g_bClampNextFrameStep{false};
 // The screenshot keys, read on main before the render thread's Swap: main polls the controls while it runs.
 static bool g_bRtShotPressed;
 static SInt32 g_iRtShotHeld;
@@ -987,7 +990,7 @@ void RenderThreadRelease()
     }
     if (g_pRtInterpScope)  // transforms are snapped: restore simulation pose before main runs the next frame
     {
-        g_pRtInterpScope->Restore();
+        g_pRtInterpScope->Restore(false);
         g_pRtInterpScope = 0;
     }
     {
@@ -1005,7 +1008,7 @@ static bool RenderThreadBusy()
 // thread finishes anything for 20 s while main waits on the render thread, it logs and crashes deliberately so
 // Atmosphere (or the OS) writes a report with every thread's stack.
 static std::atomic<unsigned> g_uiRtProgress{0};
-// What main waits on: 0 none, 1 sync, 2 release, RT_WAIT_TOUCH + kind for a touch (RT_TOUCH_KINDS: a parked free).
+// What main waits on: 0 none, 1 sync, 2 release, 3 DrawWorld complete, RT_WAIT_TOUCH + kind for a touch.
 enum { RT_WAIT_TOUCH = 10 };
 static std::atomic<int> g_iRtMainWaitOn{0};
 static std::atomic<bool> g_bRtWatchdogStop{false};
@@ -1063,6 +1066,37 @@ static void RtWatchdogStop()
         WaitForSingleObject(g_hRtWatchdog, INFINITE);
         CloseHandle(g_hRtWatchdog);
         g_hRtWatchdog = 0;
+    }
+}
+static void RenderThreadFinishDrawWorld()
+{
+    if (!g_bRtDrawWorldBusy.load(std::memory_order_acquire))
+        return;
+    {
+        std::lock_guard<std::mutex> kLock(g_kRtMutex);
+        if (!g_bRtDrawWorldBusy.load(std::memory_order_relaxed))
+            return;
+        g_bRtDrawWorldBusy.store(false, std::memory_order_release);
+    }
+    g_uiRtProgress++;
+    g_kRtCv.notify_all();
+}
+static void RenderThreadWaitDrawWorld()
+{
+    if (!g_bRtDrawWorldBusy.load(std::memory_order_acquire))
+        return;
+    double fT0 = RtNow();
+    bool bMain = std::this_thread::get_id() == g_kRtMainId.load(std::memory_order_relaxed);
+    if (bMain && !g_iRtMainWaitOn.load())
+        g_iRtMainWaitOn = 3;
+    {
+        std::unique_lock<std::mutex> kLock(g_kRtMutex);
+        g_kRtCv.wait(kLock, [] { return !g_bRtDrawWorldBusy.load(std::memory_order_relaxed) || !g_bRtBusy; });
+    }
+    if (bMain)
+    {
+        g_iRtMainWaitOn = 0;
+        g_fRtT[3] += RtNow() - fT0;
     }
 }
 static void RenderThreadSync()
@@ -1179,7 +1213,9 @@ static bool RenderThreadSwap()
     // the screenshot keys, sampled here as main polled them: the render thread's Swap reads these
     g_bRtShotPressed = appMain->GetControls()->GetUserAction(UACTN_SCREENSHOT, TF_PRESSED) != 0;
     g_iRtShotHeld = g_bRtShotPressed ? appMain->GetControls()->GetKeyboardButton(0x9D, 0) : 0;
+    ParticleShader::SnapshotRenderThreadFOV();
     g_bRtBusy = true;
+    g_bRtDrawWorldBusy.store(true, std::memory_order_release);
     g_bRtReleased = false;
     g_bRtJob = true;
     g_kRtCv.notify_all();
@@ -1293,7 +1329,14 @@ float ShaderTimer(bool abFrame)
         return 0.0f;
     }
 #ifdef VIBLIVION
-    float fHourSec = appCalendar.GetHour() * 3600.0f;
+    if (g_kRtThreadId == std::this_thread::get_id())
+    {
+        double dHourSec = g_dRtGameHourSec + (double)g_fVisualGameSecOffset;
+        if (dHourSec < 0.0)
+            dHourSec += 86400.0;
+        return (float)dHourSec;
+    }
+    float fHourSec = (float)(appCalendar.GetPreciseHour() * 3600.0);
     if (!bhkWorld::InSimulationTick() && g_fVisualGameSecOffset != 0.0f)
     {
         fHourSec += g_fVisualGameSecOffset;
@@ -1321,9 +1364,16 @@ float ShaderTimer(bool abFrame, bool abGameTime)
         return 0.0f;
     }
     if (abGameTime)
-    {
 #ifdef VIBLIVION
-        double dHourSec = appCalendar.GetHour() * 60.0 * 60.0;
+    {
+        if (g_kRtThreadId == std::this_thread::get_id())
+        {
+            double dRtHourSec = g_dRtGameHourSec + (double)g_fVisualGameSecOffset;
+            if (dRtHourSec < 0.0)
+                dRtHourSec += 86400.0;
+            return (float)dRtHourSec;
+        }
+        double dHourSec = appCalendar.GetPreciseHour() * 60.0 * 60.0;
         if (!bhkWorld::InSimulationTick() && g_fVisualGameSecOffset != 0.0f)
         {
             dHourSec += (double)g_fVisualGameSecOffset;
@@ -1331,10 +1381,12 @@ float ShaderTimer(bool abFrame, bool abGameTime)
                 dHourSec += 86400.0;
         }
         return (float)dHourSec;
+    }
+    if (g_kRtThreadId == std::this_thread::get_id())
+        return g_fRtTimeMs;
 #else
         return appCalendar.GetHour() * 60.0 * 60.0;
 #endif
-    }
     return (float)appTimer.GetTime();
 }
 #endif
@@ -2809,12 +2861,14 @@ struct VisualClock
     float afTickStartCloud[2];
     double dTickStartHour;
     UInt32 uiTickStartDays;
+    float fTickCalendarSecDelta;
+    UInt32 uiPostCalendarWriteGen;
     bool bHasTickPair;
     bool bMenuAlphaLatched;
     float fFrozenMenuAlpha;
 };
 
-VisualClock g_kVisualClock = {0.0f, {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, {0.0f, 0.0f}, 0.0, 0, false, false, 1.0f};
+VisualClock g_kVisualClock = {0.0f, {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, {0.0f, 0.0f}, 0.0, 0, 0.0f, 0, false, false, 1.0f};
 
 bool IsWorldFrozenByMenu()
 {
@@ -2831,10 +2885,22 @@ void VisualClock_BeginSingleTick(float afFixedStep)
     k.fTickStartPrecip = g_fPrecipitationTimer;
     k.afTickStartCloud[0] = g_afCloudScroll[0];
     k.afTickStartCloud[1] = g_afCloudScroll[1];
-    k.dTickStartHour = (double)appCalendar.GetHour();
+    k.dTickStartHour = appCalendar.GetPreciseHour();
     k.uiTickStartDays = appCalendar.GetDaysPassed();
+    k.fTickCalendarSecDelta = 0.0f;
+    k.uiPostCalendarWriteGen = TESGlobal::QTrackedWriteGen();
     PSysFrameLead::BeginTicks(afFixedStep);
     LightFrameInterp::BeginSingleTick();
+}
+
+void VisualClock_RecordCalendarStep()
+{
+    VisualClock& k = g_kVisualClock;
+    const double dDayDiff = (double)((SInt32)appCalendar.GetDaysPassed() - (SInt32)k.uiTickStartDays);
+    const double dHourDiff = dDayDiff * 24.0 + (appCalendar.GetPreciseHour() - k.dTickStartHour);
+    const double dSecDiff = dHourDiff * 3600.0;
+    k.fTickCalendarSecDelta = (dSecDiff > 0.0 && dSecDiff < 3600.0) ? (float)dSecDiff : 0.0f;
+    k.uiPostCalendarWriteGen = TESGlobal::QTrackedWriteGen();
 }
 
 void VisualClock_EndSingleTick(bool abSkyRan, bool abCalendarRan, bool abTempEffectsRan, float afFixedStep)
@@ -2859,17 +2925,10 @@ void VisualClock_EndSingleTick(bool abSkyRan, bool abCalendarRan, bool abTempEff
         k.afLastCloudDelta[1] = 0.0f;
     }
 
-    if (abCalendarRan)
-    {
-        const double dDayDiff = (double)((SInt32)appCalendar.GetDaysPassed() - (SInt32)k.uiTickStartDays);
-        const double dHourDiff = dDayDiff * 24.0 + ((double)appCalendar.GetHour() - k.dTickStartHour);
-        const double dSecDiff = dHourDiff * 3600.0;
-        k.fLastGameSecDelta = (dSecDiff > 0.0 && dSecDiff < 3600.0) ? (float)dSecDiff : 0.0f;
-    }
+    if (abCalendarRan && TESGlobal::QTrackedWriteGen() == k.uiPostCalendarWriteGen)
+        k.fLastGameSecDelta = k.fTickCalendarSecDelta;
     else
-    {
         k.fLastGameSecDelta = 0.0f;
-    }
 
     k.fLastTempEffectStep = abTempEffectsRan ? afFixedStep : 0.0f;
     k.bHasTickPair = true;
@@ -2904,6 +2963,30 @@ void VisualClock_UpdateMenuLatch(bool abAllowRetire)
 // Tracks whether an EndUpdate_AddSignalRenderSemaTask() barrier has not yet been awaited on this frame.
 std::atomic<bool> g_bRenderSemaPending{false};
 
+void DrainParallelUpdateAndRetirePSys()
+{
+    PSysFrameLead::EndTicks();
+    PSysFrameLead::Reset();
+    NiParallelUpdateTaskManager* pMgr = NiParallelUpdateTaskManager::Get();
+    if (pMgr)
+    {
+        const bool bWasActive = pMgr->IsActive() != 0;
+        if (bWasActive)
+            NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
+        if (bWasActive || g_bRenderSemaPending.load(std::memory_order_acquire))
+        {
+            NiParallelUpdateTaskManager::WaitRenderSema(0xFFFFFFFF);
+            pMgr->SignalRenderSema();
+            g_bRenderSemaPending.store(false, std::memory_order_release);
+        }
+    }
+    else
+    {
+        g_bRenderSemaPending.store(false, std::memory_order_release);
+    }
+    PSysFrameLead::Retire();
+}
+
 void VisualClock_Reset()
 {
     g_kVisualClock.fLastPrecipDelta = 0.0f;
@@ -2916,6 +2999,8 @@ void VisualClock_Reset()
     g_kVisualClock.afTickStartCloud[1] = 0.0f;
     g_kVisualClock.dTickStartHour = 0.0;
     g_kVisualClock.uiTickStartDays = 0;
+    g_kVisualClock.fTickCalendarSecDelta = 0.0f;
+    g_kVisualClock.uiPostCalendarWriteGen = 0;
     g_kVisualClock.bHasTickPair = false;
     g_kVisualClock.bMenuAlphaLatched = false;
     g_kVisualClock.fFrozenMenuAlpha = 1.0f;
@@ -2938,26 +3023,10 @@ float ComputeVisualPresentationAlpha(bool abPresentWorld, bool abFrozenMenuCaptu
 
 class ScopedVisualClock
 {
-    struct RtVisualLeadFlag
-    {
-        bool bActive;
-        explicit RtVisualLeadFlag(bool abSet) : bActive(abSet)
-        {
-            if (bActive)
-                g_bRtVisualLeadActive.store(true, std::memory_order_release);
-        }
-        ~RtVisualLeadFlag()
-        {
-            if (bActive)
-                g_bRtVisualLeadActive.store(false, std::memory_order_release);
-        }
-    };
-
 public:
     ScopedVisualClock(bool abPresentWorld, bool abFrozenMenuCapture, Sky* apSky, bool abAllowRetire)
         : m_fAlpha(ComputeVisualPresentationAlpha(abPresentWorld, abFrozenMenuCapture))
         , m_bEnabled(abPresentWorld && bhkWorld::bFixedStepInterp && g_kVisualClock.bHasTickPair)
-        , m_kRtVisualLeadFlag(m_bEnabled && g_kRtThreadId == std::this_thread::get_id())
         , m_kPSysScope(
               m_bEnabled && (!Interface::GetMenuMode() || abFrozenMenuCapture || g_kVisualClock.bMenuAlphaLatched),
               m_fAlpha, abAllowRetire)
@@ -2973,7 +3042,7 @@ public:
         , m_fSavedParticleOffset(0.0f)
         , m_fSavedParticleAlpha(1.0f)
         , m_fSavedGameSecOffset(0.0f)
-        , m_kSavedShadowProj{}
+        , m_afSavedShadowProjXY{}
     {
         if (!m_bEnabled)
             return;
@@ -2997,7 +3066,8 @@ public:
             if (apSky)
             {
                 m_bRestoreWind = true;
-                m_kSavedShadowProj = ShadowLightShader::ShadowProjTransform;
+                m_afSavedShadowProjXY[0] = ShadowLightShader::ShadowProjTransform.x;
+                m_afSavedShadowProjXY[1] = ShadowLightShader::ShadowProjTransform.y;
                 apSky->UpdateWind();
             }
         }
@@ -3037,7 +3107,10 @@ public:
             g_afCloudScroll[1] = m_afSavedCloud[1];
         }
         if (m_bRestoreWind)
-            ShadowLightShader::ShadowProjTransform = m_kSavedShadowProj;
+        {
+            ShadowLightShader::ShadowProjTransform.x = m_afSavedShadowProjXY[0];
+            ShadowLightShader::ShadowProjTransform.y = m_afSavedShadowProjXY[1];
+        }
         if (m_bRestoreGameSecOffset)
             g_fVisualGameSecOffset = m_fSavedGameSecOffset;
     }
@@ -3048,7 +3121,6 @@ private:
 
     float m_fAlpha;
     bool m_bEnabled;
-    RtVisualLeadFlag m_kRtVisualLeadFlag;
     PSysFrameLead::ScopedLead m_kPSysScope;
     LightFrameInterp::ScopedPresentation m_kLightScope;
     bool m_bRestoreWind;
@@ -3060,7 +3132,7 @@ private:
     float m_fSavedParticleOffset;
     float m_fSavedParticleAlpha;
     float m_fSavedGameSecOffset;
-    D3DXVECTOR4 m_kSavedShadowProj;
+    float m_afSavedShadowProjXY[2];
 };
 }  // namespace
 #endif
@@ -3140,7 +3212,6 @@ void Main::OnIdle()
     Main::iFrameCounter++;
 #ifdef VIBLIVION
     float fFrameSeconds = 0.0f;
-    static bool s_bClampNextFrameStep = false;
 #endif
 #ifdef XENON // the game clock stops while system UI is up
     if (!XNotifyListener::Instance()->XUIIsUp())
@@ -3155,28 +3226,39 @@ void Main::OnIdle()
             RenderThreadSync();
             SimInterp::Reset();
             VisualClock_Reset();
-            PSysFrameLead::Reset();
+            appCalendar.ResetHourSync();
+            DrainParallelUpdateAndRetirePSys();
             bhkWorld::ResetClock();
             ResetPhysicsInput();
-            s_bClampNextFrameStep = true;
+            g_bClampNextFrameStep.store(true, std::memory_order_release);
         }
         static bool s_bWasMenuMode = false;
+        static bool s_bWasLoadingMenu = false;
         const bool bNowMenuMode = Interface::GetMenuMode() != 0;
-        if (s_bClampNextFrameStep || (s_bWasMenuMode && !bNowMenuMode))
+        const bool bNowLoadingMenu
+            = Interface::GetLoadingMenuVisible() || Tile::GetMenuByClass(Interface::eLoadingMenu) != 0;
+        const bool bClampArmed = g_bClampNextFrameStep.exchange(false, std::memory_order_acq_rel);
+        const bool bExitedMenuMode = s_bWasMenuMode && !bNowMenuMode;
+        const bool bExitedLoadingMenu = s_bWasLoadingMenu && !bNowLoadingMenu;
+        if (bClampArmed || bExitedMenuMode || bExitedLoadingMenu)
         {
             RenderThreadSync();
-            s_bClampNextFrameStep = false;
             const float fMaxMenuExitStep = bhkWorld::QFixedStep();
             if (fFrameSeconds > fMaxMenuExitStep)
                 fFrameSeconds = fMaxMenuExitStep;
-            if (Repro::bActive)
-                bhkWorld::ResetTimeRemainder();
-            else
-                bhkWorld::CenterTimeRemainder();
+            if (bClampArmed || bExitedLoadingMenu)
+            {
+                if (Repro::bActive)
+                    bhkWorld::ResetTimeRemainder();
+                else
+                    bhkWorld::CenterTimeRemainder();
+            }
             SimInterp::Reset();
             VisualClock_Reset();
+            DrainParallelUpdateAndRetirePSys();
         }
         s_bWasMenuMode = bNowMenuMode;
+        s_bWasLoadingMenu = bNowLoadingMenu;
         bhkWorld::SetDeltaTime(fFrameSeconds, Main::bSceneIsComplex);
         FpsUnlock::FrameStats(fFrameSeconds, bhkWorld::QSteps());
         FpsUnlock::HarnessTick();
@@ -3357,7 +3439,8 @@ void Main::OnIdle()
         RenderThreadSync();
         SimInterp::Reset();
         VisualClock_Reset();
-        PSysFrameLead::Reset();
+        appCalendar.ResetHourSync();
+        DrainParallelUpdateAndRetirePSys();
         bhkWorld::ResetClock();
         if (!Repro::bActive)
             bhkWorld::CenterTimeRemainder();
@@ -3371,20 +3454,20 @@ void Main::OnIdle()
     const float fFixedStep = bhkWorld::QFixedStep();
     if (uiSimTicks > 0)
     {
-        // Wait for any render-thread draw that still holds VisualClock / PSysFrameLead buffers before the next tick
-        // mutates sky clocks or particle systems.
-        if (g_bRtVisualLeadActive.load(std::memory_order_acquire))
-            RenderThreadSync();
+        // Wait only for the render thread's DrawWorld(0) passes and scope restores to finish (leaving HUD + Present()
+        // overlapped with simulation ticks at <= 60 FPS) so FinishAccumulating() never races tick mutations.
+        RenderThreadWaitDrawWorld();
         if (NiParallelUpdateTaskManager::ms_pkManager)
         {
             NiParallelUpdateTaskManager::BeginUpdate_WaitRenderSema();
             g_bRenderSemaPending.store(false, std::memory_order_release);
-            PSysFrameLead::Retire();
         }
+        PSysFrameLead::Retire();
         bhkWorld::SetInSimulationTick(true);
         appTimer.BeginSimTicks(uiSimTicks, fFixedStep);
         for (UInt32 uiTick = 0; uiTick < uiSimTicks; ++uiTick)
         {
+            bhkWorld::AdvanceSimTickSeq(!Interface::GetMenuMode());
             appTimer.fDelta = fFixedStep;
             appTimer.SetSimTickIndex(uiTick);
             bhkWorld::SetClockStep(true);
@@ -3399,6 +3482,7 @@ void Main::OnIdle()
                 if ((tes->bRunningCellTests || tes->CellTestRunning2()) && !tes->CellTestRunning2())
                     tes->TestAllCells(0, 0);
                 appCalendar.Update(appTimer.fDelta);
+                VisualClock_RecordCalendarStep();
                 bTickCalendarRan = true;
                 tes->RunAnimations();
             }
@@ -3479,28 +3563,35 @@ void Main::OnIdle()
 
             if (bhkWorld::ConsumeWorldReplaced())
             {
-                PSysFrameLead::EndTicks();
                 LightFrameInterp::EndSingleTick();
                 EndPhysicsInput();
                 RenderThreadSync();
                 SimInterp::Reset();
                 VisualClock_Reset();
-                PSysFrameLead::Reset();
+                appCalendar.ResetHourSync();
+                DrainParallelUpdateAndRetirePSys();
                 bhkWorld::ResetClock();
                 ResetPhysicsInput();
                 SimInterp::PlayerState kPostLoadState;
                 Main::PopulateSimPlayerState(kPostLoadState);
                 SimInterp::CaptureTick(kPostLoadState);
-                s_bClampNextFrameStep = true;
+                g_bClampNextFrameStep.store(true, std::memory_order_release);
                 break;
             }
 
             VisualClock_EndSingleTick(bTickSkyRan, bTickCalendarRan, bTickTempEffectsRan, fFixedStep);
             EndPhysicsInput();
 
-            SimInterp::PlayerState kSimState;
-            Main::PopulateSimPlayerState(kSimState);
-            SimInterp::CaptureTick(kSimState);
+            if (uiTick + 2u >= uiSimTicks)
+            {
+                SimInterp::PlayerState kSimState;
+                Main::PopulateSimPlayerState(kSimState);
+                SimInterp::CaptureTick(kSimState);
+            }
+            else
+            {
+                SimInterp::SkipIntermediateTick();
+            }
         }
         appTimer.EndSimTicks();
         bhkWorld::SetClockStep(false);
@@ -3651,10 +3742,11 @@ void Main::OnIdle()
         RenderThreadSync();
         SimInterp::Reset();
         VisualClock_Reset();
-        PSysFrameLead::Reset();
+        appCalendar.ResetHourSync();
+        DrainParallelUpdateAndRetirePSys();
         bhkWorld::ResetClock();
         ResetPhysicsInput();
-        s_bClampNextFrameStep = true;
+        g_bClampNextFrameStep.store(true, std::memory_order_release);
     }
     FpsUnlock::ProfMark(7);  // ui: debug text, Interface idle, loading-after-wait
     RenderThreadSync();
@@ -4110,10 +4202,41 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     }
     SimInterp::PlayerState kSimDrawState;
     if (bPresentWorld)
+    {
         Main::PopulateSimPlayerState(kSimDrawState);
+        // Center spSkyRoot and spWeatherRoot on the current simulation camera origin before ScopedPresentation saves
+        // origWorld so RenderThreadRelease() -> Restore(false) never reverts spSunBase back to last frame's origin.
+        if (Main::spWorldRoot)
+        {
+            NiAVObject* pCamRoot = Main::spWorldRoot->GetCameraRoot();
+            if (pCamRoot)
+            {
+                if (Main::spSkyRoot)
+                {
+                    Main::spSkyRoot->SetTranslate(pCamRoot->GetTranslate());
+                    Main::spSkyRoot->Update(0.0f, false);
+                }
+                if (Main::spWeatherRoot)
+                {
+                    Main::spWeatherRoot->SetTranslate(pCamRoot->GetTranslate());
+                    Main::spWeatherRoot->Update(0.0f, false);
+                }
+            }
+        }
+    }
     else
         kSimDrawState = {};
     {
+        struct RtDrawWorldDoneGuard
+        {
+            bool bSignalOnExit;
+            explicit RtDrawWorldDoneGuard(bool abSignal) : bSignalOnExit(abSignal) {}
+            ~RtDrawWorldDoneGuard()
+            {
+                if (bSignalOnExit)
+                    RenderThreadFinishDrawWorld();
+            }
+        } kRtDrawWorldDone(!apDestination && g_kRtThreadId == std::this_thread::get_id());
         SimInterp::ScopedPresentation kInterpScope(
             bPresentWorld, kSimDrawState, bFrozenMenuPresentation, fPresentAlpha);
         struct RtInterpScopeLink
@@ -4529,6 +4652,8 @@ void Main::Swap()
     WorldSnap::Clear();
     SpeedTreeShader::PublishWindMatrices();  // main waits or is drawing: the frame's trees get one wind
     g_fRtFrameDelta = !Interface::GetMenuMode() ? appTimer.GetDisplaySeconds() : 0.0f;
+    g_fRtTimeMs = (float)appTimer.GetTime();
+    g_dRtGameHourSec = appCalendar.GetPreciseHour() * 60.0 * 60.0;
 #endif
     SetDeviceThreadMode(3);
     ResetAccumulatorStats();
@@ -4550,6 +4675,10 @@ void Main::Swap()
         switch (++g_iFadeFrame)
         {
         case 1:
+#ifdef VIBLIVION
+            if (Tile::GetMenuByClass(Interface::eLoadingMenu))
+                g_bClampNextFrameStep.store(true, std::memory_order_release);
+#endif
             tes->ShowLoadingMenu(false, 0, 0);
             g_processManager.SkipHighListFadeIn();
             break;
@@ -4626,6 +4755,10 @@ void Main::Swap()
     }
 #ifdef XENON
     }
+#endif
+#ifdef VIBLIVION
+    if (std::this_thread::get_id() == g_kRtThreadId)
+        RenderThreadFinishDrawWorld();
 #endif
     RenderDebugShader();
 #ifdef XENON // menus already drawn into the background are not drawn again
@@ -5976,7 +6109,8 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
 #ifdef VIBLIVION
         SimInterp::Reset();
         VisualClock_Reset();
-        PSysFrameLead::Reset();
+        appCalendar.ResetHourSync();
+        DrainParallelUpdateAndRetirePSys();
         bhkWorld::ResetClock();
         ResetPhysicsInput();
 #endif
@@ -6018,16 +6152,17 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     VideoMenu::FlushOverlayEdits(VideoMenu::BeforeShutdown);
 #endif
     Repro::Shutdown();   // a running repro script's settings must not reach the INI written below
-#ifdef VIBLIVION
-    // Release cached interpolation NiPointers (particles, lights, scene snapshots) before Gamebryo tears down
-    // NiMemManager so C++ static atexit destructors never DecRefCount into a destroyed allocator.
-    SimInterp::Reset();
-    VisualClock_Reset();
-    PSysFrameLead::Reset();
-#endif
     appMain->bOnIdle = 0;
     if (NiParallelUpdateTaskManager::ms_pkManager)
         NiParallelUpdateTaskManager::Shutdown();
+#ifdef VIBLIVION
+    // Release cached interpolation NiPointers (particles, lights, scene snapshots) after worker threads stop and
+    // before Gamebryo tears down Renderer / NiMemManager so C++ static atexit destructors never DecRefCount into a
+    // destroyed allocator.
+    SimInterp::Reset();
+    VisualClock_Reset();
+    DrainParallelUpdateAndRetirePSys();
+#endif
     pModelLoader->CancelAllFiles();
     MoviePlayer::Shutdown();
     AStarWorld::Release();
@@ -6799,7 +6934,8 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
 #ifdef VIBLIVION
         SimInterp::Reset();
         VisualClock_Reset();
-        PSysFrameLead::Reset();
+        appCalendar.ResetHourSync();
+        DrainParallelUpdateAndRetirePSys();
         bhkWorld::ResetClock();
         ResetPhysicsInput();
 #endif
@@ -6860,16 +6996,17 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     VideoMenu::FlushOverlayEdits(VideoMenu::BeforeShutdown);
 #endif
     Repro::Shutdown();   // a running repro script's settings must not reach the INI written below
-#ifdef VIBLIVION
-    // Release cached interpolation NiPointers (particles, lights, scene snapshots) before Gamebryo tears down
-    // NiMemManager so C++ static atexit destructors never DecRefCount into a destroyed allocator.
-    SimInterp::Reset();
-    VisualClock_Reset();
-    PSysFrameLead::Reset();
-#endif
     appMain->bOnIdle = 0;
     if (NiParallelUpdateTaskManager::ms_pkManager)
         NiParallelUpdateTaskManager::Shutdown();
+#ifdef VIBLIVION
+    // Release cached interpolation NiPointers (particles, lights, scene snapshots) after worker threads stop and
+    // before Gamebryo tears down Renderer / NiMemManager so C++ static atexit destructors never DecRefCount into a
+    // destroyed allocator.
+    SimInterp::Reset();
+    VisualClock_Reset();
+    DrainParallelUpdateAndRetirePSys();
+#endif
     pModelLoader->CancelAllFiles();
     MoviePlayer::Shutdown();
     Free_Bink_shaders();
