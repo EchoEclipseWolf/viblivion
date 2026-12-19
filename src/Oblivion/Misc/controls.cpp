@@ -912,10 +912,19 @@ void Controls::ForceUserAction(USERACTIONS aeAction)
     }
 }
 
+static UInt8 ConsoleKey()
+{
+#ifdef VIBLIVION
+    return (UInt8)iConsoleKey.uValue.u;
+#else
+    return 0x29;
+#endif
+}
+
 // Escape, console, screenshot and the fixed number and function keys.
 static bool ReservedControlKey(UInt8 key)
 {
-    return (key >= 1 && key <= 9) || key == 0x29 || key == iConsoleKey.uValue.u ||
+    return (key >= 1 && key <= 9) || key == ConsoleKey() ||
         key == 0xB7 || (key >= 0x3B && key <= 0x3E);
 }
 
@@ -929,15 +938,12 @@ namespace MenuShortcuts
         const char* label;
         const UInt8 defaults[DEVICE_COUNT];
         UInt8 buttons[DEVICE_COUNT];
-
-        constexpr Shortcut(const char* name, const char* text, UInt8 key, UInt8 pad)
-            : iniKey(name), label(text), defaults{key, Unbound, pad}, buttons{key, Unbound, pad} {}
     };
     static Shortcut actions[Count] = {
-        { "MenuTransferOne", "Trade / Move One", Ctrl, LB },
-        { "MenuTransferAll", "Trade / Move All", Shift, RB },
-        { "MenuDropOne", "Drop One", Ctrl, LS },
-        { "MenuDropAll", "Drop All", Alt, RB }
+        { "MenuTransferOne", "Trade / Move One", { Ctrl, Unbound, LB }, { Ctrl, Unbound, LB } },
+        { "MenuTransferAll", "Trade / Move All", { Shift, Unbound, RB }, { Shift, Unbound, RB } },
+        { "MenuDropOne", "Drop One", { Ctrl, Unbound, LS }, { Ctrl, Unbound, LS } },
+        { "MenuDropAll", "Drop All", { Alt, Unbound, RB }, { Alt, Unbound, RB } }
     };
 
     static void Reset(SInt32 scheme)
@@ -986,17 +992,20 @@ namespace MenuShortcuts
         return key;
     }
 
+    static UInt8 ControlButton(Controls* controls, USERACTIONS action, DEVICE device)
+    {
+        const UInt8 key = controls->GetControl(action, device);
+        return device == DEVICE_KEYBOARD ? CanonicalKey(key) : key;
+    }
+
     // The menu consumes these inputs before a modified click can arrive.
     static bool Conflicts(Controls* controls, Action action, DEVICE device, UInt8 button)
     {
         if (device == DEVICE_JOYSTICK || button == Unbound)
             return false;
-        const auto matches = [=](USERACTIONS control) {
-            const UInt8 key = controls->GetControl(control, device);
-            return button == (device == DEVICE_KEYBOARD ? CanonicalKey(key) : key);
-        };
-        return matches(UACTN_MENUMODE) || (action < DropOne && matches(UACTN_ACTIVATE)) ||
-            (device == DEVICE_KEYBOARD && button == CanonicalKey((UInt8)iConsoleKey.uValue.u));
+        return button == ControlButton(controls, UACTN_MENUMODE, device) ||
+            (action < DropOne && button == ControlButton(controls, UACTN_ACTIVATE, device)) ||
+            (device == DEVICE_KEYBOARD && button == CanonicalKey(ConsoleKey()));
     }
 
     // Gameplay binds can swap two keys. Check the resulting map, including
@@ -1402,11 +1411,7 @@ SInt32 Controls::GetUserAction(USERACTIONS aeAction, TOGGLE_FLAGS aeToggleFlags)
             && ((GetPadButtonState(8) | GetPadButtonState(9)) & 0x10))
             return 1;
 #endif
-#ifdef VIBLIVION
-        return GetKeyboardButton((UInt8)iConsoleKey.uValue.u, 1);
-#else
-        return GetKeyboardButton(0x29, 1);
-#endif
+        return GetKeyboardButton(ConsoleKey(), 1);
     case UACTN_SCREENSHOT:
         return GetKeyboardButton(0xB7, 1);
     default:
@@ -1471,7 +1476,7 @@ void Controls::SetActionMapping(USERACTIONS aeAction, DEVICE aeDevice, UInt8 acK
 {
     if (aeDevice == DEVICE_KEYBOARD && (acKeyOrButton == 0xB7 || acKeyOrButton == 1))
         return;
-    if (aeDevice == DEVICE_KEYBOARD && acKeyOrButton == 0x29)
+    if (aeDevice == DEVICE_KEYBOARD && acKeyOrButton == ConsoleKey())
         return;
     ClearControlButton(aeDevice, acKeyOrButton);
     cControlMap[aeDevice][aeAction] = acKeyOrButton;

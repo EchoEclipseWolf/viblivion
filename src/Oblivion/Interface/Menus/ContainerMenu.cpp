@@ -406,7 +406,7 @@ static float BarterTotal(float unit, SInt32 count)
 
 static void ClearBarter()
 {
-    pBarterTile = nullptr;
+    pBarterTile = 0;
     confirmedQuote.valid = false;
     g_bGiveAwayConfirm = false;
     bAgreedtobuy = false;
@@ -419,7 +419,7 @@ void ContainerMenu::SetAgreedTo()
 {
     const bool accepted = Interface::GetMessageMenuResult() == 1;
     Tile* tile = Tile::GetMenuByClass(Interface::eContainerMenu);
-    auto* menu = tile ? dynamic_cast<ContainerMenu*>(tile->GetMenu()) : nullptr;
+    ContainerMenu* menu = tile ? dynamic_cast<ContainerMenu*>(tile->GetMenu()) : 0;
     if (accepted && menu && pBarterTile)
         menu->FinishBarter(pBarterTile);
     else

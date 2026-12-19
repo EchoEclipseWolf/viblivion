@@ -46,6 +46,7 @@ static bool IsBindingCell(SInt32 id)
 
 // A UI mod's loose controls_menu.xml is up: the retail per-device pages run on it instead of the built-in table.
 static bool s_bModLayout;
+static const SInt32 kiPadStart = 7;
 // The built-in first page's stick look slider and its marker (horiz_floating_scroll's user6).
 enum { PAD_SLIDER_ID = 99, PAD_SLIDER_MARKER_ID = 100 };
 extern SettingT<INISettingCollection> fJoystickLookSensitivity;
@@ -452,10 +453,10 @@ UInt32 g_uiNextJoystickBindTime;
 struct BindingPad
 {
     Controls* controls;
-    SInt32 index = 0;
-    bool controller = false;
+    SInt32 index;
+    bool controller;
 
-    explicit BindingPad(Controls* input) : controls(input)
+    explicit BindingPad(Controls* input) : controls(input), index(0), controller(false)
     {
 #ifdef VIBLIVION_SDL
         controller = input->bPadConnected;
@@ -652,7 +653,7 @@ void ControlsMenu::DoIdle()
         }
         this->bUpdate = 0;
     }
-    else if (appMain->GetControls()->GetMouseButton(0, 2))
+    if (appMain->GetControls()->GetMouseButton(0, 2))
         bSuppress = 0;
     if (!this->pActive)
         return;
@@ -662,6 +663,14 @@ void ControlsMenu::DoIdle()
     {
     case DEVICE_JOYSTICK:
     {
+#ifdef VIBLIVION_SDL
+        if (pad.controller && pad.Pressed(kiPadStart))
+        {
+            bUpdate = 1;
+            InterfaceManager::PlayMenuSound(MENU_SOUND_CANCEL);
+            return;
+        }
+#endif
         for (SInt32 nButton = 0; !this->bUpdate && nButton < pad.ButtonCount(); nButton++)
         {
 #ifdef VIBLIVION_SDL  // not the pad press that picked the row
@@ -1432,7 +1441,6 @@ static const char kacControlsXML[] = R"XML(
 				<_text> <copy src="parent()" trait="user4"/> </_text>
 				<_icon_file> <copy src="parent()" trait="user5"/> </_icon_file>
 				<_icon> <copy src="parent()" trait="user6"/> </_icon>
-				<_brightness> <copy src="parent()" trait="user7"/> </_brightness>
 				<_opacity> <copy src="parent()" trait="user9"/> </_opacity>
 				<image name="controls_template_pad_floating">
 					<visible> <copy src="parent()" trait="mouseover"/> <gt> 0 </gt> </visible>
@@ -1457,9 +1465,6 @@ static const char kacControlsXML[] = R"XML(
 					<visible> <copy src="parent()" trait="_icon"/> </visible>
 					<filename> <copy src="parent()" trait="_icon_file"/> </filename>
 					<alpha> <copy src="parent()" trait="_opacity"/> </alpha>
-					<red> <copy src="parent()" trait="_brightness"/> </red>
-					<green> <copy src="parent()" trait="_brightness"/> </green>
-					<blue> <copy src="parent()" trait="_brightness"/> </blue>
 					<clips> &true; </clips>
 					<depth> 3 </depth>
 					<zoom> 150 </zoom>
@@ -1497,7 +1502,6 @@ static const char* const kapPadIcon[12] = {
     "Menus\\Icons\\icon_xbox_y.dds", "Menus\\Icons\\icon_xbox_lb.dds", "Menus\\Icons\\icon_xbox_rb.dds",
     "Menus\\Icons\\icon_xbox_back.dds", "Menus\\Icons\\icon_xbox_forward.dds", "Menus\\Icons\\icon_xbox_ls.dds",
     "Menus\\Icons\\icon_xbox_rs.dds", "Menus\\Icons\\icon_xbox_lt.dds", "Menus\\Icons\\icon_xbox_rt.dds" };
-static const SInt32 kiPadStart = 7;
 static const float kfTextRed = 117.0f, kfTextGreen = 59.0f, kfTextBlue = 33.0f;   // the menu's text colour
 // Text the game has no string for (the rest comes from its GMSTs).
 static const char* const kpPadHeader = "Controller";
@@ -1522,9 +1526,6 @@ void ControlsMenu::RefreshBindings()
 {
     Controls* pControls = appMain->GetControls();
     const BindingPad pad(pControls);
-    // Keep retail button colours. The alternate sheets have white glyphs
-    // that need contrast on parchment, independent of the text's ink colour.
-    const float brightness = port::InputPadFamily(pControls->uiActivePad) == port::PAD_FAMILY_XBOX ? 255.0f : 64.0f;
     bool bLeftMoves = iJoystickMoveLeftRight.uValue.i == 1;
     for (NiTListIterator node = pTiles[eListRect]->xChildren.GetHeadPos(); node;)
     {
@@ -1570,7 +1571,6 @@ void ControlsMenu::RefreshBindings()
         pRow->Set(Tile::eUser4, strPad.m_data ? strPad.m_data : "");
         pRow->Set(Tile::eUser5, pIcon ? pIcon : "");
         pRow->Set(Tile::eUser6, pIcon ? 2.0f : 1.0f);
-        pRow->Set(Tile::eUser7, brightness);
         pRow->Set(Tile::eUser9, 255.0f);
 
         Tile* pKeys = pRow->GetChildByName("controls_template_keys");
@@ -1650,7 +1650,7 @@ void ControlsMenu::IdleBindings()
     }
     if (bUpdate)
         RefreshBindings();
-    else if (pControls->GetMouseButton(0, 2))
+    if (pControls->GetMouseButton(0, 2))
         bSuppress = 0;
     if (!pActive)
     {
