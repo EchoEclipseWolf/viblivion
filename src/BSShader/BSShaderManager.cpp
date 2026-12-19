@@ -539,6 +539,59 @@ float ParticleShader::fFOVAdjust = 1.0f;
 #ifdef VIBLIVION
 float ParticleShader::fTimerOffset = 0.0f;
 float ParticleShader::fInterpAlpha = 1.0f;
+namespace
+{
+    float s_fRtSimFOVAdjust = 1.0f;
+    thread_local bool s_bIsRenderThread = false;
+    thread_local bool s_bHasPresentationFOV = false;
+    thread_local float s_fPresentationFOVAdjust = 1.0f;
+}
+
+float ParticleShader::ComputeFOVAdjust(float afFOV)
+{
+#if OBLIVION_VERSION >= OBLIVION_1_2_0214
+    afFOV = afFOV * 0.5 * 0.01745329238474369;
+#else
+    afFOV *= 0.5f;
+    afFOV *= 0.01745329238474369f;
+#endif
+    float s = sin(afFOV);
+    float c = cos(afFOV);
+    float t = s / c;
+    float s2 = sin(0.6544984579086304);
+    float c2 = cos(0.6544984579086304);
+    return t / (s2 / c2);
+}
+
+void ParticleShader::MarkCurrentThreadAsRenderThread(bool abIsRenderThread)
+{
+    s_bIsRenderThread = abIsRenderThread;
+}
+
+void ParticleShader::SnapshotRenderThreadFOV()
+{
+    s_fRtSimFOVAdjust = ParticleShader::fFOVAdjust;
+}
+
+void ParticleShader::SetPresentationFOV(float afFOV)
+{
+    s_fPresentationFOVAdjust = ComputeFOVAdjust(afFOV);
+    s_bHasPresentationFOV = true;
+}
+
+void ParticleShader::ClearPresentationFOV()
+{
+    s_bHasPresentationFOV = false;
+}
+
+float ParticleShader::GetEffectiveFOVAdjust()
+{
+    if (s_bHasPresentationFOV)
+        return s_fPresentationFOVAdjust;
+    if (s_bIsRenderThread)
+        return s_fRtSimFOVAdjust;
+    return ParticleShader::fFOVAdjust;
+}
 #endif
 
 // Releases a reference-counted global.

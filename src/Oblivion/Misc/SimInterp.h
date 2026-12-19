@@ -13,6 +13,7 @@
 #include "BSHavok/bhkUtilFunctions.h"
 #include "BSHavok/bhkWorld.h"
 #include "BSShader/BSShaderManager.h"
+#include "BSShader/ParticleShader.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiControllerManager.h"
 #include "Gamebryo2.0/CORELIBS/NiAnimation/NiMultiTargetTransformController.h"
 #include "Gamebryo2.0/CORELIBS/NiMain/NiAVObject.h"
@@ -42,7 +43,7 @@
 #include "TESShared/FaceGen/BSFaceGenNiNode.h"
 #include "TESShared/GridCell.h"
 #include "TESShared/Sky/Sky.h"
-#include "TESShared/SpeedTree/BSTreeManager.h"
+#include "TESShared/Sky/Sun.h"
 #include "TESShared/TES.h"
 #include "TESShared/TESObjectCELL.h"
 #include "TESShared/TempEffects/BSTempEffectParticle.h"
@@ -58,7 +59,9 @@
 #include <hkinternal/collide/broadphase/hkBroadPhaseHandlePair.h>
 #include <hkmath/basetypes/hkAabb.h>
 #include <hkmath/hkMath.h>
+#include <atomic>
 #include <math.h>
+#include <stdint.h>
 #include <string.h>
 #include <utility>
 #include <vector>
@@ -127,6 +130,7 @@ namespace SimInterp
             const void* effectOwner;
             float effectAge;
             NiAVObject* root;
+            const NiNode* rootParent;
             bool is1stPerson;
             NiPoint3 rootWorldT;
             std::vector<NodePose> nodes;
@@ -157,7 +161,12 @@ namespace SimInterp
             NiPoint3 chaseCamPos;
             NiPoint3 worldCamLocalT;
             NiQuaternion worldCamLocalQ;
+            const NiAVObject* cam1stRootPtr;
+            const NiAVObject* cam1stPtr;
+            NiPoint3 cam1stWorldT;
             NiPoint3 cam1stBlendOffset;
+            const NiNode* thirdPersonParent;
+            const Creature* horsePtr;
             NiPoint3 target3rdPos;
         };
 
@@ -175,10 +184,60 @@ namespace SimInterp
             TESObjectCELL* lastCell;
             bool lastInterior;
             UInt32 lastCellFormID;
+            const NiNode* lastThirdPersonParent;
+            const Creature* lastHorsePtr;
             NiPoint3 prevTargetPos;
             NiPoint3 chasePos;
             NiPoint3 prevGoalPos;
             float chaseDist;
+        };
+
+        static inline UInt32 HashU64(uint64_t auiVal)
+        {
+            auiVal ^= auiVal >> 33;
+            auiVal *= 0xff51afd7ed558ccdULL;
+            auiVal ^= auiVal >> 33;
+            return static_cast<UInt32>(auiVal);
+        }
+
+        static inline UInt32 HashPtr(const void* apPtr)
+        {
+            return HashU64(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(apPtr)));
+        }
+
+        static inline UInt32 HashRefKey(const TESObjectREFR* apRef, bool ab1stPerson)
+        {
+            const uint64_t uRef = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(apRef));
+            return HashU64(uRef ^ (ab1stPerson ? 0x9e3779b97f4a7c15ULL : 0ULL));
+        }
+
+        static inline UInt32 HashPoseKey(const TESObjectREFR* apRef, const NiAVObject* apRoot, bool ab1stPerson)
+        {
+            const uint64_t uRef = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(apRef));
+            const uint64_t uRoot = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(apRoot));
+            return HashU64(uRoot ^ (uRef * 0x9e3779b97f4a7c15ULL) ^ (ab1stPerson ? 0xbf58476d1ce4e5b9ULL : 0ULL));
+        }
+
+        struct SnapshotRefSlot
+        {
+            const TESObjectREFR* ref;
+            UInt32 stamp;
+            bool is1stPerson;
+        };
+
+        struct SnapshotPoseSlot
+        {
+            const TESObjectREFR* ref;
+            const NiAVObject* root;
+            UInt32 index;
+            UInt32 stamp;
+            bool is1stPerson;
+        };
+
+        struct SnapshotRootSlot
+        {
+            const NiAVObject* root;
+            UInt32 stamp;
         };
 
         struct Snapshot
@@ -189,15 +248,178 @@ namespace SimInterp
             UInt32 cellFormID;
             CameraPose cam;
             std::vector<EntityPose> entities;
+            std::vector<SnapshotRefSlot> refSlots;
+            std::vector<SnapshotPoseSlot> poseSlots;
+            std::vector<SnapshotRootSlot> rootSlots;
+            UInt32 indexMask;
+            UInt32 indexStamp;
+
+            Snapshot()
+                : tickSeq(0)
+                , playerCell(0)
+                , cellIsInterior(false)
+                , cellFormID(0)
+                , indexMask(0u)
+                , indexStamp(0u)
+            {
+                cam = {};
+            }
+
+            void EnsureIndexCapacity(size_t auiNeedEntries)
+            {
+                const size_t uiCurCap = poseSlots.size();
+                if (uiCurCap >= 256u && auiNeedEntries * 2u <= uiCurCap)
+                    return;
+                size_t uiNewCap = uiCurCap >= 256u ? uiCurCap : 256u;
+                while (auiNeedEntries * 2u > uiNewCap)
+                    uiNewCap <<= 1;
+
+                refSlots.assign(uiNewCap, SnapshotRefSlot{0, 0u, false});
+                poseSlots.assign(uiNewCap, SnapshotPoseSlot{0, 0, 0u, 0u, false});
+                rootSlots.assign(uiNewCap, SnapshotRootSlot{0, 0u});
+                indexMask = static_cast<UInt32>(uiNewCap - 1u);
+                indexStamp = 1u;
+
+                const UInt32 uiMask = indexMask;
+                SnapshotRefSlot* const pRefs = refSlots.data();
+                SnapshotPoseSlot* const pPoses = poseSlots.data();
+                SnapshotRootSlot* const pRoots = rootSlots.data();
+                const EntityPose* const pEnts = entities.data();
+                const UInt32 uiCount = static_cast<UInt32>(entities.size());
+                for (UInt32 i = 0u; i < uiCount; ++i)
+                {
+                    const EntityPose& rEnt = pEnts[i];
+                    if (rEnt.ref)
+                    {
+                        UInt32 s = HashRefKey(rEnt.ref, rEnt.is1stPerson) & uiMask;
+                        while (pRefs[s].stamp == 1u)
+                        {
+                            if (pRefs[s].ref == rEnt.ref && pRefs[s].is1stPerson == rEnt.is1stPerson)
+                                break;
+                            s = (s + 1u) & uiMask;
+                        }
+                        pRefs[s].ref = rEnt.ref;
+                        pRefs[s].is1stPerson = rEnt.is1stPerson;
+                        pRefs[s].stamp = 1u;
+                    }
+                    if (rEnt.root)
+                    {
+                        UInt32 s = HashPoseKey(rEnt.ref, rEnt.root, rEnt.is1stPerson) & uiMask;
+                        while (pPoses[s].stamp == 1u)
+                            s = (s + 1u) & uiMask;
+                        pPoses[s].ref = rEnt.ref;
+                        pPoses[s].root = rEnt.root;
+                        pPoses[s].index = i;
+                        pPoses[s].stamp = 1u;
+                        pPoses[s].is1stPerson = rEnt.is1stPerson;
+
+                        UInt32 rs = HashPtr(rEnt.root) & uiMask;
+                        while (pRoots[rs].stamp == 1u && pRoots[rs].root != rEnt.root)
+                            rs = (rs + 1u) & uiMask;
+                        pRoots[rs].root = rEnt.root;
+                        pRoots[rs].stamp = 1u;
+                    }
+                }
+            }
+
+            void BeginCapture()
+            {
+                EnsureIndexCapacity(128u);
+                UInt32 uiNext = indexStamp + 1u;
+                if (uiNext == 0u)
+                {
+                    memset(refSlots.data(), 0, refSlots.size() * sizeof(SnapshotRefSlot));
+                    memset(poseSlots.data(), 0, poseSlots.size() * sizeof(SnapshotPoseSlot));
+                    memset(rootSlots.data(), 0, rootSlots.size() * sizeof(SnapshotRootSlot));
+                    uiNext = 1u;
+                }
+                indexStamp = uiNext;
+            }
         };
 
         struct SavedNode
         {
-            NiPointer<NiAVObject> obj;
+            NiAVObject* obj;
             NiTransform origLocal;
             NiTransform origWorld;
             NiBound origBound;
             bool restoreLocal;
+        };
+
+        struct SavedNodeSlot
+        {
+            const NiAVObject* key;
+            UInt32 index;
+            UInt32 stamp;
+        };
+
+        struct EntityWalkItem
+        {
+            NiAVObject* obj;
+            NiTransform parentWorld;
+        };
+
+        struct BoundWalkFrame
+        {
+            NiNode* node;
+            bool expanded;
+        };
+
+        struct PresentationScratch
+        {
+            std::vector<SavedNode> savedNodes;
+            std::vector<SavedNodeSlot> hashSlots;
+            UInt32 hashMask;
+            UInt32 hashStamp;
+            std::vector<NiAVObject*> walkStack;
+            std::vector<EntityWalkItem> entityStack;
+            std::vector<BoundWalkFrame> boundStack;
+
+            PresentationScratch() : hashMask(0u), hashStamp(0u) {}
+
+            void EnsureHashCapacity(size_t auiNeedEntries)
+            {
+                const size_t uiCurCap = hashSlots.size();
+                if (uiCurCap >= 4096u && auiNeedEntries * 2u <= uiCurCap)
+                    return;
+                size_t uiNewCap = uiCurCap >= 4096u ? uiCurCap : 4096u;
+                while (auiNeedEntries * 2u > uiNewCap)
+                    uiNewCap <<= 1;
+
+                hashSlots.assign(uiNewCap, SavedNodeSlot{0, 0u, 0u});
+                hashMask = static_cast<UInt32>(uiNewCap - 1u);
+                hashStamp = 1u;
+
+                SavedNodeSlot* const pSlots = hashSlots.data();
+                const UInt32 uiMask = hashMask;
+                const SavedNode* const pSaved = savedNodes.data();
+                const UInt32 uiCount = static_cast<UInt32>(savedNodes.size());
+                for (UInt32 i = 0u; i < uiCount; ++i)
+                {
+                    const NiAVObject* const pKey = pSaved[i].obj;
+                    UInt32 uiSlot = HashPtr(pKey) & uiMask;
+                    while (pSlots[uiSlot].stamp == 1u)
+                        uiSlot = (uiSlot + 1u) & uiMask;
+                    pSlots[uiSlot].key = pKey;
+                    pSlots[uiSlot].index = i;
+                    pSlots[uiSlot].stamp = 1u;
+                }
+            }
+
+            void BeginFrame()
+            {
+                savedNodes.clear();
+                if (savedNodes.capacity() < 2048u)
+                    savedNodes.reserve(2048u);
+                EnsureHashCapacity(1024u);
+                UInt32 uiNext = hashStamp + 1u;
+                if (uiNext == 0u)
+                {
+                    memset(hashSlots.data(), 0, hashSlots.size() * sizeof(SavedNodeSlot));
+                    uiNext = 1u;
+                }
+                hashStamp = uiNext;
+            }
         };
 
         struct State
@@ -210,8 +432,13 @@ namespace SimInterp
             RenderThirdPersonState renderCam;
             std::vector<NiAVObject*> dfsStack;
             std::vector<EntityPose> entityPool;
+            PresentationScratch presentScratch;
+            std::atomic<bool> presentScratchInUse;
 
-            State() : currIdx(0), hasCurr(false), hasPrev(false), tickSeq(0) { renderCam = {}; }
+            State() : currIdx(0), hasCurr(false), hasPrev(false), tickSeq(0), presentScratchInUse(false)
+            {
+                renderCam = {};
+            }
         };
 
         inline State& GetState()
@@ -672,34 +899,100 @@ namespace SimInterp
             }
         }
 
+        inline void InsertCapturedEntity(Snapshot& arSnap, EntityPose&& arPose)
+        {
+            const size_t uiNewCount = arSnap.entities.size() + 1u;
+            if (uiNewCount * 2u > arSnap.poseSlots.size())
+                arSnap.EnsureIndexCapacity(uiNewCount);
+
+            const UInt32 uiIdx = static_cast<UInt32>(arSnap.entities.size());
+            const UInt32 uiMask = arSnap.indexMask;
+            const UInt32 uiStamp = arSnap.indexStamp;
+            if (arPose.ref)
+            {
+                SnapshotRefSlot* const pRefs = arSnap.refSlots.data();
+                UInt32 s = HashRefKey(arPose.ref, arPose.is1stPerson) & uiMask;
+                while (pRefs[s].stamp == uiStamp)
+                {
+                    if (pRefs[s].ref == arPose.ref && pRefs[s].is1stPerson == arPose.is1stPerson)
+                        break;
+                    s = (s + 1u) & uiMask;
+                }
+                pRefs[s].ref = arPose.ref;
+                pRefs[s].is1stPerson = arPose.is1stPerson;
+                pRefs[s].stamp = uiStamp;
+            }
+            if (arPose.root)
+            {
+                SnapshotPoseSlot* const pPoses = arSnap.poseSlots.data();
+                UInt32 s = HashPoseKey(arPose.ref, arPose.root, arPose.is1stPerson) & uiMask;
+                while (pPoses[s].stamp == uiStamp)
+                    s = (s + 1u) & uiMask;
+                pPoses[s].ref = arPose.ref;
+                pPoses[s].root = arPose.root;
+                pPoses[s].index = uiIdx;
+                pPoses[s].stamp = uiStamp;
+                pPoses[s].is1stPerson = arPose.is1stPerson;
+
+                SnapshotRootSlot* const pRoots = arSnap.rootSlots.data();
+                UInt32 rs = HashPtr(arPose.root) & uiMask;
+                while (pRoots[rs].stamp == uiStamp && pRoots[rs].root != arPose.root)
+                    rs = (rs + 1u) & uiMask;
+                pRoots[rs].root = arPose.root;
+                pRoots[rs].stamp = uiStamp;
+            }
+            arSnap.entities.push_back(std::move(arPose));
+        }
+
         inline bool HasCapturedRef(const Snapshot& arSnap, TESObjectREFR* apRef, bool ab1stPerson)
         {
-            for (size_t i = 0; i < arSnap.entities.size(); ++i)
+            if (!apRef || arSnap.entities.empty() || arSnap.refSlots.empty())
+                return false;
+            const SnapshotRefSlot* const pRefs = arSnap.refSlots.data();
+            const UInt32 uiMask = arSnap.indexMask;
+            const UInt32 uiStamp = arSnap.indexStamp;
+            UInt32 s = HashRefKey(apRef, ab1stPerson) & uiMask;
+            while (pRefs[s].stamp == uiStamp)
             {
-                if (arSnap.entities[i].ref == apRef && arSnap.entities[i].is1stPerson == ab1stPerson)
+                if (pRefs[s].ref == apRef && pRefs[s].is1stPerson == ab1stPerson)
                     return true;
+                s = (s + 1u) & uiMask;
             }
             return false;
         }
 
         inline bool HasCapturedTempEffect(const Snapshot& arSnap, NiAVObject* apRoot)
         {
-            for (size_t i = 0; i < arSnap.entities.size(); ++i)
+            if (!apRoot || arSnap.entities.empty() || arSnap.poseSlots.empty())
+                return false;
+            const SnapshotPoseSlot* const pPoses = arSnap.poseSlots.data();
+            const UInt32 uiMask = arSnap.indexMask;
+            const UInt32 uiStamp = arSnap.indexStamp;
+            UInt32 s = HashPoseKey(0, apRoot, false) & uiMask;
+            while (pPoses[s].stamp == uiStamp)
             {
-                if (!arSnap.entities[i].ref && arSnap.entities[i].root == apRoot)
+                if (!pPoses[s].ref && pPoses[s].root == apRoot && !pPoses[s].is1stPerson)
                     return true;
+                s = (s + 1u) & uiMask;
             }
             return false;
         }
 
         inline bool IsDescendantOfCapturedEntity(const Snapshot& arSnap, NiAVObject* apRoot)
         {
-            for (NiNode* pParent = apRoot ? apRoot->GetParent() : 0; pParent; pParent = pParent->GetParent())
+            if (!apRoot || arSnap.entities.empty() || arSnap.rootSlots.empty())
+                return false;
+            const SnapshotRootSlot* const pRoots = arSnap.rootSlots.data();
+            const UInt32 uiMask = arSnap.indexMask;
+            const UInt32 uiStamp = arSnap.indexStamp;
+            for (NiNode* pParent = apRoot->GetParent(); pParent; pParent = pParent->GetParent())
             {
-                for (size_t i = 0; i < arSnap.entities.size(); ++i)
+                UInt32 rs = HashPtr(pParent) & uiMask;
+                while (pRoots[rs].stamp == uiStamp)
                 {
-                    if (arSnap.entities[i].root == pParent)
+                    if (pRoots[rs].root == pParent)
                         return true;
+                    rs = (rs + 1u) & uiMask;
                 }
             }
             return false;
@@ -724,11 +1017,12 @@ namespace SimInterp
             kPose.effectOwner = apEffect;
             kPose.effectAge = apEffect->GetAge();
             kPose.root = apRoot;
+            kPose.rootParent = apRoot->GetParent();
             kPose.is1stPerson = false;
             kPose.rootWorldT = apRoot->GetWorldTransform().m_Translate;
             FlattenTree(apRoot, kPose.nodes);
             if (!kPose.nodes.empty())
-                arSnap.entities.push_back(std::move(kPose));
+                InsertCapturedEntity(arSnap, std::move(kPose));
             else
                 kState.entityPool.push_back(std::move(kPose));
         }
@@ -771,12 +1065,23 @@ namespace SimInterp
         inline const EntityPose* FindEntityPose(const Snapshot& arSnap, TESObjectREFR* apRef, UInt32 uiFormID,
             NiAVObject* apRoot, bool ab1stPerson)
         {
-            for (size_t i = 0; i < arSnap.entities.size(); ++i)
+            if (!apRoot || arSnap.entities.empty() || arSnap.poseSlots.empty())
+                return 0;
+            const SnapshotPoseSlot* const pPoses = arSnap.poseSlots.data();
+            const EntityPose* const pEnts = arSnap.entities.data();
+            const size_t uiEntCount = arSnap.entities.size();
+            const UInt32 uiMask = arSnap.indexMask;
+            const UInt32 uiStamp = arSnap.indexStamp;
+            UInt32 s = HashPoseKey(apRef, apRoot, ab1stPerson) & uiMask;
+            while (pPoses[s].stamp == uiStamp)
             {
-                const EntityPose& kEntry = arSnap.entities[i];
-                if (kEntry.ref == apRef && kEntry.formID == uiFormID && kEntry.root == apRoot
-                    && kEntry.is1stPerson == ab1stPerson)
-                    return &kEntry;
+                if (pPoses[s].ref == apRef && pPoses[s].root == apRoot && pPoses[s].is1stPerson == ab1stPerson)
+                {
+                    const UInt32 uiIdx = pPoses[s].index;
+                    if (uiIdx < uiEntCount && pEnts[uiIdx].formID == uiFormID)
+                        return &pEnts[uiIdx];
+                }
+                s = (s + 1u) & uiMask;
             }
             return 0;
         }
@@ -800,11 +1105,12 @@ namespace SimInterp
             kPose.effectOwner = 0;
             kPose.effectAge = 0.0f;
             kPose.root = apRoot;
+            kPose.rootParent = apRoot->GetParent();
             kPose.is1stPerson = ab1stPerson;
             kPose.rootWorldT = apRoot->GetWorldTransform().m_Translate;
             FlattenTree(apRoot, kPose.nodes);
             if (!kPose.nodes.empty())
-                arSnap.entities.push_back(std::move(kPose));
+                InsertCapturedEntity(arSnap, std::move(kPose));
             else
                 kState.entityPool.push_back(std::move(kPose));
         }
@@ -965,6 +1271,9 @@ namespace SimInterp
                 return false;
             if (arPrev.cam.chaseSnapSeq != arCurr.cam.chaseSnapSeq)
                 return false;
+            if (arPrev.cam.thirdPersonParent != arCurr.cam.thirdPersonParent
+                || arPrev.cam.horsePtr != arCurr.cam.horsePtr)
+                return false;
             if (arCurr.cam.is3rdPerson && DistSq(arPrev.cam.target3rdPos, arCurr.cam.target3rdPos) > kSnapDistSq)
                 return false;
             if (DistSq(arPrev.cam.worldCamLocalT, arCurr.cam.worldCamLocalT) > kCamSnapDistSq)
@@ -1114,6 +1423,7 @@ namespace SimInterp
             for (size_t i = 0; i < kState.snapshots[s].entities.size(); ++i)
                 kState.entityPool.push_back(std::move(kState.snapshots[s].entities[i]));
             kState.snapshots[s].entities.clear();
+            kState.snapshots[s].BeginCapture();
             kState.snapshots[s].cam.valid = false;
             kState.snapshots[s].tickSeq = 0;
             kState.snapshots[s].playerCell = 0;
@@ -1125,6 +1435,16 @@ namespace SimInterp
         kState.hasPrev = false;
         kState.tickSeq = 0;
         kState.renderCam = {};
+    }
+
+    inline void SkipIntermediateTick()
+    {
+        if (!tes || !pPlayer || pPlayer->GetLoadingFromMainMenu() || !pPlayer->GetParentCell())
+        {
+            Reset();
+            return;
+        }
+        ++detail::GetState().tickSeq;
     }
 
     inline void CaptureTick(const PlayerState& arState)
@@ -1148,6 +1468,7 @@ namespace SimInterp
         for (size_t i = 0; i < kSnap.entities.size(); ++i)
             kState.entityPool.push_back(std::move(kSnap.entities[i]));
         kSnap.entities.clear();
+        kSnap.BeginCapture();
 
         kSnap.tickSeq = ++kState.tickSeq;
         kSnap.playerCell = pCell;
@@ -1181,17 +1502,25 @@ namespace SimInterp
         if (p1stPersonCamera)
         {
             kCam.has1stPersonCam = true;
-            kCam.cam1stBlendOffset = kCamLocal.m_Translate - p1stPersonCamera->GetWorldTranslate();
+            kCam.cam1stRootPtr = arState.firstPerson3D;
+            kCam.cam1stPtr = p1stPersonCamera;
+            kCam.cam1stWorldT = p1stPersonCamera->GetWorldTranslate();
+            kCam.cam1stBlendOffset = kCamLocal.m_Translate - kCam.cam1stWorldT;
             kCam.headBobX = p1stPersonCamera->GetRotate().GetEntry(1, 0);
             kCam.headBobY = p1stPersonCamera->GetRotate().GetEntry(1, 1);
         }
         else
         {
             kCam.has1stPersonCam = false;
+            kCam.cam1stRootPtr = 0;
+            kCam.cam1stPtr = 0;
+            kCam.cam1stWorldT = NiPoint3::ZERO;
             kCam.cam1stBlendOffset = NiPoint3::ZERO;
             kCam.headBobX = 0.0f;
             kCam.headBobY = 0.0f;
         }
+        kCam.thirdPersonParent = arState.thirdPerson3D ? arState.thirdPerson3D->GetParent() : 0;
+        kCam.horsePtr = arState.horse;
         if (arState.thirdPerson3D)
         {
             NiPoint3 kTarget = arState.thirdPerson3D->GetWorldTranslate();
@@ -1201,9 +1530,20 @@ namespace SimInterp
         else
             kCam.target3rdPos = kCamLocal.m_Translate;
 
+        if (!bhkWorld::bFixedStepInterp)
+        {
+            if (kState.hasCurr)
+                kState.hasPrev = true;
+            kState.currIdx = uiNextIdx;
+            kState.hasCurr = true;
+            return;
+        }
+
         // Capture player mount before player so rider hierarchies can read interpolated mount saddles cleanly.
         if (arState.horse && arState.horse->Get3D())
             detail::CaptureEntity(kSnap, arState.horse, arState.horse->Get3D(), false);
+        kCam.thirdPersonParent = arState.thirdPerson3D ? arState.thirdPerson3D->GetParent() : 0;
+        kCam.horsePtr = arState.horse;
         if (arState.thirdPerson3D)
             detail::CaptureEntity(kSnap, pPlayer, arState.thirdPerson3D, false);
         if (arState.firstPerson3D)
@@ -1301,11 +1641,12 @@ namespace SimInterp
                 kPose.effectOwner = pTempRoot;
                 kPose.effectAge = 0.0f;
                 kPose.root = pTempRoot;
+                kPose.rootParent = pTempRoot->GetParent();
                 kPose.is1stPerson = false;
                 kPose.rootWorldT = pTempRoot->GetWorldTransform().m_Translate;
                 detail::FlattenTree(pTempRoot, kPose.nodes);
                 if (!kPose.nodes.empty())
-                    kSnap.entities.push_back(std::move(kPose));
+                    detail::InsertCapturedEntity(kSnap, std::move(kPose));
                 else
                     kSt.entityPool.push_back(std::move(kPose));
             }
@@ -1313,38 +1654,40 @@ namespace SimInterp
         detail::ForEachActiveTempEffect3D([&kSnap](BSTempEffect* pEff, NiAVObject* pEffectRoot) {
             detail::CaptureTempEffect(kSnap, pEff, pEffectRoot);
         });
+        auto CaptureCelestialChild = [&kSnap](NiAVObject* pSkyChild) {
+            if (!pSkyChild || pSkyChild->GetAppCulled() || detail::HasCapturedTempEffect(kSnap, pSkyChild))
+                return;
+            detail::State& kSt = detail::GetState();
+            detail::EntityPose kPose;
+            if (!kSt.entityPool.empty())
+            {
+                kPose = std::move(kSt.entityPool.back());
+                kSt.entityPool.pop_back();
+            }
+            kPose.ref = 0;
+            kPose.formID = 0;
+            kPose.effectOwner = pSkyChild;
+            kPose.effectAge = 0.0f;
+            kPose.root = pSkyChild;
+            kPose.rootParent = pSkyChild->GetParent();
+            kPose.is1stPerson = false;
+            kPose.rootWorldT = pSkyChild->GetLocalTransform().m_Translate;
+            detail::FlattenTree(pSkyChild, kPose.nodes);
+            if (!kPose.nodes.empty())
+                detail::InsertCapturedEntity(kSnap, std::move(kPose));
+            else
+                kSt.entityPool.push_back(std::move(kPose));
+        };
         NiNode* pSkyRoot = Main::GetSkyRoot();
         if (pSkyRoot && !pSkyRoot->GetAppCulled())
         {
             const UInt32 uiSkyCount = pSkyRoot->GetArrayCount();
             for (UInt32 i = 0; i < uiSkyCount; ++i)
-            {
-                NiAVObject* pSkyChild = pSkyRoot->GetAt(i);
-                if (!pSkyChild || pSkyChild->GetAppCulled())
-                    continue;
-                if (detail::HasCapturedTempEffect(kSnap, pSkyChild))
-                    continue;
-                detail::State& kSt = detail::GetState();
-                detail::EntityPose kPose;
-                if (!kSt.entityPool.empty())
-                {
-                    kPose = std::move(kSt.entityPool.back());
-                    kSt.entityPool.pop_back();
-                }
-                kPose.ref = 0;
-                kPose.formID = 0;
-                kPose.effectOwner = pSkyChild;
-                kPose.effectAge = 0.0f;
-                kPose.root = pSkyChild;
-                kPose.is1stPerson = false;
-                kPose.rootWorldT = pSkyChild->GetLocalTransform().m_Translate;
-                detail::FlattenTree(pSkyChild, kPose.nodes);
-                if (!kPose.nodes.empty())
-                    kSnap.entities.push_back(std::move(kPose));
-                else
-                    kSt.entityPool.push_back(std::move(kPose));
-            }
+                CaptureCelestialChild(pSkyRoot->GetAt(i));
         }
+        NiNode* pWeatherRoot = Main::WeatherRootNode();
+        if (pWeatherRoot && !pWeatherRoot->GetAppCulled() && tes->GetSky() && tes->GetSky()->GetSun())
+            CaptureCelestialChild((NiAVObject*)tes->GetSky()->GetSun()->GetSunGlareNode());
 
         if (kState.hasCurr)
             kState.hasPrev = true;
@@ -1357,14 +1700,34 @@ namespace SimInterp
     public:
         ScopedPresentation(bool abEnable, const PlayerState& arState, bool abFrozenMenuPresentation = false,
             float afOverrideAlpha = -1.0f)
-            : m_bActive(false), m_bMutatedCamera(false), m_bMutatedFOV(false), m_fOrigFOV(75.0f)
+            : m_bActive(false)
+            , m_bMutatedCamera(false)
+            , m_bMutatedFOV(false)
+            , m_bPendingShaderFOVRestore(false)
+            , m_bBorrowedScratch(false)
+            , m_fOrigFOV(75.0f)
+            , m_pScratch(0)
         {
             if (!abEnable || !tes || !pPlayer || pPlayer->GetLoadingFromMainMenu() || !arState.cameraRoot)
                 return;
 
             m_bActive = true;
             m_kState = arState;
-            const detail::State& kSim = detail::GetState();
+            detail::State& kSimMut = detail::GetState();
+            bool bExpectedInUse = false;
+            if (kSimMut.presentScratchInUse.compare_exchange_strong(
+                    bExpectedInUse, true, std::memory_order_acq_rel))
+            {
+                m_pScratch = &kSimMut.presentScratch;
+                m_bBorrowedScratch = true;
+            }
+            else
+            {
+                m_pScratch = &m_kFallbackScratch;
+                m_bBorrowedScratch = false;
+            }
+            m_pScratch->BeginFrame();
+            const detail::State& kSim = kSimMut;
             const bool bInterpEnabled = bhkWorld::bFixedStepInterp;
             const float fAlpha = bInterpEnabled
                 ? detail::Clamp01(afOverrideAlpha >= 0.0f ? afOverrideAlpha : bhkWorld::fInterpAlpha)
@@ -1539,8 +1902,9 @@ namespace SimInterp
                             0.0f);
                     });
 
-                    // Interpolate sky celestial children (stars, sun disc/glare, moons) in local space as well so
-                    // Main::DrawWorld's subsequent spSkyRoot->Update(0.0f, false) preserves smooth sub-tick motion.
+                    // Interpolate sky celestial children (stars, sun disc, moons under spSkyRoot, plus spSunGlareNode
+                    // under spWeatherRoot) in local space so Main::DrawWorld's subsequent spSkyRoot/spWeatherRoot
+                    // centering Update(0.0f, false) keeps the sun disc and glare halo aligned smoothly between ticks.
                     NiNode* pSkyRoot = Main::GetSkyRoot();
                     if (pSkyRoot && !pSkyRoot->GetAppCulled())
                     {
@@ -1552,6 +1916,14 @@ namespace SimInterp
                                 PresentEntity(0, pSkyChild, false, false, 0, fAlpha, bHavePair, kPrevSnap, kCurrSnap,
                                     0.0f, 0.0f, true);
                         }
+                    }
+                    NiNode* pWeatherRoot = Main::WeatherRootNode();
+                    if (pWeatherRoot && !pWeatherRoot->GetAppCulled() && tes->GetSky() && tes->GetSky()->GetSun())
+                    {
+                        NiAVObject* pSunGlareNode = (NiAVObject*)tes->GetSky()->GetSun()->GetSunGlareNode();
+                        if (pSunGlareNode && !pSunGlareNode->GetAppCulled())
+                            PresentEntity(0, pSunGlareNode, false, false, 0, fAlpha, bHavePair, kPrevSnap, kCurrSnap,
+                                0.0f, 0.0f, true);
                     }
                 }
 
@@ -1591,41 +1963,60 @@ namespace SimInterp
             }
         }
 
-        void Restore()
+        void Restore(bool abRestoreShaderFOV = true)
         {
-            if (!m_bActive)
-                return;
-            m_bActive = false;
-            if (m_bMutatedFOV && m_kState.worldRoot)
+            if (m_bActive)
             {
-                m_kState.worldRoot->SetCameraFOV(m_fOrigFOV, false);
-                BSShaderManager::SetFOV(m_fOrigFOV);
-            }
-            for (size_t i = m_savedNodes.size(); i > 0; --i)
-            {
-                const detail::SavedNode& kSaved = m_savedNodes[i - 1];
-                if (!kSaved.obj)
-                    continue;
-                if (kSaved.restoreLocal)
+                m_bActive = false;
+                if (m_bMutatedFOV && m_kState.worldRoot)
                 {
-                    kSaved.obj->SetTranslate(kSaved.origLocal.m_Translate);
-                    kSaved.obj->SetRotate(kSaved.origLocal.m_Rotate);
-                    kSaved.obj->SetScale(kSaved.origLocal.m_fScale);
+                    m_kState.worldRoot->SetCameraFOV(m_fOrigFOV, false);
+                    if (abRestoreShaderFOV)
+                        ParticleShader::ClearPresentationFOV();
+                    else
+                        m_bPendingShaderFOVRestore = true;
+                    m_bMutatedFOV = false;
                 }
-                kSaved.obj->SetWorldRotate(kSaved.origWorld.m_Rotate);
-                kSaved.obj->SetWorldTranslate(kSaved.origWorld.m_Translate);
-                kSaved.obj->SetWorldScale(kSaved.origWorld.m_fScale);
-                kSaved.obj->SetWorldBound(kSaved.origBound);
+                if (m_pScratch)
+                {
+                    detail::SavedNode* const pSaved = m_pScratch->savedNodes.data();
+                    for (size_t i = m_pScratch->savedNodes.size(); i > 0; --i)
+                    {
+                        const detail::SavedNode& kSaved = pSaved[i - 1];
+                        NiAVObject* const pObj = kSaved.obj;
+                        if (!pObj)
+                            continue;
+                        if (kSaved.restoreLocal)
+                        {
+                            pObj->SetTranslate(kSaved.origLocal.m_Translate);
+                            pObj->SetRotate(kSaved.origLocal.m_Rotate);
+                            pObj->SetScale(kSaved.origLocal.m_fScale);
+                        }
+                        pObj->SetWorldRotate(kSaved.origWorld.m_Rotate);
+                        pObj->SetWorldTranslate(kSaved.origWorld.m_Translate);
+                        pObj->SetWorldScale(kSaved.origWorld.m_fScale);
+                        pObj->SetWorldBound(kSaved.origBound);
+                        pObj->DecRefCount();
+                    }
+                    m_pScratch->savedNodes.clear();
+                }
+                if (m_bMutatedCamera && m_kState.worldCamera)
+                    m_kState.worldCamera->Update(0.0f, false);
+                if (m_bBorrowedScratch)
+                {
+                    detail::GetState().presentScratchInUse.store(false, std::memory_order_release);
+                    m_bBorrowedScratch = false;
+                }
+                m_pScratch = 0;
             }
-            if (m_bMutatedCamera && m_kState.worldCamera)
+            if (abRestoreShaderFOV && m_bPendingShaderFOVRestore)
             {
-                m_kState.worldCamera->Update(0.0f, false);
-                BSTreeManager::SyncCamera(m_kState.worldCamera);
+                m_bPendingShaderFOVRestore = false;
+                ParticleShader::ClearPresentationFOV();
             }
-            m_savedNodes.clear();
         }
 
-        ~ScopedPresentation() { Restore(); }
+        ~ScopedPresentation() { Restore(true); }
 
     private:
         ScopedPresentation(const ScopedPresentation&);
@@ -1710,36 +2101,57 @@ namespace SimInterp
 
         void SaveNode(NiAVObject* apObj, bool abRestoreLocal)
         {
-            if (!apObj)
+            if (!apObj || !m_pScratch)
                 return;
-            for (size_t i = 0; i < m_savedNodes.size(); ++i)
+            detail::PresentationScratch& rScratch = *m_pScratch;
+            const UInt32 uiSavedCount = static_cast<UInt32>(rScratch.savedNodes.size());
+            if ((static_cast<size_t>(uiSavedCount) + 1u) * 2u > rScratch.hashSlots.size())
+                rScratch.EnsureHashCapacity(static_cast<size_t>(uiSavedCount) + 1u);
+
+            detail::SavedNodeSlot* const pSlots = rScratch.hashSlots.data();
+            const UInt32 uiMask = rScratch.hashMask;
+            const UInt32 uiStamp = rScratch.hashStamp;
+            UInt32 uiSlot = detail::HashPtr(apObj) & uiMask;
+            for (;;)
             {
-                if (m_savedNodes[i].obj == apObj)
+                detail::SavedNodeSlot& rSlot = pSlots[uiSlot];
+                if (rSlot.stamp != uiStamp)
+                {
+                    rSlot.key = apObj;
+                    rSlot.index = uiSavedCount;
+                    rSlot.stamp = uiStamp;
+                    break;
+                }
+                if (rSlot.key == apObj)
                 {
                     if (abRestoreLocal)
-                        m_savedNodes[i].restoreLocal = true;
+                        rScratch.savedNodes.data()[rSlot.index].restoreLocal = true;
                     return;
                 }
+                uiSlot = (uiSlot + 1u) & uiMask;
             }
+
+            apObj->IncRefCount();
             detail::SavedNode kSaved;
             kSaved.obj = apObj;
             kSaved.origLocal = apObj->GetLocalTransform();
             kSaved.origWorld = apObj->GetWorldTransform();
             kSaved.origBound = apObj->GetWorldBound();
             kSaved.restoreLocal = abRestoreLocal;
-            m_savedNodes.push_back(kSaved);
+            rScratch.savedNodes.push_back(kSaved);
         }
 
         void SaveSubtree(NiAVObject* apObj, bool abRestoreLocal)
         {
-            if (!apObj)
+            if (!apObj || !m_pScratch)
                 return;
-            m_walkStack.clear();
-            m_walkStack.push_back(apObj);
-            while (!m_walkStack.empty())
+            std::vector<NiAVObject*>& rWalkStack = m_pScratch->walkStack;
+            rWalkStack.clear();
+            rWalkStack.push_back(apObj);
+            while (!rWalkStack.empty())
             {
-                NiAVObject* pCur = m_walkStack.back();
-                m_walkStack.pop_back();
+                NiAVObject* pCur = rWalkStack.back();
+                rWalkStack.pop_back();
                 if (!pCur)
                     continue;
                 SaveNode(pCur, abRestoreLocal);
@@ -1750,7 +2162,7 @@ namespace SimInterp
                     {
                         NiAVObject* pChild = pNode->GetAt(i - 1);
                         if (pChild)
-                            m_walkStack.push_back(pChild);
+                            rWalkStack.push_back(pChild);
                     }
                 }
             }
@@ -1771,6 +2183,8 @@ namespace SimInterp
             float fUseAlpha = fAlpha;
             if (!pPrevPose || !pCurrPose)
                 fUseAlpha = 1.0f;
+            else if (pPrevPose->rootParent != pCurrPose->rootParent || pCurrPose->rootParent != apRoot->GetParent())
+                fUseAlpha = 1.0f;
             else if (!apRef && (pPrevPose->effectOwner != pCurrPose->effectOwner
                                    || pCurrPose->effectAge < pPrevPose->effectAge))
                 fUseAlpha = 1.0f;
@@ -1784,8 +2198,11 @@ namespace SimInterp
 
             const bool bFullTreeMatch = bNeedPoseBlend && pPrevPose && pCurrPose
                 && pPrevPose->nodes.size() == pCurrPose->nodes.size();
+            if (!m_pScratch)
+                return;
 
-            m_entityStack.clear();
+            std::vector<detail::EntityWalkItem>& rEntityStack = m_pScratch->entityStack;
+            rEntityStack.clear();
 
             NiTransform kRootParentWorld;
             if (apRoot->GetParent())
@@ -1793,16 +2210,16 @@ namespace SimInterp
             else
                 kRootParentWorld.MakeIdentity();
 
-            EntityWalkItem kFirstItem;
+            detail::EntityWalkItem kFirstItem;
             kFirstItem.obj = apRoot;
             kFirstItem.parentWorld = kRootParentWorld;
-            m_entityStack.push_back(kFirstItem);
+            rEntityStack.push_back(kFirstItem);
             UInt32 uiNodeIndex = 0;
 
-            while (!m_entityStack.empty() && uiNodeIndex < detail::kMaxNodesPerEntity)
+            while (!rEntityStack.empty() && uiNodeIndex < detail::kMaxNodesPerEntity)
             {
-                const EntityWalkItem kItem = m_entityStack.back();
-                m_entityStack.pop_back();
+                const detail::EntityWalkItem kItem = rEntityStack.back();
+                rEntityStack.pop_back();
                 NiAVObject* pObj = kItem.obj;
                 if (!pObj)
                     continue;
@@ -1894,10 +2311,10 @@ namespace SimInterp
                         NiAVObject* pChild = pNode->GetAt(i - 1);
                         if (pChild)
                         {
-                            EntityWalkItem kChildItem;
+                            detail::EntityWalkItem kChildItem;
                             kChildItem.obj = pChild;
                             kChildItem.parentWorld = kNewWorld;
-                            m_entityStack.push_back(kChildItem);
+                            rEntityStack.push_back(kChildItem);
                         }
                     }
                 }
@@ -1925,19 +2342,22 @@ namespace SimInterp
 
         void UpdateTreeBoundsBottomUp(NiNode* apRoot)
         {
-            m_boundStack.clear();
-            BoundWalkFrame kRootFrame;
+            if (!m_pScratch)
+                return;
+            std::vector<detail::BoundWalkFrame>& rBoundStack = m_pScratch->boundStack;
+            rBoundStack.clear();
+            detail::BoundWalkFrame kRootFrame;
             kRootFrame.node = apRoot;
             kRootFrame.expanded = false;
-            m_boundStack.push_back(kRootFrame);
+            rBoundStack.push_back(kRootFrame);
 
-            while (!m_boundStack.empty())
+            while (!rBoundStack.empty())
             {
-                BoundWalkFrame& kTop = m_boundStack.back();
+                detail::BoundWalkFrame& kTop = rBoundStack.back();
                 if (!kTop.expanded)
                 {
                     kTop.expanded = true;
-                    // push_back below can reallocate m_boundStack and invalidate kTop.
+                    // push_back below can reallocate rBoundStack and invalidate kTop.
                     NiNode* const pNode = kTop.node;
                     const UInt32 uiCount = pNode->GetArrayCount();
                     for (UInt32 i = 0; i < uiCount; ++i)
@@ -1945,17 +2365,17 @@ namespace SimInterp
                         NiAVObject* pChild = pNode->GetAt(i);
                         if (pChild && pChild->IsNode())
                         {
-                            BoundWalkFrame kChildFrame;
+                            detail::BoundWalkFrame kChildFrame;
                             kChildFrame.node = static_cast<NiNode*>(pChild);
                             kChildFrame.expanded = false;
-                            m_boundStack.push_back(kChildFrame);
+                            rBoundStack.push_back(kChildFrame);
                         }
                     }
                 }
                 else
                 {
                     NiNode* pCur = kTop.node;
-                    m_boundStack.pop_back();
+                    rBoundStack.pop_back();
                     SaveNode(pCur, false);
                     pCur->UpdateWorldBound();
                 }
@@ -1985,6 +2405,8 @@ namespace SimInterp
                 kRenderCam.hasFrame = false;
                 kRenderCam.hasPrevGoal = false;
                 kRenderCam.preSnappedVanityExit = false;
+                kRenderCam.lastThirdPersonParent = 0;
+                kRenderCam.lastHorsePtr = 0;
                 kRenderCam.hasSnapSeq = true;
                 kRenderCam.lastSnapSeq = m_kState.chaseSnapSeq;
                 if (!bCamInterp && !abHasNormalLook && !abHasVanityLook)
@@ -2005,7 +2427,15 @@ namespace SimInterp
                 kRotMod.MakeXRotation(fLivePitch);
                 kCamRot = kCamRot * kRotMod;
 
-                if (!m_kState.isInDialogue && p1stPersonCamera)
+                const NiPoint3 kExpected1stCamT = (bCamInterp && kPrev.has1stPersonCam)
+                    ? (kPrev.cam1stWorldT + (kCurr.cam1stWorldT - kPrev.cam1stWorldT) * fCamAlpha)
+                    : kCurr.cam1stWorldT;
+                const bool bLive1stCamValid = p1stPersonCamera && bCurrValid && kCurr.has1stPersonCam
+                    && m_kState.firstPerson3D && m_kState.firstPerson3D == kCurr.cam1stRootPtr
+                    && p1stPersonCamera == kCurr.cam1stPtr
+                    && detail::DistSq(p1stPersonCamera->GetWorldTranslate(), kExpected1stCamT) <= (64.0f * 64.0f);
+
+                if (!m_kState.isInDialogue && (p1stPersonCamera || (bCurrValid && kCurr.has1stPersonCam)))
                 {
                     float fBobX = 0.0f;
                     float fBobY = 0.0f;
@@ -2019,7 +2449,7 @@ namespace SimInterp
                         fBobX = kCurr.headBobX;
                         fBobY = kCurr.headBobY;
                     }
-                    else
+                    else if (bLive1stCamValid)
                     {
                         fBobX = p1stPersonCamera->GetRotate().GetEntry(1, 0);
                         fBobY = p1stPersonCamera->GetRotate().GetEntry(1, 1);
@@ -2030,7 +2460,7 @@ namespace SimInterp
                     kCamRot = kCamRot * kRotMod;
                 }
 
-                if (p1stPersonCamera && bCurrValid && kCurr.has1stPersonCam)
+                if (bLive1stCamValid)
                 {
                     const NiPoint3 kBlendOff = (bCamInterp && kPrev.has1stPersonCam)
                         ? (kPrev.cam1stBlendOffset + (kCurr.cam1stBlendOffset - kPrev.cam1stBlendOffset) * fCamAlpha)
@@ -2039,6 +2469,8 @@ namespace SimInterp
                 }
                 else if (bCamInterp)
                     kCamPos = kPrev.worldCamLocalT + (kCurr.worldCamLocalT - kPrev.worldCamLocalT) * fCamAlpha;
+                else if (bCurrValid)
+                    kCamPos = kCurr.worldCamLocalT;
 
                 if (bCamInterp && m_kState.worldRoot && fabsf(kCurr.fov - kPrev.fov) > 1e-4f
                     && !Tile::GetMenuByClass(Interface::eDialogMenu))
@@ -2047,7 +2479,7 @@ namespace SimInterp
                     m_bMutatedFOV = true;
                     const float fInterpFOV = kPrev.fov + (kCurr.fov - kPrev.fov) * fCamAlpha;
                     m_kState.worldRoot->SetCameraFOV(fInterpFOV, false);
-                    BSShaderManager::SetFOV(fInterpFOV);
+                    ParticleShader::SetPresentationFOV(fInterpFOV);
                 }
             }
             else
@@ -2151,12 +2583,16 @@ namespace SimInterp
                     kRenderCam.preSnappedVanityExit = false;
                 }
 
+                const NiNode* pCurThirdParent = m_kState.thirdPerson3D ? m_kState.thirdPerson3D->GetParent() : 0;
+                const bool bMountChanged = kRenderCam.valid
+                    && (kRenderCam.lastThirdPersonParent != pCurThirdParent
+                        || kRenderCam.lastHorsePtr != m_kState.horse);
                 const bool bSeqChanged = kRenderCam.hasSnapSeq && (kRenderCam.lastSnapSeq != m_kState.chaseSnapSeq);
                 const bool bModeChanged = kRenderCam.valid
                     && (kRenderCam.wasVanity != m_kState.isVanityMode
                         || kRenderCam.wasAutoVanity != m_kState.isAutoVanityMode);
                 const bool bHardSnap = bSnapChaseCamera || bSeqChanged || bCellChanged || bModeChanged;
-                const bool bSeedFromSim = !kRenderCam.valid && !bHardSnap;
+                const bool bSeedFromSim = (!kRenderCam.valid || bMountChanged) && !bHardSnap;
 
                 const bool bHadPrevGoal = kRenderCam.hasPrevGoal && !bHardSnap && !bSeedFromSim && bSequentialFrame;
 
@@ -2266,6 +2702,8 @@ namespace SimInterp
                 kRenderCam.lastCell = pCurCell;
                 kRenderCam.lastInterior = bCurInterior;
                 kRenderCam.lastCellFormID = uiCurCellID;
+                kRenderCam.lastThirdPersonParent = pCurThirdParent;
+                kRenderCam.lastHorsePtr = m_kState.horse;
                 kRenderCam.prevTargetPos = kTargetPos;
                 kRenderCam.prevGoalPos = kGoalPos;
             }
@@ -2276,34 +2714,19 @@ namespace SimInterp
             m_kState.cameraRoot->SetRotate(kCamRot);
             m_kState.cameraRoot->Update(0.0f, false);
             if (m_kState.worldCamera)
-            {
                 m_kState.worldCamera->Update(0.0f, false);
-                BSTreeManager::SyncCamera(m_kState.worldCamera);
-            }
             m_bMutatedCamera = true;
         }
-
-        struct EntityWalkItem
-        {
-            NiAVObject* obj;
-            NiTransform parentWorld;
-        };
-
-        struct BoundWalkFrame
-        {
-            NiNode* node;
-            bool expanded;
-        };
 
         bool m_bActive;
         bool m_bMutatedCamera;
         bool m_bMutatedFOV;
+        bool m_bPendingShaderFOVRestore;
+        bool m_bBorrowedScratch;
         float m_fOrigFOV;
         PlayerState m_kState;
-        std::vector<detail::SavedNode> m_savedNodes;
-        std::vector<NiAVObject*> m_walkStack;
-        std::vector<EntityWalkItem> m_entityStack;
-        std::vector<BoundWalkFrame> m_boundStack;
+        detail::PresentationScratch* m_pScratch;
+        detail::PresentationScratch m_kFallbackScratch;
     };
 }
 

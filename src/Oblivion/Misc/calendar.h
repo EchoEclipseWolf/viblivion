@@ -53,6 +53,10 @@ public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00402E50 XB1.2.1 0x82112C40 PC1.2 0x00402E60 PC1.1 0x00402D90 PC1.0 0x00402CF0 XB1.0 ?.
     BSStringT<char> GetDateString();
+#ifdef VIBLIVION
+    double GetPreciseHour();
+    void ResetHourSync() { bHasGameHour = false; }
+#endif
 
 private:
     class TESGlobal* pGameYear;         // 00 GameYear. Name src: OR PDB
@@ -61,6 +65,12 @@ private:
     class TESGlobal* pGameHour;         // 0C GameHour. Name src: OR PDB
     class TESGlobal* pGameDaysPassed;   // 10 GameDaysPassed. Name src: OR PDB
     class TESGlobal* pTimeScale;    // 14 TimeScale. Name src: OR PDB
+#ifdef VIBLIVION
+    double dGameHour;
+    float fLastGameHour;
+    UInt32 uiLastHourWriteGen;
+    bool bHasGameHour;
+#endif
 };
 
 // GLOBAL PC1.2.1 0x00B332E0 XB1.2.1 ? PC1.2 0x00B332E0 PC1.1 0x00AEA974 PC1.0 0x00AD5064 XB1.0 ?. Name src: OR PDB

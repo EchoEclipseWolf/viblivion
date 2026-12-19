@@ -428,14 +428,16 @@ void BSFaceGenNiNode::UpdateDownwardPass(float afTime, bool abUpdateControllers)
         // Use the exact float simulation/frame delta from appTimer rather than 1 ms integer FaceGen tick deltas so
         // facial morphs, blinks, head tracking, and eye tracking advance smoothly without 16 ms/17 ms quantization.
         const float fFaceGenDelta = appTimer.GetSeconds();
-#else
-        const float fFaceGenDelta = (iCurrentFaceGenTime - iLastFaceGenTime) * 0.001f;
 #endif
         bool bchanged;
         if (bAnimationUpdate && ((BSFaceGenAnimationData*)GetAnimationData())->ShouldHeadTrack())
         {
             ((BSFaceGenAnimationData*)GetAnimationData())->SetMustUpdate(false);
+#ifdef VIBLIVION
             bchanged = ((BSFaceGenAnimationData*)GetAnimationData())->Update(fFaceGenDelta);
+#else
+            bchanged = ((BSFaceGenAnimationData*)GetAnimationData())->Update((iCurrentFaceGenTime - iLastFaceGenTime) * 0.001f);
+#endif
         }
         else
             bchanged = ((BSFaceGenAnimationData*)GetAnimationData())->GetChangedLastUpdate();
@@ -444,12 +446,20 @@ void BSFaceGenNiNode::UpdateDownwardPass(float afTime, bool abUpdateControllers)
             NiNode* pParent = m_pkParent;
             NiMatrix3 rotmods = NiMatrix3::IDENTITY;
             NiMatrix3 rottrack = NiMatrix3::IDENTITY;
+#ifdef VIBLIVION
             rottrack = ((BSFaceGenAnimationData*)GetAnimationData())->GetHeadTrackRotation(fFaceGenDelta, pParent);
+#else
+            rottrack = ((BSFaceGenAnimationData*)GetAnimationData())->GetHeadTrackRotation((iCurrentFaceGenTime - iLastFaceGenTime) * 0.001f, pParent);
+#endif
             ((BSFaceGenAnimationData*)GetAnimationData())->GetModifierValuesAsRotation(rotmods);
             NiNode* pRotated = m_pkParent;
             pRotated->SetWorldRotate(pRotated->GetWorldRotate() * rottrack * rotmods);
             ((BSBipNode*)m_pkParent)->UpdateNodeButSkip(0.0f, false, this);
+#ifdef VIBLIVION
             bool beyeTrackingChanged = ((BSFaceGenAnimationData*)GetAnimationData())->UpdateEyeTracking(fFaceGenDelta, m_pkParent);
+#else
+            bool beyeTrackingChanged = ((BSFaceGenAnimationData*)GetAnimationData())->UpdateEyeTracking((iCurrentFaceGenTime - iLastFaceGenTime) * 0.001f, m_pkParent);
+#endif
             if (bchanged || beyeTrackingChanged)
                 bchanged = true;
         }
