@@ -1033,6 +1033,12 @@ static void HarnessPadScript(LONGLONG aiNow)
         s_iUntil = aiNow + (LONGLONG)(0.15 * fFreq);
         return;
     }
+    if ((!_stricmp(acName, "keyhold") || !_stricmp(acName, "keyrelease")) && pArg)  // keyhold:2a ... keyrelease:2a
+    {
+        port::InputVirtualKeyHold((UInt8)strtoul(pArg, 0, 16), !_stricmp(acName, "keyhold"));
+        s_iUntil = aiNow + (LONGLONG)(0.2 * fFreq);
+        return;
+    }
     if (!_stricmp(acName, "key") && pArg)   // key:DIK (hex): a key press, which hands the menus back to the keyboard
     {
         // key:1d+44 types Ctrl+F10: Ctrl down, F10, Ctrl up.

@@ -159,12 +159,16 @@ namespace port
         }
     }
 
+    static UInt8 s_aucHarnessHeld[256];
+
+    void InputVirtualKeyHold(UInt8 aucDik, bool abHeld) { s_aucHarnessHeld[aucDik] = abHeld; }
+
     void InputPollKeyboard(UInt8 aucKeys[256])
     {
         memset(aucKeys, 0, 256);
         for (int i = 0; i < 256; ++i)
         {
-            if (s_aucHarnessKey[i])
+            if (s_aucHarnessKey[i] || s_aucHarnessHeld[i])
                 aucKeys[i] = 0x80;
         }
         memset(s_aucHarnessKey, 0, sizeof(s_aucHarnessKey));

@@ -132,6 +132,8 @@ namespace port
     void InputVirtualKey(UInt8 aucDik, bool abBuffered);
     // Harness: one buffered key event, for modifiers held across a chord.
     void InputVirtualKeyEvent(UInt8 aucDik, bool abDown);
+    // Harness: a key held down with no key event, like one held since before a menu opened.
+    void InputVirtualKeyHold(UInt8 aucDik, bool abHeld);
     void InputVirtualMouseLeft(bool abDown);
 
     // Audio on OpenAL Soft (no HRTF, linear resampling). The device keeps DirectSound's interfaces: buffers, 3D
