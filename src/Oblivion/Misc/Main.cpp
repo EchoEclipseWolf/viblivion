@@ -136,6 +136,9 @@
 #include "Gamebryo2.0/CORELIBS/NiSystem/NiStaticDataManager.h"
 #include "Havok/sdk/include/common/hkvisualize/type/hkColor.h"
 #include <hkbase/memory/hkThreadMemory.h>
+#ifdef VIBLIVION
+#include <hkbase/basesystem/hkbaseSystem.h>
+#endif
 #include <hkcollide/castutil/hkLinearCastInput.h>
 #include <hkcollide/collector/pointcollector/hkAllCdPointCollector.h>
 #include <hkdynamics/Phantom/hkShapePhantom.h>
@@ -853,13 +856,8 @@ namespace
     void RenderThreadMain()
     {
         g_kRtThreadId = std::this_thread::get_id();
-        // Mounting switches to the third-person camera. Its interpolated
-        // sphere cast runs here and the Havok broadphase uses the calling
-        // thread's scratch stack directly, even for read-only queries.
-        alignas(16) hkThreadMemory kCameraMemory(&hkMemory::getInstance(), 0);
-        alignas(16) char acCameraStack[32 * 1024];
-        hkBaseSystem::initThread(&kCameraMemory);
-        kCameraMemory.setStackArea(acCameraStack, sizeof(acCameraStack));
+        alignas(16) static UInt8 s_acRtHkStack[0x20000];
+        hkThreadMemory* pRtHkMem = 0;
 #ifdef __SWITCH__
         port::nx::ProfilerAddThread("render");
 #endif
@@ -869,8 +867,30 @@ namespace
                 std::unique_lock<std::mutex> kLock(g_kRtMutex);
                 g_kRtCv.wait(kLock, [] { return g_bRtJob || g_bRtStop; });
                 if (!g_bRtJob)
-                    break;
+                {
+                    if (pRtHkMem)
+                    {
+                        if (hkBaseSystemIsInitialized)
+                        {
+                            pRtHkMem->setStackArea(0, 0);
+                            hkBaseSystem::clearThreadResources();
+                            pRtHkMem->removeReference();
+                        }
+                        else
+                        {
+                            hkThreadMemory::replaceInstance(0);
+                        }
+                        pRtHkMem = 0;
+                    }
+                    return;  // stopped: on the Switch the next program reuses this memory, so nothing may linger
+                }
                 g_bRtJob = false;
+            }
+            if (!pRtHkMem && hkBaseSystemIsInitialized)
+            {
+                pRtHkMem = new hkThreadMemory(&hkMemory::getInstance(), 16);
+                hkBaseSystem::initThread(pRtHkMem);
+                pRtHkMem->setStackArea(s_acRtHkStack, sizeof(s_acRtHkStack));
             }
             g_fRtSwapStart = RtNow();
             appMain->Swap();
@@ -888,8 +908,6 @@ namespace
             }
             g_kRtCv.notify_all();
         }
-        kCameraMemory.setStackArea(nullptr, 0);
-        hkBaseSystem::clearThreadResources();
     }
 }
 bool g_bRtSceneCull;
@@ -901,8 +919,13 @@ static std::vector<NiRefObject*> g_kRtParked;
 static std::vector<NiRefObject*> g_kRtFirstPersonHeld;
 // The first person root the render thread hid for the scene cull: shown again on release, before main goes on.
 static NiAVObject* g_pRtFirstPersonRoot;
-// Borrowed from DrawWorld during culling. Restore the live poses before main starts its next tick.
-static SimInterp::ScopedPresentation* g_pRtPresentation;
+// Active presentation interpolation scope on the render thread: restored before releasing main so simulation never
+// observes interpolated transforms.
+static SimInterp::ScopedPresentation* g_pRtInterpScope;
+// True while the render thread is drawing with ScopedVisualClock / PSysFrameLead::ScopedLead active.
+static std::atomic<bool> g_bRtVisualLeadActive{false};
+// Snapshot of this frame's display delta for ShaderTimer(abFrame=true) on the render thread after RenderThreadRelease().
+static float g_fRtFrameDelta = 0.0f;
 // The screenshot keys, read on main before the render thread's Swap: main polls the controls while it runs.
 static bool g_bRtShotPressed;
 static SInt32 g_iRtShotHeld;
@@ -953,11 +976,6 @@ NiCamera* RenderThreadCamera(NiCamera* apCamera)
 
 void RenderThreadRelease()
 {
-    if (g_pRtPresentation)
-    {
-        g_pRtPresentation->Restore();
-        g_pRtPresentation = nullptr;
-    }
     g_fRtT[1] += RtNow() - g_fRtSwapStart;
     WorldSnap::uiSceneFrame = BSShaderManager::pRenderer->GetVBManager()->GetFrameID();
     WorldSnap::kSceneOrigin = NiRenderer::PosAdjust;
@@ -966,6 +984,11 @@ void RenderThreadRelease()
     {
         g_pRtFirstPersonRoot->SetAppCulled(false);
         g_pRtFirstPersonRoot = 0;
+    }
+    if (g_pRtInterpScope)  // transforms are snapped: restore simulation pose before main runs the next frame
+    {
+        g_pRtInterpScope->Restore();
+        g_pRtInterpScope = 0;
     }
     {
         std::lock_guard<std::mutex> kLock(g_kRtMutex);
@@ -1261,6 +1284,10 @@ float ShaderTimer(bool abFrame)
 {
     if (abFrame)
     {
+#ifdef VIBLIVION
+        if (g_kRtThreadId == std::this_thread::get_id())
+            return g_fRtFrameDelta;
+#endif
         if (!Interface::GetMenuMode())
             return appTimer.GetSeconds();
         return 0.0f;
@@ -1285,6 +1312,10 @@ float ShaderTimer(bool abFrame, bool abGameTime)
 {
     if (abFrame)
     {
+#ifdef VIBLIVION
+        if (g_kRtThreadId == std::this_thread::get_id())
+            return g_fRtFrameDelta;
+#endif
         if (!Interface::GetMenuMode())
             return appTimer.GetSeconds();
         return 0.0f;
@@ -2785,18 +2816,6 @@ struct VisualClock
 
 VisualClock g_kVisualClock = {0.0f, {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, {0.0f, 0.0f}, 0.0, 0, false, false, 1.0f};
 
-// The render thread releases main after culling, but the draw still uses interpolated particle buffers,
-// lights and sky timers. Let input and loading overlap the draw, then wait for restoration before simulation.
-std::mutex g_kVisualClockMutex;
-
-void WaitForVisualClock()
-{
-    if (RenderThreadBusyOnMain())
-    {
-        std::lock_guard<std::mutex> kWait(g_kVisualClockMutex);
-    }
-}
-
 bool IsWorldFrozenByMenu()
 {
     const bool bFading = pFaderManager && pFaderManager->IsFaderVisible(FADER_TO_BLACK);
@@ -2883,11 +2902,10 @@ void VisualClock_UpdateMenuLatch(bool abAllowRetire)
 }
 
 // Tracks whether an EndUpdate_AddSignalRenderSemaTask() barrier has not yet been awaited on this frame.
-bool g_bRenderSemaPending = false;
+std::atomic<bool> g_bRenderSemaPending{false};
 
 void VisualClock_Reset()
 {
-    WaitForVisualClock();
     g_kVisualClock.fLastPrecipDelta = 0.0f;
     g_kVisualClock.afLastCloudDelta[0] = 0.0f;
     g_kVisualClock.afLastCloudDelta[1] = 0.0f;
@@ -2920,10 +2938,26 @@ float ComputeVisualPresentationAlpha(bool abPresentWorld, bool abFrozenMenuCaptu
 
 class ScopedVisualClock
 {
+    struct RtVisualLeadFlag
+    {
+        bool bActive;
+        explicit RtVisualLeadFlag(bool abSet) : bActive(abSet)
+        {
+            if (bActive)
+                g_bRtVisualLeadActive.store(true, std::memory_order_release);
+        }
+        ~RtVisualLeadFlag()
+        {
+            if (bActive)
+                g_bRtVisualLeadActive.store(false, std::memory_order_release);
+        }
+    };
+
 public:
     ScopedVisualClock(bool abPresentWorld, bool abFrozenMenuCapture, Sky* apSky, bool abAllowRetire)
         : m_fAlpha(ComputeVisualPresentationAlpha(abPresentWorld, abFrozenMenuCapture))
         , m_bEnabled(abPresentWorld && bhkWorld::bFixedStepInterp && g_kVisualClock.bHasTickPair)
+        , m_kRtVisualLeadFlag(m_bEnabled && g_kRtThreadId == std::this_thread::get_id())
         , m_kPSysScope(
               m_bEnabled && (!Interface::GetMenuMode() || abFrozenMenuCapture || g_kVisualClock.bMenuAlphaLatched),
               m_fAlpha, abAllowRetire)
@@ -3014,6 +3048,7 @@ private:
 
     float m_fAlpha;
     bool m_bEnabled;
+    RtVisualLeadFlag m_kRtVisualLeadFlag;
     PSysFrameLead::ScopedLead m_kPSysScope;
     LightFrameInterp::ScopedPresentation m_kLightScope;
     bool m_bRestoreWind;
@@ -3117,6 +3152,7 @@ void Main::OnIdle()
         fFrameSeconds = appTimer.fDelta;
         if (bhkWorld::ConsumeWorldReplaced())
         {
+            RenderThreadSync();
             SimInterp::Reset();
             VisualClock_Reset();
             PSysFrameLead::Reset();
@@ -3128,6 +3164,7 @@ void Main::OnIdle()
         const bool bNowMenuMode = Interface::GetMenuMode() != 0;
         if (s_bClampNextFrameStep || (s_bWasMenuMode && !bNowMenuMode))
         {
+            RenderThreadSync();
             s_bClampNextFrameStep = false;
             const float fMaxMenuExitStep = bhkWorld::QFixedStep();
             if (fFrameSeconds > fMaxMenuExitStep)
@@ -3317,6 +3354,7 @@ void Main::OnIdle()
 #ifdef VIBLIVION
     if (bhkWorld::ConsumeWorldReplaced())
     {
+        RenderThreadSync();
         SimInterp::Reset();
         VisualClock_Reset();
         PSysFrameLead::Reset();
@@ -3333,11 +3371,14 @@ void Main::OnIdle()
     const float fFixedStep = bhkWorld::QFixedStep();
     if (uiSimTicks > 0)
     {
-        WaitForVisualClock();
+        // Wait for any render-thread draw that still holds VisualClock / PSysFrameLead buffers before the next tick
+        // mutates sky clocks or particle systems.
+        if (g_bRtVisualLeadActive.load(std::memory_order_acquire))
+            RenderThreadSync();
         if (NiParallelUpdateTaskManager::ms_pkManager)
         {
             NiParallelUpdateTaskManager::BeginUpdate_WaitRenderSema();
-            g_bRenderSemaPending = false;
+            g_bRenderSemaPending.store(false, std::memory_order_release);
             PSysFrameLead::Retire();
         }
         bhkWorld::SetInSimulationTick(true);
@@ -3441,6 +3482,7 @@ void Main::OnIdle()
                 PSysFrameLead::EndTicks();
                 LightFrameInterp::EndSingleTick();
                 EndPhysicsInput();
+                RenderThreadSync();
                 SimInterp::Reset();
                 VisualClock_Reset();
                 PSysFrameLead::Reset();
@@ -3467,7 +3509,7 @@ void Main::OnIdle()
         if (NiParallelUpdateTaskManager::ms_pkManager && NiParallelUpdateTaskManager::ms_pkManager->IsActive())
         {
             NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
-            g_bRenderSemaPending = true;
+            g_bRenderSemaPending.store(true, std::memory_order_release);
         }
     }
     else
@@ -3606,6 +3648,7 @@ void Main::OnIdle()
 #ifdef VIBLIVION
     if (bhkWorld::ConsumeWorldReplaced())
     {
+        RenderThreadSync();
         SimInterp::Reset();
         VisualClock_Reset();
         PSysFrameLead::Reset();
@@ -3613,9 +3656,9 @@ void Main::OnIdle()
         ResetPhysicsInput();
         s_bClampNextFrameStep = true;
     }
-    VisualClock_UpdateMenuLatch(!g_bRenderSemaPending);
     FpsUnlock::ProfMark(7);  // ui: debug text, Interface idle, loading-after-wait
     RenderThreadSync();
+    VisualClock_UpdateMenuLatch(!g_bRenderSemaPending.load(std::memory_order_acquire));
     DynamicSnow::Update(pPlayer, Interface::GetMenuMode() ? 0.0f : appTimer.fDelta);
     // Apply the gameplay preference only once a world is active and its menus are closed.
     const int iVSync = Renderer::iPresentInterval.uValue.u || !pPlayer || !pPlayer->GetParentCell() || Interface::GetMenuMode();
@@ -4062,7 +4105,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
         if (NiParallelUpdateTaskManager::ms_pkManager->IsActive())
             NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
         NiParallelUpdateTaskManager::WaitRenderSema(3);
-        g_bRenderSemaPending = false;
+        g_bRenderSemaPending.store(false, std::memory_order_release);
         bWaitedRenderSema = true;
     }
     SimInterp::PlayerState kSimDrawState;
@@ -4073,12 +4116,24 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
     {
         SimInterp::ScopedPresentation kInterpScope(
             bPresentWorld, kSimDrawState, bFrozenMenuPresentation, fPresentAlpha);
-        // Acquire before RenderThreadRelease and unlock only after the visual scope restores the live state.
-        std::unique_lock<std::mutex> kVisualLock(g_kVisualClockMutex, std::defer_lock);
-        if (!apDestination && fPresentAlpha < 1.0f && std::this_thread::get_id() == g_kRtThreadId)
-            kVisualLock.lock();
+        struct RtInterpScopeLink
+        {
+            bool bLinked;
+            RtInterpScopeLink(SimInterp::ScopedPresentation* apScope, bool abLink) : bLinked(abLink)
+            {
+                if (bLinked)
+                    g_pRtInterpScope = apScope;
+            }
+            ~RtInterpScopeLink()
+            {
+                if (bLinked)
+                    g_pRtInterpScope = 0;
+            }
+        } kRtInterpLink(&kInterpScope, bPresentWorld && g_kRtThreadId == std::this_thread::get_id());
+        const bool bCanRetirePSys
+            = !g_bRenderSemaPending.load(std::memory_order_acquire) && g_kRtThreadId != std::this_thread::get_id();
         ScopedVisualClock kVisualClockScope(
-            bPresentWorld, bFrozenMenuPresentation, Main::pSky, !g_bRenderSemaPending);
+            bPresentWorld, bFrozenMenuPresentation, Main::pSky, bCanRetirePSys);
 #endif
     // Refraction and reflection of the water the camera sees.
     if (rhi::g_pActiveDevice)
@@ -4109,7 +4164,7 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
             NiParallelUpdateTaskManager::EndUpdate_AddSignalRenderSemaTask();
         NiParallelUpdateTaskManager::WaitRenderSema(3);
 #ifdef VIBLIVION
-        g_bRenderSemaPending = false;
+        g_bRenderSemaPending.store(false, std::memory_order_release);
 #endif
     }
     if (rhi::g_pActiveDevice)
@@ -4269,8 +4324,6 @@ void Main::DrawWorld(BSRenderedTexture* apDestination)
             g_kRtFirstPersonHeld.push_back(&s_pFirstPerson->GetAt(i));
         }
     }
-    if (g_bRtSceneCull)
-        g_pRtPresentation = &kInterpScope;
     NiDrawScene(pSceneCamera, (NiAVObject*)pScene, *pCuller, 0);
     if (bSnow)
         rhi::g_pActiveDevice->DrawBlizzard(kSnow);
@@ -4475,6 +4528,7 @@ void Main::Swap()
     WorldSnap::bOn = FpsUnlock::bOptRenderThread;
     WorldSnap::Clear();
     SpeedTreeShader::PublishWindMatrices();  // main waits or is drawing: the frame's trees get one wind
+    g_fRtFrameDelta = !Interface::GetMenuMode() ? appTimer.GetDisplaySeconds() : 0.0f;
 #endif
     SetDeviceThreadMode(3);
     ResetAccumulatorStats();
