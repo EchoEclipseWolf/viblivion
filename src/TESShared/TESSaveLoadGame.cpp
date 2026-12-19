@@ -1046,8 +1046,11 @@ struct SavePart
     {
         if (!existed)
             return true;
-        // Do not overwrite a recovery file left by an interrupted save.
-        hasCopy = CopyFileA(path.c_str(), previous.c_str(), TRUE) != 0;
+        // A leftover recovery file must not block the slot: keep the newest aside, then copy.
+        const bool stale = GetFileAttributesA(previous.c_str()) != INVALID_FILE_ATTRIBUTES && !ReplaceSaveFile(previous, path + ".recovered");
+        hasCopy = CopyFileA(path.c_str(), previous.c_str(), FALSE) != 0;
+        if (!hasCopy && !stale)
+            DeleteFileA(previous.c_str());
         return hasCopy;
     }
 
