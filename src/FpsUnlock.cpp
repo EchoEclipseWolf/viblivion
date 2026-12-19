@@ -838,6 +838,27 @@ static void PadSet(int aiButton, bool abTrigger, bool abDown)
         port::InputVirtualPadButton(aiButton, abDown);
 }
 
+// Inject all the scan codes in a chord on the same poll, including modified mouse clicks.
+static void HarnessKeys(const char* part, bool mouse = false)
+{
+    const bool chord = part && strchr(part, '+');
+    while (part && *part)
+    {
+        char* end = nullptr;
+        unsigned long scan = strtoul(part, &end, 16);
+        if (end == part || scan > 255)
+            break;
+        // Menus consume one buffered key-down per frame. Hold modifiers
+        // for the poll without queuing them ahead of the action key.
+        const bool modifier =
+            scan == 0x1D || scan == 0x9D || scan == 0x2A || scan == 0x36 || scan == 0x38 || scan == 0xB8;
+        port::InputVirtualKey((UInt8)scan, !mouse && !(chord && modifier));
+        if (*end != '+')
+            break;
+        part = end + 1;
+    }
+}
+
 static void HarnessQuit();
 
 // Runs sHarnessPadScript, one step at a time; each press is held 0.1 s and given 0.4 s to settle before the focus
@@ -978,9 +999,20 @@ static void HarnessPadScript(LONGLONG aiNow)
         s_iUntil = aiNow + (LONGLONG)(0.2 * fFreq);
         return;
     }
+    if (!_stricmp(acName, "mouse") && pArg)  // mouse:down; cursor:X:Y; mouse:up+2a+1d (Shift-Ctrl-click)
+    {
+        char* keys = strchr(pArg, '+');
+        if (keys)
+            *keys++ = 0;
+        port::InputVirtualMouseLeft(!_stricmp(pArg, "down"));
+        HarnessKeys(keys, true);
+        s_iUntil = aiNow + (LONGLONG)(0.15 * fFreq);
+        return;
+    }
     if (!_stricmp(acName, "key") && pArg)   // key:DIK (hex): a key press, which hands the menus back to the keyboard
     {
-        port::InputVirtualKey((UInt8)strtoul(pArg, 0, 16));
+        // key:1d+44 presses Ctrl and F10 during the same input poll.
+        HarnessKeys(pArg);
         s_iUntil = aiNow + (LONGLONG)(0.5 * fFreq);
         s_iButton = -1;
         GamepadUI::Describe(acFocus, sizeof(acFocus));
