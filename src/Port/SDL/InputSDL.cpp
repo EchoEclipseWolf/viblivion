@@ -149,6 +149,16 @@ namespace port
         }
     }
 
+    void InputVirtualKeyEvent(UInt8 aucDik, bool abDown)
+    {
+        if (s_uiKeyCount < 32)
+        {
+            KeyEvent& k = s_akKeys[(s_uiKeyHead + s_uiKeyCount++) & 31];
+            k.ucKey = aucDik;
+            k.bDown = abDown;
+        }
+    }
+
     void InputPollKeyboard(UInt8 aucKeys[256])
     {
         memset(aucKeys, 0, 256);

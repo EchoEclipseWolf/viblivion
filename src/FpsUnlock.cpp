@@ -838,21 +838,23 @@ static void PadSet(int aiButton, bool abTrigger, bool abDown)
         port::InputVirtualPadButton(aiButton, abDown);
 }
 
-// Inject all the scan codes in a chord on the same poll, including modified mouse clicks.
-static void HarnessKeys(const char* part, bool mouse = false)
+// One pass over a chord's scan codes: 0 modifiers down, 1 other keys typed, 2 other keys held for a poll, 3 modifiers
+// up. Modifiers go through the key buffer as typed, so the menus see them (InterfaceManager::iModifierKeys).
+static void HarnessChord(const char* apKeys, int aiPass)
 {
-    const bool chord = part && strchr(part, '+');
+    const char* part = apKeys;
     while (part && *part)
     {
         char* end = nullptr;
         unsigned long scan = strtoul(part, &end, 16);
         if (end == part || scan > 255)
             break;
-        // Menus consume one buffered key-down per frame. Hold modifiers
-        // for the poll without queuing them ahead of the action key.
         const bool modifier =
             scan == 0x1D || scan == 0x9D || scan == 0x2A || scan == 0x36 || scan == 0x38 || scan == 0xB8;
-        port::InputVirtualKey((UInt8)scan, !mouse && !(chord && modifier));
+        if (modifier && (aiPass == 0 || aiPass == 3))
+            port::InputVirtualKeyEvent((UInt8)scan, aiPass == 0);
+        else if (!modifier && (aiPass == 1 || aiPass == 2))
+            port::InputVirtualKey((UInt8)scan, aiPass == 1);
         if (*end != '+')
             break;
         part = end + 1;
@@ -872,6 +874,8 @@ static void HarnessPadScript(LONGLONG aiNow)
     static char s_acStep[64];
     static int s_aiStick[2] = { -1, -1 };
     static char s_acFileScript[16384];   // @FILE: the steps from a file (INI values are short)
+    static int s_iMouseStage, s_iMouseDown;  // a modified click: modifiers down, then the button, then modifiers up
+    static char s_acMouseKeys[32];
     const char* pScript = sHarnessPadScript.uValue.str;
     if (!pScript || !*pScript)
         return;
@@ -904,6 +908,19 @@ static void HarnessPadScript(LONGLONG aiNow)
     }
     if (aiNow < s_iUntil)
         return;
+    if (s_iMouseStage)
+    {
+        if (s_iMouseStage == 1)
+        {
+            port::InputVirtualMouseLeft(s_iMouseDown != 0);
+            HarnessChord(s_acMouseKeys, 2);
+        }
+        else
+            HarnessChord(s_acMouseKeys, 3);
+        s_iMouseStage = s_iMouseStage == 1 ? 2 : 0;
+        s_iUntil = aiNow + (LONGLONG)(0.15 * fFreq);
+        return;
+    }
     char acMsg[300], acFocus[200];
     if (s_iButton >= 0 && !s_bReleased)   // the press is done: let go, then settle
     {
@@ -1004,15 +1021,29 @@ static void HarnessPadScript(LONGLONG aiNow)
         char* keys = strchr(pArg, '+');
         if (keys)
             *keys++ = 0;
-        port::InputVirtualMouseLeft(!_stricmp(pArg, "down"));
-        HarnessKeys(keys, true);
+        if (keys)
+        {
+            strncpy(s_acMouseKeys, keys, sizeof(s_acMouseKeys) - 1);
+            s_iMouseDown = !_stricmp(pArg, "down");
+            s_iMouseStage = 1;
+            HarnessChord(s_acMouseKeys, 0);
+        }
+        else
+            port::InputVirtualMouseLeft(!_stricmp(pArg, "down"));
         s_iUntil = aiNow + (LONGLONG)(0.15 * fFreq);
         return;
     }
     if (!_stricmp(acName, "key") && pArg)   // key:DIK (hex): a key press, which hands the menus back to the keyboard
     {
-        // key:1d+44 presses Ctrl and F10 during the same input poll.
-        HarnessKeys(pArg);
+        // key:1d+44 types Ctrl+F10: Ctrl down, F10, Ctrl up.
+        if (strchr(pArg, '+'))
+        {
+            HarnessChord(pArg, 0);
+            HarnessChord(pArg, 1);
+            HarnessChord(pArg, 3);
+        }
+        else
+            port::InputVirtualKey((UInt8)strtoul(pArg, 0, 16), true);
         s_iUntil = aiNow + (LONGLONG)(0.5 * fFreq);
         s_iButton = -1;
         GamepadUI::Describe(acFocus, sizeof(acFocus));

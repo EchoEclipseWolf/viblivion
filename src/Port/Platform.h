@@ -130,6 +130,8 @@ namespace port
     bool InputVirtualPadAxis(int aiAxis, SInt16 asValue);
     // Harness: one press and release of a key (DIK code), seen while the window is inactive too.
     void InputVirtualKey(UInt8 aucDik, bool abBuffered);
+    // Harness: one buffered key event, for modifiers held across a chord.
+    void InputVirtualKeyEvent(UInt8 aucDik, bool abDown);
     void InputVirtualMouseLeft(bool abDown);
 
     // Audio on OpenAL Soft (no HRTF, linear resampling). The device keeps DirectSound's interfaces: buffers, 3D

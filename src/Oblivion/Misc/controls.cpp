@@ -661,9 +661,11 @@ namespace MenuShortcuts
 
     static bool KeyHeld(Controls* controls, UInt8 key)
     {
-        const UInt8 other = OtherSide(key);
-        return key != Unbound && (controls->GetKeyboardButton(key, TF_NORMAL) ||
-            (other != Unbound && controls->GetKeyboardButton(other, TF_NORMAL)));
+        // Ctrl, Shift and Alt count once pressed in the menu, as retail's Shift-click: Run or Sneak held from play does not
+        const SInt32 bit = key == Ctrl ? 2 : key == Shift ? 4 : key == Alt ? 1 : 0;
+        if (bit)
+            return (InterfaceManager::Instance(false, true)->iModifierKeys & bit) != 0;
+        return key != Unbound && controls->GetKeyboardButton(key, TF_NORMAL);
     }
 
     static bool Held(Controls* controls, Action action)
@@ -696,7 +698,9 @@ namespace MenuShortcuts
 // FUNCTION PC1.2.1 0x00403960 XB1.2.1 ? PC1.2 0x00403970 PC1.1 0x004036D0 PC1.0 0x00403630 XB1.0 ?.
 void Controls::ResetControlMap(SInt32 scheme)
 {
+#ifdef VIBLIVION
     MenuShortcuts::Reset(scheme);
+#endif
     for (SInt32 i = 0; i < 0x1D; ++i)
     {
         if (scheme >= 0)
@@ -744,7 +748,9 @@ void Controls::ResetControlMap(SInt32 scheme)
         cControlMap[0][26] = 63;
         cControlMap[0][27] = 67;
         cControlMap[0][28] = 44;
+#ifdef VIBLIVION
         MenuShortcuts::ClearConflicts(this, DEVICE_KEYBOARD);
+#endif
     }
     if (scheme == 1 || scheme == 3)
     {
@@ -1087,7 +1093,9 @@ void Controls::SetActionMapping(USERACTIONS aeAction, DEVICE aeDevice, UInt8 acK
         return;
     ClearControlButton(aeDevice, acKeyOrButton);
     cControlMap[aeDevice][aeAction] = acKeyOrButton;
+#ifdef VIBLIVION
     MenuShortcuts::ClearConflicts(this, aeDevice);
+#endif
 }
 
 #ifdef XENON
@@ -1404,7 +1412,13 @@ void Controls::EnableJoysticks(bool abEnable)
 bool Controls::SetControl(USERACTIONS aeAction, DEVICE aeDevice, UInt8 ucControlValue)
 {
     // Escape, the console key and the hotkeys stay bound on the keyboard.
+#ifdef VIBLIVION
     if (aeDevice == DEVICE_KEYBOARD && ReservedControlKey(ucControlValue))
+#else
+    if (aeDevice == DEVICE_KEYBOARD && (ucControlValue == 1 || ucControlValue == 0x29 || ucControlValue == 0xB7 || ucControlValue == 2 || ucControlValue == 3 || ucControlValue == 4
+        || ucControlValue == 5 || ucControlValue == 6 || ucControlValue == 7 || ucControlValue == 8 || ucControlValue == 9 || ucControlValue == 0x3B
+        || ucControlValue == 0x3C || ucControlValue == 0x3D || ucControlValue == 0x3E))
+#endif
         return false;
     for (SInt32 eAction = 0; eAction < 0x1D; eAction++)
     {
@@ -1415,7 +1429,9 @@ bool Controls::SetControl(USERACTIONS aeAction, DEVICE aeDevice, UInt8 ucControl
         }
     }
     cControlMap[aeDevice][aeAction] = ucControlValue;
+#ifdef VIBLIVION
     MenuShortcuts::ClearConflicts(this, aeDevice);
+#endif
     return true;
 }
 
@@ -1671,6 +1687,7 @@ void Controls::LoadControls()
                     LoadControl((USERACTIONS)control, strtol(message, &pstop, 16));
                 }
             }
+#ifdef VIBLIVION
             MenuShortcuts::ClearConflicts(this, DEVICE_KEYBOARD);
             MenuShortcuts::ClearConflicts(this, DEVICE_MOUSE);
             for (int i = 0; i < MenuShortcuts::Count; ++i)
@@ -1682,6 +1699,7 @@ void Controls::LoadControls()
                     for (int d = 0; d < DEVICE_COUNT; ++d)
                         MenuShortcuts::Set(this, (MenuShortcuts::Action)i, (DEVICE)d, (UInt8)(value >> (16 - d * 8)));
             }
+#endif
         }
         pCollection->Close();
     }
@@ -1790,12 +1808,14 @@ void Controls::SaveControls()
             WritePrivateProfileString("Controls", userActionKeys[i], message, piniPath);
 #endif
         }
+#ifdef VIBLIVION
         for (int i = 0; i < MenuShortcuts::Count; ++i)
         {
             const UInt8* buttons = MenuShortcuts::actions[i].buttons;
             sprintf(message, "%08X", (buttons[0] << 16) | (buttons[1] << 8) | buttons[2]);
             WritePrivateProfileString("Controls", MenuShortcuts::actions[i].iniKey, message, piniPath);
         }
+#endif
         pCollection->Close();
     }
 }
