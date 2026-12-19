@@ -524,6 +524,26 @@ void TESObjectCELL::RunAnimations()
         {
             TESObjectREFR* pobj = plist->m_item;
             plist = plist->m_pkNext;
+#ifdef VIBLIVION
+            // look-ahead over the next five list items: node, then ref, then the ref's 3D chain (PrefetchAnimation)
+            if (plist)
+            {
+                BSSimpleList<TESObjectREFR*>* p2 = plist->m_pkNext;
+                BSSimpleList<TESObjectREFR*>* p3 = p2 ? p2->m_pkNext : 0;
+                BSSimpleList<TESObjectREFR*>* p4 = p3 ? p3->m_pkNext : 0;
+                if (p4)
+                {
+                    VIBLIVION_PREFETCH(p4->m_pkNext);
+                    VIBLIVION_PREFETCH(p4->m_item);
+                }
+                if (p3 && p3->m_item)
+                    p3->m_item->PrefetchAnimation(0);
+                if (p2 && p2->m_item)
+                    p2->m_item->PrefetchAnimation(1);
+                if (plist->m_item)
+                    plist->m_item->PrefetchAnimation(2);
+            }
+#endif
             if (pobj)
             {
 #if OBLIVION_VERSION < OBLIVION_1_2_0214
@@ -773,6 +793,19 @@ bool TESObjectCELL::RunScripts(bool bIgnore3D, bool bIgnoreActors)
         {
             TESObjectREFR* pref = pList->m_item;
             pList = pList->m_pkNext;
+#ifdef VIBLIVION
+            // look-ahead: node and reference two on, the next reference's 3D
+            if (pList)
+            {
+                if (BSSimpleList<TESObjectREFR*>* p2 = pList->m_pkNext)
+                {
+                    VIBLIVION_PREFETCH(p2->m_pkNext);
+                    VIBLIVION_PREFETCH(p2->m_item);
+                }
+                if (pList->m_item)
+                    pList->m_item->PrefetchAnimation(0);
+            }
+#endif
             if (!pref)
                 continue;
             if (!bIgnore3D && !pref->Get3D())
@@ -3425,9 +3458,16 @@ void TESObjectCELL::Detach()
     proot->DetachAllEffects();
     tes->GetRoot()->DetachChild(proot);
     SetState(CS_LOADED);
+#ifdef VIBLIVION
+    // Demotion can delete a fading summon. During teardown its destructor leaves
+    // it in the persistent cell's list, so let that cell delete it instead.
+    if (!pDataHandler->GetClearingData())
+        ChangeProcessLevel(true);
+#else
     CellRefLockEnter();
     g_processManager.ChangeProcessLevel(&listReferences, true);
     CellRefLockLeave();
+#endif
     SetDetachTime();
     AttachSounds(false);
     tes->SetUpdateGridString();
