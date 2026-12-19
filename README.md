@@ -180,7 +180,8 @@ Change the four **Trade / Move** and **Drop** modifiers at the bottom of the bin
 **Options → Controls**. The lower-right hints follow the current bindings and the last input device used.
 On Xbox controllers, Confirm is **A** and Drop is **X**. Spells use either Trade / Move binding.
 Inventory still requires Shift-click or the controller's Drop button. With both modifiers held,
-one item takes priority. **Take Stack** only takes the selected stack.
+one item takes priority. **Take Stack** only takes the selected stack. A keyboard modifier counts once
+pressed with the menu open, so Shift or Ctrl held to run or sneak does not trigger a shortcut.
 
 ## Settings
 
@@ -203,6 +204,8 @@ Most settings change in-game, in the Video and Controls menus. Oblivion.ini keys
 - [Controls] fJoystickLookAccelStart=0.5, fJoystickLookAccelTime=0.4: stick look starts at half speed and reaches
   full speed after 0.4 seconds; a time of 0 turns it off
 - [Controls] iConsoleKey=41: the console's key as a DirectInput code (41 is the key left of 1)
+- [Controls] MenuTransferOne=001DFF04, MenuTransferAll=002AFF05, MenuDropOne=001DFF08, MenuDropAll=0038FF05: the
+  item shortcut modifiers as keyboard, mouse and controller bytes (FF unbound); set in Options > Controls
 - [HAVOK] bPhysicsInterpolation=1: interpolate poses between 60 Hz simulation steps
 
 On Switch, bNativeResolution is 0 and bAdaptiveResolution 1, plus:

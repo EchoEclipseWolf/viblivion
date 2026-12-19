@@ -233,6 +233,7 @@ void SpellPurchaseMenu::DoClick(SInt32 aiID, Tile* apTarget)
                 {
                     iNextIndex = (SInt32)apTarget->GetFloat(Tile::eListIndex);
                     pSpell = pspell;
+#ifdef VIBLIVION
                     if (MenuShortcuts::TransferCount(appMain->GetControls(), 1) > 0)
                     {
                         DoLeave(aiID, apTarget);
@@ -240,6 +241,7 @@ void SpellPurchaseMenu::DoClick(SInt32 aiID, Tile* apTarget)
                         FinishPurchase(true);
                         return; // UpdateSpellList replaces both the clicked tile and the list being walked
                     }
+#endif
                     const char* pGold = sGold.uValue.str;
                     const char* pFor = sFor.uValue.str;
                     sprintf(buffer, "%s %s %s %d %s?", sConfirmBuySpell.uValue.str, item->GetFullName(), pFor, igoldamount, pGold);
@@ -398,9 +400,39 @@ void SpellPurchaseMenu::DoAction()
     SpellPurchaseMenu* pMenu = dynamic_cast<SpellPurchaseMenu*>(pBase);
     if (!pMenu || !pMenu->pSpell)
         return;
+#ifdef VIBLIVION // a refused purchase clears the pending spell and price (retail left them set)
     pMenu->FinishPurchase(Interface::GetMessageMenuResult() == 1);
+#else
+    if (Interface::GetMessageMenuResult() == 1)
+    {
+        if (pMenu->igoldamount >= 1 && !((Actor*)pMenu->pActor)->WillBuyObject(pPlayer))
+        {
+            appMain->GetAudioManager()->KillAllVoices();
+            TESTopic* pTopic = TESTopic::GetTopic(DT_SERVICE, 2);
+            ((Actor*)pMenu->pActor)->VoiceSoundFunction(pTopic, pPlayer, false, false, 0);
+            Interface::ShowText(sOfferRefused.uValue.str, 0, 1, -1.0f);
+            return;
+        }
+        pPlayer->AddSpell(pMenu->pSpell);
+        InventoryChanges* pChanges = pPlayer->GetExtra()->GetContainerChanges();
+        pChanges->RemoveGold(pPlayer, pMenu->igoldamount, 0);
+        pMenu->UpdateSpellList();
+        pMenu->pSpell = 0;
+        pMenu->igoldamount = 0;
+        InterfaceManager::PlayMenuSound(MENU_SOUND_FADE);
+        if (pPlayer->ibuypercent > 0)
+            pPlayer->UseSkill(ActorValue::MERCANTILE, SA_BARGAIN, (float)(pPlayer->ibuypercent / 100));
+        pMenu->bBarterWasMade = 1;
+    }
+    else
+    {
+        pMenu->pSpell = 0;
+        pMenu->igoldamount = 0;
+    }
+#endif
 }
 
+#ifdef VIBLIVION
 void SpellPurchaseMenu::FinishPurchase(bool accepted)
 {
     if (accepted)
@@ -427,6 +459,7 @@ void SpellPurchaseMenu::FinishPurchase(bool accepted)
     pSpell = 0;
     igoldamount = 0;
 }
+#endif
 
 // GLOBAL PC1.2.1 0x00B37FE0 XB1.2.1 ? PC1.2 0x00B37FE0 PC1.1 0x00AF7370 PC1.0 0x00ADE4C8 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> fSpellmakingGoldMult;

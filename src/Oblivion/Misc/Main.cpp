@@ -1001,7 +1001,7 @@ static DWORD WINAPI RtWatchdogMain(LPVOID)
         }
         unsigned uiNow = g_uiRtProgress.load();
         int iWait = g_iRtMainWaitOn.load();
-        if (uiNow != uiLast || !iWait)
+        if (uiNow != uiLast || !iWait || IsDebuggerPresent())   // stepping through the render thread is no hang
         {
             uiLast = uiNow;
             iStill = 0;
@@ -4485,6 +4485,14 @@ void Main::Swap()
         Renderer::UpdateGamma();
     if (pFaderManager->IsFaderVisible(FADER_TO_BLACK))
     {
+#ifdef VIBLIVION
+        // A load that starts in the black frames after frame 1 (a script teleporting right after the last load
+        // finished) opens a new loading screen, but CreateFader keeps the fader that is already fully black, so frame 1
+        // never comes round again to close it, and frame 10 takes the fader away from in front of it: the loading screen
+        // then stays up for good. Give that load its own frame 1 and its own black frames.
+        if (g_iFadeFrame >= 1 && Tile::GetMenuByClass(Interface::eLoadingMenu))
+            g_iFadeFrame = 0;
+#endif
         switch (++g_iFadeFrame)
         {
         case 1:
@@ -5972,6 +5980,11 @@ int WINAPI WinMain(HINSTANCE hInInstance, HINSTANCE hPrevInstance, LPSTR pCmdLin
     PathBuilder::Release();
     PathHigh::ClearCachedStraightPaths();
     PathHigh::ClearCachedStandPoints();
+#ifdef VIBLIVION
+    // The fader roots live in the menu scene graph freed below; a menu still open at quit removes its fader later.
+    if (pFaderManager)
+        pFaderManager->ReleaseFaders();
+#endif
     Main::FreeMenuRootNode();
     Main::FreeMenuRootNode3D();
     SpectatorEventsRunning.RemoveAllSpectatorEvents();

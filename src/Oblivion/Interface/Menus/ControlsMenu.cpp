@@ -35,7 +35,11 @@
 #endif
 extern SettingT<GameSettingCollection> sNo;
 #ifndef XENON
+#ifdef VIBLIVION
 static const int kBindingRows = USERACTIONS_TOTAL_CONTROLS + MenuShortcuts::Count;
+#else
+static const int kBindingRows = USERACTIONS_TOTAL_CONTROLS;
+#endif
 #endif
 #ifdef VIBLIVION_SDL
 static bool IsBindingCell(SInt32 id)

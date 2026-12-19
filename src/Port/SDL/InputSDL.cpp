@@ -155,12 +155,26 @@ namespace port
         }
     }
 
+    void InputVirtualKeyEvent(UInt8 aucDik, bool abDown)
+    {
+        if (s_uiKeyCount < 32)
+        {
+            KeyEvent& k = s_akKeys[(s_uiKeyHead + s_uiKeyCount++) & 31];
+            k.ucKey = aucDik;
+            k.bDown = abDown;
+        }
+    }
+
+    static UInt8 s_aucHarnessHeld[256];
+
+    void InputVirtualKeyHold(UInt8 aucDik, bool abHeld) { s_aucHarnessHeld[aucDik] = abHeld; }
+
     void InputPollKeyboard(UInt8 aucKeys[256])
     {
         memset(aucKeys, 0, 256);
         for (int i = 0; i < 256; ++i)
         {
-            if (s_aucHarnessKey[i])
+            if (s_aucHarnessKey[i] || s_aucHarnessHeld[i])
                 aucKeys[i] = 0x80;
         }
         memset(s_aucHarnessKey, 0, sizeof(s_aucHarnessKey));
@@ -182,8 +196,9 @@ namespace port
         memset(s_aucKeyLatch, 0, sizeof(s_aucKeyLatch));
     }
 
-    static bool s_harnessLeft;
-    void InputVirtualMouseLeft(bool down) { s_harnessLeft = down; }
+    static bool s_bHarnessLeft;
+
+    void InputVirtualMouseLeft(bool abDown) { s_bHarnessLeft = abDown; }
 
     void InputPollMouse(MouseState& akState)
     {
@@ -193,7 +208,7 @@ namespace port
         SInt32 iWheel = s_iWheel;
         s_uiButtonLatch = 0;
         s_iWheel = 0;
-        if (s_harnessLeft)
+        if (s_bHarnessLeft)
             akState.aucButtons[0] = 0x80;
         if (!IsWindowActive())
             return;
@@ -289,11 +304,14 @@ namespace port
         s_uiPadCount = 0;
     }
 
-    unsigned InputXPadJoystick(unsigned pad)
+    UInt32 InputXPadJoystick(UInt32 auiPad)
     {
-        if (pad < 4 && s_apXPad[pad]) {
-            for (UInt32 i = 0; i < s_uiPadCount; ++i) {
-                if (s_akPads[i].pController == s_apXPad[pad]) return i;
+        if (auiPad < 4 && s_apXPad[auiPad])
+        {
+            for (UInt32 i = 0; i < s_uiPadCount; ++i)
+            {
+                if (s_akPads[i].pController == s_apXPad[auiPad])
+                    return i;
             }
         }
         return s_uiPadCount;

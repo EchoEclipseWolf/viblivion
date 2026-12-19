@@ -885,10 +885,30 @@ void Precipitation::Update(float afSecondsPassed)
     fBirthRate = 0.0f;
 #ifdef VIBLIVION
     NativeMods::EffectInput inputs[2] = {{currentEffect, 0}, {lastEffect, 0}};
+    static double s_dPrecipTimerRemainder = 0.0;
+    static float s_fPrevPrecipTimer = 10.0f;
 #endif
     if (spCurrentPrecipRoot || spLastPrecipRoot)
     {
+#ifdef VIBLIVION
+        if (g_fPrecipitationTimer != s_fPrevPrecipTimer)
+            s_dPrecipTimerRemainder = 0.0;
+        if (!_finite(g_fPrecipitationTimer) || g_fPrecipitationTimer < 10.0f)
+        {
+            g_fPrecipitationTimer = 10.0f;
+            s_dPrecipTimerRemainder = 0.0;
+        }
+        if (_finite(afSecondsPassed) && afSecondsPassed > 0.0f)
+        {
+            double dExact = (double)g_fPrecipitationTimer + (s_dPrecipTimerRemainder + (double)afSecondsPassed);
+            float fNext = (float)dExact;
+            s_dPrecipTimerRemainder = dExact - (double)fNext;
+            g_fPrecipitationTimer = fNext;
+        }
+        s_fPrevPrecipTimer = g_fPrecipitationTimer;
+#else
         g_fPrecipitationTimer += afSecondsPassed;
+#endif
         if (pPlayer && pPlayer->GetParentCell() && pPlayer->GetParentCell()->HasWater())
         {
 #if (OBLIVION_VERSION < OBLIVION_1_2_0214 || defined(XENON)) // Xbox: pre-1.2 float path
@@ -974,6 +994,14 @@ void Precipitation::Update(float afSecondsPassed)
             }
         }
     }
+#ifdef VIBLIVION
+    else
+    {
+        g_fPrecipitationTimer = 10.0f;
+        s_dPrecipTimerRemainder = 0.0;
+        s_fPrevPrecipTimer = 10.0f;
+    }
+#endif
     unsigned replaced = 0;
 #ifdef VIBLIVION
     if (NativeMods::HasEffectHandlers()) {

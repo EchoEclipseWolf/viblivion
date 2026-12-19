@@ -115,6 +115,8 @@ namespace port
     bool InputPadsChanged();
     // The opened pad is an SDL game controller (the Xbox layout above), not a raw joystick.
     bool InputPadIsController(UInt32 auiPad);
+    // Returns the matching joystick slot, or the open joystick count on a miss.
+    UInt32 InputXPadJoystick(UInt32 auiPad);
     // Harness test: attaches a virtual Xbox-style controller (A and LB held, left stick right, left trigger in,
     // d-pad up) and lets the pads report while the window is inactive.
     bool InputTestVirtualPad();
@@ -134,6 +136,11 @@ namespace port
     bool InputVirtualPadAxis(int aiAxis, SInt16 asValue);
     // Harness: one press and release of a key (DIK code), seen while the window is inactive too.
     void InputVirtualKey(UInt8 aucDik, bool abBuffered);
+    // Harness: one buffered key event, for modifiers held across a chord.
+    void InputVirtualKeyEvent(UInt8 aucDik, bool abDown);
+    // Harness: a key held down with no key event, like one held since before a menu opened.
+    void InputVirtualKeyHold(UInt8 aucDik, bool abHeld);
+    void InputVirtualMouseLeft(bool abDown);
 
     // Audio on OpenAL Soft (no HRTF, linear resampling). The device keeps DirectSound's interfaces: buffers, 3D
     // buffers and the listener map onto OpenAL sources, so the game's DirectSound calls stay as they are.

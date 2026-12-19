@@ -805,7 +805,7 @@ public:
     static XMLStorage* AddIncludeDirectives(XMLStorage* apdata, bool abdelete);
     // Name & args & locals src: OR PDB.
     // FUNCTION PC1.2.1 0x0058DBD0 XB1.2.1 0x822EA3C0 PC1.2 0x0058DB30 PC1.1 0x005823C0 PC1.0 0x00582570 XB1.0 ?.
-    static Tile::BuildStorage* ParseFile(const char* apName, char* apData, UInt32 apSize);
+    static Tile::BuildStorage* ParseFile(const char* apName, char* apData, UInt32 apSize, bool abRequired = true);
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0058B800 XB1.2.1 0x822EE680 PC1.2 0x0058B760 PC1.1 0x0057D3C0 PC1.0 0x0057D560 XB1.0 ?.
     static Tile* GetTileByName(Tile* apTarget, const char* apName);

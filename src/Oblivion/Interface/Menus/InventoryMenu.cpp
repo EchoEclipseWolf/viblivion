@@ -460,16 +460,17 @@ void InventoryMenu::DoClick(SInt32 aiID, Tile* apTarget)
         return;
     {
         NiPoint3 dropPoint = NiPoint3::ZERO;
-        // The controller's Drop action dispatches a synthetic shift-click.
+#ifdef VIBLIVION // a pending quantity drop is consumed even if refused (retail: the flag could stick and drop on the next click)
         Controls* controls = appMain->GetControls();
-        const bool shift =
-#if defined(XENON) || defined(VIBLIVION_SDL)
-            PAD_UI() ? (InterfaceManager::Instance(false, true)->iModifierKeys & 4) != 0 :
-#endif
-            controls->isShiftKeyDown();
+        // Shift counts once pressed in the menu, as retail's: one held to run does not drop. A pad's Drop sets it too.
+        const bool shift = (InterfaceManager::Instance(false, true)->iModifierKeys & (1 << 2)) != 0;
         const bool dropping = shift || bDrop;
-        bDrop = false; // consume a pending quantity selection even if the drop is now refused
+        bDrop = false;
         if (dropping)
+#else
+        bool bShift = (InterfaceManager::Instance(false, true)->iModifierKeys & (1 << 2)) != 0;
+        if (bShift || InventoryMenu::bDrop)
+#endif
         {
             if (pitem->GetItemChangeObject()->GetQuestObject())
             {
@@ -507,6 +508,7 @@ void InventoryMenu::DoClick(SInt32 aiID, Tile* apTarget)
         }
         if (InventoryMenu::iNumberItemschoose == -1)
         {
+#ifdef VIBLIVION // a failed QuantityMenu no longer leaves the drop flag set
             const SInt32 stack = pitem->GetCount();
             const bool ingredient = pitem->GetItemChangeObject()->GetFormType() == INGR_ID;
             const SInt32 shortcut = dropping ? MenuShortcuts::DropCount(controls, stack) : -1;
@@ -520,8 +522,49 @@ void InventoryMenu::DoClick(SInt32 aiID, Tile* apTarget)
             }
             else
                 iNumberItemschoose = dropping || ingredient || stack <= 1 ? 1 : stack;
+#else
+            if (pitem->GetCount() > 1)
+            {
+                if (pitem->GetItemChangeObject()->GetFormType() == INGR_ID)
+                {
+                    bool bShift2 = (InterfaceManager::Instance(false, true)->iModifierKeys & (1 << 2)) != 0;
+                    if (bShift2)
+                    {
+                        InventoryMenu::bDrop = true;
+                        QuantityMenu::Create(InventoryMenu::iNumberItemschoose, aiID, (Tile*)apTarget, pitem->GetCount(), 0);
+                        return;
+                    }
+                    InventoryMenu::iNumberItemschoose = 1;
+                }
+                else
+                {
+                    if (pitem->GetCount() >= iInventoryAskQuantityAt.uValue.i)
+                    {
+                        bool bShift3 = (InterfaceManager::Instance(false, true)->iModifierKeys & (1 << 2)) != 0;
+                        if (bShift3)
+                        {
+                            InventoryMenu::bDrop = true;
+                            QuantityMenu::Create(InventoryMenu::iNumberItemschoose, aiID, (Tile*)apTarget, pitem->GetCount(), 0);
+                            return;
+                        }
+                    }
+                    bool bShift4 = (InterfaceManager::Instance(false, true)->iModifierKeys & (1 << 2)) != 0;
+                    if (bShift4 || InventoryMenu::bDrop)
+                        InventoryMenu::iNumberItemschoose = 1;
+                    else
+                        InventoryMenu::iNumberItemschoose = pitem->GetCount();
+                }
+            }
+            if (InventoryMenu::iNumberItemschoose == -1)
+                InventoryMenu::iNumberItemschoose = 1;
+#endif
         }
+#ifdef VIBLIVION
         if (dropping)
+#else
+        bool bShift5 = (InterfaceManager::Instance(false, true)->iModifierKeys & (1 << 2)) != 0;
+        if (bShift5 || InventoryMenu::bDrop)
+#endif
         {
             if (pitem->pExtraObjectList && pitem->pExtraObjectList->GetItem() && pitem->IsFirstExtraLeveledCreature()
                 && pitem->pExtraObjectList->m_item->GetWorn(false))

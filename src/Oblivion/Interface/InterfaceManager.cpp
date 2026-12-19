@@ -3544,6 +3544,12 @@ void InterfaceManager::Idle()
                     {
                         DoGamepadEvent((Interface::enumGamepadButtons)itype);
 #ifndef XENON
+#ifdef VIBLIVION
+                        // Enter can share a poll with a modifier release. Preserve it before discarding queued presses.
+                        while (iModifierKeys && (iState = pcontrols->GetBufferedKeyStateChange(&iraw_key)) != KEY_EVENT_NONE)
+                            if (iState == KEY_EVENT_UP)
+                                GetChar(KEY_EVENT_UP, iraw_key);
+#endif
                         pcontrols->ClearKeystrokes();
 #endif
                     }

@@ -500,6 +500,23 @@ void TESObjectREFR::MoveRefToNewSpace(TESObjectREFR* apRef, TESObjectCELL* apInt
         prefcell = apRef->GetSaveParentCell();
     if (prefcell)
         pOldWorld = prefcell->GetWorldSpace();
+#ifdef VIBLIVION
+    // The persistent list a reference is on can belong to another worldspace than its parent cell. Loading a
+    // save rebuilds each reference from the master file: a persistent actor goes back onto its own worldspace's
+    // persistent list, but keeps the parent cell of the worldspace it had walked into. Comparing worlds by the
+    // parent cell then removes it from the wrong list and adds it to its own list a second time, so the
+    // worldspace deletes it twice when the game quits. Use the world of the list it is actually on.
+    TESWorldSpace* pOldPersistWorld = pOldWorld;
+    if (apRef->GetRefPersists())
+    {
+        TESObjectCELL* pPersistCell = apRef->m_Extra.GetPersistentCell();
+        // The global persistent cell has no worldspace: keep the parent cell's.
+        if (pPersistCell && pPersistCell->GetWorldSpace())
+            pOldPersistWorld = pPersistCell->GetWorldSpace();
+    }
+#else
+    TESWorldSpace* pOldPersistWorld = pOldWorld;
+#endif
     TESObjectCELL* pnewcell = apRef->pParentCell;
     if (apRef->IsDead(false))
     {
@@ -511,8 +528,8 @@ void TESObjectREFR::MoveRefToNewSpace(TESObjectREFR* apRef, TESObjectCELL* apInt
         if (pnewcell != apInterior)
         {
             bdetachhavok = true;
-            if (pOldWorld && apRef->GetRefPersists())
-                pOldWorld->RemovePersistentRef(apRef);
+            if (pOldPersistWorld && apRef->GetRefPersists())
+                pOldPersistWorld->RemovePersistentRef(apRef);
             apInterior->AddReference(apRef);
         }
         else
@@ -532,10 +549,10 @@ void TESObjectREFR::MoveRefToNewSpace(TESObjectREFR* apRef, TESObjectCELL* apInt
     {
         if (pnewcell && pnewcell->GetInterior())
             bdetachhavok = true;
-        if (apRef->GetRefPersists() && pOldWorld != apWorld)
+        if (apRef->GetRefPersists() && pOldPersistWorld != apWorld)
         {
-            if (pOldWorld)
-                pOldWorld->RemovePersistentRef(apRef);
+            if (pOldPersistWorld)
+                pOldPersistWorld->RemovePersistentRef(apRef);
             apWorld->AddPersistentRef(apRef);
         }
         SInt32 icellx = FastFloatToInt(apRef->GetLocationOnReference().x);
@@ -7310,6 +7327,30 @@ void TESObjectREFR::LoadControllerManager(NiControllerManager* apManager, NiAVOb
             pseq->LoadGame(afTime);
             if (apObj3D && HasParticleSystem(apObj3D))
             {
+#ifdef VIBLIVION
+                double dSequenceTime = (double)pseq->GetOffset() + (double)afTime;
+                if (!_finite(dSequenceTime) || dSequenceTime < 0.0)
+                    dSequenceTime = 0.0;
+                else if (dSequenceTime > 300.0)
+                    dSequenceTime = 300.0;
+                float fstartTime = (float)((double)afTime - dSequenceTime);
+                if (fstartTime < 0.0f)
+                    fstartTime = 0.0f;
+                float fStepTime = (float)(((double)afTime - (double)fstartTime) / 20.0);
+                fStepTime = (fStepTime < 0.016666600480675697f) ? 0.016666600480675697f : fStepTime;
+                float fCur = fstartTime;
+                if (fCur < afTime)
+                {
+                    do
+                    {
+                        apObj3D->UpdateSelected(fCur);
+                        float fNext = fCur + fStepTime;
+                        if (fNext <= fCur)
+                            break;
+                        fCur = fNext;
+                    } while (fCur < afTime);
+                }
+#else
                 float fsequenceTime = pseq->GetOffset() + afTime;
                 float fStepTime = fsequenceTime;
                 float fstartTime = afTime - fsequenceTime;
@@ -7326,6 +7367,7 @@ void TESObjectREFR::LoadControllerManager(NiControllerManager* apManager, NiAVOb
                         fCur += fStepTime;
                     } while (fCur < afTime);
                 }
+#endif
             }
             banyFound = true;
         }

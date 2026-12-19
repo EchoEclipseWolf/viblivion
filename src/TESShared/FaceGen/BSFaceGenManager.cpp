@@ -401,12 +401,12 @@ void BSFaceGenManager::RefreshMeshFromBaseMorphExtraData(NiTriBasedGeom* apGeom,
 }
 
 #ifdef VIBLIVION
-static NiGeometryData* s_apFaceChanged[64];
+static NiGeometryData* s_apFaceChanged[256];   // about 6 per head; when full, main waits for the render thread
 static UInt32 s_uiFaceChanged;
 void FaceGenHoldChanged(NiGeometryData* apData)
 {
-    if (!apData || apData->GetConsistency() != NiGeometryData::MUTABLE)
-        return;   // VOLATILE is repacked every draw anyway
+    if (!apData || !apData->GetVertices() || apData->GetConsistency() != NiGeometryData::MUTABLE)
+        return;   // retail marks none without vertices; VOLATILE is repacked every draw anyway
     if (!RenderThreadBusyOnMain())
     {
         apData->MarkAsChanged(NiGeometryData::VERTEX_MASK);   // a draw that ended after the write may have cleared it

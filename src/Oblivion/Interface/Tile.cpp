@@ -1395,6 +1395,10 @@ void Tile::Value::OnChange()
                 pRoot = pRoot->pPrevAction;
             if (pRoot->uValue.pValue->xString.CompareI(xString.m_data))
             {
+#ifdef VIBLIVION
+                if (pRoot->uValue.pValue->xString.m_data)
+                    RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's tile update reads the string this frees
+#endif
                 pRoot->uValue.pValue->xString = xString;
                 pRoot->uValue.pValue->fValue = 0.0f;
                 if (pRoot->uValue.pValue->pParent->GetType() == 0x387)
@@ -2124,7 +2128,7 @@ bool Tile::CanRebuildMenu(const char* key, int menuClass, Tile* restyle)
     gb_Parse_Error = false;
     MessageHandler::SetDisableWarningMessageBox(true);
     const auto previousIncludes = menuPrefabs[key];
-    auto* build = ParseFile(path.c_str(), 0, 0);
+    auto* build = ParseFile(path.c_str(), 0, 0, false);
     bool valid = false;
     if (build && !gb_Parse_Error) {
         auto& list = build->GetCurrentTemplate()->xList;
@@ -2660,7 +2664,7 @@ static inline Tile::TileTemplateItem* TemplateValueAt(NiTListItem<Tile::TileTemp
 // tags, attributes, comments and content.
 // Name & args & locals src: OR PDB.
 // FUNCTION PC1.2.1 0x0058DBD0 XB1.2.1 0x822EA3C0 PC1.2 0x0058DB30 PC1.1 0x005823C0 PC1.0 0x00582570 XB1.0 ?.
-Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apSize)
+Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apSize, bool abRequired)
 {
     Tile::BuildStorage* pNewBuild = new Tile::BuildStorage;
     XMLStorage* pxmlstorage = 0;
@@ -2674,11 +2678,20 @@ Tile::BuildStorage* Tile::ParseFile(const char* apName, char* apData, UInt32 apS
     else
     {
         pxmlstorage = Menu::GetXML(apName, false);
-#if defined(VIBLIVION) && !defined(__SWITCH__)
-        if (!pxmlstorage) {
+#ifdef VIBLIVION
+        // GetXML returns nothing for a file it cannot open, which retail then dereferences. That
+        // happens whenever no game data is reachable: name the cause instead of faulting.
+        if (!pxmlstorage)
+        {
             gb_Parse_Error = true;
             delete pNewBuild;
-            return 0;
+            if (!abRequired)
+                return 0;
+            char acBuffer[0x400];
+            _snprintf(acBuffer, sizeof(acBuffer), "Failed to read the menu file:\n%s\n\n"
+                "The game data could not be found. Is there a Data folder next to the executable?", apName);
+            MessageBoxA(0, acBuffer, "Oblivion", MB_OK | MB_ICONERROR);
+            ExitProcess(0);
         }
 #endif
         data = pxmlstorage->pXMLData;
@@ -3918,6 +3931,10 @@ void Tile::Value::DoAll(bool abForceChange)
                 if (iIndex == 0xFE6 && pParent->GetType() == 0x386
                     && xString != psource_value->xString)
                     pParent->bfNeedsUpdate |= 0x20;
+#ifdef VIBLIVION
+                if (xString.m_data && xString != psource_value->xString)
+                    RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's tile update reads the string this frees
+#endif
                 xString = psource_value->xString;
                 fValue = fval;
             }
@@ -4015,7 +4032,13 @@ void Tile::Value::DoAll(bool abForceChange)
         xstack.RemoveHead();
     }
     if (((Action*)pActions)->pNextAction && iIndex == 0xFDE && fValue != fwas)
+    {
+#ifdef VIBLIVION
+        if (xString.m_data)
+            RenderThreadTouch(RT_TOUCH_GENERAL);   // the render thread's tile update reads the string this frees
+#endif
         xString.SPrintF("%i", (SInt32)fValue);
+    }
     if (fValue != fwas || IsString() || abForceChange)
     {
         OnChange();
