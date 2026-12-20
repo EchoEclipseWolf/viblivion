@@ -1517,7 +1517,7 @@ public:
 private:
     // Name & args src: OR PDB.
     // FUNCTION PC1.2.1 0x0045C9C0 XB1.2.1 0x8217EA30 PC1.2 0x0045C9D0 PC1.1 0x004549B0 PC1.0 0x00454A90 XB1.0 ?.
-    bool LoadPluginList(BSFile* apFile);
+    bool LoadPluginList(BSFile* apFile, UInt8& savedCount, UInt8* indices);
 public:
     // Name src: OR PDB.
     // FUNCTION PC1.2.1 0x00462080 XB1.2.1 0x8218B8C8 PC1.2 0x004620C0 PC1.1 0x0045BDF0 PC1.0 0x0045BD90 XB1.0 ?.

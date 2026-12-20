@@ -137,12 +137,6 @@ void OBSEHooks::DeleteGame(const char* apPath)
 	Serialization::HandleDeleteGame(apPath);
 }
 
-void OBSEHooks::RenameGame(const char* apOldPath, const char* apNewPath)
-{
-	_MESSAGE("RenameGameHook: %s -> %s", apOldPath, apNewPath);
-	Serialization::HandleRenameGame(apOldPath, apNewPath);
-}
-
 void OBSEHooks::NewGame()
 {
 	_MESSAGE("HandleNewGameHook");
