@@ -55,9 +55,10 @@ NiFile::NiFile(const char* pcName, OpenMode eMode, UInt32 uiBufferSize) throw()
 // FUNCTION PC1.2.1 0x00747DE0 XB1.2.1 0x8263E150 PC1.2 0x008C4BD0 PC1.1 0x0070A080 PC1.0 0x0070A260 XB1.0 ?.
 NiFile::~NiFile()
 {
-    if (m_bGood && m_pFile)
+    if (m_pFile)
     {
-        Flush();
+        if (m_bGood)
+            Flush();
         fclose(m_pFile);
     }
 

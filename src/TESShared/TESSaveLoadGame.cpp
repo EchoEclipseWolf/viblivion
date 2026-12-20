@@ -1005,12 +1005,32 @@ struct TESSaveLoadGame::SavedGlobals
     }
 };
 
+static const char* SaveLeafName(const char* path)
+{
+    const char* leaf = path;
+    while (const char* separator = strpbrk(leaf, "\\/"))
+        leaf = separator + 1;
+    return leaf;
+}
+
 #ifndef XENON
+static int SaveBackupCount(const char* path)
+{
+    const int count = iSaveGameBackupCount.uValue.i;
+    return Repro::IsRecoverySave(path) || count <= 0 ? 0 : (count > 10 ? 10 : count);
+}
+
 static BSFile* OpenPendingSave(const char* path)
 {
-    const std::string pending = std::string(path) + ".pending";
-    if (pending.size() >= 260)
+    const int backups = SaveBackupCount(path);
+    size_t longest = strlen(path);
+#ifdef VIBLIVION_OBSE
+    longest += sizeof(".obse") - sizeof(".ess");
+#endif
+    longest += backups >= 3 ? backups * (sizeof(".bak") - 1) : sizeof(".recovered") - 1;
+    if (longest >= MAX_PATH)
         return nullptr;
+    const std::string pending = std::string(path) + ".pending";
     // BSFile normally opens an existing file for update without truncating.
     if (GetFileAttributesA(pending.c_str()) != INVALID_FILE_ATTRIBUTES && !DeleteFileA(pending.c_str()))
         return nullptr;
@@ -1046,11 +1066,20 @@ struct SavePart
     {
         if (!existed)
             return true;
-        // A leftover recovery file must not block the slot: keep the newest aside, then copy.
-        const bool stale = GetFileAttributesA(previous.c_str()) != INVALID_FILE_ATTRIBUTES && !ReplaceSaveFile(previous, path + ".recovered");
-        hasCopy = CopyFileA(path.c_str(), previous.c_str(), FALSE) != 0;
-        if (!hasCopy && !stale)
-            DeleteFileA(previous.c_str());
+        const std::string snapshot = path + ".snapshot";
+        if (!CopyFileA(path.c_str(), snapshot.c_str(), FALSE))
+        {
+            DeleteFileA(snapshot.c_str());
+            return false;
+        }
+        if (GetFileAttributesA(previous.c_str()) != INVALID_FILE_ATTRIBUTES && !ReplaceSaveFile(previous, path + ".recovered"))
+        {
+            DeleteFileA(snapshot.c_str());
+            return false;
+        }
+        hasCopy = ReplaceSaveFile(snapshot, previous);
+        if (!hasCopy)
+            DeleteFileA(snapshot.c_str());
         return hasCopy;
     }
 
@@ -1105,7 +1134,7 @@ struct SavePart
 static bool CommitSave(const std::string& path)
 {
     const std::string stem = path.substr(0, path.size() - 4);
-    const int backups = Repro::IsRecoverySave(path.c_str()) ? 0 : (iSaveGameBackupCount.uValue.i > 10 ? 10 : iSaveGameBackupCount.uValue.i);
+    const int backups = SaveBackupCount(path.c_str());
     SavePart game(path);
 #ifdef VIBLIVION_OBSE
     SavePart mods(stem + ".obse");
@@ -1122,7 +1151,7 @@ static bool CommitSave(const std::string& path)
     {
 #ifdef VIBLIVION_OBSE
         if (!mods.Restore())
-            Interface::ShowText("Could not restore mod data. Keep the .rollback file and use an earlier save.", 0, 1, 12.0f);
+            Interface::ShowText("Could not restore mod data. Keep the .rollback file and use an earlier save.", 0, 1, -1.0f);
 #endif
         return false;
     }
@@ -1133,7 +1162,7 @@ static bool CommitSave(const std::string& path)
         archived = mods.Archive(mods.path + ".bak", backups) && archived;
 #endif
         if (!archived)
-            Interface::ShowText("Game saved, but backup rotation failed. Check the save folder.", 0, 1, 8.0f);
+            Interface::ShowText("Game saved, but backup rotation failed. Check the save folder.", 0, 1, -1.0f);
     }
     return true;
 }
@@ -1151,7 +1180,10 @@ static void ReportSaveError(const char* saveName, const char* reason)
             saveName ? saveName : "New save", reason);
         fclose(log);
     }
-    Interface::ShowText(reason, 0, 1, 1.0f);
+    if (Interface::IsMenuIDVisible(Interface::eSaveMenu, 0))
+        Interface::CreateMessageMenu(reason, 0, 0, "", 0);
+    else
+        Interface::ShowText(reason, 0, 1, -1.0f);
 }
 
 // Name & args src: OR PDB.
@@ -1649,11 +1681,9 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     OBSEHooks::LoadGameScope kObseLoad;  // reports the result to OBSE on every return
 #endif
     DWORD iloadStartTime = GetTickCount();
-    m_bLoadingFromMainMenu = false;
     Tile* ptile = (Tile*)Tile::GetMenuByClass(Interface::eMainMenu);
-    if (ptile && ptile->GetMenu())
-        this->m_bLoadingFromMainMenu = true;
-    if (this->m_bLoadingFromMainMenu)
+    const bool fromMainMenu = ptile && ptile->GetMenu();
+    if (fromMainMenu)
     {
         AudioManager::SetMainMenuMusic(0);
         AudioManager* paudioManager = appMain->GetAudioManager();
@@ -1662,72 +1692,89 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     }
     BSFile* pNewFile = TESSaveLoadGame::PrepForLoadSave(pFile, apFileName, ACTION_LOAD);
     NiTLargeArray<FormAndFlags*> Init(0x32, 0x32);
-    UInt32 isize = 0;
-    if (!pNewFile || !pNewFile->m_bGood || (isize = LoadHeader(pNewFile, true)) == 0 || isize == 0xFFFFFFFF)
-    {
-        if (m_bQuickloading && (!pNewFile || !pNewFile->m_bGood))
-            Interface::ShowText(sFileNotFound.uValue.str, 0, 1, 1.0f);
-        else if (!isize)
-            Interface::CreateMessageMenu(sSaveGameIsCorrupt.uValue.str, 0, 0, "", 0);
-        if (pNewFile)
-        {
-            if (m_pSaveGameList)
-                m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
-            delete pNewFile;
-        }
+    const UInt8 major = m_cMajorVersion, minor = m_cMinorVersion, version = m_cCurrentVersion;
+    const UInt32 start = m_iFileStartPosition, originalVersion = m_iOriginalSaveVersion;
+    const auto originalTime = m_OriginalSaveTime;
+    auto reject = [&](bool corrupt) {
+        m_cMajorVersion = major;
+        m_cMinorVersion = minor;
+        m_cCurrentVersion = version;
+        m_iFileStartPosition = start;
+        m_iOriginalSaveVersion = originalVersion;
+        m_OriginalSaveTime = originalTime;
+        if (corrupt)
+            DisplayCorruptSaveGameMessage(pNewFile);
+        if (pNewFile && m_pSaveGameList)
+            m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
+        delete pNewFile;
         return false;
+    };
+    if (!pNewFile || !pNewFile->m_bGood)
+    {
+        if (m_bQuickloading)
+            Interface::ShowText(sFileNotFound.uValue.str, 0, 1, 1.0f);
+        return reject(!m_bQuickloading);
     }
+    const UInt32 isize = LoadHeader(pNewFile, true);
+    if (isize == 0xFFFFFFFF)
+        return reject(false);
+    const UInt32 fileSize = pNewFile->GetFileSize();
+    if (!pNewFile->m_bGood || !isize || pNewFile->Tell() > fileSize || isize > fileSize - pNewFile->Tell())
+        return reject(true);
     if (m_cCurrentVersion != 0x7E && m_cCurrentVersion > 0x7D)
     {
         char pmessage[260];
         sprintf(pmessage, "You are loading a savegame with version %i, but the latest version this exe supports is %i.  It is possible that this save game will load correctly, but it is unlikely.  Select abort to skip loading.",
             this->m_cCurrentVersion, 0x7D);
         if (MessageHandler::pHandler->Assert(pmessage) == 3)
-        {
-            if (m_pSaveGameList)
-                m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
-            delete pNewFile;
-            return false;
-        }
+            return reject(false);
     }
-    ReadSaveGameData(pNewFile, isize, 0, m_SavedPlayerData.pPlayerName, &m_SavedPlayerData.iLevel, 0, &m_SavedPlayerData.fGameDate, 0, &m_SavedPlayerData.iTotalPlayingTime, 0);
-    if (abLogStats)
-        m_pSaveLoadStats = new SaveStats();
+    SavedPlayerData playerData = {};
+    ReadSaveGameData(pNewFile, isize, 0, playerData.pPlayerName, &playerData.iLevel, 0, &playerData.fGameDate, 0, &playerData.iTotalPlayingTime, 0);
+    if (!pNewFile->m_bGood)
+        return reject(true);
+    const UInt32 pluginsStart = pNewFile->Tell();
     PluginSaveMap nextPlugins;
-    UInt32 inumericIDArrayOffset = 0;
-    UInt32 iformCount = 0;
+    if (!LoadPluginList(pNewFile, nextPlugins))
+        return reject(false);
+    const UInt32 pluginsSize = pNewFile->Tell() - pluginsStart;
+    auto readCount = [&](UInt32& value) {
+        if (ReadFile(pNewFile, &value, sizeof(value)) != sizeof(value))
+            return false;
+#ifdef XENON
+        EndianConvert(&value, 4, 4);
+#endif
+        return true;
+    };
+    UInt32 inumericIDArrayOffset = 0, iformCount = 0;
+    if (!readCount(inumericIDArrayOffset) || !readCount(iformCount) || !inumericIDArrayOffset)
+        return reject(true);
+    const uint64_t tableStart = uint64_t(m_iFileStartPosition) + inumericIDArrayOffset;
     SavedGlobals weather;
     const bool extendedRegions = m_cMajorVersion == ExtendedRegionSaveVersion;
-    bool valid = LoadPluginList(pNewFile, nextPlugins);
-    if (valid)
-    {
-        valid = pNewFile->NiBinaryStream::Read(&inumericIDArrayOffset, sizeof(inumericIDArrayOffset)) == sizeof(inumericIDArrayOffset)
-            && pNewFile->NiBinaryStream::Read(&iformCount, sizeof(iformCount)) == sizeof(iformCount);
-        if (valid)
-        {
-#ifdef XENON
-            EndianConvert(&inumericIDArrayOffset, 4, 4);
-            EndianConvert(&iformCount, 4, 4);
-#endif
-            if (extendedRegions)
-                valid = weather.ReadExtendedRegionWeather(pNewFile, uint64_t(m_iFileStartPosition) + inumericIDArrayOffset);
-            if (valid)
-                valid = SavedGlobals::FitsInFile(pNewFile, m_iFileStartPosition, inumericIDArrayOffset);
-        }
-        if (!valid)
-            DisplayCorruptSaveGameMessage(pNewFile);
-    }
-    if (!valid)
-    {
-        if (m_pSaveGameList)
-            m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
-        delete pNewFile;
-        delete m_pSaveLoadStats;
-        m_pSaveLoadStats = 0;
-        return false;
-    }
+    if (tableStart + 8 > fileSize || fileSize > 0x7FFFFFFFu ||
+        (extendedRegions && !weather.ReadExtendedRegionWeather(pNewFile, tableStart)) ||
+        !SavedGlobals::FitsInFile(pNewFile, m_iFileStartPosition, inumericIDArrayOffset))
+        return reject(true);
+    const UInt32 dataStart = pNewFile->Tell();
+    // Every changed form has a 12-byte header. Both ID arrays have a 32-bit count.
+    if (!pNewFile->m_bGood || tableStart < dataStart + uint64_t(iformCount) * 12)
+        return reject(true);
+    pNewFile->Seek(UInt32(tableStart), NiFile::ms_iSeekSet);
+    UInt32 ids = 0, worlds = 0;
+    if (!readCount(ids) || tableStart + 8 + uint64_t(ids) * 4 > fileSize)
+        return reject(true);
+    pNewFile->Seek(ids * 4, NiFile::ms_iSeekCur);
+    if (!readCount(worlds) || uint64_t(pNewFile->Tell()) + uint64_t(worlds) * 4 > fileSize)
+        return reject(true);
+    pNewFile->Seek(dataStart, NiFile::ms_iSeekSet);
+    if (!pNewFile->m_bGood)
+        return reject(true);
+
     if (!m_savedPlugins) m_savedPlugins = new PluginSaveMap;
     *m_savedPlugins = std::move(nextPlugins);
+    m_SavedPlayerData = playerData;
+    m_bLoadingFromMainMenu = fromMainMenu;
     CleanupLoadSave(pNewFile);
     if (GetCurrentThreadId() == appMain->GetThread())
         m_iSaveLoadStates |= 1;
@@ -1735,8 +1782,12 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
         m_iSaveLoadStates |= 0x40000;
     SetSaveGameLoading(true);
     m_bReconstructedAllObjects = false;
-    if (m_pSaveLoadStats)
+    if (abLogStats)
+    {
+        m_pSaveLoadStats = new SaveStats();
+        m_pSaveLoadStats->AddExtraStat(pluginsSize, "Plugin List");
         m_pSaveLoadStats->AddExtraStat(isize, "Save Game Header");
+    }
     // Old change buffers still contain indices into the outgoing save. Keep
     // their table alive until the last unmatched reference has been reverted.
     std::unique_ptr<NiTLargeArray<UInt32>> outgoingIDs(m_pNumericIDArray);
@@ -2836,8 +2887,7 @@ BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName,
     char sTempName[260];
     if (apFile && aeAction == ACTION_SAVE)
     {
-        const char* leaf = strrchr(apFile->pFileName, '\\');
-        leaf = leaf ? leaf + 1 : apFile->pFileName;
+        const char* leaf = SaveLeafName(apFile->pFileName);
         // A numbered overwrite gets a fresh name. Retain the old file until
         // its replacement is complete, including the matching co-save.
         if (_strnicmp(leaf, "Save ", 5) && !strstr(leaf, "autosave"))
@@ -2851,6 +2901,8 @@ BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName,
         if (!asFileName)
         {
             GenerateSaveGameFileName(sTempName);
+            if (!*sTempName)
+                return nullptr;
             asFileName = sTempName;
         }
         const std::string directory = std::string(BSUtilities::pPersonalPath) + sLocalSavePath.uValue.str;
@@ -3206,7 +3258,7 @@ void TESSaveLoadGame::GetSaveGameDisplayData(BSFile* apFile, UInt32* apSaveGameN
     GetSaveGameData(apFile, apSaveGameNumber, 0, apLevel, 0, 0, 0, apTotalPlayingTime, 0, false);
     if (!apFileName)
         return;
-    const char* pPath = apFile->pFileName;
+    const char* pPath = SaveLeafName(apFile->pFileName);
     if (strstr(pPath, "quicksave"))
     {
         strcpy(apFileName, sMenuDisplayQuicksaveName.uValue.str);
@@ -3221,10 +3273,9 @@ void TESSaveLoadGame::GetSaveGameDisplayData(BSFile* apFile, UInt32* apSaveGameN
     }
     else
     {
-        const char* pName = strrchr(pPath, '\\') + 1;
-        if (_strnicmp(pName, "Save ", 5))
+        if (_strnicmp(pPath, "Save ", 5))
         {
-            strcpy(apFileName, pName);
+            strcpy(apFileName, pPath);
             UInt32 ilength = strlen(apFileName);
             if (ilength > 4)
                 apFileName[ilength - 4] = 0;
@@ -3348,8 +3399,7 @@ bool TESSaveLoadGame::RetrieveSaveGameData(BSFile* apFile, UInt32* apSaveGameNum
 {
     char acNumber[260];
     char acLevel[260];
-    const char* pcSlash = strrchr(apFile->pFileName, '\\');
-    const char* pfileName = pcSlash + 1;
+    const char* pfileName = SaveLeafName(apFile->pFileName);
     const char* pplayingTime = strstr(pfileName, "Playing Time");
     const char* pfileNameDash = strstr(pfileName, "-");
     if (!pplayingTime || !pfileNameDash || strncmp(pfileName, "Save ", 5))
@@ -5084,7 +5134,7 @@ void TESSaveLoadGame::GenerateSaveGameFileName(char* apFileName)
     if (!apFileName)
         return;
     BSStringT<char> sMapName;
-    char acSuffix[8];
+    char acSuffix[16];
     int iTry = 0;
     const char* pFullName = pPlayer->GetFullName();
     pPlayer->GetMapNameForLocation(sMapName);
@@ -5114,14 +5164,24 @@ void TESSaveLoadGame::GenerateSaveGameFileName(char* apFileName)
         if (!m_iNextSaveNumber)
             GetNextSaveNumber();
         UInt32 uiNumber = this->m_iNextSaveNumber;
-        sprintf(acName, "Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i", uiNumber, pFullName, pCellName,
-            (SInt32)pPlayer->GetLevel(), uiHours, uiMinutes, uiSeconds, acSuffix);
+        const int length = snprintf(acName, sizeof(acName), "Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i%s",
+            uiNumber, pFullName, pCellName, (SInt32)pPlayer->GetLevel(), uiHours, uiMinutes, uiSeconds, acSuffix);
+        if (length < 0 || size_t(length) >= sizeof(acName))
+        {
+            *apFileName = 0;
+            return;
+        }
         for (char* pBad = strpbrk(acName, "\\/:*<>?|\""); pBad; pBad = strpbrk(pBad, "\\/:*<>?|\""))
         {
             *pBad = (*pBad == '"' ? 0x27 : 0x20);
             pBad++;
         }
-        sprintf(acPath, "%s%s%s.ess", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, acName);
+        const int pathLength = snprintf(acPath, sizeof(acPath), "%s%s%s.ess", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, acName);
+        if (pathLength < 0 || size_t(pathLength) >= sizeof(acPath))
+        {
+            *apFileName = 0;
+            return;
+        }
         bFree = (FileFinder::pFinder ? FileFinder::pFinder->Exist(acPath, 0, 0, 0xFFFFFFFF) : FileFinder::NOTFOUND) == FileFinder::NOTFOUND;
         iTry++;
     } while (!bFree);
@@ -5296,10 +5356,7 @@ void TESSaveLoadGame::CleanupLoadSave(BSFile* apFile)
     this->m_pMostRecentSaveGame = (char*)g_formHeap.AllocateMemory(sizeof(FILETIME), 1);
     *(FILETIME*)this->m_pMostRecentSaveGame = kTime;
 #else
-    const char* pName = apFile->pFileName;
-    const char* pSep;
-    while (pSep = strstr(pName, "\\"))
-        pName = pSep + 1;
+    const char* pName = SaveLeafName(apFile->pFileName);
     strcpy(acName, pName);
     acName[strlen(acName) - 4] = 0;
     this->m_pMostRecentSaveGame = (char*)g_formHeap.AllocateMemory(strlen(acName) + 1, 1);
@@ -5886,7 +5943,6 @@ bool TESSaveLoadGame::LoadPluginList(BSFile* apFile, PluginSaveMap& next)
 {
     bool bfoundMasterFile = false;
     bool bmissingPlugins = false;
-    UInt32 ipos = apFile->Tell();
     auto lessName = [](const char* a, const char* b) { return _stricmp(a, b) < 0; };
     std::map<const char*, TESFile*, decltype(lessName)> loaded(lessName);
     for (UInt32 i = 0; i < pDataHandler->CountCompiled(); ++i)
@@ -5919,8 +5975,6 @@ bool TESSaveLoadGame::LoadPluginList(BSFile* apFile, PluginSaveMap& next)
         DisplayCorruptSaveGameMessage(apFile);
         return false;
     }
-    if (m_pSaveLoadStats)
-        m_pSaveLoadStats->AddExtraStat(apFile->Tell() - ipos, "Plugin List");
     if (!bfoundMasterFile)
     {
         Interface::CreateMessageMenu(sSaveGameNoMasterFilesFound.uValue.str, 0, 0, "", 0);
@@ -6323,7 +6377,12 @@ NiTexture* TESSaveLoadGame::ReadSaveGameData(BSFile* apFile, UInt32 aiSize, UInt
     UInt32* apTotalPlayingTime, SInt32* apScreenShotHeight)
 {
     UInt8* ptempBuffer = (UInt8*)CreateBuffer(aiSize);
-    ReadFile(apFile, ptempBuffer, aiSize);
+    if (ReadFile(apFile, ptempBuffer, aiSize) != aiSize)
+    {
+        DestroyBuffer(ptempBuffer);
+        apFile->m_bGood = false;
+        return nullptr;
+    }
 
     UInt8 ucVersion = pSaveLoadGame->m_cCurrentVersion;
     if (ucVersion >= 0x38)
@@ -6435,7 +6494,7 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
     char pmessage[520];
     UInt32 isize;
     m_iFileStartPosition = 0;
-    if (!apFile->NiBinaryStream::Read(pheaderString, 12))
+    if (apFile->NiBinaryStream::Read(pheaderString, 12) != 12)
         return 0;
     if (pheaderString[0])
     {
@@ -6444,7 +6503,8 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
             // Console saves carry a 0xD000 byte container entry.
             apFile->Seek(0xD000, NiFile::ms_iSeekSet);
             this->m_iFileStartPosition = 0xD000;
-            LoadBuffer(apFile, pheaderString, 12);
+            if (ReadFile(apFile, pheaderString, 12) != 12)
+                return 0;
         }
         if (strncmp(pheaderString, "TES4SAVEGAME", 12))
             return 0;
@@ -6453,8 +6513,8 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
     {
         apFile->Seek(0, NiFile::ms_iSeekSet);
     }
-    LoadBuffer(apFile, &m_cMajorVersion, 1);
-    LoadBuffer(apFile, &m_cMinorVersion, 1);
+    if (ReadFile(apFile, &m_cMajorVersion, 1) != 1 || ReadFile(apFile, &m_cMinorVersion, 1) != 1)
+        return 0;
     m_cCurrentVersion = m_cMinorVersion;
     if (pSaveLoadGame->m_cCurrentVersion >= 0x52)
     {
@@ -6463,12 +6523,14 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
 #ifdef XENON
             ReadFileEndian(apFile, &m_OriginalSaveTime, 0x10, 2);
 #else
-            LoadBuffer(apFile, &m_OriginalSaveTime, 0x10);
+            if (ReadFile(apFile, &m_OriginalSaveTime, 0x10) != 0x10)
+                return 0;
 #endif
 #ifdef XENON
             ReadFileEndian(apFile, &m_iOriginalSaveVersion, 4, 4);
 #else
-            LoadBuffer(apFile, &m_iOriginalSaveVersion, 4);
+            if (ReadFile(apFile, &m_iOriginalSaveVersion, 4) != 4)
+                return 0;
 #endif
         }
         else
@@ -6484,7 +6546,8 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
 #ifdef XENON
     ReadFileEndian(apFile, &isize, 4, 4);
 #else
-    LoadBuffer(apFile, &isize, 4);
+    if (ReadFile(apFile, &isize, 4) != 4)
+        return 0;
 #endif
     UInt8 ucMajor = m_cMajorVersion;
     if (ucMajor > ExtendedRegionSaveVersion || (abFullLoad && m_cMinorVersion != SAVE_GAME_VERSION && m_cMinorVersion < 0x13))

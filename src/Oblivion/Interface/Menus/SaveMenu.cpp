@@ -1217,9 +1217,11 @@ void SaveMenu::ConfirmSaveOver()
                 if (pMessage)
                     delete pMessage;
 #else
+                const float visibility = pMenu->pSavePicture->GetFloat(Tile::eVisible);
                 pMenu->pSavePicture->Set(Tile::eVisible, 1.0f);
                 if (!pSaveLoadGame->SaveGame(pNode->m_item, 0, false))
                 {
+                    pMenu->pSavePicture->Set(Tile::eVisible, visibility);
                     pMenu->bBusy = false;
                     return;
                 }

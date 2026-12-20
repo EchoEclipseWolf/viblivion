@@ -71,7 +71,6 @@ namespace OBSEHooks
     void LoadGame(const char* apPath);
     void PostLoadGame(bool abLoaded);
     void DeleteGame(const char* apPath);
-    void RenameGame(const char* apOldPath, const char* apNewPath);
     // MainMenu::ConfirmNewGame.
     void NewGame();
 

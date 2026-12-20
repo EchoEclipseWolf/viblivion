@@ -362,11 +362,11 @@ bool StageSaveGame(const char* path, const char* pendingPath)
 	PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_SaveGame, (void*)path, strlen(path), NULL);
 	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_SaveGame, (void*)path);
 
-    if (!s_currentFile.Create(pendingPath))
-    {
-        _ERROR("Could not stage co-save: %s", pendingPath);
-        return false;
-    }
+	if (!s_currentFile.Create(pendingPath))
+	{
+		_ERROR("Could not stage co-save: %s", pendingPath);
+		return false;
+	}
 
 	try
 	{
@@ -601,17 +601,6 @@ void HandleDeleteGame(const char * path)
 	_MESSAGE("deleting %s", savePath.c_str());
 
 	DeleteFile(savePath.c_str());
-}
-
-void HandleRenameGame(const char * oldPath, const char * newPath)
-{
-	std::string	oldSavePath = ConvertSaveFileName(oldPath);
-	std::string	newSavePath = ConvertSaveFileName(newPath);
-
-	_MESSAGE("renaming %s -> %s", oldSavePath.c_str(), newSavePath.c_str());
-
-	DeleteFile(newSavePath.c_str());
-	rename(oldSavePath.c_str(), newSavePath.c_str());
 }
 
 void HandleNewGame(void)
