@@ -484,7 +484,10 @@ bool TESResponse::GetAudioFullPath(TESObjectREFR* apSpeaker, TESQuest* apQuest, 
                 continue;
             if (BuildVoicePath(ptempPath, sizeof(ptempPath), pvoiceDir, pmpfileName, pCandidates[uiCandidate],
                     psexName, pfileName, pextension))
+            {
                 memcpy(pLipPath, ptempPath, strlen(ptempPath) + 1);
+                break;   // the first folder in candidate order wins, as for the sound
+            }
         }
     }
     // An empty string is never set here: BSStringT frees the buffer for a zero length, and the callers strlen,
