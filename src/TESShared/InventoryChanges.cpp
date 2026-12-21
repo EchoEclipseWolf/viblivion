@@ -3493,6 +3493,7 @@ SInt32 InventoryChanges::GetObjectCount(TESBoundObject* apObject)
     SInt32 icount = pContainer->GetObjectCount(apObject);
     if (icount < 0)
         icount = -icount;
+#ifdef VIBLIVION
     // A dropped item can retain a change entry and instance metadata even
     // after the last copy is gone. Only the quantity changes the base count.
     for (auto* node = pListofChanges; node; node = node->m_pkNext)
@@ -3501,6 +3502,30 @@ SInt32 InventoryChanges::GetObjectCount(TESBoundObject* apObject)
         if (entry && entry->pContainerObj == apObject)
             return icount + entry->iNumber;
     }
+#else
+    BSSimpleList<ItemChange*>* pNode = pListofChanges;
+    bool bSearching = true;
+    while (pNode)
+    {
+        if (!bSearching)
+            break;
+        ItemChange* pEntry = pNode->m_item;
+        if (pEntry && pEntry->pContainerObj == apObject)
+            bSearching = false;
+        else
+            pNode = pNode->m_pkNext;
+    }
+    if (pNode)
+    {
+        ItemChange* pEntry = pNode->m_item;
+        if (pEntry)
+        {
+            if (!icount && !pEntry->iNumber)
+                return 1;
+            icount += pEntry->iNumber;
+        }
+    }
+#endif
     return icount;
 }
 

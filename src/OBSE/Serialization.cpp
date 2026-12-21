@@ -353,6 +353,7 @@ bool ResolveRefID(UInt32 refID, UInt32* outRefID)
 static bool saveFailed = false;
 void AbortSave() { saveFailed = true; }
 
+#ifdef VIBLIVION
 // Stage the co-save alongside the ESS. Only the game save transaction can
 // publish the pair, after both writers have closed successfully.
 bool StageSaveGame(const char* path, const char* pendingPath)
@@ -436,6 +437,144 @@ bool StageSaveGame(const char* path, const char* pendingPath)
         _ERROR("Co-save cancelled: %s", path);
     return !saveFailed;
 }
+#else
+// The game has already written the new save. Never pair it with a previous
+// session's co-save. Move without replacement to protect earlier recovery files.
+static bool ArchivePrevious(const std::string& path, std::string& backup)
+{
+    if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return true;
+    for (unsigned i = 0; i < 100; ++i) {
+        auto candidate = path + ".previous-" + std::to_string(i);
+        if (MoveFileA(path.c_str(), candidate.c_str())) {
+            backup = std::move(candidate);
+            return true;
+        }
+        if (GetLastError() != ERROR_ALREADY_EXISTS && GetFileAttributesA(candidate.c_str()) == INVALID_FILE_ATTRIBUTES) break;
+    }
+    return false;
+}
+
+static void ReportSaveFailure(const std::string& path, std::string& backup)
+{
+    if (backup.empty() && !ArchivePrevious(path, backup))
+        _ERROR("Previous co-save could not be moved. Do not load this slot: %s", path.c_str());
+    if (!backup.empty()) _ERROR("Previous co-save retained in %s", backup.c_str());
+    QueueUIMessage("Mod data was not saved. Avoid loading this slot. Use an earlier save and check the log.", 0, 1, 12.0f);
+}
+
+void HandleSaveGame(const char * path)
+{
+    saveFailed = false;
+	// pass file path to plugins registered as listeners
+	PluginManager::Dispatch_Message(0, OBSEMessagingInterface::kMessage_SaveGame, (void*)path, strlen(path), NULL);
+	EventManager::HandleOBSEMessage(OBSEMessagingInterface::kMessage_SaveGame, (void*)path);
+	std::string	savePath = ConvertSaveFileName(path);
+
+	_MESSAGE("saving to %s", savePath.c_str());
+
+	// disabled for testing purposes
+#if 0
+	if(s_pluginCallbacks.empty())
+	{
+		// no callbacks = nothing to write, delete the file if it exists
+		DeleteFile(savePath.c_str());
+	}
+	else
+#endif
+	{
+		const auto pendingPath = savePath + ".pending";
+        std::string backup;
+        if(!s_currentFile.Create(pendingPath.c_str()))
+		{
+			_ERROR("HandleSaveGame: couldn't create save file (%s)", savePath.c_str());
+            ReportSaveFailure(savePath, backup);
+			return;
+		}
+
+		try
+		{
+			// init header
+			s_fileHeader.signature =		Header::kSignature;
+			s_fileHeader.formatVersion =	Header::kVersion;
+			s_fileHeader.obseVersion =		OBSE_VERSION_INTEGER;
+			s_fileHeader.obseMinorVersion =	OBSE_VERSION_INTEGER_MINOR;
+			s_fileHeader.oblivionVersion =  OBLIVION_VERSION_1_2_416;
+			s_fileHeader.numPlugins =		0;
+
+			s_currentFile.Skip(sizeof(s_fileHeader));
+
+			// iterate through plugins
+			for(UInt32 i = 0; i < s_pluginCallbacks.size(); i++)
+			{
+				if(s_pluginCallbacks[i].save)
+				{
+					// set up header info
+					s_currentPlugin = i;
+
+					s_pluginHeader.opcodeBase = i ? g_pluginManager.GetBaseOpcode(i - 1) : kObseOpcodeBase;
+					s_pluginHeader.numChunks = 0;
+					s_pluginHeader.length = 0;
+
+					if(!s_pluginHeader.opcodeBase)
+					{
+						_ERROR("HandleSaveGame: plugin with default opcode base registered for serialization");
+						continue;
+					}
+
+					s_chunkOpen = false;
+
+					// call the plugin
+					s_pluginCallbacks[i].save(NULL);
+
+					// flush the remaining chunk data
+					FlushWriteChunk();
+
+					if(s_pluginHeader.numChunks)
+					{
+						UInt64	curOffset = s_currentFile.GetOffset();
+
+						s_currentFile.SetOffset(s_pluginHeaderOffset);
+						s_currentFile.WriteBuf(&s_pluginHeader, sizeof(s_pluginHeader));
+
+						s_currentFile.SetOffset(curOffset);
+
+						s_fileHeader.numPlugins++;
+					}
+				}
+			}
+
+			// write header
+			s_currentFile.SetOffset(0);
+			s_currentFile.WriteBuf(&s_fileHeader, sizeof(s_fileHeader));
+		}
+		catch(...)
+		{
+			saveFailed = true;
+			_ERROR("HandleSaveGame: exception during save");
+		}
+
+        s_currentFile.Close();
+        if (saveFailed) {
+            DeleteFile(pendingPath.c_str());
+            _ERROR("Co-save cancelled: %s", savePath.c_str());
+            ReportSaveFailure(savePath, backup);
+            return;
+        }
+#ifdef __SWITCH__
+        // The platform cannot atomically rename over an existing file.
+        const bool installed = ArchivePrevious(savePath, backup) && MoveFileA(pendingPath.c_str(), savePath.c_str());
+#else
+        const bool installed = MoveFileExA(pendingPath.c_str(), savePath.c_str(), MOVEFILE_REPLACE_EXISTING);
+#endif
+        if (!installed) {
+            _ERROR("Could not install co-save; new data retained in %s", pendingPath.c_str());
+            ReportSaveFailure(savePath, backup);
+        } else if (!backup.empty()) {
+            DeleteFile(backup.c_str());
+        }
+    }
+}
+#endif
 
 void HandlePreloadGame(const char * path)
 {
@@ -603,6 +742,19 @@ void HandleDeleteGame(const char * path)
 	DeleteFile(savePath.c_str());
 }
 
+#ifndef VIBLIVION
+void HandleRenameGame(const char * oldPath, const char * newPath)
+{
+	std::string	oldSavePath = ConvertSaveFileName(oldPath);
+	std::string	newSavePath = ConvertSaveFileName(newPath);
+
+	_MESSAGE("renaming %s -> %s", oldSavePath.c_str(), newSavePath.c_str());
+
+	DeleteFile(newSavePath.c_str());
+	rename(oldSavePath.c_str(), newSavePath.c_str());
+}
+
+#endif
 void HandleNewGame(void)
 {
 	// iterate through plugins
