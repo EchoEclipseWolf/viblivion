@@ -7044,6 +7044,11 @@ bool Main::LoadPluginsFromFile(const char* pPath, const char* pFilename)
             {
                 if (acLine[uiLen - 1] == '\n')
                     acLine[uiLen - 1] = 0;
+#ifdef VIBLIVION
+                // Windows' text mode drops the CR of a CRLF file; other platforms keep it.
+                if (uiLen > 1 && acLine[uiLen - 2] == '\r')
+                    acLine[uiLen - 2] = 0;
+#endif
                 if (TESFile* pPlugin = pDataHandler->GetListFile(acLine))
                 {
                     pPlugin->SetChecked(true);
