@@ -1861,6 +1861,16 @@ void Controls::BindUnboundXboxJoystick()
         fJoystickMoveFBMult.uValue.f = 0.97f;
     if (fJoystickMoveLRMult.uValue.f >= 0.98f)
         fJoystickMoveLRMult.uValue.f = 0.97f;
+    // Inis from before the split keep a raw pad's binds in the controller row, which main read from
+    // joystick 0: a raw pad with no controller attached takes them over instead of the fresh layout.
+    if (GetControllerPadIndex() < 0 && GetRawPadIndex() >= 0)
+    {
+        SInt32 i = 0;
+        while (i < 0x1D && cControlMap[DEVICE_JOYRAW][i] == 0xFF)
+            ++i;
+        if (i == 0x1D)
+            memcpy(cControlMap[DEVICE_JOYRAW], cControlMap[DEVICE_JOYSTICK], 0x1D);
+    }
     SetRawJoystickDefaults();   // a raw pad with nothing bound gets its own column filled
     if (GetControllerPadIndex() < 0)   // the controller may sit behind a raw pad at index 0
         return;
