@@ -113,12 +113,17 @@ void ScriptEffect::LoadGame(Actor* apActor)
         isize = 1;
     if (isize)
     {
-        if (!pEffectLocals)
+        if (!pEffectLocals && pScript)
             pEffectLocals = pScript->CloneLocals();
         if (this->pEffectLocals)
             pEffectLocals->LoadGame();
-        else
+        else if (pSaveLoadGame->GetCurrentVersion() >= 0x2A)
             pSaveLoadGame->AdvanceBuffer(isize);
+        else
+        {
+            ScriptLocals discarded;
+            discarded.LoadGame();
+        }
     }
 }
 

@@ -1084,10 +1084,8 @@ ActiveEffect* ActiveEffect::LoadActiveEffect(Actor* apLoadArg)
             ActiveEffect* pActive = ActiveEffect::Activate(0, pspell, pEffect, 0);
             pActive->LoadGame((Actor*)apLoadArg);
 #if OBLIVION_VERSION >= OBLIVION_1_2_0214 // 1.2 addition
-            UInt8* pCur = (UInt8*)pSaveLoadGame->GetBufferPointer();
-            UInt32 uiRead = pCur - pStart;
-            if (uiRead != isize)
-                pSaveLoadGame->m_pBuffer = pCur + (isize - uiRead);
+            if (pSaveLoadGame->GetCurrentVersion() >= 0x2A)
+                pSaveLoadGame->m_pBuffer = pStart + isize;
 #endif
             return pActive;
         }

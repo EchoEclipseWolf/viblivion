@@ -64,6 +64,11 @@ int64_t MagicEffectValue(VibMagicProperty property, int64_t fallback, EffectSett
         query.has_script = (overrides->mask & MagicExtensions::ScriptID) != 0;
         query.script_id = overrides->script;
     }
+    if (query.extended && property == VIB_MAGIC_SCRIPT_ID && !query.has_script && fallback)
+    {
+        query.has_script = 1;
+        query.script_id = UInt32(fallback);
+    }
 #endif
     const bool cache = !actor && !spell && !query.extended && !query.has_script &&
         (property == VIB_MAGIC_BENEFICIAL || property == VIB_MAGIC_SCRIPT_ID);
