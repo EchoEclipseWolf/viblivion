@@ -91,7 +91,9 @@
 #include <malloc.h>
 #include <math.h>
 #include <mbstring.h>
+#ifdef VIBLIVION
 #include <memory>
+#endif
 #include <new>
 #include "Oblivion/AI/Actor.h"
 #include "Oblivion/AI/AlarmPackage.h"
@@ -897,6 +899,7 @@ extern SettingT<GameSettingCollection> sQuickSaving;
 
 void (Error)(const char* format, ...);
 
+#ifdef VIBLIVION
 static const char* SaveLeafName(const char* path)
 {
     const char* leaf = path;
@@ -1078,6 +1081,7 @@ static void ReportSaveError(const char* saveName, const char* reason)
         Interface::ShowText(reason, 0, 1, -1.0f);
 }
 
+#endif
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00465130 XB1.2.1 0x82174E98 PC1.2 0x00465160 PC1.1 0x00460280 PC1.0 0x00460220 XB1.0 ?.
 bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLogStats)
@@ -1106,6 +1110,7 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
 #endif
     CleanUpExpiredData();
     BSFile* pNewFile = 0;
+#ifdef VIBLIVION
     if (!GetSimulatedMode())
     {
         pNewFile = TESSaveLoadGame::PrepForLoadSave(pFile, apFileName, ACTION_SAVE);
@@ -1121,6 +1126,10 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
             return false;
         }
     }
+#else
+    if (!GetSimulatedMode())
+        pNewFile = TESSaveLoadGame::PrepForLoadSave(pFile, apFileName, ACTION_SAVE);
+#endif
     if (abLogStats)
         m_pSaveLoadStats = new SaveStats();
     ResetVersions();
@@ -1293,7 +1302,14 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
         WriteFile(pNewFile, &iformCount, 4);
 #endif
     }
+#ifdef VIBLIVION
     bool saved = true;
+#else
+#ifdef VIBLIVION_OBSE
+    if (!GetSimulatedMode())
+        OBSEHooks::SaveGame(pNewFile->pFileName);  // the .obse co-save
+#endif
+#endif
     if (m_pSaveLoadStats)
     {
         m_pSaveLoadStats->PrintStats(pNewFile->pFileName);
@@ -1302,6 +1318,7 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
     }
     if (!GetSimulatedMode())
     {
+#ifdef VIBLIVION
 #ifdef XENON
         saved = pNewFile->Flush();
         CleanupLoadSave(pNewFile);
@@ -1320,6 +1337,10 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
             ReportSaveError(pNewFile->pFileName, "Save failed. Check free space and file permissions.");
         }
 #endif
+#else
+        pNewFile->Flush();
+        CleanupLoadSave(pNewFile);
+#endif
         if (pNewFile)
         {
             if (m_pSaveGameList)
@@ -1334,7 +1355,11 @@ bool TESSaveLoadGame::SaveGame(BSFile* pFile, const char* apFileName, bool abLog
 #else
     pIOManager->Resume();
 #endif
+#ifdef VIBLIVION
     return saved;
+#else
+    return true;
+#endif
 }
 
 // Name src: OR PDB.
@@ -1386,8 +1411,6 @@ UInt8 bRunSavedCreatedBaseObjectsTest;
 // Message shown when a save could not be loaded.
 // GLOBAL PC1.2.1 0x00B38740 XB1.2.1 ? PC1.2 0x00B38740 PC1.1 0x00AF7C80 PC1.0 0x00ADED08 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> sSaveGameIsCorrupt;
-// GLOBAL PC1.2.1 0x00B387B0 XB1.2.1 ? PC1.2 0x00B387B0 PC1.1 0x00AF77F0 PC1.0 0x00ADF298 XB1.0 ?. Name src: OR PDB
-extern SettingT<GameSettingCollection> sFileNotFound;
 
 // Creates a reference that moved into a loaded cell.
 
@@ -1532,6 +1555,9 @@ void ChangesMap::RemoveAllChanges()
     RemoveAll();
 }
 
+#ifdef VIBLIVION
+extern SettingT<GameSettingCollection> sFileNotFound;
+
 static UInt32 ResolveSavedID(const NiTLargeArray<UInt32>& ids, UInt32 index)
 {
     if (pDataHandler->IsFormIDCreated(index))
@@ -1539,6 +1565,7 @@ static UInt32 ResolveSavedID(const NiTLargeArray<UInt32>& ids, UInt32 index)
     return index < ids.m_uiSize ? ids.m_pBase[index] : 0;
 }
 
+#endif
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00465860 XB1.2.1 0x82175770 PC1.2 0x00465760 PC1.1 0x0045EA60 PC1.0 0x0045EA00 XB1.0 ?.
 bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLogStats)
@@ -1550,15 +1577,9 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     OBSEHooks::LoadGameScope kObseLoad;  // reports the result to OBSE on every return
 #endif
     DWORD iloadStartTime = GetTickCount();
+#ifdef VIBLIVION
     Tile* ptile = (Tile*)Tile::GetMenuByClass(Interface::eMainMenu);
     const bool fromMainMenu = ptile && ptile->GetMenu();
-    if (fromMainMenu)
-    {
-        AudioManager::SetMainMenuMusic(0);
-        AudioManager* paudioManager = appMain->GetAudioManager();
-        if (paudioManager && paudioManager->MediaOpen(0xFFFF, 0, 1))
-            paudioManager->MediaPlay();
-    }
     BSFile* pNewFile = TESSaveLoadGame::PrepForLoadSave(pFile, apFileName, ACTION_LOAD);
     NiTLargeArray<FormAndFlags*> Init(0x32, 0x32);
     const UInt8 major = m_cMajorVersion, minor = m_cMinorVersion, version = m_cCurrentVersion;
@@ -1641,6 +1662,13 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     memcpy(m_pFileIndexArray, indices, savedCount);
     m_SavedPlayerData = playerData;
     m_bLoadingFromMainMenu = fromMainMenu;
+    if (fromMainMenu)
+    {
+        AudioManager::SetMainMenuMusic(0);
+        AudioManager* paudioManager = appMain->GetAudioManager();
+        if (paudioManager && paudioManager->MediaOpen(0xFFFF, 0, 1))
+            paudioManager->MediaPlay();
+    }
     CleanupLoadSave(pNewFile);
     if (GetCurrentThreadId() == appMain->GetThread())
         m_iSaveLoadStates |= 1;
@@ -1660,6 +1688,95 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
     m_pNumericIDArray = new NiTLargeArray<UInt32>(100, 50);
     CleanupMaps();
     m_pNewChanges = new ChangesMap();
+#else
+    m_bLoadingFromMainMenu = false;
+    Tile* ptile = (Tile*)Tile::GetMenuByClass(Interface::eMainMenu);
+    if (ptile && ptile->GetMenu())
+        this->m_bLoadingFromMainMenu = true;
+    if (this->m_bLoadingFromMainMenu)
+    {
+        AudioManager::SetMainMenuMusic(0);
+        AudioManager* paudioManager = appMain->GetAudioManager();
+        if (paudioManager && paudioManager->MediaOpen(0xFFFF, 0, 1))
+            paudioManager->MediaPlay();
+    }
+    BSFile* pNewFile = TESSaveLoadGame::PrepForLoadSave(pFile, apFileName, ACTION_LOAD);
+    NiTLargeArray<FormAndFlags*> Init(0x32, 0x32);
+    UInt32 isize = 0;
+    if (!pNewFile || !pNewFile->m_bGood || (isize = LoadHeader(pNewFile, true)) == 0 || isize == 0xFFFFFFFF)
+    {
+        if ((!apFileName || !strstr(apFileName, "quicksave")) && !isize)
+            Interface::CreateMessageMenu(sSaveGameIsCorrupt.uValue.str, 0, 0, "", 0);
+        if (pNewFile)
+        {
+            if (m_pSaveGameList)
+                m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
+            delete pNewFile;
+        }
+        return false;
+    }
+    if (m_cCurrentVersion != 0x7E && m_cCurrentVersion > 0x7D)
+    {
+        char pmessage[260];
+        sprintf(pmessage, "You are loading a savegame with version %i, but the latest version this exe supports is %i.  It is possible that this save game will load correctly, but it is unlikely.  Select abort to skip loading.",
+            this->m_cCurrentVersion, 0x7D);
+        if (MessageHandler::pHandler->Assert(pmessage) == 3)
+        {
+            if (m_pSaveGameList)
+                m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
+            delete pNewFile;
+            return false;
+        }
+    }
+    ReadSaveGameData(pNewFile, isize, 0, m_SavedPlayerData.pPlayerName, &m_SavedPlayerData.iLevel, 0, &m_SavedPlayerData.fGameDate, 0, &m_SavedPlayerData.iTotalPlayingTime, 0);
+    if (abLogStats)
+        m_pSaveLoadStats = new SaveStats();
+    if (!LoadPluginList(pNewFile))
+    {
+        if (m_pSaveGameList)
+            m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
+        delete pNewFile;
+        delete m_pSaveLoadStats;
+        m_pSaveLoadStats = 0;
+        return false;
+    }
+    CleanupLoadSave(pNewFile);
+    if (GetCurrentThreadId() == appMain->GetThread())
+        m_iSaveLoadStates |= 1;
+    else
+        m_iSaveLoadStates |= 0x40000;
+    SetSaveGameLoading(true);
+    m_bReconstructedAllObjects = false;
+    if (m_pSaveLoadStats)
+        m_pSaveLoadStats->AddExtraStat(isize, "Save Game Header");
+    CleanupMaps();
+    m_pNewChanges = new ChangesMap();
+    UInt32 inumericIDArrayOffset;
+    {
+        UInt32 componentSize = 1;
+        pNewFile->BinaryRead(&inumericIDArrayOffset, 4, &componentSize, 1);
+    }
+    UInt32 iformCount;
+    {
+        UInt32 componentSize = 1;
+        pNewFile->BinaryRead(&iformCount, 4, &componentSize, 1);
+    }
+    if (!inumericIDArrayOffset)
+    {
+        if (GetCurrentThreadId() == appMain->GetThread())
+            m_iSaveLoadStates &= ~1;
+        else
+            m_iSaveLoadStates &= ~0x40000;
+        SetSaveGameLoading(false);
+        DisplayCorruptSaveGameMessage(pNewFile);
+        if (m_pSaveGameList)
+            m_pSaveGameList->Remove((SaveGameFile*)pNewFile);
+        delete pNewFile;
+        delete m_pNewChanges;
+        m_pNewChanges = 0;
+        return false;
+    }
+#endif
 #ifdef VIBLIVION_OBSE
     OBSEHooks::PreLoadGame(pNewFile->pFileName);
 #endif
@@ -1929,8 +2046,13 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
 #ifdef XENON
                     movedData.Endian();
 #endif
+#ifdef VIBLIVION
                     movedData.iOriginalLocationID = ResolveSavedID(*outgoingIDs, movedData.iOriginalLocationID);
                     movedData.RefData.iLocationID = ResolveSavedID(*outgoingIDs, movedData.RefData.iLocationID);
+#else
+                    movedData.iOriginalLocationID = GetNumericIDFromArray(movedData.iOriginalLocationID);
+                    movedData.RefData.iLocationID = GetNumericIDFromArray(movedData.RefData.iLocationID);
+#endif
                     TESForm* plocation = TESForm::GetFormByNumericID(movedData.iOriginalLocationID);
                     TESObjectCELL* pcell = dynamic_cast<TESObjectCELL*>(plocation);
                     TESWorldSpace* pworld = dynamic_cast<TESWorldSpace*>(plocation);
@@ -2072,8 +2194,12 @@ bool TESSaveLoadGame::LoadGame(BSFile* pFile, const char* apFileName, bool abLog
         }
     }
 
+#ifdef VIBLIVION
     RevertCurrentChanges(true, outgoingIDs.get());
     outgoingIDs.reset();
+#else
+    RevertCurrentChanges(true);
+#endif
     pIOManager->Resume();
     InitForms(&Init, pplayerFormAndFlags, true);
     if (pplayerFormAndFlags)
@@ -2403,6 +2529,8 @@ CPP_INLINE void TESSaveLoadGame::ClearFormID(UInt32 aiFormID)
 // Quickload status messages.
 // GLOBAL PC1.2.1 0x00B38798 XB1.2.1 ? PC1.2 0x00B38798 PC1.1 0x00AF85DC PC1.0 0x00ADF7A8 XB1.0 ?. Name src: OR PDB
 extern SettingT<GameSettingCollection> sQuickLoading;
+// GLOBAL PC1.2.1 0x00B387B0 XB1.2.1 ? PC1.2 0x00B387B0 PC1.1 0x00AF77F0 PC1.0 0x00ADF298 XB1.0 ?. Name src: OR PDB
+extern SettingT<GameSettingCollection> sFileNotFound;
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00453970 XB1.2.1 ? PC1.2 0x00453960 PC1.1 0x004547D0 PC1.0 0x004548C0 XB1.0 ?.
@@ -2442,9 +2570,20 @@ bool TESSaveLoadGame::HasReferenceMoved(TESObjectCELL* apCell, TESObjectREFR* ap
 // FUNCTION PC1.2.1 0x00466B00 XB1.2.1 0x82185D28 PC1.2 0x004669A0 PC1.1 0x0045FBA0 PC1.0 0x0045FB40 XB1.0 ?.
 bool TESSaveLoadGame::Quickload()
 {
+#ifdef VIBLIVION
     m_bQuickloading = true;
     Interface::ShowText(sQuickLoading.uValue.str, 0, 1, 1.0f);
     const bool bResult = LoadGame(0, "quicksave", false);
+#else
+    bool bResult = true;
+    m_bQuickloading = true;
+    Interface::ShowText(sQuickLoading.uValue.str, 0, 1, 1.0f);
+    if (!LoadGame(0, "quicksave", false))
+    {
+        Interface::ShowText(sFileNotFound.uValue.str, 0, 1, 1.0f);
+        bResult = false;
+    }
+#endif
     this->m_bQuickloading = false;
     return bResult;
 }
@@ -2687,7 +2826,7 @@ UInt32 TESSaveLoadGame::GetSimulatedSaveSize()
 // GLOBAL PC1.2.1 0x00B05564 XB1.2.1 ? PC1.2 0x00B05564 PC1.1 0x00AED7A4 PC1.0 0x00AD7724 XB1.0 ?. Name src: OR PDB
 extern SettingT<INISettingCollection> sLocalSavePath;
 
-// Opens a save file: 0 to stage a write, 1 to read, 2 to reopen.
+// Opens a save file: 0 to write (rotating the backups), 1 to read, 2 to reopen.
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0045F2E0 XB1.2.1 0x82177A28 PC1.2 0x0045F320 PC1.1 0x0045BF60 PC1.0 0x0045BF00 XB1.0 ?.
 BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName, ACTION_TYPE aeAction)
@@ -2752,6 +2891,7 @@ BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName,
     apFile->SetEndianSwap(false);
     return apFile;
 #else
+#ifdef VIBLIVION
     char sFileAndPath[260];
     char sTempName[260];
     if (apFile && aeAction == ACTION_SAVE)
@@ -2787,6 +2927,77 @@ BSFile* TESSaveLoadGame::PrepForLoadSave(BSFile* apFile, const char* asFileName,
     {
     case 0:
         return OpenPendingSave(sFileAndPath);
+#else
+    char sbackupFileAndPath[260];
+    char sFileAndPath[260];
+    char sbackupFileAndPath2[260];
+    char sTempName[260];
+    if (apFile)
+    {
+        strcpy(sFileAndPath, apFile->pFileName);
+    }
+    else
+    {
+        if (!asFileName)
+            GenerateSaveGameFileName(sTempName);
+        else
+            strcpy(sTempName, asFileName);
+        sprintf(sFileAndPath, "%s%s%s.ess", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, sTempName);
+        if (!aeAction)
+        {
+            char psavesDirectory[260];
+            strcpy(psavesDirectory, BSUtilities::pPersonalPath);
+            strcat(psavesDirectory, sLocalSavePath.uValue.str);
+            CreateDirectoryA(psavesDirectory, 0);
+            SInt32 isavegameBackupCount = iSaveGameBackupCount.uValue.i;
+            if (Repro::IsRecoverySave(asFileName))
+                isavegameBackupCount = 0;
+            if (isavegameBackupCount > 10)
+                isavegameBackupCount = 10;
+            for (SInt32 iBackup = isavegameBackupCount - 1; iBackup >= 0; iBackup--)
+            {
+                strcpy(sbackupFileAndPath, BSUtilities::pPersonalPath);
+                strcat(sbackupFileAndPath, sLocalSavePath.uValue.str);
+                strcat(sbackupFileAndPath, sTempName);
+                for (SInt32 i = 0; i < iBackup; i++)
+                    strcat(sbackupFileAndPath, ".bak");
+                strcpy(sbackupFileAndPath2, sbackupFileAndPath);
+                strcat(sbackupFileAndPath2, ".bak");
+                if (!iBackup)
+                    strcpy(sbackupFileAndPath, sFileAndPath);
+                if (FileFinder::pFinder && FileFinder::pFinder->Exist(sbackupFileAndPath, 0, 0, 0xFFFFFFFF))
+                {
+                    DeleteSaveGame(sbackupFileAndPath2);
+                #ifdef VIBLIVION_OBSE
+    OBSEHooks::RenameGame(sbackupFileAndPath, sbackupFileAndPath2);
+#endif
+    rename(sbackupFileAndPath, sbackupFileAndPath2);
+                }
+            }
+        }
+    }
+
+    switch (aeAction)
+    {
+    case 0:
+        if (apFile)
+        {
+            char sFileName[260];
+            strcpy(sFileName, strrchr(apFile->pFileName, '\\') + 1);
+            UInt32 ilength = strlen(sFileName);
+            if (ilength > 4)
+            {
+                char* plastslash = &sFileName[ilength - 4];
+                if (!_strnicmp(plastslash, ".ess", 4))
+                    *plastslash = 0;
+            }
+            DeleteSavegame(apFile, 0);
+            if (_strnicmp(sFileName, "Save ", 5) && !strstr(sFileName, "autosave"))
+                return TESSaveLoadGame::PrepForLoadSave(0, sFileName, ACTION_SAVE);
+            return TESSaveLoadGame::PrepForLoadSave(0, 0, ACTION_SAVE);
+        }
+        return new BSFile(sFileAndPath, NiFile::WRITE_ONLY, 0x20000, false);
+#endif
     case 1:
     {
         BSFile* pNewFile = new BSFile(sFileAndPath, NiFile::READ_ONLY, 0x20000, false);
@@ -3127,7 +3338,11 @@ void TESSaveLoadGame::GetSaveGameDisplayData(BSFile* apFile, UInt32* apSaveGameN
     GetSaveGameData(apFile, apSaveGameNumber, 0, apLevel, 0, 0, 0, apTotalPlayingTime, 0, false);
     if (!apFileName)
         return;
+#ifdef VIBLIVION
     const char* pPath = SaveLeafName(apFile->pFileName);
+#else
+    const char* pPath = apFile->pFileName;
+#endif
     if (strstr(pPath, "quicksave"))
     {
         strcpy(apFileName, sMenuDisplayQuicksaveName.uValue.str);
@@ -3142,9 +3357,16 @@ void TESSaveLoadGame::GetSaveGameDisplayData(BSFile* apFile, UInt32* apSaveGameN
     }
     else
     {
+#ifdef VIBLIVION
         if (_strnicmp(pPath, "Save ", 5))
         {
             strcpy(apFileName, pPath);
+#else
+        const char* pName = strrchr(pPath, '\\') + 1;
+        if (_strnicmp(pName, "Save ", 5))
+        {
+            strcpy(apFileName, pName);
+#endif
             UInt32 ilength = strlen(apFileName);
             if (ilength > 4)
                 apFileName[ilength - 4] = 0;
@@ -3198,10 +3420,29 @@ NiTexture* TESSaveLoadGame::GetSaveGameData(BSFile* apFile, UInt32* apSaveGameNu
     else
         pNewFile = apFile;
 #endif
+#ifdef VIBLIVION
+    const UInt8 major = m_cMajorVersion, minor = m_cMinorVersion, version = m_cCurrentVersion;
+    const UInt32 start = m_iFileStartPosition;
+    const UInt32 size = pNewFile && pNewFile->m_bGood ? LoadHeader(pNewFile, false) : 0;
+    float fgameDate = 0.0f;
+    UInt16 ilevel = 0;
+    SYSTEMTIME fileDate = {};
+    UInt32 itotalPlayingTime = 0;
+    NiTexture* ptexture = nullptr;
+    if (size && size != 0xFFFFFFFF)
+        ptexture = ReadSaveGameData(pNewFile, size, apSaveGameNumber, apPlayerName, &ilevel, apLocationName,
+            &fgameDate, &fileDate, &itotalPlayingTime, apScreenShotHeight);
+    m_cMajorVersion = major;
+    m_cMinorVersion = minor;
+    m_cCurrentVersion = version;
+    m_iFileStartPosition = start;
+    if (!size || size == 0xFFFFFFFF || !pNewFile->m_bGood)
+#else
     UInt32 isize = 0;
     if (pNewFile && pNewFile->m_bGood)
         isize = LoadHeader(pNewFile, false);
     if (!isize)
+#endif
     {
         if (apSaveGameNumber)
             *apSaveGameNumber = 0;
@@ -3229,12 +3470,14 @@ NiTexture* TESSaveLoadGame::GetSaveGameData(BSFile* apFile, UInt32* apSaveGameNu
         }
         return 0;
     }
+#ifndef VIBLIVION
     float fgameDate = 0.0f;
     UInt16 ilevel = 0;
     SYSTEMTIME fileDate;
     UInt32 itotalPlayingTime;
     NiTexture* ptexture = ReadSaveGameData(apFile, isize, apSaveGameNumber, apPlayerName, (UInt16*)&ilevel, apLocationName,
         &fgameDate, &fileDate, &itotalPlayingTime, (SInt32*)apScreenShotHeight);
+#endif
     if (apLevel)
         sprintf(apLevel, "%s %i", sMenuDisplayLevelString.uValue.str, (UInt16)ilevel);
     if (apDay)
@@ -3268,7 +3511,12 @@ bool TESSaveLoadGame::RetrieveSaveGameData(BSFile* apFile, UInt32* apSaveGameNum
 {
     char acNumber[260];
     char acLevel[260];
+#ifdef VIBLIVION
     const char* pfileName = SaveLeafName(apFile->pFileName);
+#else
+    const char* pcSlash = strrchr(apFile->pFileName, '\\');
+    const char* pfileName = pcSlash + 1;
+#endif
     const char* pplayingTime = strstr(pfileName, "Playing Time");
     const char* pfileNameDash = strstr(pfileName, "-");
     if (!pplayingTime || !pfileNameDash || strncmp(pfileName, "Save ", 5))
@@ -3933,7 +4181,15 @@ UInt32 TESSaveLoadGame::AddNumericIDToArray(UInt32 aiFormID)
 // FUNCTION PC1.2.1 0x00459950 XB1.2.1 ? PC1.2 0x00459940 PC1.1 0x00455B00 PC1.0 0x00455BE0 XB1.0 ?.
 UInt32 TESSaveLoadGame::GetNumericIDFromArray(UInt32 aiFormIDIndex)
 {
+#ifdef VIBLIVION
     return ResolveSavedID(*m_pNumericIDArray, aiFormIDIndex);
+#else
+    if (pDataHandler->IsFormIDCreated(aiFormIDIndex))
+        return aiFormIDIndex;
+    if (aiFormIDIndex > m_pNumericIDArray->m_uiSize)
+        return 0;
+    return m_pNumericIDArray->m_pBase[aiFormIDIndex];
+#endif
 }
 
 // Name & args & locals src: OR PDB.
@@ -5011,7 +5267,11 @@ void TESSaveLoadGame::GenerateSaveGameFileName(char* apFileName)
     if (!apFileName)
         return;
     BSStringT<char> sMapName;
+#ifdef VIBLIVION
     char acSuffix[16];
+#else
+    char acSuffix[8];
+#endif
     int iTry = 0;
     const char* pFullName = pPlayer->GetFullName();
     pPlayer->GetMapNameForLocation(sMapName);
@@ -5041,6 +5301,7 @@ void TESSaveLoadGame::GenerateSaveGameFileName(char* apFileName)
         if (!m_iNextSaveNumber)
             GetNextSaveNumber();
         UInt32 uiNumber = this->m_iNextSaveNumber;
+#ifdef VIBLIVION
         const int length = snprintf(acName, sizeof(acName), "Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i%s",
             uiNumber, pFullName, pCellName, (SInt32)pPlayer->GetLevel(), uiHours, uiMinutes, uiSeconds, acSuffix);
         if (length < 0 || size_t(length) >= sizeof(acName))
@@ -5048,17 +5309,25 @@ void TESSaveLoadGame::GenerateSaveGameFileName(char* apFileName)
             *apFileName = 0;
             return;
         }
+#else
+        sprintf(acName, "Save %i - %s - %s, Level %i, Playing Time %02i.%02i.%02i", uiNumber, pFullName, pCellName,
+            (SInt32)pPlayer->GetLevel(), uiHours, uiMinutes, uiSeconds, acSuffix);
+#endif
         for (char* pBad = strpbrk(acName, "\\/:*<>?|\""); pBad; pBad = strpbrk(pBad, "\\/:*<>?|\""))
         {
             *pBad = (*pBad == '"' ? 0x27 : 0x20);
             pBad++;
         }
+#ifdef VIBLIVION
         const int pathLength = snprintf(acPath, sizeof(acPath), "%s%s%s.ess", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, acName);
         if (pathLength < 0 || size_t(pathLength) >= sizeof(acPath))
         {
             *apFileName = 0;
             return;
         }
+#else
+        sprintf(acPath, "%s%s%s.ess", BSUtilities::pPersonalPath, sLocalSavePath.uValue.str, acName);
+#endif
         bFree = (FileFinder::pFinder ? FileFinder::pFinder->Exist(acPath, 0, 0, 0xFFFFFFFF) : FileFinder::NOTFOUND) == FileFinder::NOTFOUND;
         iTry++;
     } while (!bFree);
@@ -5233,7 +5502,14 @@ void TESSaveLoadGame::CleanupLoadSave(BSFile* apFile)
     this->m_pMostRecentSaveGame = (char*)g_formHeap.AllocateMemory(sizeof(FILETIME), 1);
     *(FILETIME*)this->m_pMostRecentSaveGame = kTime;
 #else
+#ifdef VIBLIVION
     const char* pName = SaveLeafName(apFile->pFileName);
+#else
+    const char* pName = apFile->pFileName;
+    const char* pSep;
+    while (pSep = strstr(pName, "\\"))
+        pName = pSep + 1;
+#endif
     strcpy(acName, pName);
     acName[strlen(acName) - 4] = 0;
     this->m_pMostRecentSaveGame = (char*)g_formHeap.AllocateMemory(strlen(acName) + 1, 1);
@@ -5845,20 +6121,34 @@ TESForm* TESSaveLoadGame::CreateReferenceFromFile(UInt32 aiFormID, MovedReferenc
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x0045C9C0 XB1.2.1 0x8217EA30 PC1.2 0x0045C9D0 PC1.1 0x004549B0 PC1.0 0x00454A90 XB1.0 ?.
+#ifdef VIBLIVION
 bool TESSaveLoadGame::LoadPluginList(BSFile* apFile, UInt8& savedCount, UInt8* indices)
+#else
+bool TESSaveLoadGame::LoadPluginList(BSFile* apFile)
+#endif
 {
     char pfileName[260];
     bool bfoundMasterFile = false;
     bool bmissingPlugins = false;
     UInt8 ucLoadedCount = pDataHandler->CountCompiled();
+#ifdef VIBLIVION
     if (apFile->NiBinaryStream::Read(&savedCount, 1) != 1 || !savedCount)
     {
         DisplayCorruptSaveGameMessage(apFile);
         return false;
     }
     for (UInt8 i = 0; i < savedCount; i++)
+#else
+    UInt32 ipos = apFile->Tell();
+    LoadBuffer(apFile, &m_iSavedPluginCount, 1);
+    if (m_pFileIndexArray)
+        FormHeap_Free(m_pFileIndexArray);
+    m_pFileIndexArray = (UInt8*)FormHeap_Allocate(m_iSavedPluginCount);
+    for (UInt8 i = 0; i < m_iSavedPluginCount; i++)
+#endif
     {
         UInt8 ilength;
+#ifdef VIBLIVION
         if (apFile->NiBinaryStream::Read(&ilength, 1) != 1 || !ilength ||
             apFile->NiBinaryStream::Read(pfileName, ilength) != ilength || memchr(pfileName, 0, ilength))
         {
@@ -5866,6 +6156,11 @@ bool TESSaveLoadGame::LoadPluginList(BSFile* apFile, UInt8& savedCount, UInt8* i
             return false;
         }
         pfileName[ilength] = 0;
+#else
+        LoadBuffer(apFile, &ilength, 1);
+        memset(pfileName, 0, sizeof(pfileName));
+        LoadBuffer(apFile, pfileName, ilength);
+#endif
         UInt8 ii;
         bool bFound = false;
         for (ii = 0; ii < ucLoadedCount; ii++)
@@ -5888,23 +6183,39 @@ bool TESSaveLoadGame::LoadPluginList(BSFile* apFile, UInt8& savedCount, UInt8* i
 #endif
             if (pfile->GetMaster())
                 bfoundMasterFile = true;
+#ifdef VIBLIVION
             indices[i] = ii;
+#else
+            m_pFileIndexArray[i] = ii;
+#endif
             bFound = true;
             break;
         }
         if (!bFound)
         {
             bmissingPlugins = true;
+#ifdef VIBLIVION
             indices[i] = 0xFF;
+#else
+            m_pFileIndexArray[i] = 0xFF;
+#endif
             Warning("Cannot find file %s referenced in the save game.  Errors may result.", pfileName);
         }
     }
+#ifndef VIBLIVION
+    if (m_pSaveLoadStats)
+        m_pSaveLoadStats->AddExtraStat(apFile->Tell() - ipos, "Plugin List");
+#endif
     if (!bfoundMasterFile)
     {
         Interface::CreateMessageMenu(sSaveGameNoMasterFilesFound.uValue.str, 0, 0, "", 0);
         return false;
     }
+#ifdef VIBLIVION
     if (bmissingPlugins && bDisplayMissingContentDialogue.uValue.b && Interface::GetTopMenuID() != 3 && Interface::GetMenuModeType() != Interface::eConsoleMenu)
+#else
+    if (bmissingPlugins && bDisplayMissingContentDialogue.uValue.b && Interface::GetTopMenuID() != 3 && Interface::GetMenuModeType() != Interface::eConsoleMenu && !m_bQuickloading)
+#endif
     {
         pSaveLoadGame->m_iSaveLoadStates |= 0x10000;
         UInt8 iresult = Interface::CreateModalMessageMenu(sSaveGameContentIsMissing.uValue.str, 1, sYes.uValue.str, sNo.uValue.str, 0);
@@ -6300,13 +6611,94 @@ NiTexture* TESSaveLoadGame::ReadSaveGameData(BSFile* apFile, UInt32 aiSize, UInt
     UInt16* apLevel, char* apLocationName, float* apGameDate, _SYSTEMTIME* apFileDate,
     UInt32* apTotalPlayingTime, SInt32* apScreenShotHeight)
 {
-    UInt8* ptempBuffer = (UInt8*)CreateBuffer(aiSize);
-    if (ReadFile(apFile, ptempBuffer, aiSize) != aiSize)
-    {
-        DestroyBuffer(ptempBuffer);
+#ifdef VIBLIVION
+    auto invalid = [apFile]() -> NiTexture* {
         apFile->m_bGood = false;
         return nullptr;
+    };
+    const uint64_t end = uint64_t(apFile->Tell()) + aiSize;
+    if (!aiSize || end > apFile->GetFileSize() || end > 0x7FFFFFFFu)
+        return invalid();
+
+    UInt32 remaining = aiSize;
+    auto read = [&](void* dest, UInt32 size) {
+        if (size > remaining || ReadFile(apFile, dest, size) != size)
+            return false;
+        remaining -= size;
+        return true;
+    };
+    auto readName = [&](char* name) {
+        UInt8 length;
+        return read(&length, 1) && (!length || (read(name, length) && !name[length - 1]));
+    };
+    const UInt8 version = m_cCurrentVersion;
+    UInt32 number = 0, playTime = 0, shotSize;
+    UInt16 level = 0;
+    char player[256] = {}, location[256] = {};
+    float gameDate;
+    _SYSTEMTIME fileDate = {};
+    if ((version >= 0x38 && !read(&number, sizeof(number))) || !readName(player) ||
+        (version >= 0x34 && !read(&level, sizeof(level))) || !readName(location) ||
+        !read(&gameDate, sizeof(gameDate)) || !(gameDate >= 0 && gameDate < 4294967296.0f) ||
+        (version >= 0x1D && !read(&playTime, sizeof(playTime))) ||
+        (version >= 0x38 && !read(&fileDate, sizeof(fileDate))) ||
+        !read(&shotSize, sizeof(shotSize)) || shotSize > remaining)
+        return invalid();
+
+    UInt32 width = 0, height = 0;
+    const UInt32 prefix = version < 0x2E ? 0x24 : 0;
+    if (shotSize)
+    {
+        if (shotSize < 8 + prefix || !read(&width, sizeof(width)) || !read(&height, sizeof(height)) ||
+            !width || !height || width > 4096 || height > 4096 ||
+            uint64_t(width) * height * 3 > shotSize - 8 - prefix)
+            return invalid();
     }
+    NiPointer<NiPixelData> pixels;
+    if (shotSize && apScreenShotHeight)
+    {
+        if (prefix)
+            apFile->Seek(prefix, NiFile::ms_iSeekCur);
+        // The menu crops a square texture to the captured height.
+        const UInt32 rows = height > width ? height : width;
+        pixels = new NiPixelData(width, rows, NiPixelFormat::RGB24, 1, 1);
+        if (!apFile->m_bGood || !read(pixels->GetPixels(), width * height * 3))
+            return invalid();
+    }
+    if (apFile->Tell() != end)
+        apFile->Seek(UInt32(end), NiFile::ms_iSeekSet);
+    if (!apFile->m_bGood || apFile->Tell() != end)
+        return invalid();
+
+    if (apSaveGameNumber)
+        *apSaveGameNumber = number;
+    if (apPlayerName)
+        strcpy(apPlayerName, player);
+    if (apLevel)
+        *apLevel = level;
+    if (apLocationName)
+        snprintf(apLocationName, 0x12C, "%s", location[0] ? location : sMenuDisplayUnknownLocationString.uValue.str);
+    if (apGameDate)
+        *apGameDate = gameDate;
+    if (apFileDate)
+        *apFileDate = version >= 0x38 ? fileDate : apFile->GetLastSaveTime();
+    if (apTotalPlayingTime)
+        *apTotalPlayingTime = playTime;
+    if (apScreenShotHeight)
+        *apScreenShotHeight = height;
+    if (!pixels)
+        return nullptr;
+    NiTexture::FormatPrefs prefs;
+    prefs.m_ePixelLayout = NiTexture::FormatPrefs::TRUE_COLOR_32;
+    prefs.m_eMipMapped = NiTexture::FormatPrefs::NO;
+    prefs.m_eAlphaFmt = NiTexture::FormatPrefs::NONE;
+    NiTexture* texture = NiSourceTexture::Create(pixels, prefs);
+    if (texture)
+        texture->IncRefCount();
+    return texture;
+#else
+    UInt8* ptempBuffer = (UInt8*)CreateBuffer(aiSize);
+    ReadFile(apFile, ptempBuffer, aiSize);
 
     UInt8 ucVersion = pSaveLoadGame->m_cCurrentVersion;
     if (ucVersion >= 0x38)
@@ -6407,6 +6799,7 @@ NiTexture* TESSaveLoadGame::ReadSaveGameData(BSFile* apFile, UInt32 aiSize, UInt
     }
     DestroyBuffer(ptempBuffer);
     return ptexture;
+#endif
 }
 
 // Name & args src: OR PDB.
@@ -6417,7 +6810,21 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
     char pmessage[520];
     UInt32 isize;
     m_iFileStartPosition = 0;
+#ifdef VIBLIVION
     if (apFile->NiBinaryStream::Read(pheaderString, 12) != 12)
+        return 0;
+    if (!memcmp(pheaderString, "CON ", 4))
+    {
+        m_iFileStartPosition = 0xD000;
+        apFile->Seek(m_iFileStartPosition, NiFile::ms_iSeekSet);
+        if (!apFile->m_bGood || ReadFile(apFile, pheaderString, 12) != 12)
+            return 0;
+    }
+    if (memcmp(pheaderString, "TES4SAVEGAME", 12) ||
+        ReadFile(apFile, &m_cMajorVersion, 1) != 1 || ReadFile(apFile, &m_cMinorVersion, 1) != 1)
+        return 0;
+#else
+    if (!apFile->NiBinaryStream::Read(pheaderString, 12))
         return 0;
     if (pheaderString[0])
     {
@@ -6426,8 +6833,7 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
             // Console saves carry a 0xD000 byte container entry.
             apFile->Seek(0xD000, NiFile::ms_iSeekSet);
             this->m_iFileStartPosition = 0xD000;
-            if (ReadFile(apFile, pheaderString, 12) != 12)
-                return 0;
+            LoadBuffer(apFile, pheaderString, 12);
         }
         if (strncmp(pheaderString, "TES4SAVEGAME", 12))
             return 0;
@@ -6436,8 +6842,9 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
     {
         apFile->Seek(0, NiFile::ms_iSeekSet);
     }
-    if (ReadFile(apFile, &m_cMajorVersion, 1) != 1 || ReadFile(apFile, &m_cMinorVersion, 1) != 1)
-        return 0;
+    LoadBuffer(apFile, &m_cMajorVersion, 1);
+    LoadBuffer(apFile, &m_cMinorVersion, 1);
+#endif
     m_cCurrentVersion = m_cMinorVersion;
     if (pSaveLoadGame->m_cCurrentVersion >= 0x52)
     {
@@ -6446,14 +6853,22 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
 #ifdef XENON
             ReadFileEndian(apFile, &m_OriginalSaveTime, 0x10, 2);
 #else
+#ifdef VIBLIVION
             if (ReadFile(apFile, &m_OriginalSaveTime, 0x10) != 0x10)
                 return 0;
+#else
+            LoadBuffer(apFile, &m_OriginalSaveTime, 0x10);
+#endif
 #endif
 #ifdef XENON
             ReadFileEndian(apFile, &m_iOriginalSaveVersion, 4, 4);
 #else
+#ifdef VIBLIVION
             if (ReadFile(apFile, &m_iOriginalSaveVersion, 4) != 4)
                 return 0;
+#else
+            LoadBuffer(apFile, &m_iOriginalSaveVersion, 4);
+#endif
 #endif
         }
         else
@@ -6469,8 +6884,12 @@ UInt32 TESSaveLoadGame::LoadHeader(BSFile* apFile, bool abFullLoad)
 #ifdef XENON
     ReadFileEndian(apFile, &isize, 4, 4);
 #else
+#ifdef VIBLIVION
     if (ReadFile(apFile, &isize, 4) != 4)
         return 0;
+#else
+    LoadBuffer(apFile, &isize, 4);
+#endif
 #endif
     UInt8 ucMajor = m_cMajorVersion;
     if (ucMajor || (abFullLoad && m_cMinorVersion != SAVE_GAME_VERSION && m_cMinorVersion < 0x13))
@@ -6608,7 +7027,11 @@ void (SendProgramFlowMessage)(const char* fmt, ...);
 
 // Name & args src: OR PDB.
 // FUNCTION PC1.2.1 0x00464440 XB1.2.1 0x82176F18 PC1.2 0x00464470 PC1.1 0x0045E040 PC1.0 0x0045DFE0 XB1.0 ?.
+#ifdef VIBLIVION
 void TESSaveLoadGame::RevertCurrentChanges(bool abLoadingSaveGame, const NiTLargeArray<UInt32>* outgoingIDs)
+#else
+void TESSaveLoadGame::RevertCurrentChanges(bool abLoadingSaveGame)
+#endif
 {
     UInt8 bReload = appMain->GameReload();
     if (bReload)
@@ -6707,9 +7130,14 @@ void TESSaveLoadGame::RevertCurrentChanges(bool abLoadingSaveGame, const NiTLarg
 #ifdef XENON
             movedData.Endian();
 #endif
+#ifdef VIBLIVION
             const auto& ids = outgoingIDs ? *outgoingIDs : *m_pNumericIDArray;
             movedData.iOriginalLocationID = ResolveSavedID(ids, movedData.iOriginalLocationID);
             movedData.RefData.iLocationID = ResolveSavedID(ids, movedData.RefData.iLocationID);
+#else
+            movedData.iOriginalLocationID = GetNumericIDFromArray(movedData.iOriginalLocationID);
+            movedData.RefData.iLocationID = GetNumericIDFromArray(movedData.RefData.iLocationID);
+#endif
             TESForm* plocation = TESForm::GetFormByNumericID(movedData.iOriginalLocationID);
             TESObjectCELL* pcell = dynamic_cast<TESObjectCELL*>(plocation);
             TESWorldSpace* pworld = dynamic_cast<TESWorldSpace*>(plocation);
@@ -8854,7 +9282,12 @@ UInt32 TESSaveLoadGame::PurgeSavedDataForLocation(UInt32 aiLocationID, bool abIn
                 ilocationID = *(UInt32*)pSaveLoadGame->m_pBuffer;
                 pSaveLoadGame->m_pBuffer = (UInt8*)pSaveLoadGame->m_pBuffer + 4;
             }
+#ifdef VIBLIVION
             ilocationID = GetNumericIDFromArray(ilocationID);
+#else
+            if (!pDataHandler->IsFormIDCreated(ilocationID))
+                ilocationID = ilocationID > m_pNumericIDArray->m_uiSize ? 0 : m_pNumericIDArray->m_pBase[ilocationID];
+#endif
             if (ilocationID == aiLocationID)
             {
                 ChangesMap* pChanged = m_pChanges;
