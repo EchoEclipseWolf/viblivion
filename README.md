@@ -102,3 +102,9 @@ Environment variables the port reads, apart from developer-only ones:
 - VIBLIVION_USER_DIR: the folder holding saves, Oblivion.ini and Plugins.txt, in place of the one named above
 - VIBLIVION_VOICE_DEBUG=1: log each voice file the lookup tries and the one it chooses; unset or 0 keeps it quiet.
   The log goes to the debugger on Windows (DebugView), to stderr on Linux and macOS, and to viblivion.log on Switch.
+
+## Credits
+
+- [gnarlyman](https://github.com/gnarlyman) and [EchoEclipseWolf](https://github.com/EchoEclipseWolf), the project's
+  other main developers.
+- Everyone else who has contributed a fix or reported a bug.
