@@ -58,9 +58,13 @@ to an extended load order. Older builds and save editors may be unable to read t
 
 For OBSE scripts, iterate from 0 through `GetNumLoadedMods - 1` with `GetNthActiveModName`.
 `GetNthModName` takes a slot number and returns an empty string at the reserved slot 255.
+Using it with the same loop skips the last plugin when more than 255 plugins are active.
 To look up a plugin form across sessions, save the defining plugin name and the six hexadecimal digits
 from `GetLocalFormIDString`, then pass both to `GetFormFromMod`. `GetFormIDString` and
-`GetRawFormIDString` return runtime IDs. Their `FE` handles can refer to different forms after a reload.
+`GetRawFormIDString` return runtime IDs. If the local ID lookup misses, `GetFormFromMod` also accepts
+an eight-digit `FE` handle belonging to that plugin in the current session. A local ID match takes
+priority, and handles can refer to different forms after a reload. For a `string_var` named
+`runtimeKey`, use `GetFormFromMod "Example.esp" "$runtimeKey"`.
 
 ## Generated Oblivion LOD and face textures
 

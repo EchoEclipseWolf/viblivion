@@ -1,5 +1,9 @@
 #include "TESShared/PluginAssetID.h"
 #include "Port/Platform.h"
+#if defined(__linux__) && defined(VIBLIVION_SDL)
+#include "Oblivion/Misc/Main.h"
+#include <SDL_events.h>
+#endif
 #include "TESShared/TerrainLODFallback.h"
 #include "TESShared/PluginFormID.h"
 #include "TESShared/TESDataHandler.h"
@@ -17,10 +21,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
+#include <string>
 #include <iterator>
 #include <tuple>
 #include <unordered_map>
@@ -40,12 +46,20 @@ namespace
     };
     using Cell = std::tuple<uint32_t, int, int>;
     using TerrainKey = std::tuple<uint32_t, int, int>;
-    // Build a directory only when an NPC actually needs the remapped fallback.
-    // Faces from another plugin or another part are never candidates.
+    void pumpEvents()
+    {
+#if defined(__linux__) && defined(VIBLIVION_SDL)
+        if (appMain && GetCurrentThreadId() == appMain->GetThread())
+            SDL_PumpEvents();
+#else
+        port::PumpLoadWindowEvents();
+#endif
+    }
+
     struct FaceDirectory
     {
         bool complete = false;
-        std::map<std::pair<uint32_t, int>, std::set<uint32_t>> candidates;
+        std::unordered_map<uint32_t, std::set<uint32_t>> candidates;
 
         void Add(const char* path)
         {
@@ -55,7 +69,7 @@ namespace
                 _stricmp(name + 10, ".dds") || strspn(name, "0123456789ABCDEFabcdef") != 8)
                 return;
             const uint32_t id = static_cast<uint32_t>(strtoul(name, nullptr, 16));
-            if (id >> 24) candidates[{id & PluginFormID::LocalMask, name[9] - '0'}].insert(id);
+            candidates[(id & PluginFormID::LocalMask) | (uint32_t(name[9] - '0') << 24)].insert(id);
         }
 
         explicit FaceDirectory(const char* plugin)
@@ -67,7 +81,10 @@ namespace
             HANDLE found = FindFirstFileA(pattern, &entry);
             if (found != INVALID_HANDLE_VALUE)
             {
-                do { Add(entry.cFileName); } while (FindNextFileA(found, &entry));
+                do
+                {
+                    if (!(entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) Add(entry.cFileName);
+                } while (FindNextFileA(found, &entry));
                 FindClose(found);
             }
             BSSimpleList<const char*> names;
@@ -80,6 +97,34 @@ namespace
         }
     };
 
+    struct AssetReader : TESFile
+    {
+        using TESFile::TESFile;
+        ~AssetReader() { FreeDecompressedBuffer(); }
+    };
+
+    struct LandRecord
+    {
+        mutable std::shared_ptr<AssetReader> source;
+        uint32_t offset;
+        mutable std::unique_ptr<TerrainLODCell> parsed;
+
+        const TerrainLODCell* Read() const
+        {
+            if (source)
+            {
+                if (source->SetOffset(offset) && source->GetTESForm() == LAND_ID &&
+                    !(source->GetFormData()->flags & (0x1000 | 0x20)))
+                {
+                    auto cell = std::make_unique<TerrainLODCell>();
+                    if (cell->Read(*source)) parsed = std::move(cell);
+                }
+                source.reset();
+            }
+            return parsed.get();
+        }
+    };
+
     struct Assets
     {
         uint32_t primary = PluginFormID::Invalid;
@@ -88,15 +133,14 @@ namespace
         std::map<Cell, std::vector<Placement>> cells;
         std::array<std::map<TerrainKey, std::set<uint32_t>>, 3> tiles;
         std::map<uint32_t, std::vector<uint32_t>> worldsPerLocal;
-        std::map<Cell, TerrainLODCell> land;
+        std::map<Cell, LandRecord> land;
         std::set<TerrainKey> populatedTiles;
         mutable std::map<TerrainKey, std::shared_ptr<const TerrainLODFallback>> fallback;
         mutable std::map<uint32_t, TerrainLODCell::RGB> materialColors;
         mutable std::mutex cacheMutex;
         mutable std::array<std::map<TerrainKey, uint32_t>, 3> resolvedTiles;
         mutable std::map<std::pair<uint32_t, int>, uint32_t> faces;
-        mutable std::mutex faceDirectoryMutex;
-        mutable std::map<uint32_t, FaceDirectory> faceDirectories;
+        std::unordered_map<uint32_t, FaceDirectory> faceDirectories;
     };
     std::shared_ptr<const Assets> assets = std::make_shared<Assets>();
 
@@ -108,45 +152,65 @@ namespace
     void indexReferences(TESFile& plugin, TESDataHandler& data, Assets& index,
                          std::unordered_map<uint32_t, Placement>& winners)
     {
-        // Use a separate logical cursor. Earlier winners are erased by deletions,
-        // moves to interiors, and replacements that change the base object.
-        TESFile reader(plugin.GetPath(), plugin.GetFilename(), NiFile::READ_ONLY);
+        auto source = std::make_shared<AssetReader>(plugin.GetPath(), plugin.GetFilename(), NiFile::READ_ONLY);
+        auto& reader = *source;
         reader.SetCompileIndex(plugin.GetCompileIndex());
         if (!reader.GenIndexTable(data.GetFileList(), false) || !reader.OpenTES(NiFile::READ_ONLY, false))
             return;
+        // NextForm reads the first chunk and inflates compressed records even when only the header is needed.
+        const std::string path = std::string(plugin.GetPath()) + plugin.GetFilename();
+        std::unique_ptr<FILE, decltype(&fclose)> headers(fopen(path.c_str(), "rb"), fclose);
+        if (!headers) return;
+        char buffer[16384];
+        uint32_t start = 0, end = 0, records = 0;
+        const uint32_t size = reader.GetFileSize();
         uint32_t world = 0;
         int cellX = 0, cellY = 0;
         bool exteriorCell = false;
         bool distantGroup = false;
-        bool more = true;
-        while (more)
+        for (uint32_t next = 0; size - next >= sizeof(FORM);)
         {
-            port::PumpLoadWindowEvents();
-            const auto type = reader.GetTESForm();
-            const FORM header = *reader.GetFormData();
+            if (!(records++ & 255)) pumpEvents();
+            const uint32_t offset = next;
+            if (offset + sizeof(FORM) > end)
+            {
+                start = offset;
+                const uint32_t bytes = (std::min)(size - start, uint32_t(sizeof(buffer)));
+                if (_fseeki64(headers.get(), start, SEEK_SET) || fread(buffer, 1, bytes, headers.get()) != bytes)
+                    break;
+                end = start + bytes;
+            }
+            FORM header;
+            memcpy(&header, buffer + (offset - start), sizeof(header));
+            const auto type = TESForm::GetFormTypeFromFormString(header.form);
+            next += sizeof(FORM);
             if (type == GRUP_ID)
+            {
+                if (header.length < sizeof(FORM) || header.length > size - offset) break;
                 distantGroup = header.iFormID == 10;
-            if (type == GRUP_ID && header.iFormID == 0)
-            {
-                world = 0;
-                // Interiors can only remove earlier exterior placements. Once we
-                // have winners, even temporary overrides must still be visited.
-                if (header.flags != formEnumString[WRLD_ID].iFormString &&
-                    (header.flags != formEnumString[CELL_ID].iFormString || winners.empty()))
+                if (header.iFormID == 0)
                 {
-                    more = reader.NextGroup();
-                    continue;
+                    world = 0;
+                    if (header.flags != formEnumString[WRLD_ID].iFormString &&
+                        (header.flags != formEnumString[CELL_ID].iFormString || winners.empty()))
+                        next = offset + header.length;
                 }
+                else if (header.iFormID == 1)
+                {
+                    world = reader.ResolveFileFormID(header.flags);
+                    exteriorCell = false;
+                }
+                else if (!world && header.iFormID == 9)
+                    next = offset + header.length;
+                continue;
             }
-            else if (type == GRUP_ID && header.iFormID == 1)
-            {
-                world = header.flags;
-                exteriorCell = false;
-            }
-            else if (type == CELL_ID && world)
+            if (header.length > size - next) break;
+            next += header.length;
+            if (type == CELL_ID && world)
             {
                 distantGroup = false;
                 exteriorCell = false;
+                if (!reader.SetOffset(offset) || reader.GetTESForm() != CELL_ID) break;
                 do
                 {
                     if (reader.GetTESChunk() == XCLC_ID && reader.GetChunkSize() == 8)
@@ -165,16 +229,16 @@ namespace
             else if (type == LAND_ID && world && exteriorCell && !(header.flags & 0x1000))
             {
                 const Cell cell{world, cellX, cellY};
-                index.land.erase(cell);
-                TerrainLODCell land;
-                if (!(header.flags & 0x20) && land.Read(reader))
-                    index.land.emplace(cell, std::move(land));
+                if (header.flags & 0x20) index.land.erase(cell);
+                else index.land[cell] = {source, offset, {}};
             }
             else if (type == REFR_ID && !(header.flags & 0x1000))
             {
-                winners.erase(header.iFormID);
+                const auto id = reader.ResolveFileFormID(header.iFormID);
+                winners.erase(id);
                 DISTANT_3D_REF_DATA ref{};
-                if (world && !(header.flags & (0x20 | 0x800)) && TESObjectREFR::GetDistant3DDataFromFile(&reader, &ref))
+                if (world && !(header.flags & (0x20 | 0x800)) && reader.SetOffset(offset) &&
+                    TESObjectREFR::GetDistant3DDataFromFile(&reader, &ref))
                 {
                     const uint32_t base = ref.pBaseObj->GetFormID();
                     auto key = PluginFormID::Decode(base);
@@ -182,14 +246,13 @@ namespace
                         std::isfinite(ref.PosNorm.y) && std::abs(ref.PosNorm.x) < 134217728.f &&
                         std::abs(ref.PosNorm.y) < 134217728.f)
                     {
-                        winners.emplace(header.iFormID,
+                        winners.emplace(id,
                                         Placement{world, base, key.local, ref.PosNorm, ref.Rotation, ref.fScaleColor,
                                                   distantGroup || (header.flags & 0x8000) != 0 ||
                                                       ref.pBaseObj->GetFormType() == TREE_ID});
                     }
                 }
             }
-            more = reader.NextForm(false);
         }
     }
 
@@ -268,6 +331,7 @@ namespace
 
     TerrainFit matchesLandscape(const Assets& index, uint32_t world, int x, int y, NiTriStrips& mesh)
     {
+        std::lock_guard<std::mutex> lock(index.cacheMutex);
         std::set<std::pair<int, int>> matched;
         const NiPoint3 tileOrigin(x * 4096.f, y * 4096.f, 0.f);
         for (unsigned i = 0; i < mesh.GetVertexCount(); ++i)
@@ -282,9 +346,10 @@ namespace
                 for (int dy = 0; dy <= 1 - (iy % 2); ++dy)
                 {
                     auto cell = index.land.find({world, x + ix / 2 - dx, y + iy / 2 - dy});
-                    if (cell == index.land.end())
-                        continue;
-                    float height = cell->second.heights[(iy % 2 + 2 * dy) * 3 + ix % 2 + 2 * dx];
+                    if (cell == index.land.end()) continue;
+                    auto* land = cell->second.Read();
+                    if (!land) continue;
+                    float height = land->heights[(iy % 2 + 2 * dy) * 3 + ix % 2 + 2 * dx];
                     if (std::abs(height - v.z) > 16)
                         return TerrainFit::Conflict;
                     matched.emplace(ix, iy);
@@ -498,6 +563,7 @@ void PluginAssetID::IndexAssets(TESDataHandler& data)
     for (uint32_t i = 0; i < data.CountCompiled(); ++i)
     {
         TESFile* f = data.GetCompiledFile(i);
+        next->faceDirectories.emplace(f->GetCompileIndex(), f->GetFilename());
         if (!_stricmp(f->GetFilename(), "MergedLOD.esm"))
         {
             next->mergedSlot = f->GetCompileIndex();
@@ -534,57 +600,57 @@ void PluginAssetID::Clear()
 
 uint32_t PluginAssetID::ForFace(TESForm& form, int part, const std::function<bool(uint32_t)>& exists)
 {
-    // This lookup is restricted to the defining plugin's Faces directory.
+    if (part < 0 || part > 2) return PluginFormID::Invalid;
     auto a = std::atomic_load(&assets);
-    const auto cacheKey = std::make_pair(form.GetFormID(), part);
-    {
-        std::lock_guard<std::mutex> lock(a->cacheMutex);
-        auto it = a->faces.find(cacheKey);
-        if (it != a->faces.end())
-            return it->second;
-    }
     const auto key = PluginFormID::Decode(form.GetFormID());
     uint32_t authored = key.local;
     TESFile* source = form.GetFile(0);
-    if (source)
-        source->GetFileFormID(form.GetFormID(), authored);
-    uint32_t result = PluginFormID::Invalid;
-    if (exists(authored))
-        result = authored;
-    else if (key.local != authored && exists(key.local))
-        result = key.local;
-    else if (source && key.slot != a->primary)
+    if (source) source->GetFileFormID(form.GetFormID(), authored);
+    auto dir = a->faceDirectories.find(source ? source->GetCompileIndex() : PluginFormID::Invalid);
+    if (dir == a->faceDirectories.end())
     {
-        const FaceDirectory* directory;
+        if (exists(authored)) return authored;
+        return key.local != authored && exists(key.local) ? key.local : PluginFormID::Invalid;
+    }
+    const auto& directory = dir->second;
+    const auto it = directory.candidates.find(key.local | (uint32_t(part) << 24));
+    const auto* ids = it == directory.candidates.end() ? nullptr : &it->second;
+    if (directory.complete)
+    {
+        if (!ids) return PluginFormID::Invalid;
+        if (ids->count(authored)) return authored;
+        if (ids->count(key.local)) return key.local;
+        return key.slot != a->primary && ids->size() == 1 ? *ids->begin() : PluginFormID::Invalid;
+    }
+
+    // Hash-only BSAs support exact lookups but cannot enumerate baked slots.
+    const auto cacheKey = std::make_pair(form.GetFormID(), part);
+    {
+        std::lock_guard<std::mutex> lock(a->cacheMutex);
+        auto cached = a->faces.find(cacheKey);
+        if (cached != a->faces.end()) return cached->second;
+    }
+    auto available = [&](uint32_t id) {
+        if (ids && ids->count(id)) return true;
+        char path[MAX_PATH];
+        int n = snprintf(path, sizeof(path), "Textures\\Faces\\%s\\%08X_%d.dds", source->GetFilename(), id, part);
+        return n > 0 && size_t(n) < sizeof(path) && ArchiveManager::FindFile(path, ARCHIVE_TYPE_TEXTURES);
+    };
+    uint32_t result = PluginFormID::Invalid;
+    if (available(authored)) result = authored;
+    else if (key.local != authored && available(key.local)) result = key.local;
+    else if (key.slot != a->primary)
+    {
+        for (uint32_t slot = 1; slot <= 0xff; ++slot)
         {
-            std::lock_guard<std::mutex> lock(a->faceDirectoryMutex);
-            const auto slot = source->GetCompileIndex();
-            auto it = a->faceDirectories.find(slot);
-            if (it == a->faceDirectories.end())
-                it = a->faceDirectories.emplace(slot, source->GetFilename()).first;
-            directory = &it->second;
-        }
-        auto consider = [&](uint32_t id) {
-            if (id == authored || !exists(id)) return true;
+            const auto id = (slot << 24) | key.local;
+            if (id == authored || !available(id)) continue;
             if (result != PluginFormID::Invalid)
             {
                 result = PluginFormID::Invalid;
-                return false; // More than one baked slot matches.
+                break;
             }
             result = id;
-            return true;
-        };
-        if (directory->complete)
-        {
-            const auto it = directory->candidates.find({key.local, part});
-            if (it != directory->candidates.end())
-                for (uint32_t id : it->second)
-                    if (!consider(id)) break;
-        }
-        else
-        {
-            for (uint32_t i = 1; i < 256; ++i)
-                if (!consider((i << 24) | key.local)) break;
         }
     }
     std::lock_guard<std::mutex> lock(a->cacheMutex);
@@ -673,7 +739,7 @@ std::shared_ptr<const TerrainLODFallback> PluginAssetID::GetTerrainFallback(uint
     std::lock_guard<std::mutex> lock(a->cacheMutex);
     auto it = a->fallback.find(key);
     if (it != a->fallback.end()) return it->second;
-    auto tile = std::make_shared<TerrainLODFallback>();
+    std::shared_ptr<TerrainLODFallback> tile;
     for (int i = 0; i < 32; ++i)
         for (auto cell = a->land.lower_bound({world, x+i, y}); cell != a->land.end(); ++cell)
         {
@@ -681,7 +747,11 @@ std::shared_ptr<const TerrainLODFallback> PluginAssetID::GetTerrainFallback(uint
             int cx, cy;
             std::tie(w, cx, cy) = cell->first;
             if (w != world || cx != x+i || cy >= y+32) break;
-            tile->AddCell(i, cy-y, cell->second, a->materialColors);
+            if (auto* land = cell->second.Read())
+            {
+                if (!tile) tile = std::make_shared<TerrainLODFallback>();
+                tile->AddCell(i, cy-y, *land, a->materialColors);
+            }
         }
     return a->fallback.emplace(key, tile).first->second;
 }

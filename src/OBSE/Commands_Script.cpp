@@ -292,11 +292,14 @@ static bool Cmd_GetFormFromMod_Execute(COMMAND_ARGS)
 				return true;
 		}
 
-		UInt32 refID;
-		if(sscanf_s(refIDString, "%x", &refID) == 1)
+		UInt32 rawID;
+		if(sscanf_s(refIDString, "%x", &rawID) == 1)
 		{
-			refID &= 0x00FFFFFF;
-			refID = PluginFormID::Find(modIndex, refID);
+			UInt32 refID = PluginFormID::Find(modIndex, rawID & PluginFormID::LocalMask);
+			if (!refID && (rawID >> 24) == PluginFormID::FirstExtended &&
+				strspn(refIDString, "0123456789abcdefABCDEF") == 8 && !refIDString[8] &&
+				PluginFormID::Decode(rawID).slot == modIndex)
+				refID = rawID;
 			DEBUG_PRINT("Fixed refID = %08x", refID);
 
 			TESForm* form = LookupFormByID(refID);

@@ -35,7 +35,7 @@
         };
         if (PluginAssetID::ForFace(*model, 0, exists) != 0x05000fcf ||
             PluginAssetID::ForFace(*model, 1, exists) != PluginFormID::Invalid ||
-            PluginAssetID::ForFace(*model, 2, exists) != PluginFormID::Invalid || probes > 9)
+            PluginAssetID::ForFace(*model, 2, exists) != PluginFormID::Invalid || probes != 0)
             ExitProcess(10);
     }
     FILE* report = fopen("cells.txt", "w");
