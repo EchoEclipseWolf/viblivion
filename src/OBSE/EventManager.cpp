@@ -1,10 +1,6 @@
 #include "OBSE/obse_prefix.h"
 #include <list>
 #include <stdarg.h>
-#if defined(VIBLIVION) && !defined(_WIN32) && (defined(__linux__) || defined(__APPLE__))
-#include <cstdint>
-#include <dlfcn.h>
-#endif
 #include "OBSE/EventManager.h"
 #include "OBSE/ArrayVar.h"
 #include "OBSE/PluginAPI.h"
@@ -635,25 +631,6 @@ bool RemoveHandler(const char* id, EventCallback& handler)
 	return bRemovedAtLeastOne;
 }
 
-#if defined(VIBLIVION) && !defined(_WIN32) && (defined(__linux__) || defined(__APPLE__))
-// Windows SEH drops invalid event sources; on POSIX reject them before RTTI
-// dereferences a bogus vtable pointer.
-static bool HasPlausibleVTable(const void* apObject)
-{
-	if (!apObject || (reinterpret_cast<std::uintptr_t>(apObject) & (alignof(void*) - 1)))
-		return false;
-
-	const void* pVTable = *reinterpret_cast<const void* const*>(apObject);
-	if (!pVTable || (reinterpret_cast<std::uintptr_t>(pVTable) & (alignof(void*) - 1)))
-		return false;
-	if (reinterpret_cast<std::uintptr_t>(pVTable) < 0x10000)
-		return false;
-
-	Dl_info info;
-	return dladdr(pVTable, &info) != 0 && info.dli_fbase != nullptr;
-}
-#endif
-
 // the game raises events on extra lists that may not belong to a reference (inventory items)
 bool TryGetReference(TESObjectREFR* refr)
 {
@@ -662,11 +639,9 @@ bool TryGetReference(TESObjectREFR* refr)
 	__try
 #endif
 	{
-		// GameEvent derives the ref from an extra list, which may not belong to a ref at all
-#if defined(VIBLIVION) && !defined(_WIN32) && (defined(__linux__) || defined(__APPLE__))
-		bIsRefr = HasPlausibleVTable(refr) &&
-#endif
-			refr && dynamic_cast<TESObjectREFR*>((TESForm*)refr) != NULL && LookupFormByID(refr->GetFormID()) == refr;
+		// GameEvent derives the ref from an extra list, which may not belong to a ref at all.
+		// The form map vouches for the pointer before RTTI reads its vtable: only Windows catches the fault.
+		bIsRefr = refr && LookupFormByID(refr->GetFormID()) == refr && dynamic_cast<TESObjectREFR*>((TESForm*)refr) != NULL;
 	}
 #ifdef _WIN32
 	__except(EXCEPTION_EXECUTE_HANDLER)
