@@ -61,10 +61,10 @@ For OBSE scripts, iterate from 0 through `GetNumLoadedMods - 1` with `GetNthActi
 Using it with the same loop skips the last plugin when more than 255 plugins are active.
 To look up a plugin form across sessions, save the defining plugin name and the six hexadecimal digits
 from `GetLocalFormIDString`, then pass both to `GetFormFromMod`. `GetFormIDString` and
-`GetRawFormIDString` return runtime IDs. If the local ID lookup misses, `GetFormFromMod` also accepts
-an eight-digit `FE` handle belonging to that plugin in the current session. A local ID match takes
-priority, and handles can refer to different forms after a reload. For a `string_var` named
-`runtimeKey`, use `GetFormFromMod "Example.esp" "$runtimeKey"`.
+`GetRawFormIDString` return runtime IDs. For a `string_var` named `runtimeKey`, use
+`GetFormFromMod "Example.esp" "$runtimeKey"`. An eight-digit `FE` handle belonging to that plugin
+in the current session takes priority over a matching local ID. Otherwise the command looks up
+the low six digits as a local ID. Handles can refer to different forms after a reload.
 
 ## Generated Oblivion LOD and face textures
 
