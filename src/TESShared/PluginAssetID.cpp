@@ -204,6 +204,7 @@ namespace
                     next = offset + header.length;
                 continue;
             }
+            if (type == TOFT_ID) continue; // TESFile::GetNextForm advances by the header alone for TOFT.
             if (header.length > size - next) break;
             next += header.length;
             if (type == CELL_ID && world)
